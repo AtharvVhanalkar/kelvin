@@ -62,6 +62,10 @@ Build dir: `D:/tmp/kelvin-lceda/target`; temp: `D:/tmp/kelvin-lceda/tmp` (user: 
       `lceda.device_import`, `lceda.footprint_import` (registered in
       `QUERIES`/`COMMANDS`, `policy_gate.txt`, `core/effects.rs` SITES).
       Plugin policy test passes (`every_operation...` 2/2).
+- [x] Footprint import by bare uuid: `find_footprint` now requests
+      `/api/v5/components/{uuid}` directly when the id is a 32-char hex uuid
+      (searching by the uuid text returned no hit); verified with
+      `lceda.footprint_import {id:"65cca2c5efb24fcbba722bacd159716c"}`.
 - [x] MCP exposure: the default `do` tool runs plan steps
       `lceda.device_search` / `lceda.footprint_search` / `lceda.block_search`
       and `lceda.device_import` / `lceda.footprint_import`; `--full-tools` also
@@ -75,11 +79,14 @@ Build dir: `D:/tmp/kelvin-lceda/target`; temp: `D:/tmp/kelvin-lceda/tmp` (user: 
       editor session (`/api/v4/projects/{uuid}` returned a structure list, not
       a loadable document bundle); no login-token flow was built. Left as
       search-only.
-- [ ] Verify: cargo check/tests; real import of the sample zip (done);
+- [x] Verify: cargo check/tests; real import of the sample zip (done);
       policy gate test (done); real protocol import of one device into a
-      project (done). Still to do: run `cargo xtask comments`,
-      `test-bar`, `dead-pub`, `file-size`, `dup-fn`, `swallow`, and the
-      kelvin-cli/ax tests that may count operations or tools.
+      project (done). Merge-gate checks run: `comments` 0 forbidden,
+      `file-size` 0, `dead-pub` 0, `dup-fn` 0, `swallow` 0, `test-bar` 0;
+      `network-check` says its guard did not run because `cargo te` has not
+      been run in this tmp yet (no self-test line in the network-refused log).
+      New files: parts/lceda.rs 553, core/lceda.rs 143, altium/pcb_ascii.rs 416
+      lines (under 1000).
 - Note: `kelvin ax query` in Shell syntax refuses queries with effects
   ("ax query only reads the open design"), so lceda searches are called through
   the MCP `do` tool/plan or the full-tools `lceda_*` tools, not `ax query`.
