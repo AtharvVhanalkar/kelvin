@@ -8,6 +8,7 @@ pub mod import;
 pub mod jlc;
 mod klc;
 pub mod lceda;
+pub mod lceda_shop;
 pub mod library;
 mod model;
 mod named;

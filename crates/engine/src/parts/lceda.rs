@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
 
 use aes_gcm::aead::{Aead, KeyInit};
@@ -12,10 +12,11 @@ use super::import::ImportReport;
 use super::library::{FileWrite, PartLibrary};
 use super::{LIBRARY_NICKNAME, PartError, file_safe_name};
 use crate::import::altium::sch_records::sch_lib_id;
+use crate::import::easyeda::base::{to_c_double, wx_split};
 use crate::import::easyedapro::import_utils::{any_map_to_string_map, to_kicad_lib_id};
-use crate::import::easyedapro::pcb_parser::{parse_footprint, reference_field};
+use crate::import::easyedapro::pcb_parser::{parse_footprint, reference_field, scale_size};
 use crate::import::easyedapro::sch_parser::{SchParser, field_of, replace_celsius};
-use crate::pcb::footprint::LibId;
+use crate::pcb::footprint::{Footprint, LibId, Model3d};
 use crate::project::backup::sha256_hex;
 use crate::pcb::text::FieldId as PcbFieldId;
 use crate::sch::field::{Field, FieldId};
@@ -26,6 +27,7 @@ const DEVICE_SEARCH_URL: &str = "https://pro.lceda.cn/api/v5/devices/search";
 const COMPONENT_SEARCH_URL: &str = "https://pro.lceda.cn/api/v5/components/search";
 const SYSTEM_LIBRARY_UUID: &str = "0819f05c4eef4c71ace90d822a990e87";
 const DATASTR_ROOT: &str = "https://modules.lceda.cn/datastr";
+const MODEL_ROOT: &str = "https://modules.lceda.cn/3dmodel";
 const SOURCE: &str = "JLCEDA/EasyEDA Pro official library, https://pro.lceda.cn";
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -360,11 +362,15 @@ fn find_device(fetcher: &Fetcher, id: &str) -> Result<DeviceRow, PartError> {
     search.items.into_iter().find(exact).or(first).ok_or_else(|| PartError::NotFound(format!("LCEDA has no device for {id:?}")))
 }
 
-fn fetch_footprint_detail(fetcher: &Fetcher, uuid: &str, title: &str) -> Result<Value, PartError> {
+fn fetch_component_document(fetcher: &Fetcher, uuid: &str, what: &str) -> Result<Value, PartError> {
     let url = format!("{BASE}/api/v5/components/{uuid}");
-    let what = format!("the LCEDA footprint {title}");
     let key = format!("lceda/component-{}.json", file_safe_name(uuid, "component"));
-    let (detail, _) = fetcher.fetch(&key, &what, Freshness::Day, || Ok(Request::Get(url.clone())), |bytes| parse_result(bytes, &what))?;
+    let (detail, _) = fetcher.fetch(&key, what, Freshness::Day, || Ok(Request::Get(url.clone())), |bytes| parse_result(bytes, what))?;
+    Ok(detail)
+}
+
+fn fetch_footprint_detail(fetcher: &Fetcher, uuid: &str, title: &str) -> Result<Value, PartError> {
+    let detail = fetch_component_document(fetcher, uuid, &format!("the LCEDA footprint {title}"))?;
     if !detail.is_object() {
         return Err(PartError::NotFound(format!("LCEDA has no footprint document for {uuid:?}")));
     }
@@ -386,6 +392,211 @@ fn find_footprint(fetcher: &Fetcher, id: &str) -> Result<Value, PartError> {
     let search = search_footprints(fetcher, id, 1, 10)?;
     let row = search.items.iter().find(|row| row.uuid.eq_ignore_ascii_case(id) || row.title.eq_ignore_ascii_case(id)).cloned().or_else(|| search.items.first().cloned()).ok_or_else(|| PartError::NotFound(format!("LCEDA has no footprint for {id:?}")))?;
     fetch_footprint_detail(fetcher, &row.uuid, &row.title)
+}
+
+struct ModelRef {
+    uri: String,
+    title: String,
+    transform: String,
+}
+
+fn model_ref(info: &Value) -> Option<ModelRef> {
+    let model = info.get("model_3d")?.as_object()?;
+    let uri = field_text(model.get("uri"));
+    if uri.is_empty() {
+        return None;
+    }
+    Some(ModelRef { uri, title: field_text(model.get("title")), transform: field_text(model.get("transform")) })
+}
+
+struct CompactMaterial {
+    name: String,
+    diffuse: [f64; 3],
+    specular: [f64; 3],
+}
+
+type CompactFaces = Vec<(String, Vec<usize>)>;
+
+fn compact_color(text: &str, what: &str) -> Result<[f64; 3], PartError> {
+    let values: Vec<f64> = text.split_whitespace().filter_map(|value| value.parse::<f64>().ok()).collect();
+    if values.len() != 3 || values.iter().any(|value| !value.is_finite()) {
+        return Err(PartError::BadResponse { what: what.to_string(), message: format!("a material colour is not three numbers: {text:?}") });
+    }
+    Ok(values.iter().map(|value| value.clamp(0.0, 1.0)).collect::<Vec<_>>().try_into().expect("three values"))
+}
+
+fn parse_compact_model(text: &str, what: &str) -> Result<(Vec<[f64; 3]>, Vec<CompactMaterial>, CompactFaces), PartError> {
+    let bad = |message: String| PartError::BadResponse { what: what.to_string(), message };
+    let mut vertices: Vec<[f64; 3]> = Vec::new();
+    let mut materials: Vec<CompactMaterial> = Vec::new();
+    let mut faces: CompactFaces = Vec::new();
+    let mut current = String::new();
+    let mut open: Option<CompactMaterial> = None;
+    for (number, raw) in text.lines().enumerate() {
+        let line = raw.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let key = line.split_whitespace().next().unwrap_or_default();
+        let rest = line[key.len()..].trim();
+        match key {
+            "v" => {
+                let values: Vec<f64> = rest.split_whitespace().filter_map(|value| value.parse::<f64>().ok()).collect();
+                if values.len() != 3 || values.iter().any(|value| !value.is_finite()) {
+                    return Err(bad(format!("vertex {} is not three numbers", number + 1)));
+                }
+                vertices.push([values[0], values[1], values[2]]);
+            }
+            "newmtl" => open = Some(CompactMaterial { name: rest.to_string(), diffuse: [0.8; 3], specular: [0.0; 3] }),
+            "Kd" => {
+                if let Some(material) = open.as_mut() {
+                    material.diffuse = compact_color(rest, what)?;
+                }
+            }
+            "Ks" => {
+                if let Some(material) = open.as_mut() {
+                    material.specular = compact_color(rest, what)?;
+                }
+            }
+            "endmtl" => {
+                if let Some(material) = open.take() {
+                    materials.push(material);
+                }
+            }
+            "usemtl" => current = rest.to_string(),
+            "f" => {
+                let mut face = Vec::new();
+                for token in rest.split_whitespace() {
+                    let head = token.split('/').next().unwrap_or("");
+                    let index = head.parse::<i64>().map_err(|_| bad(format!("face {} has a bad corner {token:?}", number + 1)))?;
+                    let resolved = if index < 0 { vertices.len() as i64 + index } else { index - 1 };
+                    if resolved < 0 || resolved as usize >= vertices.len() {
+                        return Err(bad(format!("face {} points past the {} vertices", number + 1, vertices.len())));
+                    }
+                    face.push(resolved as usize);
+                }
+                if face.len() < 3 {
+                    return Err(bad(format!("face {} has fewer than three corners", number + 1)));
+                }
+                faces.push((current.clone(), face));
+            }
+            _ => {}
+        }
+    }
+    if vertices.is_empty() || faces.is_empty() {
+        return Err(bad("the file holds no triangles".to_string()));
+    }
+    Ok((vertices, materials, faces))
+}
+
+fn format_compact_number(value: f64) -> String {
+    let rounded = (value * 1e6).round() / 1e6;
+    if rounded == 0.0 { "0".to_string() } else { format!("{rounded}") }
+}
+
+fn compact_to_vrml(text: &str, what: &str) -> Result<String, PartError> {
+    let (vertices, materials, faces) = parse_compact_model(text, what)?;
+    let mut order: Vec<String> = Vec::new();
+    for (name, _) in &faces {
+        if !order.contains(name) {
+            order.push(name.clone());
+        }
+    }
+    let mut out = String::from("#VRML V2.0 utf8\n");
+    for name in order {
+        let (diffuse, specular) = materials.iter().find(|material| material.name == name).map_or(([0.8; 3], [0.0; 3]), |material| (material.diffuse, material.specular));
+        let mut remap: HashMap<usize, usize> = HashMap::new();
+        let mut points: Vec<[f64; 3]> = Vec::new();
+        let mut indices: Vec<i64> = Vec::new();
+        for (_, face) in faces.iter().filter(|(material, _)| material == &name) {
+            for &vertex in face {
+                let mapped = match remap.get(&vertex) {
+                    Some(&at) => at,
+                    None => {
+                        let at = points.len();
+                        points.push(vertices[vertex]);
+                        remap.insert(vertex, at);
+                        at
+                    }
+                };
+                indices.push(mapped as i64);
+            }
+            indices.push(-1);
+        }
+        out.push_str("Shape {\n  appearance Appearance {\n    material Material {\n");
+        out.push_str(&format!("      ambientIntensity 0.2\n      diffuseColor {} {} {}\n      specularColor {} {} {}\n      shininess 0.2\n      transparency 0\n", format_compact_number(diffuse[0]), format_compact_number(diffuse[1]), format_compact_number(diffuse[2]), format_compact_number(specular[0]), format_compact_number(specular[1]), format_compact_number(specular[2])));
+        out.push_str("    }\n  }\n  geometry IndexedFaceSet {\n    ccw TRUE\n    coord Coordinate {\n      point [\n");
+        for point in &points {
+            out.push_str(&format!("        {} {} {},\n", format_compact_number(point[0] / 2.54), format_compact_number(point[1] / 2.54), format_compact_number(point[2] / 2.54)));
+        }
+        out.push_str("      ]\n    }\n    coordIndex [\n");
+        for chunk in indices.chunks(24) {
+            let line: Vec<String> = chunk.iter().map(|index| index.to_string()).collect();
+            out.push_str(&format!("      {},\n", line.join(", ")));
+        }
+        out.push_str("    ]\n  }\n}\n");
+    }
+    Ok(out)
+}
+
+fn fetch_model_vrml(fetcher: &Fetcher, reference: &ModelRef) -> Result<String, PartError> {
+    let title = if reference.title.is_empty() { reference.uri.as_str() } else { reference.title.as_str() };
+    let what = format!("the LCEDA 3D model {title}");
+    let detail = fetch_component_document(fetcher, &reference.uri, &what)?;
+    let inline = detail.get("dataStr").and_then(Value::as_str).map(str::trim).unwrap_or("");
+    let text = if inline.starts_with('{') { inline.to_string() } else { fetch_doc_text(fetcher, Some(&detail), &what)? };
+    let descriptor: Value = serde_json::from_str(&text).map_err(|error| PartError::BadResponse { what: what.clone(), message: error.to_string() })?;
+    let id = field_text(descriptor.get("model"));
+    let kind = field_text(descriptor.get("type"));
+    if id.is_empty() {
+        return Err(PartError::BadResponse { what: what.clone(), message: "the 3D model document names no file".to_string() });
+    }
+    if !id.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return Err(PartError::BadResponse { what: what.clone(), message: format!("{id:?} is not a model id") });
+    }
+    if !kind.is_empty() && kind != "wrl" {
+        return Err(PartError::BadResponse { what: what.clone(), message: format!("the 3D model is a {kind} file; only wrl models are downloaded") });
+    }
+    let key = format!("lceda/model-{id}.txt");
+    let url = format!("{MODEL_ROOT}/{id}");
+    let (vrml, _) = fetcher.fetch(&key, &what, Freshness::Forever, || Ok(Request::Get(url.clone())), |bytes| {
+        let text = std::str::from_utf8(bytes).map_err(|error| PartError::BadResponse { what: what.clone(), message: error.to_string() })?;
+        compact_to_vrml(text, &what)
+    })?;
+    Ok(vrml)
+}
+
+fn model_placement(transform: &str) -> ([f64; 3], [f64; 3]) {
+    let parts = wx_split(transform, ',');
+    let value = |index: usize| parts.get(index).and_then(|text| to_c_double(text));
+    let (Some(turn), Some(tilt_x), Some(tilt_y)) = (value(3), value(4), value(5)) else {
+        return ([0.0; 3], [0.0; 3]);
+    };
+    let offset = [0usize, 1, 2].map(|index| value(6 + index).map_or(0.0, |raw| scale_size(raw) / 1_000_000.0));
+    (offset, [-tilt_x, -tilt_y, -turn])
+}
+
+fn attach_model(library: &PartLibrary, footprint: &mut Footprint, info: &Value, fetcher: &Fetcher, writes: &mut Vec<FileWrite>, notes: &mut Vec<String>) {
+    let Some(reference) = model_ref(info) else {
+        notes.push("the part has no 3D model in the LCEDA library".to_string());
+        return;
+    };
+    let vrml = match fetch_model_vrml(fetcher, &reference) {
+        Ok(vrml) => vrml,
+        Err(error) => {
+            notes.push(format!("no 3D model: {error}"));
+            return;
+        }
+    };
+    let title = if reference.title.is_empty() { reference.uri.clone() } else { reference.title.clone() };
+    match library.model_file_as(&title, "wrl", vrml.as_bytes()) {
+        Ok((file, write)) => {
+            writes.extend(write);
+            let (offset, rotation) = model_placement(&reference.transform);
+            footprint.models.push(Model3d { filename: PartLibrary::model_uri(&file), offset, scale: [1.0; 3], rotation, opacity: 1.0, show: true });
+        }
+        Err(error) => notes.push(format!("no 3D model: {error}")),
+    }
 }
 
 fn add_hidden_field(symbol: &mut LibSymbol, name: &str, value: &str) {
@@ -447,6 +658,42 @@ fn build_footprint_from_info(fetcher: &Fetcher, info: &Value, what: &str) -> Res
     Ok((footprint, title))
 }
 
+pub struct DevicePreview {
+    pub symbol: LibSymbol,
+    pub footprint: Footprint,
+    pub photo: Option<String>,
+    pub notes: Vec<String>,
+}
+
+pub fn preview_device(fetcher: &Fetcher, id: &str) -> Result<DevicePreview, PartError> {
+    let row = find_device(fetcher, id)?;
+    let (mut symbol, _attributes) = build_device_symbol(fetcher, &row)?;
+    symbol.name = if row.mpn.is_empty() { row.title.clone() } else { row.mpn.clone() };
+    let footprint_info = row.raw.get("footprint_info").cloned().unwrap_or(Value::Null);
+    let (mut footprint, _title) = build_footprint_from_info(fetcher, &footprint_info, &format!("the footprint of {}", row.number))?;
+    let mut notes = Vec::new();
+    if let Some(reference) = model_ref(&footprint_info) {
+        let title = if reference.title.is_empty() { reference.uri.clone() } else { reference.title.clone() };
+        match fetch_model_vrml(fetcher, &reference) {
+            Ok(vrml) => {
+                let dir = fetcher.cache.join("lceda").join("preview");
+                if let Err(error) = std::fs::create_dir_all(&dir) {
+                    notes.push(format!("no 3D model: {error}"));
+                } else if let Err(error) = crate::atomic_file::write(&dir.join(format!("{}.wrl", file_safe_name(&title, &row.number))), vrml.as_bytes()) {
+                    notes.push(format!("no 3D model: {error}"));
+                } else {
+                    let path = dir.join(format!("{}.wrl", file_safe_name(&title, &row.number)));
+                    let (offset, rotation) = model_placement(&reference.transform);
+                    footprint.models.push(Model3d { filename: path.to_string_lossy().into_owned(), offset, scale: [1.0; 3], rotation, opacity: 1.0, show: true });
+                }
+            }
+            Err(error) => notes.push(format!("no 3D model: {error}")),
+        }
+    }
+    let photo = row.raw.get("images").and_then(Value::as_array).and_then(|list| list.iter().filter_map(Value::as_str).find(|url| !url.trim().is_empty())).map(str::to_string);
+    Ok(DevicePreview { symbol, footprint, photo, notes })
+}
+
 pub fn plan_device_import(library: &PartLibrary, fetcher: &Fetcher, id: &str, replace: bool) -> Result<Imported, PartError> {
     library.check_tables()?;
     let row = find_device(fetcher, id)?;
@@ -468,6 +715,8 @@ pub fn plan_device_import(library: &PartLibrary, fetcher: &Fetcher, id: &str, re
     symbol.lib_id.item_name = symbol_name.clone();
     let already_present = existing.is_some();
     let mut writes = Vec::new();
+    let mut notes = Vec::new();
+    attach_model(library, &mut footprint, &footprint_info, fetcher, &mut writes, &mut notes);
     writes.push(library.footprint_write(&footprint, &footprint_name));
     let saved_symbol = match existing {
         Some(existing) if !replace => {
@@ -487,11 +736,9 @@ pub fn plan_device_import(library: &PartLibrary, fetcher: &Fetcher, id: &str, re
     };
     writes.extend(library.table_writes()?);
     let verification = verify(Some(&saved_symbol), Some(&footprint));
-    let mut notes = Vec::new();
     if already_present && !replace {
         notes.push("the symbol is already in the library and is kept; set replace to draw it again".to_string());
     }
-    notes.push("the 3D model is not downloaded".to_string());
     let report = ImportReport {
         number: row.number.clone(),
         mpn: row.mpn.clone(),
@@ -505,7 +752,7 @@ pub fn plan_device_import(library: &PartLibrary, fetcher: &Fetcher, id: &str, re
         footprint_id: format!("{LIBRARY_NICKNAME}:{footprint_name}"),
         already_present,
         units: saved_symbol.unit_count,
-        model: None,
+        model: footprint.models.first().map(|model| model.filename.clone()),
         verification,
         notes,
         written: writes.iter().map(|write| write.path.clone()).collect(),
@@ -528,7 +775,10 @@ pub fn plan_footprint_import(library: &PartLibrary, fetcher: &Fetcher, id: &str,
     if let Some(value) = footprint.fields.iter_mut().find(|field| field.id == PcbFieldId::Value) {
         value.text.base.text = footprint_name.clone();
     }
-    let mut writes = vec![library.footprint_write(&footprint, &footprint_name)];
+    let mut writes = Vec::new();
+    let mut notes = Vec::new();
+    attach_model(library, &mut footprint, &detail, fetcher, &mut writes, &mut notes);
+    writes.push(library.footprint_write(&footprint, &footprint_name));
     writes.extend(library.table_writes()?);
     let verification = verify(None, Some(&footprint));
     let report = ImportReport {
@@ -544,10 +794,13 @@ pub fn plan_footprint_import(library: &PartLibrary, fetcher: &Fetcher, id: &str,
         footprint_id: format!("{LIBRARY_NICKNAME}:{footprint_name}"),
         already_present: false,
         units: 0,
-        model: None,
+        model: footprint.models.first().map(|model| model.filename.clone()),
         verification,
-        notes: vec!["the 3D model is not downloaded".to_string()],
+        notes,
         written: writes.iter().map(|write| write.path.clone()).collect(),
     };
     Ok(Imported { report, writes })
 }
+
+#[cfg(test)]
+mod tests;

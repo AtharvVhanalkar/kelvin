@@ -266,6 +266,7 @@ How to read the tables:
 | Action | Windows and Linux | macOS |
 | --- | --- | --- |
 | Search | `Ctrl+G` | `⌘G` |
+| Show parts panel | `\` | `\` |
 | New... | `Ctrl+N` | `⌘N` |
 | Open... | `Ctrl+O` | `⌘O` |
 | Save As... | `Ctrl+Shift+S` | `⇧⌘S` |

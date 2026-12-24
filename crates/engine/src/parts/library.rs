@@ -199,11 +199,15 @@ impl PartLibrary {
     }
 
     pub fn model_file(&self, title: &str, bytes: &[u8]) -> Result<(String, Option<FileWrite>), PartError> {
+        self.model_file_as(title, "step", bytes)
+    }
+
+    pub fn model_file_as(&self, title: &str, extension: &str, bytes: &[u8]) -> Result<(String, Option<FileWrite>), PartError> {
         let digest = sha256_hex(bytes);
         let short: String = digest.chars().take(8).collect();
         let tails = [short.clone(), digest.clone()].into_iter().chain((2..100).map(|index| format!("{short}-{index}")));
         for tail in tails {
-            let file = format!("{}.step", suffixed_name(title, &tail));
+            let file = format!("{}.{extension}", suffixed_name(title, &tail));
             let path = self.model_dir().join(&file);
             match std::fs::read(&path) {
                 Ok(existing) if existing == bytes => return Ok((file, None)),

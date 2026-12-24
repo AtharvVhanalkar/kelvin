@@ -110,7 +110,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("parts-offline", |s| chooser_online::scene(s, "C7777777", false, true)),
     ("parts-search-dark", stage::parts_search_dark),
     ("parts-offline-dark", |s| stage::dark(s, |s| chooser_online::scene(s, "C7777777", false, true))),
-    ("parts-imported-dark", |s| stage::dark(s, |s| chooser_online::scene(s, "C900001", false, true))),
+    ("parts-imported-dark", |s| stage::dark(s, |s| chooser_online::scene(s, "C900001", false, true))), ("parts-panel", parts_panel::scene_found), ("parts-panel-idle", |s| parts_panel::scene(s, "", parts_panel::Stage::Idle)), ("parts-panel-waiting", |s| parts_panel::scene(s, "AMS1117", parts_panel::Stage::Waiting)), ("parts-panel-dark", parts_panel::scene_dark),
     ("chooser-columns", |s| {
         chooser::scene(s, "resistor", false);
         s.run(Action::SelectLibTreeColumns);

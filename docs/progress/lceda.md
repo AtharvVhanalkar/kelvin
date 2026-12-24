@@ -74,6 +74,27 @@ Build dir: `D:/tmp/kelvin-lceda/target`; temp: `D:/tmp/kelvin-lceda/tmp` (user: 
       338 hits), block search (USB -> C5446986-TD6817H), device import into
       `libs/kelvin-parts` (4 pins / 4 pads, verification clean), footprint
       import (4 pads, clean).
+- [x] 3D model download and mount in `lceda.device_import` /
+      `lceda.footprint_import`: LCEDA 3D models are documents of docType 16
+      named by `model_3d.uri` (with `title` and `transform`); their `dataStr`
+      is JSON `{model, type:"wrl", src, unit}`; the model file at
+      `GET https://modules.lceda.cn/3dmodel/{model}` is a compact text format
+      (`v`/`newmtl`/`Kd`/`Ks`/`usemtl`/`f`, 1-based indices, ccw), not VRML,
+      and is anonymous. `compact_to_vrml` groups faces by material and writes
+      VRML V2.0 with one Shape per material (coords divided by 2.54 as the
+      VRML loader's unit conversion expects). `attach_model` stores the .wrl in
+      `libs/kelvin-parts.3dshapes/` via `PartLibrary::model_file_as` and pushes
+      a `Model3d` whose offset/rotation follow `3D Model Transform`
+      (`rotation = [-get(4), -get(5), -get(3)]`, offsets scaled by
+      `scale_size`/1e6). The report's `model` is the file URI; absent/failed
+      models go into `notes` ("the part has no 3D model..." / "no 3D model: ...").
+      Verified through MCP: C2891839 wrote a 365 KB `.wrl` and a 81 KB `.wrl`
+      for the 65cca2c5... footprint, both `.kicad_mod` carry `(model ...)`.
+      Verified the generated `.wrl` loads in the engine: placed the footprint on
+      a minimal board via `do` and `pcb export vrml` (no `--models-dir`) inlined
+      its geometry (1.88 MB, 11 Coordinate blocks). Merge-gate checks after the
+      change: comments 0, file-size 0, dead-pub 0, dup-fn 0, swallow 0,
+      test-bar 0.
 - [~] Reuse block (CBB) import into a project: `lceda.block_search` works
       anonymously, but the block schematic/PCB documents need the logged-in
       editor session (`/api/v4/projects/{uuid}` returned a structure list, not
@@ -90,6 +111,77 @@ Build dir: `D:/tmp/kelvin-lceda/target`; temp: `D:/tmp/kelvin-lceda/tmp` (user: 
 - Note: `kelvin ax query` in Shell syntax refuses queries with effects
   ("ax query only reads the open design"), so lceda searches are called through
   the MCP `do` tool/plan or the full-tools `lceda_*` tools, not `ax query`.
+- [x] LCEDA-style parts panel in the schematic editor (`\` key): new
+  `crates/app/src/shell/parts_panel.rs` (state + background workers);
+  `Action::TogglePartsPanel` bound to bare `backslash` in `Scope::Sheet`
+  (`kelvin.Shell.partsPanel`, "Show parts panel"), routed in `actions.rs`;
+  `BottomTab::Parts` added to `SCHEMATIC_TABS` in `dock.rs` (count, body,
+  on-demand toggle). Search = `lceda::search_devices` (pro.lceda.cn,
+  anonymous) joined by LCSC number with `parts::search` (JLCPCB
+  selectSmtComponentList) for price/stock/library class; 20 rows per page
+  with Previous/Next; double-click or Enter imports via
+  `lceda::plan_device_import` + `write_all`, then `reread_parts_library()` and
+  `tools::start_symbol_place`. States: idle, waiting, found, empty, failed
+  (with Try again), importing, imported. Debounce 250 ms via `tx.wake_after`;
+  stale replies dropped by comparing (query, page). Scenes: `parts-panel`,
+  `parts-panel-idle`, `parts-panel-waiting`, `parts-panel-dark`.
+  Verified: `cargo check -p kelvin-app` and `cargo build --bin kelvin-app`
+  pass; `--snap` PNGs rendered and OCR-checked (columns, rows, footer,
+  dark theme); merge-gate checks comments/file-size/dead-pub/dup-fn/swallow/
+  test-bar all 0; keymap tests
+  `the_manual_shortcut_tables_list_exactly_the_keys_the_keymap_binds` and
+  `no_two_rows_of_one_view_share_a_key` pass. `docs/manual/keyboard-shortcuts.md`
+  updated with the `\` row. Spec/plan: `docs/superpowers/specs/2026-12-25-lceda-parts-panel-design.md`,
+  `docs/superpowers/plans/2026-12-25-lceda-parts-panel.md`.
+
+## Parts panel v2 (2026-12-25, after user review against LCEDA screenshot)
+
+- Engine: new `crates/engine/src/parts/lceda_shop.rs` with `catalog_tree`
+  (GET `https://pro.lceda.cn/api/eda/catalog/tree`, real catalog ids/names),
+  `search_mall` (GET `/api/eda/product/search?keyword=&catalog=&currPage=&pageSize=`
+  when a keyword is present; GET `/api/eda/product/list?catalog=&currPage=&pageSize=`
+  for pure category browse), fields code/model/name/brandName/standard/
+  stockNumber/priceList[0].price/JLCPCB Part Class/image; `fetch_image` for
+  product photos (JPEG/PNG checked, cached under `lceda/image-*.bin`).
+  `parts/lceda.rs`: public `preview_device(fetcher, id) -> DevicePreview` builds
+  symbol (`build_device_symbol`), footprint (`build_footprint_from_info`) and
+  converts/downloads the 3D model VRML into `<cache>/lceda/preview/<title>.wrl`
+  (absolute path in `Model3d.filename`, resolved by FilenameResolver), plus the
+  device `images[0]` photo URL. Verified by `cargo check -p kelvin-engine`.
+- App: `parts_panel.rs` rewritten (state + workers) with `Source { Mall, Eda }`
+  (`LCSC Mall` = mall search/category browse, `LCEDA` = `/api/v5/devices/search`
+  joined with JLCPCB price/stock). Left category column from `catalog_tree`
+  (expandable parent -> children; selecting switches to Mall and browses the
+  catalog via `catalog=<id>`). Right preview column (298 px) with a 2x2 grid:
+  S symbol canvas (PREVIEW), F footprint canvas (PREVIEW_FOOTPRINT), P product
+  photo (`rune::Pixels`), 3D (shared `viewer3d::preview::slot()`, drag to orbit).
+  Preview loads in its own background job on row selection
+  (`preview_work` -> `apply_preview` builds symbol_preview/footprint_preview
+  scenes and starts `State::start_parts_3d`, new in
+  `viewer3d/preview.rs`). `view.rs` under `shell/parts_panel/` holds all UI
+  (source toggle, search input with Down/Up/Enter, `Place` button, `Try again`
+  buttons). Opening via `\` raises the bottom dock to 420 px. Scenes:
+  `parts-panel` now uses real `kelvin-parts:AMS1117-3.3` symbol/footprint from
+  the open project for preview, plus sample catalogs from the real tree.
+  Network work stays behind `rune::is_headless()` guard so scenes/tests never
+  reach the network.
+- Limits: category filter is LCSC Mall-only (v5 devices search ignores
+  `catalog`/`catalogId`/`path` filters per probe); Eda source clears the
+  selected category. Legacy LCEDA mall browse without keyword uses
+  `product/list`; `product/search` with empty keyword returns total 0.
+- Follow-up (same commit): the Parts tab is hidden from the bottom dock until
+  the panel is opened with `\` (saved schematic layouts with `tab = "parts"`
+  load with the dock closed; `SCHEMATIC_TABS` order now `[Search, Console,
+  Parts]` so the default tab is Search). The 3D tile does not build/load the
+  model on preview arrival: it shows `Click to preview 3D` and only clicking it
+  calls `request_model_3d` -> `start_parts_3d`; `PreviewState` keeps the
+  prepared footprint until then. The `parts-panel` scene simulates the click so
+  snapshots still include the 3D model.
+- Focus (same commit): the search field no longer has `autofocus`, so opening
+  the panel with `\` leaves focus on the canvas and a second `\` closes it
+  instead of typing into the box. Pressing Enter in the search field commits
+  the search immediately (`submit` clears the debounce and refreshes) and calls
+  `tx.blur()` so the box loses focus and the next `\` toggles the panel again.
 
 ## Notes / environment
 
