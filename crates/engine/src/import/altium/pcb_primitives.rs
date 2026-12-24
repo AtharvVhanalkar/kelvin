@@ -234,15 +234,19 @@ impl AltiumPcb<'_> {
         let mut primitive_index = 0;
         while reader.get_remaining_bytes() >= 4 {
             let elem = AArc6::read(reader)?;
-            if elem.component == ALTIUM_COMPONENT_NONE {
-                self.convert_arcs6_to_board_item(&elem, primitive_index)?;
-            } else {
-                let footprint = self.helper_get_footprint(elem.component)?;
-                self.convert_arcs6_to_footprint_item(footprint, &elem, primitive_index, true)?;
-            }
+            self.apply_arc6(&elem, primitive_index)?;
             primitive_index += 1;
         }
         reader.expect_fully_parsed("Arcs6")
+    }
+
+    pub(super) fn apply_arc6(&mut self, elem: &AArc6, primitive_index: i32) -> Result<(), AltiumError> {
+        if elem.component == ALTIUM_COMPONENT_NONE {
+            self.convert_arcs6_to_board_item(elem, primitive_index)
+        } else {
+            let footprint = self.helper_get_footprint(elem.component)?;
+            self.convert_arcs6_to_footprint_item(footprint, elem, primitive_index, true)
+        }
     }
 
     fn convert_arcs6_to_board_item(&mut self, elem: &AArc6, primitive_index: i32) -> Result<(), AltiumError> {
@@ -352,15 +356,19 @@ impl AltiumPcb<'_> {
         let mut primitive_index = 0;
         while reader.get_remaining_bytes() >= 4 {
             let elem = ATrack6::read(reader)?;
-            if elem.component == ALTIUM_COMPONENT_NONE {
-                self.convert_tracks6_to_board_item(&elem, primitive_index)?;
-            } else {
-                let footprint = self.helper_get_footprint(elem.component)?;
-                self.convert_tracks6_to_footprint_item(footprint, &elem, primitive_index, true)?;
-            }
+            self.apply_track6(&elem, primitive_index)?;
             primitive_index += 1;
         }
         reader.expect_fully_parsed("Tracks6")
+    }
+
+    pub(super) fn apply_track6(&mut self, elem: &ATrack6, primitive_index: i32) -> Result<(), AltiumError> {
+        if elem.component == ALTIUM_COMPONENT_NONE {
+            self.convert_tracks6_to_board_item(elem, primitive_index)
+        } else {
+            let footprint = self.helper_get_footprint(elem.component)?;
+            self.convert_tracks6_to_footprint_item(footprint, elem, primitive_index, true)
+        }
     }
 
     fn convert_tracks6_to_board_item(&mut self, elem: &ATrack6, primitive_index: i32) -> Result<(), AltiumError> {
@@ -449,14 +457,18 @@ impl AltiumPcb<'_> {
     pub(super) fn parse_fills6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), AltiumError> {
         while reader.get_remaining_bytes() >= 4 {
             let elem = AFill6::read(reader)?;
-            if elem.component == ALTIUM_COMPONENT_NONE {
-                self.convert_fills6_to_board_item(&elem)?;
-            } else {
-                let footprint = self.helper_get_footprint(elem.component)?;
-                self.convert_fills6_to_footprint_item(footprint, &elem, true)?;
-            }
+            self.apply_fill6(&elem)?;
         }
         reader.expect_fully_parsed("Fills6")
+    }
+
+    pub(super) fn apply_fill6(&mut self, elem: &AFill6) -> Result<(), AltiumError> {
+        if elem.component == ALTIUM_COMPONENT_NONE {
+            self.convert_fills6_to_board_item(elem)
+        } else {
+            let footprint = self.helper_get_footprint(elem.component)?;
+            self.convert_fills6_to_footprint_item(footprint, elem, true)
+        }
     }
 
     fn keepout_fill_shape(elem: &AFill6, max_error: i32) -> Shape {

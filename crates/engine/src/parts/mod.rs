@@ -7,6 +7,7 @@ mod footprint;
 pub mod import;
 pub mod jlc;
 mod klc;
+pub mod lceda;
 pub mod library;
 mod model;
 mod named;

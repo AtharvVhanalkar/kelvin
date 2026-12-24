@@ -688,6 +688,8 @@ pub static COMMANDS: &[CommandDef] = &[
     design_block::APPLY_LAYOUT,
     design_block::PLACE_AS_SHEET,
     super::parts_library::PART_IMPORT,
+    super::lceda::DEVICE_IMPORT,
+    super::lceda::FOOTPRINT_IMPORT,
 ];
 
 #[cfg(debug_assertions)]
