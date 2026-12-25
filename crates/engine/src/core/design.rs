@@ -40,6 +40,7 @@ pub use types::{
 pub struct Design {
     pub dir: PathBuf,
     pub schematic: Option<Schematic>,
+    pub(super) distances: Vec<super::distances::Distance>,
     pub board: Option<(PathBuf, std::sync::Arc<Board>)>,
     pub drawing_sheet_doc: Option<DsDocument>,
     sheet_links: BTreeMap<SheetLink, usize>,
@@ -117,6 +118,7 @@ impl Design {
         Design {
             dir: self.dir.clone(),
             schematic: self.schematic.clone(),
+            distances: self.distances.clone(),
             board: self.board.clone(),
             drawing_sheet_doc: None,
             sheet_links: self.sheet_links.clone(),
@@ -167,6 +169,7 @@ impl Design {
         Design {
             dir,
             schematic,
+            distances: Vec::new(),
             board,
             drawing_sheet_doc: None,
             sheet_links,

@@ -191,6 +191,14 @@ impl Engine {
         let (connectivity, stale) = connectivity.unzip();
         let board = board.zip(connectivity).map(|((file, board), connectivity)| (file, board, connectivity));
         let mut design = Design::new(dir, schematic, board, library_manager);
+        if let Some(path) = super::distances::path(&design) {
+            super::distances::check_path(&path).map_err(|error| OpenError::Io { path: path.clone(), error })?;
+            match std::fs::read(&path) {
+                Ok(bytes) => design.distances = serde_json::from_slice(&bytes).map_err(|error| OpenError::Io { path, error: error.into() })?,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(OpenError::Io { path, error }),
+            }
+        }
         if let Some(stale) = stale {
             design.rebuild_ratsnest_after_open(stale);
         }

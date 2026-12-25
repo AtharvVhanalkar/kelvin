@@ -24,6 +24,7 @@ mod design_block;
 mod part_limits;
 mod parts_library;
 pub mod design;
+mod distances;
 mod draft;
 mod named;
 pub use named::Named;

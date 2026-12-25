@@ -106,7 +106,7 @@ impl Engine {
         let beside = |extension: &str| self.project.as_ref().map(|project| project.path.with_extension(extension)).filter(|file| file.is_file());
         let unread_board = board.is_none().then(|| beside("kicad_pcb")).flatten();
         let unread_sheet = design.schematic.is_none().then(|| beside("kicad_sch")).flatten();
-        project.into_iter().chain(design.drc_rules_file()).chain(board).chain(sheets).chain(drawing_sheet).chain(unread_board).chain(unread_sheet).collect()
+        project.into_iter().chain(design.drc_rules_file()).chain(board).chain(super::distances::path(design)).chain(sheets).chain(drawing_sheet).chain(unread_board).chain(unread_sheet).collect()
     }
 
     pub(crate) fn files_to_write(&self, editor: Editor) -> Vec<PathBuf> {
@@ -119,6 +119,9 @@ impl Engine {
                 _ => design.file(doc).to_path_buf(),
             })
             .collect();
+        if self.modified.contains(&DocId::Board) {
+            files.extend(super::distances::path(design));
+        }
         if self.writes_every_sheet(editor) && let Some(schematic) = &design.schematic {
             files.extend((0..schematic.screens.len()).map(|index| design.file(DocId::Screen(index)).to_path_buf()));
         }
@@ -231,6 +234,20 @@ impl Engine {
                 continue;
             }
             let path = self.design.file(doc).to_path_buf();
+            if doc == DocId::Board && let Some(file) = super::distances::path(&self.design)
+                && (!self.design.distances.is_empty() || file.exists()) {
+                let text = serde_json::to_string_pretty(&self.design.distances).expect("serializable distances");
+                let failure = |error| SaveError { path: file.clone(), error };
+                super::distances::check_path(&file).map_err(failure)?;
+                std::fs::create_dir_all(file.parent().unwrap()).map_err(failure)?;
+                written.push(file.clone());
+                if board_now {
+                    crate::atomic_file::write_text(&file, &text).map_err(failure)?;
+                    self.disk.note([file.as_path()]);
+                } else {
+                    later.push_text(TextKind::Local, file, text);
+                }
+            }
             if !board_now && !path.as_os_str().is_empty() {
                 let write = match doc {
                     DocId::Board => self.design.board_snapshot().map(LaterWrite::Board),

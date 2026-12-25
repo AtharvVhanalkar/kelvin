@@ -486,7 +486,7 @@ pub(super) fn run_calls(commit: &mut Commit, calls: &[Call], stop: &dyn Fn() -> 
         };
         result.map_err(|error| BatchError { index, command: call.command.clone(), error })?;
     }
-    sch_wire::push_hook(commit).and_then(|()| pcb_teardrops::push_hook(commit)).map_err(|error| {
+    sch_wire::push_hook(commit).and_then(|()| pcb_teardrops::push_hook(commit)).and_then(|()| super::distances::check(commit.design())).map_err(|error| {
         let index = calls.len().saturating_sub(1);
         BatchError { index, command: calls.last().map_or(String::new(), |call| call.command.clone()), error }
     })
