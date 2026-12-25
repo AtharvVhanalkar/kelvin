@@ -34,7 +34,11 @@ pub fn snapshot(engine: &Engine) -> Result<Snapshot, String> {
     Ok(files)
 }
 
-pub fn prepare(engine: &mut Engine, base: &Snapshot, proposed: &Snapshot, choices: &BTreeMap<PathBuf, Take>) -> Result<Prepared, String> {
+pub fn prepare(engine: &mut Engine, base: &Snapshot, proposed: &Snapshot, choices: &BTreeMap<PathBuf, Take>, reviewed_revision: Option<u64>) -> Result<Prepared, String> {
+    if engine.route.lent.is_some() || engine.route.tool.as_mut().is_some_and(|tool| tool.routing_in_progress()) {
+        return Err("Finish routing before reviewing task changes".into());
+    }
+    let choices = (reviewed_revision == Some(engine.revision())).then_some(choices);
     let ours = snapshot(engine)?;
     if !base.keys().eq(proposed.keys()) || !base.keys().eq(ours.keys()) {
         return Err("Task merge cannot add, remove or rename design files".into());
@@ -45,7 +49,7 @@ pub fn prepare(engine: &mut Engine, base: &Snapshot, proposed: &Snapshot, choice
         if text == &proposed[path] {
             continue;
         }
-        let joined = merge_texts(path, text, &ours[path], &proposed[path], choices.get(path).unwrap_or(&Take::default()))?;
+        let joined = merge_texts(path, text, &ours[path], &proposed[path], choices.and_then(|map| map.get(path)).unwrap_or(&Take::default()))?;
         conflicts.extend(joined.clashes.into_iter().filter(|c| c.taken.is_none()).map(|c| (path.clone(), c)));
         if joined.text != ours[path] {
             merged.insert(path.clone(), joined.text);
@@ -58,10 +62,17 @@ pub fn prepare(engine: &mut Engine, base: &Snapshot, proposed: &Snapshot, choice
         return Ok(Prepared::Unchanged);
     }
     let mut calls = Vec::new();
-    for (path, text) in &merged {
+    for (path, text) in &mut merged {
+        if path.extension().is_some_and(|ext| ext == "kicad_pcb") && ours[path] != base[path] {
+            restore_fills(&base[path], &ours[path], &proposed[path], text)?;
+        }
         let name = path.to_string_lossy().replace('\\', "/");
         let before = sexpr::parse(&ours[path]).map_err(|e| e.to_string())?;
         let root = sexpr::parse(text).map_err(|e| e.to_string())?;
+        let sheets = |root: &sexpr::List| root.children().filter(|item| item.name() == "sheet").map(|item| item.span.clone()).collect::<Vec<_>>();
+        if sheets(&before).into_iter().map(|span| &ours[path][span]).ne(sheets(&root).into_iter().map(|span| &text[span])) {
+            return Err(format!("Task merge cannot change sheet references in {name}"));
+        }
         let old = items(&before, &ours[path])?;
         let new = items(&root, text)?;
         let removed: Vec<_> = old.keys().filter(|id| !new.contains_key(*id)).collect();
@@ -94,6 +105,12 @@ pub fn prepare(engine: &mut Engine, base: &Snapshot, proposed: &Snapshot, choice
         if actual.len() != ours.len() {
             return Err("Task merge cannot create sheets".into());
         }
+        if actual != ours && draft.damages_zones() {
+            let refill = engine.refill_damaged(&mut draft, &crate::progress_reporter::ProgressReporter::default()).map_err(|e| e.to_string())?;
+            if !refill.left_stale.is_empty() {
+                return Err(format!("Could not refill {}", refill.left_stale.join(", ")));
+            }
+        }
         Ok(actual != ours)
     });
     match result {
@@ -115,4 +132,35 @@ fn items<'a>(root: &sexpr::List<'a>, text: &'a str) -> Result<BTreeMap<&'a str, 
         }
     }
     Ok(items)
+}
+
+fn restore_fills(base: &str, ours: &str, proposed: &str, merged: &mut String) -> Result<(), String> {
+    if ![base, ours, proposed].iter().any(|text| text.contains("(filled_polygon") || text.contains("(fill_segments")) {
+        return Ok(());
+    }
+    let zones = |text: &str| {
+        let root = sexpr::parse(text).map_err(|e| e.to_string())?;
+        Ok::<_, String>(root.children().filter(|item| item.name() == "zone").map(|item| item.span.clone()).collect::<Vec<_>>())
+    };
+    let live = zones(ours)?;
+    let joined = zones(merged)?;
+    if live.len() != joined.len() || zones(base)?.into_iter().map(|s| &base[s]).ne(zones(proposed)?.into_iter().map(|s| &proposed[s])) {
+        return Err("Cannot combine a zone edit with concurrent edits on a filled board".into());
+    }
+    for (source, target) in live.into_iter().zip(joined).rev() {
+        let zone = &ours[source];
+        let root = sexpr::parse(zone).map_err(|e| e.to_string())?;
+        let mut stripped = String::new();
+        let mut start = 0;
+        for fill in root.children().filter(|item| matches!(item.name(), "filled_polygon" | "fill_segments")) {
+            stripped.push_str(zone[start..fill.span.start].trim_end());
+            start = fill.span.end;
+        }
+        stripped.push_str(&zone[start..]);
+        if stripped != merged[target.clone()] {
+            return Err("Cannot match the merged copper zone to the live board".into());
+        }
+        merged.replace_range(target, zone);
+    }
+    Ok(())
 }
