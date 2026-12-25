@@ -1,5 +1,7 @@
 # Progress
 
+[Agent mode and bots](docs/progress/041-agent-mode.md) · Journey, states, working scenes and verification on 041-agent-mode.
+
 [Studio rendering, model coverage, frame times and three failed blind trials](docs/progress/024-studio.md)
 
 ## 2026-12-20 · Tour and What’s New on main for 0.2.1

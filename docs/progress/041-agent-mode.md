@@ -1,0 +1,73 @@
+# Agent mode and bots
+
+You start with an idea in one conversation and keep the drawing in front of you. The first decision is whether the brief says what you meant. The next is whether the board meets it.
+
+## One trip through Kelvin
+
+This is the intended journey. The evidence below records what actually works.
+
+I open Kelvin with no project and type “I want a tiny weather sensor” in **Projects**. I can put the laptop away before I have named a file. Projects asks where the sensor will live and how I want to read it. I say it goes by a window and plugs into a laptop. It points out that a warm computer could spoil the reading. We settle on a cable.
+
+A page takes the place of the empty drawing. It says what to measure, how big the board can be, which edge the cable leaves, how it gets power, the price per board, the quantity and whether to include a case. I change the quantity in place. When I type “build it”, I see the work in order, the account paying for it and a separate spending limit for agent work. **Build it** approves that version once. Changing a line before I press it updates the plan. Nothing gets ordered.
+
+The outline appears where the page was. I can reopen the brief without hunting for a message. In the left margin I can see what needs me and what is still running. I can open a task, stop it or leave it alone. The chat on the right is the one I started with. I turn on **Follow** to see the connector move. When I pan, the view is mine again. One shortcut takes me back to the editor with that connector under my pointer. I move a hole while the layout runs on a copy.
+
+The connector and the hole now compete for the same space. Kelvin shows both positions on the drawing. Projects asks which one can move. I choose the hole. My answer stays with the brief and only the work it affects runs again. A second failed attempt, missing proof or an exhausted limit brings the specific problem here too. A different account is always my choice.
+
+I ask for a second opinion. Reviewer gets the brief and the proposed design, without the builder's explanation. I can pick a missing requirement to see the evidence or ask for a fix. I compare old and new copper before I accept. If I changed the same item Kelvin asks how to combine it. Accepting gives me one undo step. Rejecting leaves my drawing alone.
+
+I open the package. The board, circuit, priced parts list, factory files, drawing and any requested case or firmware belong to this revision. If a check is missing the package names it and stays incomplete. Loading firmware needs a separate click. **Open order page** goes to the factory. I choose what to send and place the order.
+
+The stock check was useful. I choose **Make a bot** from that conversation and call it “Shortages”. I keep the job sentence, choose the account and leave it read-only. I can also start from a blank job or copy Parts. I type `@Shortages` in another chat. I set it to run weekly while Kelvin is open. A shared copy carries the job and requested tools. The recipient chooses access before the first run.
+
+Tomorrow I find my unsent sentence in the same task. The conversation, last checked version, decisions and outstanding question survived the restart. I can resume interrupted work from that point. An interrupted run never looks complete or spends twice because I reopened Kelvin.
+
+## States to exercise
+
+The designer checks work many times a day. The short path is one key, the task that needs a decision, the affected object, then one answer. A new designer can take the same path by clicking. These are acceptance criteria, not results.
+
+| State | What I see | Next action or recovery |
+| --- | --- | --- |
+| AI off | Editor with no active agents | Turn AI on from Search |
+| First idea, no files | Projects and a draft | Describe the board or reopen an idea |
+| No agent installed | Draft kept and setup available | Install an agent, then rescan |
+| Scanning or one installed | Stable account label and availability | Use the detected agent or add another |
+| Signed out, expired or absent account | The selected account stays named | Sign in in its own app, then recheck |
+| Model unavailable or limit reached | Last answer, draft and reason | Wait or explicitly pick an account and model |
+| New task or empty board | One input with the author and allowed changes | Ask or select a bot |
+| Brief incomplete, edited or ready | Open questions and the current answers | Edit a line or review the plan |
+| Approval pending | Work, price limit and account | Edit or approve once |
+| Working, queued or ten tasks | Selected task stays put, latest useful step per task | Inspect, follow, type ahead or stop one |
+| Waiting for me | Question beside the affected object | Answer once, keep other work running |
+| Checks running, failed or unavailable | Check name and last result for this revision | Inspect the finding or run the missing check |
+| Blocked, over budget or failed twice | Last good step and the exact reason | Adjust the plan, increase the limit or stop |
+| Offline, failed, stopped or closed mid-run | Saved turn, copy and interruption | Retry deliberately from the last checkpoint |
+| Proposal, stale edit or conflict | Both versions with their source | Compare, choose an item or reject |
+| Finished with a gap | Each request and what is missing | Ask for a repair or a second opinion |
+| Finished, accepted or rejected | Check evidence and decision | Accept once, undo the merge or reopen the task |
+| No matches, long text, many steps | Distinct empty search, scrollable transcript | Clear filter or return to the latest message |
+| Save failed or history unreadable | The unsaved work and failing file | Keep the original, retry without overwriting it |
+| Bot setup, imported or scheduled | Job, requested changes and local grants | Edit, grant, run once or pause |
+| Missing model, stale case, unbuilt firmware | Unchecked part or build error | Supply the model, update the opening or rebuild |
+
+## What informed the design
+
+- [Grok Bot](https://docs.x.ai/grok-bot/bots) and the local 1.7.0 study in `~/kelvin-build/041/refs/grok-bot.md` suggest keeping the job, correction and next run together. Give each job a small circuit symbol. A waiting row names the decision. A draft belongs to its conversation. Access and the next scheduled run belong to the bot's details.
+- [T3 Code](https://github.com/pingdotgg/t3code/tree/67cbebd6bbc3713fe48a4263532a1aeb3a53895c) is MIT licensed. Read providerInstances.ts, ProviderInstanceRegistry.ts, CodexProvider.ts, AddProviderInstanceDialog.logic.ts, threadProviderInstance.ts and useComposerSelection.ts. Separate the program from the named account, scope the model list to that account and check session compatibility before continuing. Keep an unavailable selection visible. No code or artwork copied.
+- [Capy](https://docs.capy.ai/captains) collects decisions and asks for one budget. [Cursor](https://cursor.com/changelog/3-0) and [Antigravity](https://antigravity.google/docs/overview/) make multiple tasks visible. Kelvin needs the board in the middle throughout. The editor's existing view switch, Checks, review controls and chat keep their jobs.
+- Task selection preserves the drawing and the draft. Opening a task is navigation. Only acceptance changes the live design. The product rules are `rule/preserve-mental-model`, `rule/preserve-user-input`, `rule/navigation-vs-action`, `rule/undo-only-when-honest`, `rule/cover-reachable-states` and `rule/keyboard-complete-flow`.
+
+## Three directions to build and judge
+
+Use the same real design and proposed change in all three. Compare the space left for the board, how quickly the next decision reads, and the cost of moving among ten jobs. These are tasks a person started. No crew screen precedes the paired trial.
+
+1. **Task list.** Replace Layers with a quiet list of conversations. Show the last useful step under each title. Keep the full thread and review on the right.
+2. **Drawing first.** Collapse the navigator into a slim strip of circuit marks with the selected decision on the drawing. Expand the names on request. Keep the thread on the right.
+3. **Review desk.** Use the left side for the selected request and its evidence. Put a compact task switcher above the right thread. Check whether the extra review detail earns the space it takes.
+
+## Evidence and next work
+
+- Started from `0217ecba9e` on `041-agent-mode`. The full brief is `~/kelvin-build/briefs/041-agent-mode.md`. Roadmap 0.3.3, 0.4.1 and 0.6.0 are on `030-roadmap`. The later brief limits the paired trial to two boards per approach. No large benchmark or publication.
+- The existing New conversation clears turns and sessions. The current attached agent follows a tab. A separate working directory alone cannot isolate a task.
+- Next, record the baseline, render the directions and select one. Then prove chat restoration, isolated work and acceptance, accounts, restricted tools, the paired trial and the build checks. The case, distances, factory page and firmware follow. External-user retention, a physical print and a real quote require separate evidence.
+- Use `~/kelvin-build/box-sh kelvin-2 041-agent-mode` for the working tree. Keep evidence in `~/kelvin-build/041/` and pause the box after every batch. No local Cargo or Kelvin runs, no credentials on boxes, no pushes to a forge or merges to main.
