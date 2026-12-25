@@ -183,6 +183,7 @@ pub static COMMANDS: &[CommandDef] = &[
     sch_pin_connect::PIN_CONNECT,
     sch_pin_helper::PIN_HELPER,
     sch_swap_pins::PIN_SWAP_PINS,
+    super::chip_pins::SWAP,
     sch_rescue::PROJECT_RESCUE_SYMBOLS,
     sch_remap::PROJECT_REMAP_SYMBOLS,
     sch_repeat::ITEM_REPEAT,

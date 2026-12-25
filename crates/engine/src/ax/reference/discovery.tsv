@@ -84,6 +84,7 @@ pin.connect	put a schematic pin on a named net or free it|rewire a part by pin n
 pin.swap_labels	exchange which signals two pins connect to
 symbol.swap_unit_labels	exchange signals between opamp channels or gate units
 pin.helper	add short stubs or labels to many pins at once
+pin.swap_functions	swap two chip pin assignments on the schematic and board and list firmware changes
 pin.swap_pins	reorder where the pins sit on a placed symbol
 project.rescue_symbols	recover symbols that changed or vanished from their library into a rescue library
 project.remap_symbols	upgrade an old KiCad 5 schematic with symbols lacking library names

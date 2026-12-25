@@ -365,6 +365,7 @@ pub mod sch_swap_labels;
 mod sch_pin_connect;
 mod sch_pin_helper;
 pub mod sch_swap_pins;
+mod chip_pins;
 mod sch_remap;
 mod sch_rescue;
 mod sch_rescue_legacy;
