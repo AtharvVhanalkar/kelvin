@@ -30,7 +30,7 @@ pub enum Like {
 impl Like {
     pub const ALL: [Like; 4] = [Like::Claude, Like::Codex, Like::Droid, Like::OpenCode];
 
-    fn program(self) -> &'static str {
+    pub(super) fn program(self) -> &'static str {
         match self {
             Like::Claude => "claude",
             Like::Codex => "codex",
@@ -251,10 +251,18 @@ impl Agent {
         (kelvin.to_path_buf(), args)
     }
 
-    pub fn models_launch(&self, kelvin: &Path, vars: Vec<(String, String)>) -> Launch {
+    pub(super) fn environment(&self, vars: Vec<(String, String)>) -> Vec<(String, String)> {
         let mut env = passed_env(self.like, vars);
-        env.retain(|(key, _)| !self.env.iter().any(|(own, _)| own == key));
+        if !self.configured && !self.env.is_empty() {
+            env.retain(|(key, _)| !self.like.own_variables().iter().any(|own| own.eq_ignore_ascii_case(key)));
+        }
+        env.retain(|(key, _)| !self.env.iter().any(|(own, _)| own.eq_ignore_ascii_case(key)));
         env.extend(self.env.iter().cloned());
+        env
+    }
+
+    pub fn models_launch(&self, kelvin: &Path, vars: Vec<(String, String)>) -> Launch {
+        let env = self.environment(vars);
         let (program, args) = self.opencode_launch(kelvin, kelvin_ax::opencode::NO_TOOLS, false, "models", &words(&["models", "--verbose"]));
         Launch { program, args, env, stdin: String::new(), files: Vec::new(), keep: None }
     }
@@ -265,7 +273,7 @@ impl Agent {
         }
         let work = work.to_string_lossy().into_owned();
         let home = vars.iter().find(|(key, _)| key == "HOME" || key == "USERPROFILE").map(|(_, value)| PathBuf::from(value));
-        let env = passed_env(self.like, vars);
+        let env = self.environment(vars);
         if self.like == Like::OpenCode {
             let (program, args) = self.opencode_launch(kelvin?, kelvin_ax::opencode::NO_TOOLS, false, "report", &words(&["run", "--format", "json", "--title", "Kelvin report"]));
             return Some(Launch { program, args, env, stdin: prompt.to_owned(), files: Vec::new(), keep: None });
@@ -292,9 +300,7 @@ impl Agent {
         let work = ask.work.to_string_lossy().into_owned();
         let session = ask.session.filter(|id| session_id_ok(id));
         let home = vars.iter().find(|(key, _)| key == "HOME" || key == "USERPROFILE").map(|(_, value)| PathBuf::from(value));
-        let mut env = passed_env(self.like, vars);
-        env.retain(|(key, _)| !self.env.iter().any(|(own, _)| own == key));
-        env.extend(self.env.iter().cloned());
+        let mut env = self.environment(vars);
         env.push(("KELVIN_AGENT_NAME".to_owned(), self.name.clone()));
         env.push(("KELVIN_AGENT_RUN".to_owned(), ask.run.to_owned()));
         env.push((TOKEN_VAR.to_owned(), ask.token.to_owned()));

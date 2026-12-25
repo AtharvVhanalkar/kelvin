@@ -1,3 +1,4 @@
+pub(super) mod accounts;
 pub mod agents;
 mod answer;
 pub(crate) mod chat;
