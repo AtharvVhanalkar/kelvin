@@ -244,7 +244,7 @@ impl Plan {
                     Connection::NoConnect => nc,
                     Connection::Net(net) => !nc && unescape_string(&actual.net_name) == *net,
                 };
-                if !matches || !matches!(actual.pin_function.as_str(), "" | "~") && actual.pin_function != pin.signal {
+                if !matches || !actual.pin_function.is_empty() && actual.pin_function != format!("{}_{}", pin.signal, pin.number) {
                     return Err(PlanError(format!("Schematic differs at {reference} pin {}", pin.number)));
                 }
             }
