@@ -102,7 +102,7 @@ fn header(s: &State) -> El {
     row().key("chat-header").h(space::HEADER_H).pl(step::S4).pr(step::S2).gap(step::HALF).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.rule)
         .child(text("Chat").font(ty::BODY_STRONG).color(c.ink))
         .child(spacer())
-        .children((!bar.conversation.turns.is_empty()).then_some(fresh))
+        .children((!bar.history.active.turns.is_empty()).then_some(fresh))
         .child(tool(s, "chat-float", &super::glyph::FLOAT, "Move chat to the floating bar").help("Move chat to the floating bar").on_press(|s: &mut State| move_to(s, false)))
         .child(tool(s, "chat-close", &glyphs::CLOSE, "Close chat").help("Close chat").help_keys(s.keymap.caps(Action::AgentBar)).on_press(super::close))
 }
@@ -154,7 +154,7 @@ fn ended(s: &State, turn: &Turn, last: bool) -> Option<El> {
 
 fn entry(s: &State, index: usize, named: bool, style: &MarkdownStyle) -> El {
     let c = &s.theme.c;
-    let turns = &s.agent_bar.conversation.turns;
+    let turns = &s.agent_bar.history.active.turns;
     let turn = &turns[index];
     let asked = row().pl(BUBBLE_INSET).justify_end().child(
         row().min_w(0.0).shrink().px(step::S3).py(step::S2).radius(radius::PANEL).fill(c.well)
@@ -201,7 +201,7 @@ fn thread(s: &State, line: Line) -> El {
         .code_block(c.well, c.rule).code_block_font(ty::MONO).code_block_padding(step::S3, step::S2H).code_margin(step::S2, step::S3)
         .table_font(ty::LABEL).table_outline(None).table_rules(c.rule).table_header_rule(c.edge).table_header_fill(c.panel).table_header_text(c.ink_muted).table_header_weight(500.0)
         .table_cell_padding(step::S2, step::S1H).table_min_column(64.0).table_flush_left(true).table_full_width(true);
-    let turns = &s.agent_bar.conversation.turns;
+    let turns = &s.agent_bar.history.active.turns;
     let mixed = turns.array_windows().any(|[a, b]| a.agent != b.agent);
     let list = col().key("chat-thread").grow(1.0).min_h(0.0).min_w(0.0).px(step::S4).py(step::S4).gap(step::S6)
         .scroll(ScrollSpec { stick_bottom: true }).scroll_edge_fade(EDGE_FADE).focusable(true).role("region").label("Conversation")

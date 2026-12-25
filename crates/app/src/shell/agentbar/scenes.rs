@@ -62,7 +62,7 @@ pub fn sample(s: &mut State) {
     s.agent_bar.open = true;
     s.agent_bar.agents = vec![agent(Like::Claude, "Claude"), agent(Like::Codex, "Codex")];
     s.agent_bar.chosen = 0;
-    s.agent_bar.conversation.turns = vec![
+    s.agent_bar.history.active.turns = vec![
         turn(
             "Review the power and decoupling",
             &["summary", "check  review"],
@@ -135,7 +135,7 @@ fn working_run(s: &mut State) -> bool {
         eprintln!("kelvin: scene set-up agentbar-waiting: the waiter process did not start");
         return false;
     };
-    s.agent_bar.conversation.turns = vec![
+    s.agent_bar.history.active.turns = vec![
         turn(
             "Review the power and decoupling",
             &["summary", "check  review"],
@@ -157,7 +157,7 @@ pub(in crate::shell) fn check_run(s: &mut State, connected: bool, outcome: Optio
     if !running {
         opened(s, agents);
     }
-    s.agent_bar.conversation.turns = outcome.map(|(outcome, reply)| turn(crate::shell::checks::datasheets::ASKED, &[], reply, outcome)).into_iter().collect();
+    s.agent_bar.history.active.turns = outcome.map(|(outcome, reply)| turn(crate::shell::checks::datasheets::ASKED, &[], reply, outcome)).into_iter().collect();
     s.agent_bar.open = false;
 }
 
@@ -208,7 +208,7 @@ fn scripted(s: &mut State) {
     history(s);
     let mut nudged = turn("Nudge the selected parts 2 mm right", &["summary", "execute  a script"], "Moved U2 2 mm right. You accepted it.", Outcome::Answered);
     nudged.scripts = vec!["const step = 2;".to_owned()];
-    s.agent_bar.conversation.turns.push(nudged);
+    s.agent_bar.history.active.turns.push(nudged);
 }
 
 pub fn save_command(s: &mut State) {
@@ -383,7 +383,7 @@ fn dock(s: &mut State) {
 
 pub fn chat(s: &mut State) {
     bar(s);
-    s.agent_bar.conversation.turns = vec![
+    s.agent_bar.history.active.turns = vec![
         turn("Review the power and decoupling", &["summary", "find  kind capacitor", "check  review", "query  net VCC"], REVIEW, Outcome::Answered),
         turn("Move U2 3 mm right so its capacitor fits", &["find  kind part, ref U2", "edit  item.move U2"], "You rejected the move: it put 6 new clearance violations near `U2`.", Outcome::Answered),
     ];
@@ -394,8 +394,8 @@ pub fn chat(s: &mut State) {
 pub fn chat_top(s: &mut State) {
     chat(s);
     s.agent_bar.expanded_steps.clear();
-    s.agent_bar.conversation.turns.truncate(1);
-    s.agent_bar.conversation.choices.insert("Claude".into(), super::models::Choice { model: "sonnet".into(), effort: "high".into() });
+    s.agent_bar.history.active.turns.truncate(1);
+    s.agent_bar.history.active.choices.insert("Claude".into(), super::models::Choice { model: "sonnet".into(), effort: "high".into() });
     s.agent_bar.edit = rune::TextEdit::new("Add a 100 nF capacitor beside pin 14 of U2 and another beside pin 4 of U1, then check the clearances around both");
 }
 
@@ -406,7 +406,7 @@ pub fn chat_narrow(s: &mut State) {
 
 pub fn chat_empty(s: &mut State) {
     bar(s);
-    s.agent_bar.conversation.turns.clear();
+    s.agent_bar.history.active.turns.clear();
     dock(s);
 }
 
@@ -443,7 +443,7 @@ pub fn chat_mode_menu(s: &mut State) {
 
 pub fn chat_failed(s: &mut State) {
     chat(s);
-    let turns = &mut s.agent_bar.conversation.turns;
+    let turns = &mut s.agent_bar.history.active.turns;
     turns.push(turn("Route the VCC net on F.Cu", &["summary"], "", Outcome::Stopped));
     let mut failed = turn("Route the VCC net on F.Cu", &["summary", "execute  a script"], "", Outcome::Failed("Codex ended before it answered: the usage limit of this account is reached.".into()));
     failed.agent = "Codex".into();

@@ -234,7 +234,7 @@ pub(super) fn step_words(s: &State) -> String {
     let bar = &s.agent_bar;
     let name = bar.agent().map_or("The agent", |agent| agent.name.as_str());
     let said = s.doc.agent.session.as_ref().filter(|session| bar.running.as_ref().is_some_and(|run| !run.sessions.is_empty()) && session.name == name).map(|session| session.activity.clone()).filter(|words| !words.trim().is_empty());
-    said.or_else(|| bar.conversation.turns.last().and_then(|turn| turn.steps.last().cloned())).unwrap_or_else(|| format!("{name} is reading the design\u{2026}"))
+    said.or_else(|| bar.history.active.turns.last().and_then(|turn| turn.steps.last().cloned())).unwrap_or_else(|| format!("{name} is reading the design\u{2026}"))
 }
 
 pub(super) fn elapsed(secs: u32) -> String {

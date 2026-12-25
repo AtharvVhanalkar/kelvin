@@ -100,7 +100,7 @@ pub(super) fn provider(s: &State, width: f32) -> El {
         menu = menu.child(item(c, "agent-menu-chat", lead(&super::glyph::CHAT), "Chat sidebar", None, false).on_press(|s: &mut State| super::chat::move_to(s, true)));
         menu = menu.child(item(c, "agent-menu-history", lead(&super::glyph::HISTORY), "History", None, false).on_press(|s: &mut State| toggle_menu(s, Menu::History)));
     }
-    if !docked && !running && !bar.conversation.turns.is_empty() {
+    if !docked && !running && !bar.history.active.turns.is_empty() {
         menu = menu.child(item(c, "agent-menu-new", lead(&icons::PLUS), "New conversation", None, false).on_press(|s: &mut State| {
             new_conversation(s);
             s.agent_bar.edit.focused = true;
@@ -167,7 +167,7 @@ pub(super) fn options(s: &State, field: Menu, width: f32, room: f32) -> El {
         };
         menu = menu.child(note(c, why.to_owned()));
     }
-    if bar.conversation.sessions.contains_key(&agent.name) {
+    if bar.history.active.sessions.contains_key(&agent.name) {
         menu = menu.child(rule(c)).child(note(c, "Changing this starts a fresh session. Earlier messages stay in History.".to_owned()));
     }
     menu

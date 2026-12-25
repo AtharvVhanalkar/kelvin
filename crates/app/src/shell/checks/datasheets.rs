@@ -396,7 +396,7 @@ fn stored(s: &State, k: &Kit, c: &Colors) -> Option<El> {
 }
 
 fn last_turn(s: &State) -> Option<(&Outcome, &str)> {
-    let turn = s.agent_bar.conversation.turns.iter().rev().find(|turn| turn.prompt == ASKED)?;
+    let turn = s.agent_bar.history.active.turns.iter().rev().find(|turn| turn.prompt == ASKED)?;
     let ended = turn.outcome == Outcome::Running && s.agent_bar.running.is_none();
     Some((if ended { &Outcome::Stopped } else { &turn.outcome }, turn.reply.as_str()))
 }

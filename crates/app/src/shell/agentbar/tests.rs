@@ -154,7 +154,7 @@ fn agentbar_toggle(s: &mut State) {
 fn until(s: &mut State, what: &str, done: impl Fn(&State) -> bool) {
     let started = Instant::now();
     while !done(s) {
-        assert!(started.elapsed() < Duration::from_secs(60), "timed out waiting for {what}; turns: {:?}", s.agent_bar.conversation.turns);
+        assert!(started.elapsed() < Duration::from_secs(60), "timed out waiting for {what}; turns: {:?}", s.agent_bar.history.active.turns);
         s.agent_events();
         s.plugins_poll();
         poll(s);
@@ -196,7 +196,7 @@ fn a_stand_in_agent_proposes_through_the_bar_and_the_accepted_move_undoes_in_one
     until(&mut s, "the DRC delta", |s| s.agents.ghost.as_ref().is_some_and(|ghost| matches!(ghost.drc, crate::shell::ghost_diff::Drc::Delta { .. })));
     s.settle_proposal(true);
     until(&mut s, "the answer", |s| s.agent_bar.running.is_none());
-    let turn = s.agent_bar.conversation.turns.last().unwrap().clone();
+    let turn = s.agent_bar.history.active.turns.last().unwrap().clone();
     assert_eq!(turn.outcome, Outcome::Answered);
     assert!(turn.reply.starts_with("Moved U1 by 2 mm"), "{turn:?}");
     assert_eq!(turn.steps, vec!["Reading the design", "Finding items in the design: U1", "Move items: U1"]);
@@ -212,19 +212,19 @@ fn a_stand_in_agent_proposes_through_the_bar_and_the_accepted_move_undoes_in_one
     assert!(!env.iter().any(|key| ["KELVIN_REF", "CARGO_PKG_NAME", "CARGO_MANIFEST_DIR"].contains(key)), "Kelvin's environment stays home: {env:?}");
     assert!(record["argv"].as_array().unwrap().windows(2).any(|pair| pair == [json!("--setting-sources"), json!("user")]));
     assert!(env.contains(&"KELVIN_ATTACH_TOKEN") && !record["argv"].to_string().contains(s.agents.token.as_ref().unwrap().text()), "{env:?}");
-    let session = s.agent_bar.conversation.sessions.get("Claude").cloned().expect("the session is kept");
+    let session = s.agent_bar.history.active.sessions.get("Claude").cloned().expect("the session is kept");
     assert!(s.agent_bar.warm.is_some(), "an answered Claude run stays up for the next message");
     stop(&mut s);
     assert!(s.agent_bar.warm.is_none());
     ask(&mut s, "-5 V rail aside: how many parts");
     until(&mut s, "the second answer", |s| s.agent_bar.running.is_none());
-    assert!(s.agent_bar.conversation.turns.last().unwrap().reply.contains(&format!("(resumed {session})")));
+    assert!(s.agent_bar.history.active.turns.last().unwrap().reply.contains(&format!("(resumed {session})")));
     let file = store::file_for(&dir.join("store"), &s.agent_bar.project.clone().unwrap());
-    let (kept, problem) = store::Conversation::load(&file, Path::new(""));
-    assert_eq!((kept.turns.len(), problem), (2, None), "the conversation persists for the project");
+    let (kept, problem) = store::History::load(&file, Path::new(""));
+    assert_eq!((kept.active.turns.len(), problem), (2, None), "the conversation persists for the project");
     std::fs::write(&file, "{ not json").unwrap();
-    let (fresh, problem) = store::Conversation::load(&file, Path::new(""));
-    assert!(fresh.turns.is_empty() && problem.is_some_and(|said| said.contains("kept it as")), "an unreadable conversation is kept aside, not overwritten");
+    let (fresh, problem) = store::History::load(&file, Path::new(""));
+    assert!(fresh.active.turns.is_empty() && problem.is_some_and(|said| said.contains("kept it as")), "an unreadable conversation is kept aside, not overwritten");
     assert_eq!(std::fs::read_to_string(file.with_extension("json.unreadable")).unwrap(), "{ not json");
     s.agent_bar.warm = None;
     kelvin_engine::fs_retry::remove_dir_all(&dir).unwrap();
@@ -239,7 +239,7 @@ fn stop_ends_the_run_and_drops_its_proposal() {
     until(&mut s, "the proposal", |s| s.agents.pending.is_some());
     stop(&mut s);
     assert!(s.agents.pending.is_none() && s.agent_bar.running.is_none());
-    assert_eq!(s.agent_bar.conversation.turns.last().unwrap().outcome, Outcome::Stopped);
+    assert_eq!(s.agent_bar.history.active.turns.last().unwrap().outcome, Outcome::Stopped);
     assert_eq!(u1_x(&s), start);
     set_mode(&mut s, AgentMode::ApplyThenReview);
     ask(&mut s, "move U1 by 1 mm");
@@ -447,7 +447,7 @@ fn an_agent_that_connects_after_a_tab_switch_works_on_the_tab_that_started_it() 
     assert_eq!(u1_x(&s), shown);
     let first = s.workspace.parked().next().unwrap();
     assert_eq!(first.agent_bar.running.as_ref().map(|running| running.sessions.len()), Some(1), "the run in the first tab owns the session");
-    assert!(first.agent_bar.conversation.turns.last().unwrap().steps.iter().any(|step| step.starts_with("Move items")), "the parked bar keeps reading its agent: {:?}", first.agent_bar.conversation.turns);
+    assert!(first.agent_bar.history.active.turns.last().unwrap().steps.iter().any(|step| step.starts_with("Move items")), "the parked bar keeps reading its agent: {:?}", first.agent_bar.history.active.turns);
     assert!(crate::shell::workspace::activate(&mut s, 0));
     s.settle_proposal(true);
     until(&mut s, "the answer", |s| s.agent_bar.running.is_none());
@@ -659,20 +659,43 @@ fn narrow_review_lists_all_51_new_violations_and_blocks_stale_acceptance() {
 }
 
 fn last_reply(s: &State) -> String {
-    s.agent_bar.conversation.turns.last().unwrap().reply.clone()
+    s.agent_bar.history.active.turns.last().unwrap().reply.clone()
 }
 
 #[test]
 fn a_new_conversation_does_not_reuse_the_warm_agent() {
     let (mut s, dir) = with_bar("warm-new");
-    ask(&mut s, "how many parts");
-    until(&mut s, "the first answer", |s| s.agent_bar.running.is_none());
-    new_conversation(&mut s);
-    assert!(s.agent_bar.warm.is_none(), "a new conversation starts a new agent");
-    ask(&mut s, "how many parts");
-    until(&mut s, "the answer", |s| s.agent_bar.running.is_none());
-    assert!(last_reply(&s).ends_with("turn 1]"), "{}", last_reply(&s));
-    s.agent_bar.warm = None;
+    let mut sessions = Vec::new();
+    for i in 0..5 {
+        if i != 0 {
+            new_conversation(&mut s);
+            assert!(s.agent_bar.warm.is_none(), "a new conversation starts a new agent");
+        }
+        ask(&mut s, &format!("how many parts, task {i}"));
+        until(&mut s, "the answer", |s| s.agent_bar.running.is_none());
+        assert!(last_reply(&s).ends_with("turn 1]"), "{}", last_reply(&s));
+        let chat = &s.agent_bar.history.active;
+        sessions.push((chat.id, chat.sessions["Claude"].clone()));
+        s.agent_bar.edit = rune::TextEdit::new(format!("draft {i}"));
+        poll(&mut s);
+    }
+    let home = s.agent_bar.home.clone();
+    let project = s.agent_bar.project.clone().unwrap();
+    drop(s);
+    let mut s = crate::shell::test_support::opened(project);
+    s.agents.listening(crate::shell::attach::listen(0, None, std::sync::Arc::new(|| {})).unwrap());
+    s.agent_bar.home = home;
+    agentbar_toggle(&mut s);
+    assert_eq!(s.agent_bar.history.chats().count(), 5);
+    for (i, (id, session)) in sessions.into_iter().enumerate() {
+        select_chat(&mut s, Some(id));
+        assert_eq!(s.agent_bar.edit.text, format!("draft {i}"));
+        assert_eq!(s.agent_bar.history.active.turns[0].prompt, format!("how many parts, task {i}"));
+        ask(&mut s, "how many parts again");
+        until(&mut s, "the answer after reopening", |s| s.agent_bar.running.is_none());
+        assert!(last_reply(&s).ends_with(&format!("(resumed {session})")), "{}", last_reply(&s));
+    }
+    drop(s);
     kelvin_engine::fs_retry::remove_dir_all(&dir).unwrap();
 }
 

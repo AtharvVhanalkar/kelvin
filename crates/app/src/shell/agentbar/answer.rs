@@ -50,7 +50,7 @@ fn turn_view(s: &State, k: usize, turn: &Turn, last: bool) -> El {
 pub(super) fn history(s: &State, width: f32, room: f32) -> El {
     let c = &s.theme.c;
     let bar = &s.agent_bar;
-    let turns = &bar.conversation.turns;
+    let turns = &bar.history.active.turns;
     let earlier = turns.len().saturating_sub(SHOWN_TURNS);
     let failed_last = turns.last().is_some_and(|turn| matches!(turn.outcome, Outcome::Failed(_) | Outcome::Stopped));
     let header = row()

@@ -13,14 +13,14 @@ fn the_datasheet_check_sends_its_instructions_to_the_agent_and_shows_the_finding
     assert_eq!(kelvin_engine::datasheet_check::unchecked(s.engine.as_ref().unwrap()).unwrap(), None, "a new reading starts without the old list");
     let started = Instant::now();
     while s.agent_bar.running.is_some() {
-        assert!(started.elapsed() < Duration::from_secs(60), "timed out; turns: {:?}", s.agent_bar.conversation.turns);
+        assert!(started.elapsed() < Duration::from_secs(60), "timed out; turns: {:?}", s.agent_bar.history.active.turns);
         let finished = s.take_engine_back() || s.finish_edit();
         let spoke = s.agent_events() | s.plugins_poll() | s.take_plugin_run();
         datasheets::poll(&mut s, spoke | finished);
         poll(&mut s);
         std::thread::sleep(Duration::from_millis(10));
     }
-    let turn = s.agent_bar.conversation.turns.last().unwrap().clone();
+    let turn = s.agent_bar.history.active.turns.last().unwrap().clone();
     assert_eq!(turn.prompt, datasheets::ASKED);
     assert!(turn.reply.starts_with("Reported one finding."), "{turn:?}");
     assert_eq!(s.checks.datasheets.board_marks().map(|marks| marks.len()), Some(1));
@@ -35,7 +35,7 @@ fn the_datasheet_check_sends_its_instructions_to_the_agent_and_shows_the_finding
     std::fs::remove_file(&file).unwrap();
     datasheets::start(&mut s);
     while s.agent_bar.running.is_some() {
-        assert!(started.elapsed() < Duration::from_secs(120), "timed out; turns: {:?}", s.agent_bar.conversation.turns);
+        assert!(started.elapsed() < Duration::from_secs(120), "timed out; turns: {:?}", s.agent_bar.history.active.turns);
         let finished = s.take_engine_back() || s.finish_edit();
         let spoke = s.agent_events() | s.plugins_poll() | s.take_plugin_run();
         datasheets::poll(&mut s, spoke | finished);
