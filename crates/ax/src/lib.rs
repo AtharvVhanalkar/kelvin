@@ -13,6 +13,7 @@ pub mod do_tool;
 pub mod dsn_file;
 pub mod exporters;
 pub mod fab;
+pub mod firmware;
 pub mod ibom;
 pub mod merge;
 pub mod parts;
