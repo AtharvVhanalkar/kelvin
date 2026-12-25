@@ -1,5 +1,7 @@
 # Progress
 
+[0.4.0 router work, measured open connections and next checks](docs/progress/040-finish.md)
+
 [Studio rendering, model coverage, frame times and three failed blind trials](docs/progress/024-studio.md)
 
 ## 2026-12-20 · Tour and What’s New on main for 0.2.1
