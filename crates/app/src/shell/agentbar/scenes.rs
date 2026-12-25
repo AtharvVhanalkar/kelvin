@@ -459,3 +459,47 @@ pub fn chat_dark(s: &mut State) {
     chat(s);
     s.show_appearance_of_app(crate::theme::Appearance::Cold);
 }
+
+fn tasks(s: &mut State, direction: super::tasks::Direction) {
+    use super::super::ghost_diff::Drc;
+    use super::store::Conversation;
+    s.set_view(View::Board);
+    opened(s, vec![agent(Like::Claude, "Claude"), agent(Like::Codex, "Codex")]);
+    let Some((calls, asked)) = move_u2(s) else { return };
+    let Some((_, board)) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()) else { return };
+    let Some(chip) = board.footprints.iter().find(|part| part.reference() == "U2") else { return };
+    let origin = format!("U2 is the **{}**, with {} pads. Its centre is {:.2} mm from the drawing origin along X.", chip.value(), chip.pads.len(), f64::from(chip.pos.x) / 1e6);
+    let answer = |id, question: &str, reply: String| Conversation {
+        id, agent: Some("Claude".into()), turns: vec![turn(question, &["Read the board"], &reply, Outcome::Answered)], ..Default::default()
+    };
+    let count = |prefix: &str| board.footprints.iter().filter(|fp| fp.reference().starts_with(prefix)).count();
+    s.agent_bar.history.saved = vec![
+        answer(1, "Count the capacitors", format!("{} capacitor references", count("C"))),
+        answer(2, "Check the parts list", format!("{} parts on the board", board.footprints.len())),
+        Conversation { id: 3, draft: "Check the mounting holes".into(), ..Default::default() },
+        answer(4, "Trace the power supply", format!("{} copper segments to inspect", board.tracks.len())),
+    ];
+    s.agent_bar.history.active = answer(5, "Make room beside U2", origin);
+    super::tasks::enter(s, direction);
+    proposed(s, calls, asked);
+    tick_until(s, |s| s.agents.ghost.as_ref().is_some_and(|ghost| ghost.drc != Drc::Checking));
+    let reply = match s.agents.ghost.as_ref().map(|g| &g.drc) {
+        Some(Drc::Delta { new, .. }) if !new.is_empty() => format!("Moving U2 would introduce **{} new violations**. I’d keep it where it is and look for space on the other side.", new.len()),
+        Some(Drc::Delta { .. }) => "The local check found no new violations.".into(),
+        _ => "I couldn’t check this move.".into(),
+    };
+    s.agent_bar.history.active.turns.push(turn("Try moving it 3 mm to the right. Will it still fit?", &["Found U2", "Moved U2 on a copy", "Checked the area around U2"], &reply, Outcome::Answered));
+    super::tasks::locate(s);
+}
+
+pub fn tasks_list(s: &mut State) {
+    tasks(s, super::tasks::Direction::List);
+}
+
+pub fn tasks_rail(s: &mut State) {
+    tasks(s, super::tasks::Direction::Rail);
+}
+
+pub fn tasks_desk(s: &mut State) {
+    tasks(s, super::tasks::Direction::Desk);
+}

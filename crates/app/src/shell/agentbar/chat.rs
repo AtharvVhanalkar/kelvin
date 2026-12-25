@@ -6,7 +6,7 @@ use super::super::chrome::{Cut, Weight, button_caps, disabled_with, disclosure, 
 use super::super::keymap::Action;
 use super::super::{State, dock, frame::BAR_H, icons};
 use super::store::{Outcome, Turn};
-use super::{Line, Menu, line, place, view};
+use super::{Line, Menu, line, place, tasks, view};
 use crate::theme::{radius, space, step, text as ty};
 
 pub(crate) const DEFAULT_WIDTH: f32 = 440.0;
@@ -52,9 +52,11 @@ pub(crate) fn hand_over(from: &State, to: &mut State) {
 
 pub(crate) fn reserve(s: &State, width: f32, mut layout: dock::Resolved) -> dock::Resolved {
     if shown(s) {
-        let wanted = match s.agent_bar.chat_width { 0.0 => DEFAULT_WIDTH, w => w };
+        let wanted = match s.agent_bar.chat_width { 0.0 if tasks::shown(s) => 392.0, 0.0 => DEFAULT_WIDTH, w => w };
         layout.inspector = wanted.min((width - dock::MIN_CANVAS_W).max(MIN_WIDTH)).min(width);
-        if width - layout.inspector - layout.sidebar < dock::MIN_CANVAS_W {
+        if tasks::shown(s) {
+            layout.sidebar = tasks::width(s, width - layout.inspector - dock::MIN_CANVAS_W);
+        } else if width - layout.inspector - layout.sidebar < dock::MIN_CANVAS_W {
             layout.sidebar = 0.0;
         }
     }
@@ -65,6 +67,7 @@ pub(crate) fn set(s: &mut State, docked: bool) {
     dock::keeping_still(s, |s| {
         if docked { s.ui.panels = true; }
         s.agent_bar.menu = None;
+        if !docked { s.agent_bar.workspace = None; }
         s.agent_bar.docked = docked;
         s.agent_bar.scrolled_up = false;
     });
@@ -90,6 +93,7 @@ fn tool(s: &State, key: &str, glyph: &'static rune::Icon, label: &str) -> El {
 fn header(s: &State) -> El {
     let c = &s.theme.c;
     let bar = &s.agent_bar;
+    let workspace = tasks::shown(s);
     let fresh = tool(s, "chat-new", &icons::PLUS, "New conversation");
     let fresh = if bar.running.is_some() {
         disabled_with(fresh, Some("Stop the run to start a new conversation"))
@@ -100,10 +104,10 @@ fn header(s: &State) -> El {
         })
     };
     row().key("chat-header").h(space::HEADER_H).pl(step::S4).pr(step::S2).gap(step::HALF).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.rule)
-        .child(text("Chat").font(ty::BODY_STRONG).color(c.ink))
+        .child(if workspace { tasks::heading(s) } else { text("Chat").font(ty::BODY_STRONG).color(c.ink) })
         .child(spacer())
-        .children((!bar.history.active.turns.is_empty()).then_some(fresh))
-        .child(tool(s, "chat-float", &super::glyph::FLOAT, "Move chat to the floating bar").help("Move chat to the floating bar").on_press(|s: &mut State| move_to(s, false)))
+        .children(((!workspace || !tasks::has_new(s)) && !bar.history.active.turns.is_empty()).then_some(fresh))
+        .children((!workspace).then(|| tool(s, "chat-float", &super::glyph::FLOAT, "Move chat to the floating bar").help("Move chat to the floating bar").on_press(|s: &mut State| move_to(s, false))))
         .child(tool(s, "chat-close", &glyphs::CLOSE, "Close chat").help("Close chat").help_keys(s.keymap.caps(Action::AgentBar)).on_press(super::close))
 }
 
@@ -269,6 +273,7 @@ pub(crate) fn panel(s: &State, width: f32, height: f32) -> El {
     let inner = width - 2.0 * step::S3;
     let room = (height - space::HEADER_H - 140.0).max(100.0);
     let foot = match line {
+        Line::Review if tasks::on_drawing(s) => el(),
         Line::Review => super::review::chat_card(s, inner),
         Line::NoAgent => no_agent(s),
         _ => composer(s, line == Line::Working),
@@ -277,7 +282,7 @@ pub(crate) fn panel(s: &State, width: f32, height: f32) -> El {
     col().key("agent-chat").pin(None, Some(BAR_H), Some(0.0), Some(0.0)).w(width).fill(c.panel)
         .border_sides([0.0, 0.0, 0.0, 0.5], c.rule).clip_rounded(0.0)
         .child(header(s))
-        .child(thread(s, line))
+        .child(if tasks::choosing(s) { tasks::picker(s) } else { thread(s, line) })
         .child(col().px(step::S3).pb(step::S3).gap(step::S2)
             .children(super::answer::problem(s, inner))
             .children(menu)

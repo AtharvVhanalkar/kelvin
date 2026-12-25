@@ -133,7 +133,7 @@ pub(super) fn send_button(s: &State) -> El {
 
 fn on_key(s: &mut State, ev: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
     let nothing_typed = s.agent_bar.edit.text.is_empty() && !s.agent_bar.edit.has_history();
-    let passed = s.keymap.actions(ev, tx, s.area()).into_iter().find(|action| matches!(action, Action::AcceptProposal | Action::RejectProposal | Action::StopAgent | Action::AgentBar | Action::KeepAgentRun | Action::UndoAgentRun) || (nothing_typed && matches!(action, Action::Undo | Action::Redo)));
+    let passed = s.keymap.actions(ev, tx, s.area()).into_iter().find(|action| matches!(action, Action::AcceptProposal | Action::RejectProposal | Action::StopAgent | Action::AgentBar | Action::AgentWorkspace | Action::KeepAgentRun | Action::UndoAgentRun) || (nothing_typed && matches!(action, Action::Undo | Action::Redo)));
     if let Some(action) = passed {
         tx.instant();
         s.run(action);

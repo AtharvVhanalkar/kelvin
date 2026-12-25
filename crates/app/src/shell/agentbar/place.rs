@@ -62,7 +62,7 @@ pub(super) fn popover(s: &State, line: Line, width: f32, room: f32) -> Option<El
 }
 
 fn stack(s: &State, frame: &Frame) -> Option<El> {
-    if super::chat::shown(s) { return None; }
+    if super::chat::shown(s) && !super::tasks::on_drawing(s) { return None; }
     let line = line::of(s);
     let [_, _, free_w, free_h] = frame.focus_rect(s);
     let width = if super::super::view_strip::corners_shown(s, frame) && free_w >= 480.0 {
@@ -78,7 +78,7 @@ fn stack(s: &State, frame: &Frame) -> Option<El> {
         .w(width)
         .gap(space::BUTTON_GAP)
         .children(problem)
-        .children(popover(s, line, width, room))
+        .children((!super::chat::shown(s)).then(|| popover(s, line, width, room)).flatten())
         .child(pill)
         .on_key(|s: &mut State, ev: &rune::KeyEvent, tx: &mut rune::Tx| {
             if ev.key != Key::Escape || (line::of(s) == Line::Review && s.agent_bar.menu.is_none()) {

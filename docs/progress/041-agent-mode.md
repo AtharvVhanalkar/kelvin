@@ -1,6 +1,6 @@
 # Agent mode and bots
 
-You start with an idea in one conversation and keep the drawing in front of you. The first decision is whether the brief says what you meant. The next is whether the board meets it.
+You open Agent mode to your bots and a conversation. The first decision is whether the brief says what you meant. The drawing opens only when you ask for it.
 
 ## One trip through Kelvin
 
@@ -8,9 +8,9 @@ This is the intended journey. The evidence below records what actually works.
 
 I open Kelvin with no project and type “I want a tiny weather sensor” in **Projects**. I can put the laptop away before I have named a file. Projects asks where the sensor will live and how I want to read it. I say it goes by a window and plugs into a laptop. It points out that a warm computer could spoil the reading. We settle on a cable.
 
-A page takes the place of the empty drawing. It says what to measure, how big the board can be, which edge the cable leaves, how it gets power, the price per board, the quantity and whether to include a case. I change the quantity in place. When I type “build it”, I see the work in order, the account paying for it and a separate spending limit for agent work. **Build it** approves that version once. Changing a line before I press it updates the plan. Nothing gets ordered.
+Projects attaches a one-page brief to the conversation. It says what to measure, how big the board can be, which edge the cable leaves, how it gets power, the price per board, the quantity and whether to include a case. I change the quantity in place. When I type “build it”, I see the work in order, the account paying for it and a separate spending limit for agent work. **Build it** approves that version once. Changing a line before I press it updates the plan. Nothing gets ordered.
 
-The outline appears where the page was. I can reopen the brief without hunting for a message. In the left margin I can see what needs me and what is still running. I can open a task, stop it or leave it alone. The chat on the right is the one I started with. I turn on **Follow** to see the connector move. When I pan, the view is mine again. One shortcut takes me back to the editor with that connector under my pointer. I move a hole while the layout runs on a copy.
+Projects replies with the board outline ready to inspect. I can reopen the brief without hunting for a message. In the left margin I can see what needs me and what is still running. I can open a task, stop it or leave it alone. The chat on the right is the one I started with. I click **Board** beside the reply and turn on **Follow** to see the connector move. When I pan, the view is mine again. Closing the drawing gives the conversation the full width again. F9 takes me to the editor without disturbing my view. I move a hole while the layout runs on a copy.
 
 The connector and the hole now compete for the same space. Kelvin shows both positions on the drawing. Projects asks which one can move. I choose the hole. My answer stays with the brief and only the work it affects runs again. A second failed attempt, missing proof or an exhausted limit brings the specific problem here too. A different account is always my choice.
 
@@ -57,7 +57,7 @@ The designer checks work many times a day. The short path is one key, the task t
 - [Capy](https://docs.capy.ai/captains) collects decisions and asks for one budget. [Cursor](https://cursor.com/changelog/3-0) and [Antigravity](https://antigravity.google/docs/overview/) make multiple tasks visible. Kelvin needs the board in the middle throughout. The editor's existing view switch, Checks, review controls and chat keep their jobs.
 - Task selection preserves the drawing and the draft. Opening a task is navigation. Only acceptance changes the live design. The product rules are `rule/preserve-mental-model`, `rule/preserve-user-input`, `rule/navigation-vs-action`, `rule/undo-only-when-honest`, `rule/cover-reachable-states` and `rule/keyboard-complete-flow`.
 
-## Three directions to build and judge
+## Earlier directions, set aside
 
 Use the same real design and proposed change in all three. Compare the space left for the board, how quickly the next decision reads, and the cost of moving among ten jobs. These are tasks a person started. No crew screen precedes the paired trial.
 
@@ -77,3 +77,16 @@ Use the same real design and proposed change in all three. Compare the space lef
 - Linux baseline in `~/kelvin-build/041/shots/before/{before,after,review}.png`. Clicked New conversation in the chat scene using Rune's tap by key. The old thread vanished, with no switcher to get it back. The review scene reports 51 new violations on the sample move, while the separate historical scene says six. Use the live check.
 - History now keeps the original project's chat fields readable and adds other conversations, draft and ID. No truncation at 50 turns. The existing warm-process test now starts five chats with a stand-in on a copy of pic_programmer, drops the application state, reopens the project and verifies the five prompts, drafts and resumed provider sessions. Linux binary test passed 1, failed 0, filtered 441. Log in `~/kelvin-build/041/logs/history-bin.log`. This exercises a new state in one test process. A separate process restart and crash check remain.
 - Each private-copy merge needs a review revision as well as choices. The first probe passed, then a second reader identified active routing, stale choices and filled zones to check. Account review identified differences between login and launch settings, status, and catalog scope. Both are in revision. Nothing has been pushed.
+
+
+## Direction change at 23:47 UTC
+
+The owner clarified that Agent mode opens with only bots and chat. The editor stays available with side chat. This replaces the roadmap's always-visible drawing and the initial task-list decision. Keep the same native window, real proposal, review authority, camera and saved chats. Hide editor controls completely in Agent mode. Let a person inspect a board, schematic or 3D model on demand. Closing the inspection returns to the same conversation. F9 restores the exact editor.
+
+The three early native directions are in `~/kelvin-build/041/shots/m1/early/`. At 1440 the list left 804 points for the drawing. Rail left 996 but made three finished jobs indistinguishable. Desk left 776 and exposed raw check names. None meets the updated opening state. The new comparison uses the same pic_programmer change and no visible canvas until the person chooses it.
+
+1. **Contacts.** Bots in the left column with a small circuit mark, name and last useful line. The conversation takes the rest of the window. A result carries its own inspect and review actions.
+2. **Journal.** Recent tasks lead. Choose a specialist from the row above them. Replies read as short notes with an inline work record.
+3. **Focus.** The bot names run across the top. Hide the sidebar and centre the conversation. A switcher reopens saved chats.
+
+Reference images inspected from [Flavio Copes](https://flaviocopes.com/grok-bot-vs-cursor-projects/), [a public desktop screenshot](https://cdn.topbusinesssoftware.com/con/app/proj/grok-bot.s/screenshots/Screenshot%202026-08-11%20at%2011.59.20%E2%80%AFAM-687251e8.png/1000/auto/1) and [the desktop issue report](https://forum.cursor.com/t/grok-bot-mac-mobile-computer-stuck-connecting-messages-get-no-reply-ticket-t-f81493/171747). Use the stable roster, one obvious text input and results that stay with the conversation. Draw original marks from copper, pads, traces and board outlines.

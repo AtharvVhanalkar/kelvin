@@ -11,6 +11,7 @@ pub mod run;
 mod save;
 pub mod scenes;
 pub mod store;
+pub(in crate::shell) mod tasks;
 #[cfg(test)]
 mod tests;
 mod view;
@@ -99,6 +100,7 @@ pub struct Warm {
 pub struct Bar {
     pub open: bool,
     docked: bool,
+    workspace: Option<tasks::Workspace>,
     chat_width: f32,
     scrolled_up: bool,
     expanded_steps: std::collections::HashSet<usize>,
@@ -350,6 +352,7 @@ pub(in crate::shell) fn show_mode_menu(s: &mut State) {
 
 pub fn close(s: &mut State) {
     dock::keeping_still(s, |s| {
+        s.agent_bar.workspace = None;
         s.agent_bar.open = false;
         s.agent_bar.menu = None;
     });
