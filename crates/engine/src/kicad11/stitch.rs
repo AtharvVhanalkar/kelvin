@@ -16,6 +16,7 @@ pub(crate) struct Area {
     pub size: Option<(i32,i32)>,
     pub members: BTreeMap<Kiid, V2>,
     pub locked: bool,
+    pub linked: bool,
     pub guarded: Option<String>,
     outline: Vec<V2>,
     origin: V2,
@@ -62,7 +63,7 @@ impl Area {
             let via = templates.child("template")?.child("via")?;
             Some((mm_to_iu(via.child("size")?.atom(0)?.f64()?), mm_to_iu(via.child("drill")?.atom(0)?.f64()?)))
         });
-        Some(Self { size, id: id(item)?, net: text("net_name")?, pitch, guarded, outline, excluded,
+        Some(Self { linked: false, size, id: id(item)?, net: text("net_name")?, pitch, guarded, outline, excluded,
             origin: V2::new(length("origin_offset_x"), length("origin_offset_y")), staggered: number("layout") == 1,
             locked: text("locked").as_deref() == Some("yes"), members: BTreeMap::new() })
     }
@@ -108,6 +109,8 @@ pub(super) fn read(root: &List) -> Vec<Area> {
     let vias = via_positions(root);
     root.children().filter_map(|item| {
         let mut area = Area::parse(item)?;
+        let key = format!("Kelvin.Stitch.{}", area.id);
+        area.linked = root.children().any(|l| l.name() == "property" && l.atom(0).is_some_and(|a| a.text() == key));
         for key in members(item) {
             area.members.insert(key, *vias.get(&key)?);
         }
@@ -120,15 +123,34 @@ pub(super) fn write(source: String, areas: &[Area]) -> String {
     let root = tree(&source).expect("a merged board is balanced");
     let vias = via_positions(&root);
     let mut edits = Vec::new();
+    let mut linked = BTreeMap::new();
     for property in root.children().filter(|l| l.name() == "property") {
         if let Some(generator) = new_generator(property, &root, &vias, &source) {
-            edits.push((property.span.clone(), generator));
+            let Some(key) = property.atom(0).and_then(|a| a.text().strip_prefix("Kelvin.Stitch.").and_then(Kiid::parse)) else { continue };
+            if let Some(area) = areas.iter().find(|a| a.id == key) {
+                if area.linked { linked.insert(key, generator); }
+            } else {
+                edits.push((property.span.end..property.span.end, format!(" {generator}")));
+            }
         }
     }
     for item in root.children().filter(|item| item.name() == "generated") {
         let Some(area) = areas.iter().find(|a| Some(a.id) == id(item)) else { continue };
+        if area.linked {
+            let Some(generator) = linked.get(&area.id) else {
+                if !root.children().any(|l| l.name() == "property" && l.atom(0).is_some_and(|a| a.text() == format!("Kelvin.Stitch.{}", area.id))) {
+                    edits.push((item.span.clone(), String::new()));
+                }
+                continue;
+            };
+            if let (Some(old), Ok(next)) = (item.child("outline"), tree(generator)) {
+                if let Some(outline) = next.child("outline") {
+                    edits.push((old.span.clone(), generator[outline.span.clone()].to_owned()));
+                }
+            }
+        }
         let old = members(item);
-        let current: BTreeSet<_> = vias.iter().filter_map(|(&key,&p)| (area.members.contains_key(&key) || key == area.via_id(p)).then_some(key)).collect();
+        let current: BTreeSet<_> = vias.iter().filter_map(|(&key,&p)| (area.members.contains_key(&key) || key == area.via_id(p) || (area.linked && key == Kiid::from_name(&format!("Kelvin.Stitch.{}/{}/{}", area.id, p.x, p.y)))).then_some(key)).collect();
         if old == current { continue }
         let end = item.span.end - 1;
         let span = item.child("members").map_or(end..end, |l| l.span.clone());

@@ -145,6 +145,7 @@ pub(super) fn refresh(commit: &mut Commit) -> Result<(), CommandError> {
     let jobs: Vec<_> = board.properties.iter().filter(|(key, _)| key.strip_prefix(PREFIX).and_then(Kiid::parse).is_some()).map(|(key, value)| (key.clone(), value.clone())).collect();
     let origin = board.kicad11.clone();
     for (key, value) in jobs {
+        if origin.iter().flat_map(|o| &o.stitches).any(|a| a.locked && key == format!("{PREFIX}{}", a.id)) { continue }
         let Ok(json) = serde_json::from_str::<Value>(&value) else { continue };
         let Ok(args) = Args::parse(STITCH_VIAS.args, &json) else { continue };
         super::board_required::command(commit.design(), STITCH_VIAS.name, &json)?;
@@ -164,7 +165,7 @@ pub(super) fn refresh(commit: &mut Commit) -> Result<(), CommandError> {
         let req = request(board, &args)?;
         update(commit, req, |v| v.uuid == via_id(&key, v), |v| via_id(&key, v))?;
     }
-    for area in origin.iter().flat_map(|o| &o.stitches).filter(|area| !area.locked) {
+    for area in origin.iter().flat_map(|o| &o.stitches).filter(|area| !area.locked && !area.linked) {
         super::board_required::command(commit.design(), STITCH_VIAS.name, &Value::Null)?;
         let board = commit.design().pcb();
         let net = stitch::net_code(board, &area.net).map_err(|e| CommandError::Refused(e.to_string()))?;
