@@ -64,6 +64,7 @@ pub const KELVIN_COMMANDS: &[(&str, &str)] = &[
     ("pcb vrml", "export VRML: kelvin pcb vrml BOARD"),
     ("pcb jobfile", "write a Gerber job file: kelvin pcb jobfile BOARD"),
     ("pcb drill", "drill export with an offset: kelvin pcb drill BOARD"),
+    ("pcb export factory-drawing", "dimensioned PDF with drill and layer tables: kelvin pcb export factory-drawing BOARD -o DRAWING.pdf"),
     ("pcb export pcb3d", "export for the pcb2blender Blender importer: kelvin pcb export pcb3d BOARD"),
     ("pcb export glb --studio", "glb with studio materials and synthesized parts: kelvin pcb export glb --studio BOARD"),
     ("pcb render --studio", "studio-lit board picture or turntable: kelvin pcb render --studio BOARD"),
@@ -354,6 +355,9 @@ fn parse_failure(root: &Command, argv: &[String], error: argparse::ParseError, o
 pub fn execute(argv: &[String]) -> Outcome {
     if argv.get(1).is_some_and(|group| group == "sch") && argv.get(2).is_some_and(|command| command == "sim") {
         return sim::run(&argv[3..]);
+    }
+    if argv.get(1..4).is_some_and(|words| words == ["pcb", "export", "factory-drawing"]) {
+        return crate::factory_drawing::run(&argv[4..]);
     }
     if argv.get(1..3).is_some_and(|words| words == ["fab", "check"]) {
         return fab_check::run(&argv[3..]);
