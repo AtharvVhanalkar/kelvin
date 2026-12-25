@@ -5,7 +5,7 @@ if (params.diameter_mm > 0) Object.assign(wanted, { diameter: mm(params.diameter
 
 if (params.along === "Selected trace") {
   const selected = kelvin.selection();
-  if (selected.length !== 1) throw new Error("Select one straight trace on the board");
+  if (selected.length !== 1) throw new Error("Select one trace on the board");
   wanted.trace = selected[0];
   wanted.along = "trace";
 }

@@ -20,7 +20,7 @@ pub(super) const STITCH_VIAS: CommandDef = CommandDef {
     name: "board.stitch_vias",
     effects: &[],
     title: "Add stitching vias",
-    description: "Places free through vias for a net at an even spacing on both sides of a straight trace, along the board edge, along a copper zone's \
+    description: "Places free through vias for a net at an even spacing on both sides of a trace, along the board edge, along a copper zone's \
                   outline or in a grid over its filled copper, in one undo step. A via is placed only where the net has zone copper outline on two or more \
                   layers; with along area, only where its pad lies whole in the zone's filled copper on each layer, so never in a void or on a thermal spoke. Places that would break a clearance, hole, keepout or edge rule are skipped: the board is \
                   checked with the full DRC and refilled zones, and a via behind a new violation is taken out again. \
@@ -31,7 +31,7 @@ pub(super) const STITCH_VIAS: CommandDef = CommandDef {
         ArgDef::new("net", ArgKind::Text, "The net name. Required when along is edge or trace. When along is zone or area, it narrows the zones to choose from and may be left out if zone names one or the board has one copper zone."),
         ArgDef::new("along", ArgKind::Text, "Where the vias go: two rows beside a trace, a row along the board edge, a row along the outline of a zone, or a grid over the filled copper of a zone (area).").values(&["edge", "zone", "area", "trace"]).default("\"edge\""),
         ArgDef::new("follow", ArgKind::Bool, "Keep generated vias in sync with the board in Kelvin. Defaults to true for trace fences."),
-        ArgDef::new("trace", ArgKind::Id, "Straight segment UUID for along trace. Offset is measured from its centre line."),
+        ArgDef::new("trace", ArgKind::Id, "Trace segment UUID for along trace. Offset is measured from its centre line."),
         ArgDef::new("zone", ArgKind::Id, "The copper zone to follow or fill when along is zone or area. Left out, the only copper zone (of net, if given); several are refused."),
         ArgDef::new("spacing", ArgKind::Integer, "The distance from one via to the next in nanometres, 2000000 when not given."),
         ArgDef::new("offset", ArgKind::Integer, "How far inside the edge, the zone outline or, for area, the filled copper the via centres lie, in nanometres. When not given: the copper to edge clearance (along the edge only) plus half the via plus 0.25 mm. For area, never less than half the via."),
@@ -143,46 +143,83 @@ pub(super) fn refresh(commit: &mut Commit) -> Result<(), CommandError> {
     }
     let Some((_, board)) = &commit.design().board else { return Ok(()) };
     let jobs: Vec<_> = board.properties.iter().filter(|(key, _)| key.strip_prefix(PREFIX).and_then(Kiid::parse).is_some()).map(|(key, value)| (key.clone(), value.clone())).collect();
+    let origin = board.kicad11.clone();
     for (key, value) in jobs {
         let Ok(json) = serde_json::from_str::<Value>(&value) else { continue };
         let Ok(args) = Args::parse(STITCH_VIAS.args, &json) else { continue };
         super::board_required::command(commit.design(), STITCH_VIAS.name, &json)?;
-        let mut base = commit.design().pcb().clone();
-        let req = request(&base, &args)?;
-        let mut old = std::collections::BTreeSet::new();
-        base.tracks.retain(|item| {
-            if let BoardTrack::Via(via) = item {
-                if via.is_free && !via.locked && via.net == req.net && via.uuid == via_id(&key, via) {
-                    old.insert(via.uuid);
-                    return false;
-                }
-            }
-            true
-        });
-        let mut result = generate(commit, &base, &req)?;
-        if result.counts.gave_up {
-            return Err(CommandError::Refused("could not refresh stitching safely".into()));
-        }
-        let mut add = Vec::new();
-        for mut via in result.vias.drain(..) {
-            via.uuid = via_id(&key, &via);
-            if !old.remove(&via.uuid) {
-                add.push(via);
-            }
-        }
-        if old.is_empty() && add.is_empty() {
+        let board = commit.design().pcb();
+        let deleted = args.opt_id("trace").is_some_and(|id| !board.tracks.iter().any(|t| t.uuid() == id))
+            || args.opt_id("zone").is_some_and(|id| !board.zones.iter().any(|z| z.uuid == id));
+        if deleted {
+            let ids: Vec<_> = board.tracks.iter().filter_map(|t| match t {
+                BoardTrack::Via(v) if v.is_free && !v.locked && v.uuid == via_id(&key, v) => Some(v.uuid),
+                _ => None,
+            }).collect();
+            for id in ids { commit.remove(DocId::Board, id)?; }
+            commit.edit_board_settings(|settings| { settings.properties.remove(&key); Ok(()) })?;
+            refill(commit)?;
             continue;
         }
-        for id in old {
-            commit.remove(DocId::Board, id)?;
-        }
-        for via in add {
-            commit.add(DocId::Board, Item::Board(BoardItem::Track(BoardTrack::Via(via))))?;
-        }
-        super::zone_merge::fill_zones(commit, crate::progress_reporter::ProgressReporter::new(1))?;
-        let _ = commit.take_output();
+        let req = request(board, &args)?;
+        update(commit, req, |v| v.uuid == via_id(&key, v), |v| via_id(&key, v))?;
+    }
+    for area in origin.iter().flat_map(|o| &o.stitches).filter(|area| !area.locked) {
+        super::board_required::command(commit.design(), STITCH_VIAS.name, &Value::Null)?;
+        let board = commit.design().pcb();
+        let net = stitch::net_code(board, &area.net).map_err(|e| CommandError::Refused(e.to_string()))?;
+        let size = board.tracks.iter().find_map(|t| match t {
+            BoardTrack::Via(v) if area.members.contains_key(&v.uuid) => Some((v.padstack.copper_layer(crate::pcb::layer::F_CU).shape.size.x, v.padstack.drill.size.x)),
+            _ => None,
+        });
+        let req = Request { along: Along::Native(area.id), net, spacing: area.pitch, size: area.size.or(size), offset: None, fill_gaps: false, keep_away: Vec::new() };
+        let original: BTreeMap<_,_> = area.members.iter().map(|(&id,&p)| (p,id)).collect();
+        let identity = |v: &Via| original.get(&v.pos).copied().unwrap_or_else(|| area.via_id(v.pos));
+        update(commit, req, |v| v.uuid == identity(v), identity)?;
     }
     Ok(())
+}
+
+fn refill(commit: &mut Commit) -> Result<(), CommandError> {
+    super::zone_merge::fill_zones(commit, crate::progress_reporter::ProgressReporter::new(1))?;
+    let _ = commit.take_output();
+    Ok(())
+}
+
+fn update(commit: &mut Commit, req: Request, owned: impl Fn(&Via) -> bool, identity: impl Fn(&Via) -> Kiid) -> Result<(), CommandError> {
+    let mut base = commit.design().pcb().clone();
+    let mut old = std::collections::BTreeSet::new();
+    base.tracks.retain(|item| {
+        if let BoardTrack::Via(via) = item {
+            if via.is_free && !via.locked && via.net == req.net && owned(via) {
+                old.insert(via.uuid);
+                return false;
+            }
+        }
+        true
+    });
+    let mut result = generate(commit, &base, &req)?;
+    if result.counts.gave_up {
+        return Err(CommandError::Refused("could not refresh stitching safely".into()));
+    }
+    let reserved: std::collections::HashSet<_> = base.tracks.iter().map(BoardTrack::uuid).collect();
+    let mut add = Vec::new();
+    for mut via in result.vias.drain(..) {
+        via.uuid = identity(&via);
+        if !reserved.contains(&via.uuid) && !old.remove(&via.uuid) {
+            add.push(via);
+        }
+    }
+    if old.is_empty() && add.is_empty() {
+        return Ok(());
+    }
+    for id in old {
+        commit.remove(DocId::Board, id)?;
+    }
+    for via in add {
+        commit.add(DocId::Board, Item::Board(BoardItem::Track(BoardTrack::Via(via))))?;
+    }
+    refill(commit)
 }
 
 fn stitch_vias(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
@@ -202,7 +239,7 @@ fn stitch_vias(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         match along {
             Along::Trace(id) => value["trace"] = json!(id.to_string()),
             Along::Area(id) | Along::Zone(id) => value["zone"] = json!(id.to_string()),
-            Along::Edge => {}
+            Along::Native(_) | Along::Edge => {}
         }
         Some((key, value.to_string()))
     } else {

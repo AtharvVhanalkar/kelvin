@@ -134,7 +134,7 @@ impl Placement {
     }
 }
 
-fn coordinates(list: &List) -> Option<V2> {
+pub(super) fn coordinates(list: &List) -> Option<V2> {
     let value = |index: usize| list.atom(index).and_then(|atom| atom.f64()).map(|mm| (mm * 1e6).round() as i32);
     Some(V2::new(value(0)?, value(1)?))
 }

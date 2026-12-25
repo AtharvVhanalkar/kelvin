@@ -4,7 +4,7 @@ if (params.diameter_mm > 0 && params.drill_mm > 0) Object.assign(wanted, { diame
 
 if (params.along === "Selected trace") {
   const selected = kelvin.selection();
-  if (selected.length !== 1) throw new Error("Select one straight trace on the board");
+  if (selected.length !== 1) throw new Error("Select one trace on the board");
   wanted.trace = selected[0];
 }
 const zones = params.along === "Zones" ? kelvin.board.pours(params.net) : [null];

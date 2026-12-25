@@ -1,4 +1,6 @@
 mod candidates;
+mod fence;
+use fence::{fence, trace};
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
@@ -34,6 +36,7 @@ pub const MAX_ROUNDS: usize = 8;
 pub enum Along {
     Edge,
     Trace(Kiid),
+    Native(Kiid),
     Zone(Kiid),
     Area(Kiid),
 }
@@ -251,35 +254,6 @@ fn through_via(at: V2, net: i32, diameter: i32, drill: i32) -> Via {
     via
 }
 
-fn trace(board: &Board, id: Kiid) -> Result<&crate::pcb::track::Track, FabError> {
-    board.tracks.iter().find_map(|item| match item {
-        BoardTrack::Track(track) if track.uuid == id && track.mid.is_none() && track.start != track.end => Some(track),
-        _ => None,
-    }).ok_or_else(|| FabError::Invalid(format!("select a straight trace segment of nonzero length ({id})")))
-}
-
-fn fence(track: &crate::pcb::track::Track, offset: i32, spacing: i32) -> Result<Vec<V2>, FabError> {
-    let x = f64::from(track.start.x);
-    let y = f64::from(track.start.y);
-    let dx = f64::from(track.end.x) - x;
-    let dy = f64::from(track.end.y) - y;
-    let length = dx.hypot(dy);
-    let pitch = if dx == 0.0 || dy == 0.0 { spacing } else { (spacing - 2).max(1) };
-    let steps = (length / f64::from(pitch)).ceil() as usize;
-    if steps > 100_000 {
-        return Err(FabError::Invalid("too many fence positions".into()));
-    }
-    let mut points = Vec::new();
-    for side in [-1.0, 1.0] {
-        let scale = side * f64::from(offset) / length;
-        for i in 0..=steps {
-            let t = i as f64 / steps as f64;
-            points.push(V2 { x: (x + dx * t - dy * scale).round() as i32, y: (y + dy * t + dx * scale).round() as i32 });
-        }
-    }
-    Ok(points)
-}
-
 struct Shaped {
     diameter: i32,
     drill: i32,
@@ -314,6 +288,7 @@ impl Shaped {
             return Err(FabError::Invalid(format!("net {:?} has copper zones on fewer than two layers: a stitching via would connect nothing", board.net_name(request.net))));
         }
         let (offset, area) = match request.along {
+            Along::Native(_) => (0, ShapePolySet::default()),
             Along::Trace(id) => {
                 let track = trace(board, id)?;
                 let offset = request.offset.unwrap_or(track.width / 2 + diameter / 2 + OFFSET_MARGIN + design.hole_clearance.max(0));
@@ -346,7 +321,7 @@ impl Shaped {
     fn places(&self, board: &Board, request: &Request, blocked: &mut Vec<(V2, String)>) -> Result<(Vec<(V2, bool)>, i32), FabError> {
         let filled = match request.along {
             Along::Area(zone) => Some(candidates::filled(board, zone, self.offset, self.design.max_error)),
-            Along::Trace(_) | Along::Edge | Along::Zone(_) => None,
+            Along::Native(_) | Along::Trace(_) | Along::Edge | Along::Zone(_) => None,
         };
         let mut pad_gap = candidates::SAME_NET_PAD_GAP;
         if filled.is_some() {
@@ -357,9 +332,27 @@ impl Shaped {
         let rules = candidates::Rules { board, design: &self.design, nets: &self.nets, net: request.net, diameter: self.diameter, drill: self.drill, pad_gap, keep_away: &request.keep_away };
         let clearance = rules.own_clearance();
         let mut obstacles = Obstacles::new(rules);
+        if let Along::Native(id) = request.along {
+            let area = board.kicad11.as_ref().and_then(|origin| origin.stitches.iter().find(|area| area.id == id))
+                .ok_or_else(|| FabError::Invalid(format!("missing stitching area {id}")))?;
+            let polygon = area.polygon();
+            let mut points = Vec::new();
+            if let Some(guarded) = &area.guarded {
+                let mut seen = HashSet::new();
+                for item in board.tracks.iter() {
+                    let BoardTrack::Track(t) = item else { continue };
+                    if board.net_name(t.net) != guarded || t.start == t.end || seen.contains(&t.uuid) { continue }
+                    let offset = t.width / 2 + self.diameter / 2 + clearance + self.design.max_error + 2_000;
+                    points.extend(fence(board, t, offset, area.pitch, &mut seen)?.into_iter().filter(|&p| area.accepts(p, &polygon)));
+                }
+            } else {
+                points = area.grid(&polygon).ok_or_else(|| FabError::Invalid("stitch grid exceeds the placement limit".into()))?;
+            }
+            return Ok((points.into_iter().map(|p| (p, obstacles.accept(p))).collect(), clearance));
+        }
         if let Along::Trace(id) = request.along {
             let mut places = Vec::new();
-            for point in fence(trace(board, id)?, self.offset, request.spacing)? {
+            for point in fence(board, trace(board, id)?, self.offset, request.spacing, &mut HashSet::new())? {
                 let reason = obstacles.reject(point);
                 places.push((point, reason.is_none()));
                 if let Some(reason) = reason {

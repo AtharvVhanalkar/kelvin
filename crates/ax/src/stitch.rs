@@ -9,7 +9,7 @@ const USAGE: &str = "usage: kelvin pcb stitch BOARD --net NAME [--along edge|zon
                                               [--offset MM] [--via DIAMETER/DRILL] [--keep-away NET=MM]\n\
                                               [-o FILE.kicad_pcb] [--dry-run] [--force]\n\
 \n\
-Places stitching vias on both sides of a straight trace, along the board edge, a zone outline or over the filled\n\
+Places stitching vias on both sides of a trace, along the board edge, a zone outline or over the filled\n\
 copper of a zone (--along area), 2 mm apart by default, with the via size of the net's class. A place\n\
 that would break a design rule is skipped: the full DRC runs with refilled zones, and no new violation\n\
 stays. --keep-away (repeatable) keeps the edge of every via at least MM from the copper of a net on every\n\

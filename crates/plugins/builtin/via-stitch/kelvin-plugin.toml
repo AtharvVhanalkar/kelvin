@@ -1,7 +1,7 @@
 id = "via-stitch"
 name = "Via Stitching"
 version = "1.0.0"
-description = "Place vias along the board edge, around zones or on both sides of a selected straight trace. Trace fences follow edits. A via stays only where the full DRC finds nothing new."
+description = "Place vias along the board edge, around zones or on both sides of a selected trace. Trace fences follow edits. A via stays only where the full DRC finds nothing new."
 runtime = "js"
 entry = "index.js"
 preview = "preview.js"

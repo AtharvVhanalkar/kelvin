@@ -1,6 +1,7 @@
 mod bold;
 mod merge;
 mod scaled;
+pub(crate) mod stitch;
 mod untouched;
 #[cfg(test)]
 mod tests;
@@ -36,6 +37,7 @@ pub struct Origin {
     bold: bool,
     unseen: Vec<Unseen>,
     scaled: Vec<String>,
+    pub(crate) stitches: Vec<stitch::Area>,
 }
 
 // Forced by KiCad: on Windows it writes CRLF, and Kelvin's text writer turns each newline of its own output into CRLF.
@@ -56,6 +58,7 @@ pub(crate) struct View {
     bold: bool,
     unseen: Vec<Unseen>,
     scaled: Vec<String>,
+    pub(crate) stitches: Vec<stitch::Area>,
 }
 
 impl View {
@@ -73,11 +76,12 @@ impl View {
         }
         let unseen = unseen::collect(&view::tree(&renamed)?, kind);
         let scaled = view::scaled_footprints(&view::tree(source)?);
-        Ok(Some(View { text, kind, renamed, bold, unseen, scaled }))
+        let stitches = if kind == Kind::Board && source.contains("via_stitch") { stitch::read(&view::tree(source)?) } else { Vec::new() };
+        Ok(Some(View { text, kind, renamed, bold, unseen, scaled, stitches }))
     }
 
     pub(crate) fn origin(self, source: &str, base: String) -> Origin {
-        Origin { kind: self.kind, original: lf(source), renamed: self.renamed, base, bold: self.bold, unseen: self.unseen, scaled: self.scaled }
+        Origin { kind: self.kind, original: lf(source), renamed: self.renamed, base, bold: self.bold, unseen: self.unseen, scaled: self.scaled, stitches: self.stitches }
     }
 }
 
@@ -105,6 +109,7 @@ impl Origin {
         let stored = |text: &str| if self.bold { bold::unbake(text, self.kind) } else { text.to_owned() };
         let merged = merge::merge(&self.renamed, &stored(&self.base), &stored(&written), self.kind, mode)
             .expect("the original and both written texts parsed when the file was opened or written");
+        let merged = stitch::write(merged, &self.stitches);
         view::restore(&merged, &self.original, self.kind, mode).expect("the merged text is balanced")
     }
 }

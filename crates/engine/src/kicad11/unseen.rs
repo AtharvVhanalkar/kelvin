@@ -244,6 +244,7 @@ fn gap_of(list: &List, parent: &str, kind: Kind) -> Option<Gap> {
             "gr_ellipse" | "gr_ellipse_arc" | "fp_ellipse" | "fp_ellipse_arc" | "ellipse" | "ellipse_arc" => Gap::Ellipse,
             "height" => Gap::FootprintHeight,
             "sim_electrical_type" => Gap::PadSimulation,
+            "generated" if super::stitch::Area::parse(list).is_some() => return None,
             "generated" => Gap::Generator,
             "locked" => Gap::Locked,
             "pin_maps" | "associated_footprints" => Gap::PinMap,
