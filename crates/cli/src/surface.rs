@@ -115,6 +115,9 @@ pub(crate) fn attached() -> Vec<Tool<Remote>> {
 
 fn local_call(session: &mut Session, tool: &str, args: Value) -> Result<ToolOutput, String> {
     session.syntax = Syntax::Do;
+    if session.plugins.job.is_some() && tool == "render" && !args["save"].is_null() {
+        return Err("task renders cannot write files".to_owned());
+    }
     if tool == "search" && let Some(text) = kelvin_ax::ax::session_search(&args, false) {
         return Ok(ToolOutput { text, png_base64: Vec::new() });
     }
@@ -255,6 +258,12 @@ fn deleted_project(session: &Session, asked: &Path) -> bool {
 
 fn open_local(session: &mut Session, _: &str, args: Value) -> Result<ToolOutput, String> {
     session.syntax = Syntax::Do;
+    if session.plugins.job.is_some() {
+        if !args["path"].is_null() && !args["path"].as_str().is_some_and(|path| is_open(session, path)) {
+            return Err("a job cannot open another design".to_owned());
+        }
+        return local_call(session, "summary", json!({}));
+    }
     let discard = args["discard"] == true;
     let same = !discard && args["path"].as_str().is_some_and(|asked| is_open(session, asked));
     let unsaved = session.has_unsaved();
@@ -389,6 +398,19 @@ fn apply_setup(session: &mut Session, mut args: Value) -> Result<ToolOutput, Str
 fn do_local(session: &mut Session, _: &str, mut args: Value) -> Result<ToolOutput, String> {
     session.syntax = Syntax::Do;
     do_tool::settle(&mut args)?;
+    if let Some(job) = session.plugins.job {
+        if !args["path"].is_null() && args["path"].as_str().is_some_and(|path| is_open(session, path)) {
+            args.as_object_mut().expect("path has an object").remove("path");
+        }
+        if let Some(key) = args.as_object().into_iter().flat_map(|map| map.keys()).find(|key| {
+            !matches!(key.as_str(), "code" | "dsl" | "plan" | "preview" | "verify" | "why" | "save" | "limit" | "wait" | "if_revision")
+        }) {
+            return Err(format!("{} job does not support {key}", job.name()));
+        }
+        if args["save"] == true && (job.folder().is_some() || session.access.level() < kelvin_ax::access::Level::Design) {
+            return Err(format!("{} job cannot save the design at this level", job.name()));
+        }
+    }
     let (replace_missing, deprecated) = do_tool::renamed_flag(&args, "replace_missing", "discard")?;
     if args["create"] == true {
         if let Some(given) = args.as_object_mut() {
@@ -533,6 +555,12 @@ fn do_request(session: &mut Session, mut args: Value, replace_missing: bool, onc
             map.remove("why");
         }
         let session = &mut *standalone.session;
+        if session.plugins.job.is_some() {
+            return match tool {
+                "summary" | "check" | "execute" | "save" => local_call(session, tool, args),
+                _ => Err(format!("task does not support {tool}")),
+            }.map(answer_of);
+        }
         match tool {
             "query" => agent_query(session, args),
             "vcs" => agent_vcs(session, args),

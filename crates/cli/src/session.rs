@@ -96,6 +96,12 @@ impl Session {
             self.recovery.before_write()?;
         }
         if tool == "save" {
+            if let (Some(job), Some(engine)) = (self.plugins.job, self.engine.as_ref()) {
+                if engine.project_modified() || engine.drc_rules_modified() || engine.modified().iter().any(|doc| !job.allows_document(*doc)) {
+                    return Err(format!("{} job cannot save these changes", job.name()));
+                }
+                check_task_documents(engine)?;
+            }
             if let Some(why) = &self.recovery.held {
                 return Err(why.clone());
             }
@@ -125,15 +131,45 @@ impl Session {
     }
 }
 
-pub fn serve(project: Option<&str>, full_tools: bool, level: Level, source: &str) -> i32 {
-    exit_code(serve_project(project, full_tools, level, source))
+fn check_task_documents(engine: &Engine) -> Result<(), String> {
+    use kelvin_engine::core::DocId;
+    let design = engine.design();
+    let root = std::env::current_dir().and_then(std::fs::canonicalize).map_err(|error| error.to_string())?;
+    for doc in design.documents() {
+        if matches!(doc, DocId::Board | DocId::Screen(_)) {
+            let file = design.file(doc);
+            if !file.canonicalize().is_ok_and(|path| path.starts_with(&root)) {
+                return Err(format!("{} is not a file in the task copy", file.display()));
+            }
+        }
+    }
+    Ok(())
 }
 
-fn serve_project(project: Option<&str>, full_tools: bool, level: Level, source: &str) -> Result<(), String> {
+pub fn serve(project: Option<&str>, full_tools: bool, level: Level, source: &str, task: Option<kelvin_ax::access::Job>) -> i32 {
+    exit_code(serve_project(project, full_tools, level, source, task))
+}
+
+fn serve_project(project: Option<&str>, full_tools: bool, level: Level, source: &str, task: Option<kelvin_ax::access::Job>) -> Result<(), String> {
+    let level = if let Some(job) = task {
+        let file = Path::new(project.unwrap_or_default());
+        let root = std::env::current_dir().and_then(std::fs::canonicalize).map_err(|error| error.to_string())?;
+        if !file.is_absolute() || !file.is_file() || file.is_symlink() || file.canonicalize().ok().as_deref().and_then(Path::parent) != Some(root.as_path())
+            || !matches!(file.extension().and_then(|ext| ext.to_str()), Some("kicad_pro" | "kicad_sch" | "kicad_pcb"))
+        {
+            return Err("a job needs an absolute KiCad project or design file in the task working directory".to_owned());
+        }
+        level.min(job.ceiling())
+    } else {
+        level
+    };
     let path = project.map(|project| ax::design_file(Path::new(project)).unwrap_or_else(|| project.into()));
     let access = Session { access: Access::new(level), ..Session::new(None) }.entering(path.as_deref())?;
     let claim = path.as_deref().map(claim::take).transpose()?;
     let engine = path.as_deref().map(Engine::open).transpose().map_err(|error| error.to_string())?;
+    if task.is_some() && let Some(engine) = &engine {
+        check_task_documents(engine)?;
+    }
     if !full_tools && let Some(engine) = &engine {
         engine.ax().prepare_check();
     }
@@ -142,11 +178,18 @@ fn serve_project(project: Option<&str>, full_tools: bool, level: Level, source: 
     session.recovery = recovery;
     session.claim = claim;
     session.access = access;
-    let tools = if full_tools { tools() } else if legacy_surface() { legacy_tools() } else { crate::surface::tools() };
+    session.plugins.job = task;
+    let tools = if task.is_some() { crate::surface::tools() } else if full_tools { tools() } else if legacy_surface() { legacy_tools() } else { crate::surface::tools() };
     let stdin = std::io::stdin();
     let instructions = if bare_instructions() { String::new() } else if full_tools || legacy_surface() { codemode::INSTRUCTIONS.to_owned() } else { do_tool::instructions(false) + &start_folder(session.engine.as_ref().map_or(Path::new("."), |engine| &engine.design().dir)) };
     let source = if level != session.access.level() { "project restriction" } else { source };
-    let instructions = announce(instructions, session.access.level(), source, false);
+    let mut instructions = announce(instructions, session.access.level(), source, false);
+    if let Some(job) = task {
+        instructions.push_str(&format!("\nJob {}. The task project is already open. Use do with code.", job.name()));
+        if let Some(folder) = job.folder() {
+            instructions.push_str(&format!(" Write text with kelvin.write under {folder}/ only."));
+        }
+    }
     recovery::converse(&mut session, &tools, &instructions, BufReader::new(stdin), std::io::stdout().lock()).map_err(|error| error.to_string())
 }
 

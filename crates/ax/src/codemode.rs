@@ -328,6 +328,7 @@ pub fn test(runner: &Runner, found: &Plugin, board: &Path, unsaved: bool, args: 
 
 #[derive(Default)]
 pub struct Plugins {
+    pub job: Option<crate::access::Job>,
     pub folder: Option<PathBuf>,
     pub imported: Option<PathBuf>,
     known: Option<(Option<PathBuf>, Registry)>,
@@ -358,11 +359,15 @@ const REPORTING: std::time::Duration = std::time::Duration::from_secs(15);
 pub fn execute(plugins: &mut Plugins, engine: Option<&mut Engine>, args: Value, level: Level) -> Result<Reply, String> {
     let (args, mut out): (ExecuteArgs, Out) = parse("execute", args)?;
     if args.keep_build { out.syntax = Syntax::Do; }
-    let callable = callable(plugins.refresh(project_folder(engine.as_deref())));
+    let callable = if plugins.job.is_some() { Vec::new() } else { callable(plugins.refresh(project_folder(engine.as_deref()))) };
     let nothing_open = engine.is_none();
     let mut unopened = nothing_open.then(Engine::empty);
     let engine = engine.or(unopened.as_mut()).expect("one of the two exists");
-    let mut script = Script::agent(args.code, Caller::Server(level));
+    let caller = plugins.job.map_or(Caller::Server(level), |job| Caller::Task(level, job));
+    let mut script = Script::agent(args.code, caller);
+    if !script.permissions.has(kelvin_plugins::Permission::BoardWrite) && plugins.job.is_some() {
+        script.refill = false;
+    }
     script.nothing_open = nothing_open;
     script.folder = plugins.folder.take();
     script.shell_docs = Some(external_docs);
