@@ -9,6 +9,7 @@ pub mod import;
 pub mod jlc;
 mod klc;
 pub mod library;
+pub mod plan;
 mod model;
 mod named;
 mod pin_types;
