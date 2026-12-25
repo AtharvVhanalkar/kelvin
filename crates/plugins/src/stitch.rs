@@ -17,6 +17,8 @@ pub(crate) struct PlanArgs {
     #[serde(default)]
     zone: Option<String>,
     #[serde(default)]
+    trace: Option<String>,
+    #[serde(default)]
     spacing: Option<i32>,
     #[serde(default)]
     offset: Option<i32>,
@@ -38,7 +40,11 @@ pub(crate) fn stitch_plan(engine: &Engine, args: PlanArgs) -> Result<Value, Fail
         None => {
             let names: Vec<String> = board.nets.iter().filter(|net| !net.is_empty()).cloned().collect();
             let name = args.net.as_deref().ok_or_else(|| Failure::choices("bad arguments", OP, "name the net of the vias", "pass net or zone", &names))?;
-            (net_code(board, name).map_err(refused)?, Along::Edge)
+            let along = match args.trace {
+                Some(trace) => Along::Trace(Kiid::parse(&trace).ok_or_else(|| Failure::new("bad arguments", OP, "invalid trace id", "select one straight trace"))?),
+                None => Along::Edge,
+            };
+            (net_code(board, name).map_err(refused)?, along)
         }
     };
     let size = match (args.diameter, args.drill) {

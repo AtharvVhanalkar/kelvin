@@ -116,7 +116,7 @@ impl State {
         if self.native.panel.as_ref().is_none_or(|panel| panel.looking.seen == Some(inputs)) {
             return;
         }
-        let asked = Asked { project: inputs.project, revision: inputs.revision, fields: inputs.fields, selection: self.selected_references() };
+        let asked = Asked { project: inputs.project, revision: inputs.revision, fields: inputs.fields, selection: self.panel_selection() };
         let now = self.ui.now;
         let Some(looking) = self.native.panel.as_mut().map(|panel| &mut panel.looking) else { return };
         looking.seen = Some(inputs);

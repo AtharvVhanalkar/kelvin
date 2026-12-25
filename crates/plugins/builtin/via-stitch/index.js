@@ -3,6 +3,12 @@ const wanted = { net: params.net, spacing: mm(params.spacing_mm) };
 if (params.offset_mm > 0) wanted.offset = mm(params.offset_mm);
 if (params.diameter_mm > 0) Object.assign(wanted, { diameter: mm(params.diameter_mm), drill: mm(params.drill_mm) });
 
+if (params.along === "Selected trace") {
+  const selected = kelvin.selection();
+  if (selected.length !== 1) throw new Error("Select one straight trace on the board");
+  wanted.trace = selected[0];
+  wanted.along = "trace";
+}
 const zones = params.along === "Zones" ? kelvin.board.pours(params.net) : [null];
 const runs = zones.map((zone) => kelvin.apply("board.stitch_vias", zone ? { ...wanted, along: "zone", zone: zone.id } : wanted).output[0]);
 const total = (key) => runs.reduce((sum, run) => sum + run[key], 0);
@@ -12,6 +18,7 @@ if (total("placed") === 0) {
 }
 return {
   summary: [`${total("placed")} vias placed on ${params.net}`, `${total("places_tried")} places tried, ${total("skipped_without_room")} without room, ${total("removed_by_drc")} taken out by DRC`],
+  blocked: runs.flatMap((run) => run.blocked || []),
   placed: total("placed"),
   tried: total("places_tried"),
   without_room: total("skipped_without_room"),

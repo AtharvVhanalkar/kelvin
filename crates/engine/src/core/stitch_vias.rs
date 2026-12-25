@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 use crate::fab::stitch::{self, Along, Request, Setting};
 use crate::pcb::board::Board;
+use crate::kiid::Kiid;
 use crate::pcb::layer::Lset;
 use crate::pcb::track::{BoardTrack, Via};
 
@@ -19,7 +20,7 @@ pub(super) const STITCH_VIAS: CommandDef = CommandDef {
     name: "board.stitch_vias",
     effects: &[],
     title: "Add stitching vias",
-    description: "Places free through vias for a net at an even spacing along the board edge, along a copper zone's \
+    description: "Places free through vias for a net at an even spacing on both sides of a straight trace, along the board edge, along a copper zone's \
                   outline or in a grid over its filled copper, in one undo step. A via is placed only where the net has zone copper outline on two or more \
                   layers; with along area, only where its pad lies whole in the zone's filled copper on each layer, so never in a void or on a thermal spoke. Places that would break a clearance, hole, keepout or edge rule are skipped: the board is \
                   checked with the full DRC and refilled zones, and a via behind a new violation is taken out again. \
@@ -27,8 +28,10 @@ pub(super) const STITCH_VIAS: CommandDef = CommandDef {
                   before and after (equal or fewer: no placed via broke a rule), how many placed vias the filled zones \
                   of the net reach on each layer (connected), and the vias reached on fewer than two layers (isolated). removed_for counts, by DRC rule, the violations that took vias out. After 8 rounds that still find a new violation, nothing is placed and gave_up is true.",
     args: &[
-        ArgDef::new("net", ArgKind::Text, "The net name. Required when along is edge. When along is zone or area, it narrows the zones to choose from and may be left out if zone names one or the board has one copper zone."),
-        ArgDef::new("along", ArgKind::Text, "Where the vias go: a row along the board edge, a row along the outline of a zone, or a grid over the filled copper of a zone (area).").values(&["edge", "zone", "area"]).default("\"edge\""),
+        ArgDef::new("net", ArgKind::Text, "The net name. Required when along is edge or trace. When along is zone or area, it narrows the zones to choose from and may be left out if zone names one or the board has one copper zone."),
+        ArgDef::new("along", ArgKind::Text, "Where the vias go: two rows beside a trace, a row along the board edge, a row along the outline of a zone, or a grid over the filled copper of a zone (area).").values(&["edge", "zone", "area", "trace"]).default("\"edge\""),
+        ArgDef::new("follow", ArgKind::Bool, "Keep generated vias in sync with the board in Kelvin. Defaults to true for trace fences."),
+        ArgDef::new("trace", ArgKind::Id, "Straight segment UUID for along trace. Offset is measured from its centre line."),
         ArgDef::new("zone", ArgKind::Id, "The copper zone to follow or fill when along is zone or area. Left out, the only copper zone (of net, if given); several are refused."),
         ArgDef::new("spacing", ArgKind::Integer, "The distance from one via to the next in nanometres, 2000000 when not given."),
         ArgDef::new("offset", ArgKind::Integer, "How far inside the edge, the zone outline or, for area, the filled copper the via centres lie, in nanometres. When not given: the copper to edge clearance (along the edge only) plus half the via plus 0.25 mm. For area, never less than half the via."),
@@ -89,7 +92,7 @@ fn connections(board: &Board, net: i32, vias: &[Via]) -> (Value, Value) {
     (json!(counted), json!(alone))
 }
 
-fn stitch_vias(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+fn request(board: &Board, args: &Args) -> Result<Request, CommandError> {
     let size = match (length(args, "diameter")?, length(args, "drill")?) {
         (Some(diameter), Some(drill)) => Some((diameter, drill)),
         (None, None) => None,
@@ -99,14 +102,15 @@ fn stitch_vias(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let spacing = length(args, "spacing")?.unwrap_or(stitch::DEFAULT_SPACING);
     let offset = length(args, "offset")?;
     let refused = |error: crate::fab::FabError| CommandError::Refused(error.to_string());
-    let design = commit.design();
-    let Some((path, board)) = &design.board else {
-        return Err(CommandError::Refused("the project has no board".to_string()));
-    };
     let (net, along) = match args.text("along") {
-        "edge" => {
+        "edge" | "trace" => {
             let name = args.opt_text("net").ok_or_else(|| CommandError::bad_argument("net", "name the net of the vias"))?;
-            (stitch::net_code(board, name).map_err(refused)?, Along::Edge)
+            let along = if args.text("along") == "trace" {
+                Along::Trace(args.opt_id("trace").ok_or_else(|| CommandError::bad_argument("trace", "select a trace"))?)
+            } else {
+                Along::Edge
+            };
+            (stitch::net_code(board, name).map_err(refused)?, along)
         }
         followed => {
             let (net, zone) = stitch::zone_for(board, args.opt_text("net"), args.opt_id("zone")).map_err(refused)?;
@@ -114,9 +118,96 @@ fn stitch_vias(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         }
     };
     let keep_away = keep_away(board, args, net)?;
+    Ok(Request { net, along, spacing, offset, size, fill_gaps: args.opt_bool("fill_gaps").unwrap_or(false), keep_away })
+}
+
+fn generate(commit: &Commit, board: &Board, request: &Request) -> Result<stitch::Stitched, CommandError> {
+    let design = commit.design();
+    let Some((path, _)) = &design.board else {
+        return Err(CommandError::Refused("the project has no board".into()));
+    };
     let rules_file = design.drc_rules_file().map(|file| file.to_string_lossy().into_owned()).unwrap_or_default();
     let setting = Setting { path, project: commit.project_file().ok(), rules: design.drc_rules.as_deref(), rules_file: &rules_file, teardrops: !design.keep_nets_on_commit };
-    let stitched = stitch::stitch(board, &setting, &Request { net, along, spacing, offset, size, fill_gaps: args.opt_bool("fill_gaps").unwrap_or(false), keep_away }).map_err(refused)?;
+    stitch::stitch(board, &setting, request).map_err(|error| CommandError::Refused(error.to_string()))
+}
+
+const PREFIX: &str = "Kelvin.Stitch.";
+
+fn via_id(key: &str, via: &Via) -> Kiid {
+    Kiid::from_name(&format!("{key}/{}/{}", via.pos.x, via.pos.y))
+}
+
+pub(super) fn refresh(commit: &mut Commit) -> Result<(), CommandError> {
+    if !commit.changes_teardrop_inputs() {
+        return Ok(());
+    }
+    let Some((_, board)) = &commit.design().board else { return Ok(()) };
+    let jobs: Vec<_> = board.properties.iter().filter(|(key, _)| key.strip_prefix(PREFIX).and_then(Kiid::parse).is_some()).map(|(key, value)| (key.clone(), value.clone())).collect();
+    for (key, value) in jobs {
+        let Ok(json) = serde_json::from_str::<Value>(&value) else { continue };
+        let Ok(args) = Args::parse(STITCH_VIAS.args, &json) else { continue };
+        super::board_required::command(commit.design(), STITCH_VIAS.name, &json)?;
+        let mut base = commit.design().pcb().clone();
+        let req = request(&base, &args)?;
+        let mut old = std::collections::BTreeSet::new();
+        base.tracks.retain(|item| {
+            if let BoardTrack::Via(via) = item {
+                if via.is_free && !via.locked && via.net == req.net && via.uuid == via_id(&key, via) {
+                    old.insert(via.uuid);
+                    return false;
+                }
+            }
+            true
+        });
+        let mut result = generate(commit, &base, &req)?;
+        if result.counts.gave_up {
+            return Err(CommandError::Refused("could not refresh stitching safely".into()));
+        }
+        let mut add = Vec::new();
+        for mut via in result.vias.drain(..) {
+            via.uuid = via_id(&key, &via);
+            if !old.remove(&via.uuid) {
+                add.push(via);
+            }
+        }
+        if old.is_empty() && add.is_empty() {
+            continue;
+        }
+        for id in old {
+            commit.remove(DocId::Board, id)?;
+        }
+        for via in add {
+            commit.add(DocId::Board, Item::Board(BoardItem::Track(BoardTrack::Via(via))))?;
+        }
+        super::zone_merge::fill_zones(commit, crate::progress_reporter::ProgressReporter::new(1))?;
+        let _ = commit.take_output();
+    }
+    Ok(())
+}
+
+fn stitch_vias(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let Some((_, board)) = &commit.design().board else { return Err(CommandError::Refused("the project has no board".into())) };
+    let req = request(board, args)?;
+    let Request { net, along, spacing, .. } = req;
+    let mut stitched = generate(commit, board, &req)?;
+    let follow = args.opt_bool("follow").unwrap_or(matches!(along, Along::Trace(_)));
+    let recipe = if follow && !stitched.counts.gave_up {
+        let key = format!("{PREFIX}{}", Kiid::random());
+        for via in &mut stitched.vias {
+            via.uuid = via_id(&key, via);
+        }
+        let mut value = json!({"net":board.net_name(net), "along":args.text("along"), "spacing":spacing, "diameter":stitched.diameter, "drill":stitched.drill, "fill_gaps":req.fill_gaps});
+        if let Some(offset) = req.offset { value["offset"] = json!(offset); }
+        if let Some(away) = args.opt_json("keep_away") { value["keep_away"] = away.clone(); }
+        match along {
+            Along::Trace(id) => value["trace"] = json!(id.to_string()),
+            Along::Area(id) | Along::Zone(id) => value["zone"] = json!(id.to_string()),
+            Along::Edge => {}
+        }
+        Some((key, value.to_string()))
+    } else {
+        None
+    };
     let mut report = json!({
         "net": board.net_name(net),
         "diameter": stitched.diameter,
@@ -132,6 +223,9 @@ fn stitch_vias(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         "violations_before": stitched.counts.violations_before,
         "violations_after": stitched.counts.violations_after,
     });
+    if matches!(along, Along::Trace(_)) {
+        report["blocked"] = stitched.blocked.iter().map(|(at, reason)| json!({"at": [at.x, at.y], "reason": reason})).collect();
+    }
     if !stitched.counts.removed_for.is_empty() {
         report["removed_for"] = json!(stitched.counts.removed_for);
     }
@@ -159,6 +253,13 @@ fn stitch_vias(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         for via in stitched.vias {
             commit.add(DocId::Board, Item::Board(BoardItem::Track(BoardTrack::Via(via))))?;
         }
+    }
+    if let Some((key, value)) = recipe {
+        report["association"] = json!(key);
+        commit.edit_board_settings(|settings| {
+            settings.properties.insert(key, value);
+            Ok(())
+        })?;
     }
     commit.output(report);
     Ok(())

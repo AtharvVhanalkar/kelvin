@@ -41,6 +41,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("plugin-failed", plugins::scenes::failed),
     ("plugin-proposal-sheet", plugins::scenes::sheet),
     ("plugin-running", plugins::scenes::running),
+    ("plugin-fence-proposal", plugins::scenes::fence_proposal),
+    ("plugin-fence-preview", plugins::scenes::fence_preview),
     ("plugin-stitch-preview", plugins::scenes::stitch_preview),
     ("plugin-panel-preview", plugins::scenes::panel_preview),
     ("plugin-panel-scored", plugins::scenes::panel_scored),
