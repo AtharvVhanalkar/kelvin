@@ -598,6 +598,7 @@ pub fn commit_move(s: &mut State) {
 }
 
 pub use pick::start as start_pick;
+pub use pick::start_stretch;
 
 pub use pick::start_area as start_pick_area;
 

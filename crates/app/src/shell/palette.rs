@@ -714,6 +714,10 @@ pub fn activate(s: &mut State, tx: &mut Tx) {
 
 pub fn open_form(s: &mut State, name: &str) {
     s.palette.form_from_list = false;
+    if name == "board.stretch" && s.ui.view == View::Board {
+        super::tools::start_stretch(s);
+        return;
+    }
     if let Some(dialog) = Dialog::of_command(name) {
         crate::dialogs::open(s, dialog);
         return;

@@ -4,7 +4,7 @@ The board palette, CLI and agent share three commands. KiCad found zero errors a
 
 - `board.place_pattern` takes parts, pattern and at_mm. Line, circle and grid use pitch_mm, grid also uses columns. Schematic uses the first unit of each reference on one sheet and an optional scale.
 - `board.stretch` takes start_mm, end_mm, side_mm and by_mm. Straight edges, trace ends and zone vertices move independently. Other graphics move by their anchor.
-- `board.test_points` takes nets and diameter_mm. It lists exposed surface pads and missing nets. It makes no edit. Confirm clearance for the physical probe and assembled parts.
+- `board.test_points` takes nets and diameter_mm. It lists exposed surface pads, candidate contacts on straight outer traces and missing nets. It makes no edit. Confirm clearance for the physical probe and assembled parts.
 
 The edit commands refuse locked items and check connections and design errors after refilling copper. Placement follows trace ends at pad centres. Off-centre attachments that would disconnect block the edit.
 
@@ -18,4 +18,12 @@ On kelvin-c-3, Cargo built kelvin-app, kelvin and a scratch engine example. No p
 - kelvin do previews exercised all three commands through kelvin.apply. A pad moved onto the board edge was refused with memory and disk unchanged.
 - Inspected kelvin-app --snap images in ~/place040 on the box. line.png, circle.png, grid.png and schematic.png show the connected paths in the requested arrangements. stretch.png shows the longer middle span. real.png shows the stretched ECC83 board with the outline closed.
 
-The palette interaction, report dialog and separate MCP transport remain unverified. The probe suggestions check pad dimensions and mask layers, not fitted component heights or mask shrinkage. Stretch uses coordinate inputs for the line. No canvas drawing gesture was added. The shared target predates this lane and was left intact. The box had 4.5 GB free before its final pause.
+The first pass used coordinate entry only. The follow-up below supersedes that limitation. The shared target predates this lane and was left intact. The box had 4.5 GB free before its final pause.
+
+## Canvas and probe follow-up
+
+Open Stretch across a line from the board palette. Click the line endpoints, a point on the moving side and its destination. Escape cancels. The four clicks feed the same command as coordinates. The picker draws both segments and shows the displacement. The shared hooks are the palette entry, picker export and picker state. The report also needs one exception in palette/form.rs because a read-only command has an empty diff.
+
+The first headless run moved only the two right pads, from 60 and 70 mm to 75 and 85 mm. The full UI at 800×560 clipped the hint and the report button was disabled. The second run will exercise Enter after checking the form. MCP saved all three D1 to D24 patterns, schematic placement and stretch. Fresh KiCad found zero errors and zero open connections before and after each. A crossing copper arc, grouped item and overflowing displacement were refused.
+
+The probe check subtracts mask shrinkage from pad width and avoids mounted part bounds. If no pad fits, it samples seven points per straight outer trace and checks a round contact with a mask opening on a private board copy. It reports the trace and coordinates without writing. This is a conservative two-dimensional screen. It cannot check probe angle or component heights. Grouped and generated edits are refused. No permanent tests added.

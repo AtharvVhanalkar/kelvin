@@ -96,7 +96,7 @@ fn operation_result(name: &str) -> Option<&'static str> {
         ),
         "board.place_footprint" => applied!("output:[{placed:reference,at_mm:[x,y],orientation,side,edge_checked,warning?,left?:[{what,why,at,fix}]}]"),
         "board.place_footprints" => applied!("output:[{placed:id[]}]"),
-        "board.test_points" => applied!("output:[{suggestions:[{net,ref,pad,at_mm,side}],missing:string[]}]"),
+        "board.test_points" => applied!("output:[{suggestions:[{net,ref?,pad?,trace?,diameter_mm?,at_mm,side}],missing:string[]}]"),
         "board.stretch" => applied!("output:[{moved:number}]"),
         "board.place_pattern" => applied!("output:[{placed:[{ref,from_mm,to_mm}]}]"),
         "board.place_group" => applied!("output:[{placed:[{ref,from_mm:[x,y],to_mm:[x,y],orientation}],left?:[{what,why,at,fix}],warning?}]"),

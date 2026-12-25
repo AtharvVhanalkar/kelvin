@@ -857,7 +857,7 @@ pub fn check(s: &mut State) {
     }
     form.changed = None;
     form.effect = true;
-    let untried = form.dialog.is_some_and(|dialog| dialog.command == "clipboard.paste" || kelvin_engine::core::find_query(dialog.command).is_some());
+    let untried = form.dialog.is_some_and(|dialog| matches!(dialog.command, "clipboard.paste" | "board.test_points") || kelvin_engine::core::find_query(dialog.command).is_some());
     if untried || form_apply::searches_long(form.name) || form.creating.as_ref().is_some_and(|creating| creating.command.starts_with("route.") || creating.command == "board.place_tuning_pattern") {
         form.outcome = Outcome::Preview(Diff::default());
         return;

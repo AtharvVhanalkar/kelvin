@@ -45,10 +45,10 @@ pub(in crate::core) const TEST_POINTS: CommandDef = CommandDef {
     name: "board.test_points",
     effects: &[],
     title: "Find test points",
-    description: "Suggest an existing exposed copper pad for each requested net, preferring dedicated test points. Report nets without a candidate. No board changes.",
+    description: "Suggest an exposed pad or a new round contact on an outer trace. A trace suggestion needs copper and a mask opening at the reported location. No board changes.",
     args: &[
         ArgDef::new("nets", ArgKind::Texts, "Net names to probe.").required(),
-        ArgDef::new("diameter_mm", ArgKind::Number, "Minimum pad width and height in mm.").default("0.6"),
+        ArgDef::new("diameter_mm", ArgKind::Number, "Required exposed diameter in mm.").default("0.6"),
     ],
     kicad_actions: &[],
     run: probe,
@@ -157,6 +157,15 @@ fn stretch(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         return Err(CommandError::bad_argument("side_mm", "choose a point off the line"));
     }
     let delta = |p| if cross(p).signum() == side { by } else { V2::ZERO };
+    let board = commit.design().pcb();
+    for fp in &board.footprints {
+        let d = delta(fp.pos);
+        translate(fp.pos, d)?;
+        if let Some(bounds) = footprint_bbox(board, fp, true) {
+            translate(V2::new(bounds.left(), bounds.top()), d)?;
+            translate(V2::new(bounds.right(), bounds.bottom()), d)?;
+        }
+    }
     let mut moves = Vec::new();
     let mut edges = Vec::new();
     for (_, item) in commit.design().board_items() {
@@ -174,8 +183,21 @@ fn stretch(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             }
             BoardRef::Zone(zone) => {
                 let mut outline = zone.outline.clone();
-                for p in outline.iter_mut().flat_map(|c| &mut c.points) {
-                    *p = translate(*p, delta(*p))?;
+                for chain in &mut outline {
+                    if chain.arcs.is_empty() {
+                        for p in &mut chain.points {
+                            *p = translate(*p, delta(*p))?;
+                        }
+                    } else if let Some(&first) = chain.points.first() {
+                        let d = delta(first);
+                        for &p in &chain.points {
+                            if delta(p) != d {
+                                return Err(CommandError::Refused("The line crosses a curved zone. Move the entire curve together.".into()));
+                            }
+                            translate(p, d)?;
+                        }
+                        chain.translate(d);
+                    }
                 }
                 if outline != zone.outline {
                     let mut copy = zone.clone();
@@ -185,6 +207,20 @@ fn stretch(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             }
             _ => {
                 if let Some(p) = position(item) {
+                    if let BoardRef::Drawing(drawing) = item
+                        && let Some(bounds) = crate::pcb::item_bbox::drawing_bbox(board, None, drawing)
+                    {
+                        for x in [bounds.left(), bounds.right()] {
+                            for y in [bounds.top(), bounds.bottom()] {
+                                let corner = V2::new(x, y);
+                                if matches!(drawing, Drawing::Shape(_)) && delta(corner) != delta(p) {
+                                    return Err(CommandError::Refused("The line crosses a shaped drawing. Move it as a whole.".into()));
+                                }
+                                translate(corner, delta(p))?;
+                            }
+                        }
+                    }
+                    translate(p, delta(p))?;
                     moves.push((item.uuid(), delta(p)));
                 }
             }
@@ -209,13 +245,32 @@ fn apply(
         next.start = translate(t.start, shift(t.net, t.start))?;
         next.end = translate(t.end, shift(t.net, t.end))?;
         if let Some(mid) = t.mid {
+            if shift(t.net, t.start) != shift(t.net, mid) || shift(t.net, t.end) != shift(t.net, mid) {
+                return Err(CommandError::Refused(
+                    "The move would deform a copper arc. Move the entire arc together.".into(),
+                ));
+            }
             next.mid = Some(translate(mid, shift(t.net, mid))?);
+        }
+        if next.start == next.end && t.start != t.end {
+            return Err(CommandError::Refused("The move would collapse a trace.".into()));
         }
         if next != *t {
             edits.push((t.uuid, BoardItem::Track(BoardTrack::Track(next))));
         }
     }
     let ids: Vec<_> = moves.iter().map(|m| m.0).chain(edits.iter().map(|e| e.0)).collect();
+    let changed: BTreeSet<_> = ids.iter().copied().collect();
+    if board.groups.iter().any(|g| g.members.iter().any(|id| changed.contains(id)))
+        || board
+            .generators
+            .iter()
+            .any(|g| changed.contains(&g.uuid) || g.members.iter().any(|id| changed.contains(id)))
+    {
+        return Err(CommandError::Refused(
+            "The move touches grouped or generated items. Ungroup them or move the line.".into(),
+        ));
+    }
     pcb_align::refuse_locked(commit, &ids)?;
     let job = commit.run_job_arc();
     let inputs = RouterInputs::of(commit.design(), commit.project(), None, None);
@@ -244,6 +299,21 @@ fn apply(
 fn probe(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let board = commit.design().pcb();
     let diameter = nanometres("diameter_mm", positive(args.number("diameter_mm"), "diameter_mm")?)?;
+    let mut guard = None;
+    let job = commit.run_job_arc();
+    let inputs = RouterInputs::of(commit.design(), commit.project(), None, None);
+    let radius = diameter / 2 + diameter % 2;
+    let bodies: Vec<_> = board
+        .footprints
+        .iter()
+        .filter(|fp| fp.attributes & crate::pcb::footprint::FP_DNP == 0)
+        .filter_map(|fp| Some((fp.uuid, fp.layer, footprint_bbox(board, fp, false)?)))
+        .collect();
+    let clear = |at, layer, own| {
+        !bodies
+            .iter()
+            .any(|&(id, side, bounds)| Some(id) != own && side == layer && bounds.intersects_circle(at, radius))
+    };
     let mut suggestions = Vec::new();
     let mut report = Vec::new();
     let mut missing = Vec::new();
@@ -266,10 +336,15 @@ fn probe(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
                         continue;
                     }
                     let size = pad.size(cu);
-                    let width = size.x.min(size.y);
+                    let width = size.x.min(size.y) + 2 * pad.solder_mask_expansion(board, Some(fp), mask).min(0);
                     let rank = (pad.property == crate::pcb::pad::PadProp::Testpoint || fp.reference().starts_with("TP"), width);
+                    let at = pad.shape_pos(cu);
+                    let bare =
+                        rank.0 || fp.attributes & crate::pcb::footprint::FP_DNP != 0 || (fp.pads.len() == 1 && fp.models.is_empty() && fp.drawings.is_empty());
+                    if !bare && fp.layer == cu || !clear(at, cu, Some(fp.uuid)) {
+                        continue;
+                    }
                     if width >= diameter && best.as_ref().is_none_or(|(old, _, _)| rank > *old) {
-                        let at = pad.shape_pos(cu);
                         best = Some((
                             rank,
                             json!({"net":name,"ref":fp.reference(),"pad":pad.number,"side":side,"at_mm":at_mm(at)}),
@@ -281,8 +356,50 @@ fn probe(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         }
         if let Some((_, point, row)) = best {
             suggestions.push(point);
-            report.push(row)
-        } else {
+            report.push(row);
+            continue;
+        }
+        let mut found = false;
+        'tracks: for item in &board.tracks {
+            let BoardTrack::Track(track) = item else { continue };
+            if track.net <= 0 || board.net_name(track.net) != name || track.mid.is_some() || track.locked || !matches!(track.layer, F_CU | B_CU) {
+                continue;
+            }
+            let side = if track.layer == F_CU { "front" } else { "back" };
+            let step = |a: i32, b: i32, i: i64| (a as i64 + (b as i64 - a as i64) * i / 8) as i32;
+            for i in [4, 2, 6, 1, 3, 5, 7] {
+                let at = V2::new(step(track.start.x, track.end.x, i), step(track.start.y, track.end.y, i));
+                if !clear(at, track.layer, None)
+                    || board
+                        .tracks
+                        .iter()
+                        .any(|other| matches!(other, BoardTrack::Via(_)) && crate::pcb::item_bbox::track_bbox(board, other).intersects_circle(at, radius))
+                {
+                    continue;
+                }
+                let check = guard.get_or_insert_with(|| Guard::new(inputs.board_file(), &inputs, board, &job));
+                let Some(check) = check else {
+                    return Err(CommandError::Refused("Could not verify probe clearance".into()));
+                };
+                let mut candidate = board.clone();
+                let mut contact = track.clone();
+                contact.uuid = Kiid::random();
+                contact.start = at;
+                contact.end = translate(at, V2::new(1, 0))?;
+                contact.width = diameter;
+                contact.has_solder_mask = true;
+                contact.local_solder_mask_margin = Some(0);
+                candidate.tracks.push(BoardTrack::Track(contact));
+                if !check.passes(&candidate, &job) {
+                    continue;
+                }
+                suggestions.push(json!({"net":name,"trace":track.uuid.to_string(),"at_mm":at_mm(at),"side":side,"diameter_mm":args.number("diameter_mm")}));
+                report.push(json!({"at":[at.x,at.y],"items":[track.uuid.to_string()],"message":format!("{name} · New {side} contact at {:.3}, {:.3} mm",at.x as f64/1e6,at.y as f64/1e6)}));
+                found = true;
+                break 'tracks;
+            }
+        }
+        if !found {
             missing.push(name);
             report.push(json!({"severity":"warning","message":format!("{name} · No suitable pad")}))
         }
