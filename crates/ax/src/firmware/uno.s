@@ -24,21 +24,19 @@ reset:
     sts TWBR, r16
 
 identify_bme280:
-    rcall begin_write
-    ldi r16, 0xd0
-    rcall send_byte
-    ldi r17, 0x10
-    rcall start
-    ldi r16, 0xef
-    ldi r17, 0x40
-    rcall transmit
-    ldi r17, 0x58
-    ldi r16, 0x84
-    rcall exchange
-    lds r20, TWDR
-    rcall stop
+    ldi r21, 0xd0
+    rcall read_register
     cpi r20, 0x60
     brne failure
+
+reset_sensor:
+    rcall begin_write
+    ldi r16, 0xe0
+    rcall send_byte
+    ldi r16, 0xb6
+    rcall send_byte
+    rcall stop
+    rcall delay
 
 enable_humidity:
     rcall begin_write
@@ -48,13 +46,41 @@ enable_humidity:
     rcall send_byte
     rcall stop
 
-normal_mode:
+force_conversion:
     rcall begin_write
     ldi r16, 0xf4
     rcall send_byte
-    ldi r16, 0x27
+    ldi r16, 0x25
     rcall send_byte
     rcall stop
+    ldi r21, 0xf3
+    ldi r22, 64
+wait_busy:
+    rcall read_register
+    sbrc r20, 3
+    rjmp busy
+    dec r22
+    brne wait_busy
+    rjmp failure
+busy:
+    ldi r22, 64
+wait_ready:
+    rcall read_register
+    sbrs r20, 3
+    rjmp verify_configuration
+    dec r22
+    brne wait_ready
+    rjmp failure
+
+verify_configuration:
+    ldi r21, 0xf2
+    rcall read_register
+    cpi r20, 1
+    brne failure
+    ldi r21, 0xf4
+    rcall read_register
+    cpi r20, 0x24
+    brne failure
     sbi 5, LED
 pass:
     rjmp pass
@@ -66,6 +92,22 @@ blink:
     sbi 3, LED
     rcall delay
     rjmp blink
+
+read_register:
+    rcall begin_write
+    mov r16, r21
+    rcall send_byte
+    ldi r17, 0x10
+    rcall start
+    ldi r16, 0xef
+    ldi r17, 0x40
+    rcall transmit
+    ldi r17, 0x58
+    ldi r16, 0x84
+    rcall exchange
+    lds r20, TWDR
+    rcall stop
+    ret
 
 begin_write:
     ldi r17, 0x08

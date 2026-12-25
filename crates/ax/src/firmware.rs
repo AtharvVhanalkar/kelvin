@@ -122,7 +122,7 @@ fn avr_text(elf: &[u8]) -> Option<Vec<u8>> {
             1 if word(section + 8)? == 6 => {
                 let offset = word(section + 16)?;
                 let size = word(section + 20)?;
-                if image.is_some() || size != 200 {
+                if image.is_some() || size != 266 {
                     return None;
                 }
                 image = Some(elf.get(offset..offset + size)?.to_vec());
