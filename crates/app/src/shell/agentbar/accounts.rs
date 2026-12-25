@@ -23,6 +23,19 @@ fn valid(name: &str) -> bool {
     !name.is_empty() && name.len() <= 64 && name.trim() == name && name.chars().all(|c| c.is_alphanumeric() || " -_".contains(c))
 }
 
+fn valid_id(id: &str) -> bool {
+    id.len() == 32 && id.bytes().all(|c| c.is_ascii_hexdigit())
+}
+
+pub(super) fn profile_id(agent: &Agent) -> Option<&str> {
+    if agent.configured {
+        return None;
+    }
+    let dir = Path::new(&agent.env.first()?.1);
+    let root = if agent.like == Like::OpenCode { dir.parent()? } else { dir };
+    root.file_name()?.to_str().filter(|id| valid_id(id))
+}
+
 fn profile(mut agent: Agent, name: &str, path: &Path) -> io::Result<Agent> {
     let dir = path.to_str().ok_or(io::ErrorKind::InvalidInput)?;
     agent.name = format!("{} · {name}", agent.like.shown());
@@ -68,7 +81,19 @@ pub fn list(home: &Home) -> io::Result<Vec<Agent>> {
                 && valid(name)
                 && entry.file_type()?.is_dir()
             {
-                named.push(profile(agent.clone(), name, &entry.path())?);
+                let mut path = None;
+                for child in fs::read_dir(entry.path())? {
+                    let child = child?;
+                    if child.file_name().to_str().is_some_and(valid_id) {
+                        check_dir(&child.path())?;
+                        if path.replace(child.path()).is_some() {
+                            return Err(io::ErrorKind::InvalidData.into());
+                        }
+                    }
+                }
+                if let Some(path) = path {
+                    named.push(profile(agent.clone(), name, &path)?);
+                }
             }
         }
     }
@@ -88,7 +113,10 @@ pub fn add(home: &Home, like: Like, name: &str) -> io::Result<Agent> {
         .ok_or(io::ErrorKind::NotFound)?;
     let dir = root(home, like);
     let path = dir.join(format!("account-{name}"));
-    let profile = profile(agent, name, &path)?;
+    let mut bytes = [0; 16];
+    getrandom::fill(&mut bytes).map_err(|e| io::Error::other(e.to_string()))?;
+    let private = path.join(format!("{:032x}", u128::from_le_bytes(bytes)));
+    let profile = profile(agent, name, &private)?;
     let parent = dir.parent().unwrap();
     fs::create_dir_all(parent)?;
     check_dir(parent)?;
@@ -97,7 +125,11 @@ pub fn add(home: &Home, like: Like, name: &str) -> io::Result<Agent> {
     let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-    builder.create(path)?;
+    builder.create(&path)?;
+    if let Err(error) = builder.create(private) {
+        fs::remove_dir(path)?;
+        return Err(error);
+    }
     Ok(profile)
 }
 
@@ -116,15 +148,24 @@ pub fn sign_in(agent: &Agent) -> Option<String> {
         Like::Droid => "",
     };
     let program = quote(agent.program.to_str()?);
+    let mut allowed = agents::PASSED_ENV.to_vec();
+    if agent.env.is_empty() {
+        allowed.extend_from_slice(agent.like.own_variables());
+    }
     let mut command = String::new();
     if cfg!(windows) {
-        command.push_str("pwsh -NoProfile -Command ");
-        let mut body = String::new();
+        let keys = allowed.iter().map(|key| quote(key)).collect::<Vec<_>>().join(",");
+        let mut body = format!("Get-ChildItem Env: | Where-Object {{ $_.Name -notin @({keys}) -and $_.Name -notlike 'LC_*' }} | Remove-Item; ");
         for (key, value) in &agent.env {
             body.push_str(&format!("$env:{key}={}; ", quote(value)));
         }
+        command.push_str("pwsh -NoProfile -Command ");
         command.push_str(&quote(&format!("{body}& {program}{args}")));
     } else {
+        command.push_str("/usr/bin/env -i ");
+        for key in allowed {
+            command.push_str(&format!(r#"${{{key}+"{key}=${key}"}} "#));
+        }
         for (key, value) in &agent.env {
             command.push_str(&format!("{key}={} ", quote(value)));
         }
@@ -143,6 +184,7 @@ pub fn status(agent: &Agent) -> Status {
         Like::Codex => ["login", "status"],
         Like::Droid | Like::OpenCode => return Status::Unsupported,
     };
+    let claude = agent.like == Like::Claude;
     let mut cmd = Command::new(&agent.program);
     cmd.args(args)
         .env_clear()
@@ -154,8 +196,8 @@ pub fn status(agent: &Agent) -> Status {
             ),
         )
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped());
+        .stdout(if claude { Stdio::piped() } else { Stdio::null() })
+        .stderr(if claude { Stdio::null() } else { Stdio::piped() });
     if let Some(dir) = agent.env.first().and_then(|(_, value)| Path::new(value).parent()) {
         cmd.current_dir(dir);
     } else if let Some(dir) = std::env::home_dir() {
@@ -165,23 +207,35 @@ pub fn status(agent: &Agent) -> Status {
     }
     let Ok(mut child) = cmd.spawn() else { return Status::Unknown };
     let deadline = Instant::now() + Duration::from_secs(3);
-    let mut stream = child.stderr.take().unwrap().take(8192);
+    let mut stream: Box<dyn Read + Send> = if claude {
+        Box::new(child.stdout.take().unwrap())
+    } else {
+        Box::new(child.stderr.take().unwrap())
+    };
     let (send, recv) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
+        #[derive(serde::Deserialize)]
+        struct Auth {
+            #[serde(rename = "loggedIn")]
+            logged_in: bool,
+        }
         let mut bytes = Vec::new();
-        let signed_out = stream.read_to_end(&mut bytes).is_ok() && bytes.trim_ascii().eq_ignore_ascii_case(b"Not logged in");
-        let _ = send.send(signed_out);
+        let evidence = match stream.by_ref().take(8193).read_to_end(&mut bytes) {
+            Ok(0..=8192) if claude => serde_json::from_slice::<Auth>(&bytes).ok().map(|auth| auth.logged_in),
+            Ok(0..=8192) if bytes.trim_ascii().eq_ignore_ascii_case(b"Not logged in") => Some(false),
+            _ => None,
+        };
+        let _ = send.send(evidence);
     });
     loop {
         match child.try_wait() {
-            Ok(Some(exit)) if exit.success() => return Status::SignedIn,
+            Ok(Some(exit)) if !claude && exit.success() => return Status::SignedIn,
             Ok(Some(exit)) => {
-                return if exit.code() == Some(1)
-                    && (agent.like == Like::Claude || recv.recv_timeout(deadline.saturating_duration_since(Instant::now())).unwrap_or(false))
-                {
-                    Status::SignedOut
-                } else {
-                    Status::Unknown
+                let evidence = recv.recv_timeout(deadline.saturating_duration_since(Instant::now())).ok().flatten();
+                return match (exit.code(), evidence) {
+                    (Some(0), Some(true)) => Status::SignedIn,
+                    (Some(1), Some(false)) => Status::SignedOut,
+                    _ => Status::Unknown,
                 };
             }
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),

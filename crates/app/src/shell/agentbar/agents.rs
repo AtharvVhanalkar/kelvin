@@ -11,7 +11,7 @@ use serde_json::json;
 pub use kelvin_ax::attach::BRIEF;
 
 const SESSION_ID_MAX: usize = 128;
-const PASSED_ENV: [&str; 19] = ["PATH", "HOME", "USER", "LOGNAME", "LANG", "TZ", "TMPDIR", "USERPROFILE", "USERNAME", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "SystemRoot", "SystemDrive", "TEMP", "TMP", "PATHEXT", "ComSpec"];
+pub(super) const PASSED_ENV: [&str; 19] = ["PATH", "HOME", "USER", "LOGNAME", "LANG", "TZ", "TMPDIR", "USERPROFILE", "USERNAME", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "SystemRoot", "SystemDrive", "TEMP", "TMP", "PATHEXT", "ComSpec"];
 const PASSED_PREFIX: &str = "LC_";
 const CODEX_OFF: [&str; 12] = ["shell_tool", "apps", "browser_use", "browser_use_external", "computer_use", "hooks", "image_generation", "in_app_browser", "plugins", "remote_plugin", "view_image", "tool_suggest"];
 pub const CODEX_WITHOUT_CONFIG: &str = "Kelvin starts Codex without your config.toml, so its model and provider settings do not apply: sign in with `codex login`, or name your key in agents.json";
@@ -48,7 +48,7 @@ impl Like {
         }
     }
 
-    fn own_variables(self) -> &'static [&'static str] {
+    pub(super) fn own_variables(self) -> &'static [&'static str] {
         match self {
             Like::Claude => &["CLAUDE_CONFIG_DIR"],
             Like::Codex => &["CODEX_HOME"],
@@ -218,6 +218,9 @@ fn codex_head(work: &str) -> Vec<String> {
 
 impl Agent {
     pub fn key(&self) -> String {
+        if let Some(id) = super::accounts::profile_id(self) {
+            return format!("profile|{}|{id}", self.like.program());
+        }
         format!("{}|{}", self.name, self.program.display())
     }
 
