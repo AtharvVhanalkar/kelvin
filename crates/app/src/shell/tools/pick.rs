@@ -79,7 +79,6 @@ pub fn click(s: &mut State, point: [f32; 2], mods: Mods) {
             s.run_command("board.stretch", args);
         } else if points.last() != Some(&at) {
             points.push(at);
-            if points.len() == 3 { s.tools.hint.engage(); }
         }
         return;
     }
@@ -117,7 +116,7 @@ pub fn hint(pick: &Pick) -> &'static str {
             0 => "Stretch · Click line start",
             1 => "Stretch · Click line end",
             2 => "Stretch · Pick moving side",
-            _ => "Stretch · Click destination",
+            _ => "Stretch",
         };
     }
     if pick.area {
