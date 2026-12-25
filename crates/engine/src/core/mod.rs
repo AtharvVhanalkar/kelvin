@@ -19,6 +19,7 @@ mod inspection;
 mod sch_inspection;
 pub mod commands;
 pub mod commit;
+pub mod task_merge;
 pub mod typed_items;
 mod design_block;
 mod part_limits;
