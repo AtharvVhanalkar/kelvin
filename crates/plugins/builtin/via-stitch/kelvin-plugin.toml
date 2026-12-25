@@ -6,7 +6,7 @@ runtime = "js"
 entry = "index.js"
 preview = "preview.js"
 mounts = ["palette", "panel", "mcp"]
-permissions = ["board.read", "board.write"]
+permissions = ["board.read", "board.write", "project.write"]
 
 [[params]]
 name = "net"
