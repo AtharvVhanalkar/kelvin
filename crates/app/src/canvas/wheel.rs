@@ -133,7 +133,9 @@ impl Scroll {
         let held = [(e.mods.shift, SHIFT), (e.mods.ctrl || e.mods.cmd, CONTROL), (e.mods.alt, ALT)];
         let modifiers = held.iter().filter(|(down, _)| *down).count();
         let modifier = held.iter().find(|(down, _)| *down).map_or(0, |(_, code)| *code);
-        let dy = f64::from(e.dy);
+        let shift_pans_vertical = e.mods.shift && self.zoom_modifier != SHIFT;
+        let swapped = shift_pans_vertical && e.dy == 0.0 && e.dx != 0.0;
+        let dy = f64::from(if swapped { e.dx } else { e.dy });
         let touchpad = cfg!(target_os = "macos") && e.precise && self.touchpad_pans && self.zoom_modifier == 0;
         if touchpad && modifiers == 0 {
             if e.dx != 0.0 || e.dy != 0.0 {
@@ -142,11 +144,11 @@ impl Scroll {
             return gestures;
         }
         let zoom_key = if touchpad { CONTROL } else { self.zoom_modifier };
-        let zooms = e.dy != 0.0 && modifiers <= 1 && modifier == zoom_key;
-        if e.dx != 0.0 && self.horizontal_pan && !(zooms && self.steady.is_some()) {
+        let zooms = dy != 0.0 && modifiers <= 1 && modifier == zoom_key;
+        if e.dx != 0.0 && self.horizontal_pan && !swapped && !(zooms && self.steady.is_some()) {
             gestures.push(Gesture::Pan(f64::from(e.dx), 0.0));
         }
-        if e.dy == 0.0 || modifiers > 1 {
+        if dy == 0.0 || modifiers > 1 {
             return gestures;
         }
         gestures.push(if zooms {
@@ -157,7 +159,7 @@ impl Scroll {
                 let rotation = (dy * ROTATION_PER_POINT).round() as i32;
                 Gesture::Zoom(if self.reverse_zoom { -rotation } else { rotation })
             }
-        } else if modifier == self.pan_horizontal_modifier {
+        } else if modifier == self.pan_horizontal_modifier && !swapped {
             Gesture::Pan(if self.reverse_pan_horizontal { -dy } else { dy }, 0.0)
         } else {
             Gesture::Pan(0.0, dy)
@@ -185,11 +187,13 @@ mod tests {
         assert_eq!(mouse.gestures(&wheel(10.0, Mods::default())), [Gesture::Zoom(turn)]);
         assert_eq!(mouse.gestures(&wheel(10.0, Mods { ctrl: true, ..Mods::default() })), [Gesture::Pan(10.0, 0.0)]);
         assert_eq!(mouse.gestures(&wheel(10.0, Mods { shift: true, ..Mods::default() })), [Gesture::Pan(0.0, 10.0)]);
+        assert_eq!(mouse.gestures(&WheelEvent::new(10.0, 0.0).mods(Mods { shift: true, ..Mods::default() })), [Gesture::Pan(0.0, 10.0)], "the platform turns Shift + wheel into horizontal movement");
         assert!(mouse.gestures(&wheel(10.0, Mods { shift: true, ctrl: true, ..Mods::default() })).is_empty(), "two modifiers belong to the tools");
         let trackpad = Scroll { zoom: ZoomController::Constant(0.005), zoom_speed: 1.0, middle_drag: DragAction::Pan, right_drag: DragAction::Pan, zoom_modifier: CONTROL, pan_horizontal_modifier: SHIFT, reverse_zoom: true, reverse_pan_horizontal: true, horizontal_pan: true, touchpad_pans: false, steady: None };
         assert_eq!(trackpad.gestures(&wheel(10.0, Mods::default())), [Gesture::Pan(0.0, 10.0)]);
         assert_eq!(trackpad.gestures(&wheel(10.0, Mods { ctrl: true, ..Mods::default() })), [Gesture::Zoom(-turn)]);
         assert_eq!(trackpad.gestures(&wheel(10.0, Mods { shift: true, ..Mods::default() })), [Gesture::Pan(-10.0, 0.0)]);
+        assert_eq!(trackpad.gestures(&WheelEvent::new(10.0, 0.0).mods(Mods { shift: true, ..Mods::default() })), [Gesture::Pan(0.0, 10.0)], "the platform turns Shift + wheel into horizontal movement");
         assert_eq!(trackpad.gestures(&WheelEvent::new(7.0, 0.0)), [Gesture::Pan(7.0, 0.0)]);
         assert!(Scroll::MOUSE.gestures(&WheelEvent::new(7.0, 0.0)).is_empty(), "horizontal movement is ignored unless the setting is on");
     }),
