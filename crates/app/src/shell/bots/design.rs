@@ -1,7 +1,7 @@
 use rune::{Cursor, El, Shadow, el, row, spacer, text};
 use rune_kit::glyphs;
 
-use super::{Side, State, cursors, side_left};
+use super::{Side, State, cursors, preview, side_left};
 use crate::shell::{View, chrome, frame::{BAR_H, Frame}, stage};
 use crate::theme::{motion, radius, space, step, text as ty};
 
@@ -14,17 +14,20 @@ pub(in crate::shell) fn design_left(s: &State, width: f32) -> Option<f32> {
 
 pub(super) fn view(s: &State, frame: &Frame, _left: f32, scale: f32) -> El {
     el().key("bots-design").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .child(stage::view(s, frame, scale)).children(cursors::view(s, frame))
+        .child(preview::view(s, frame).unwrap_or_else(|| stage::view(s, frame, scale))).children(cursors::view(s, frame))
 }
 
-fn switch(s: &State) -> El {
+fn switch(s: &State, compact: bool) -> El {
     let c = &s.theme.c;
     let crewed = s.bots.chat().is_some_and(|chat| chat.crew.members().nth(1).is_some());
+    let copy = s.bots.store.home.is_some() && s.bots.member().is_some_and(|member| !member.seat.run.is_empty());
     let mut x = 0.0;
     let mut thumb = None;
     let mut segments = Vec::new();
     for (view, name, width) in SEGMENTS {
-        if view.is_none() && !crewed || view.is_some() && s.engine.is_none() { continue; }
+        if view.is_none() && !crewed { continue; }
+        if view.is_some() && s.engine.is_none() && (!copy || view == Some(View::Board3d)) { continue; }
+        let width = if compact { width - step::S2 } else { width };
         let on = match view {
             None => s.bots.side == Some(Side::Crew),
             Some(view) => s.bots.side == Some(Side::Design) && s.ui.view == view,
@@ -57,11 +60,13 @@ fn switch(s: &State) -> El {
         .child(row().role("tablist").label("Beside the conversation").focus_group().children(segments))
 }
 
-pub(super) fn bar(s: &State, left: f32, _room: f32) -> El {
+pub(super) fn bar(s: &State, left: f32, room: f32) -> El {
     let c = &s.theme.c;
-    row().key("bots-side-bar").pin(Some(left), Some(0.0), Some(0.0), None).h(BAR_H).pl(step::S3).pr(step::S3).gap(step::S2)
+    let compact = room < 320.0;
+    let pad = if compact { step::S1 } else { step::S3 };
+    row().key("bots-side-bar").pin(Some(left), Some(0.0), Some(0.0), None).h(BAR_H).pl(pad).pr(pad).gap(if compact { step::HALF } else { step::S2 })
         .items_center().fill(c.panel).border_sides([0.0, 0.0, 0.5, 0.5], c.rule).window_drag()
-        .child(switch(s))
+        .child(switch(s, compact))
         .child(spacer())
         .child(chrome::icon_button(c, "bots-side-close".into(), &glyphs::CLOSE, space::ICON_BUTTON, false)
             .role("button").label("Close").help("Close").on_press(|s: &mut State| s.bots.side = None))

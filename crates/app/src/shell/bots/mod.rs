@@ -13,6 +13,7 @@ mod picker;
 mod places;
 mod programs;
 pub(super) mod routines;
+mod preview;
 mod running;
 pub(super) mod scenes;
 mod store;
@@ -132,6 +133,7 @@ pub struct Desk {
     pub elsewhere: bool,
     put: accept::Put,
     delivery: delivery::Delivery,
+    preview: preview::Own,
     feed: Option<running::Feed>,
     back: Option<Back>,
     store: store::Own,
@@ -242,6 +244,7 @@ pub(super) fn leave(s: &mut State) {
     if !s.bots.shown { return; }
     store::sync(&mut s.bots);
     s.bots.shown = false;
+    preview::close(s);
     s.bots.picking = None;
     let Some(back) = s.bots.back.take() else { return };
     if s.ui.view != back.view {
@@ -282,7 +285,7 @@ pub(super) fn poll(s: &mut State) -> bool {
     } else {
         running::start(s);
     }
-    let heard = programs::poll(&mut s.bots) | running::poll(s) | accept::poll(s) | delivery::poll(s) | thread::reply::poll(s);
+    let heard = programs::poll(&mut s.bots) | running::poll(s) | accept::poll(s) | delivery::poll(s) | thread::reply::poll(s) | preview::poll(s);
     store::sync(&mut s.bots);
     heard
 }

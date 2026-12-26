@@ -1,0 +1,262 @@
+use std::collections::BTreeMap;
+use std::path::{Component, Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime};
+
+use kelvin_app::canvas;
+use kelvin_ax::attach::activity;
+use kelvin_engine::core::{Design, DocId, Engine, Item, pcb_item, sch_item};
+use kelvin_engine::geom::V2;
+use kelvin_render::Scene;
+use rune::El;
+
+use super::{Side, State, busy, works};
+use crate::shell::{BOARD, SHEET, View, empty_canvas, open, stage};
+
+#[derive(Default)]
+pub(super) struct Own {
+    chat: String,
+    reading: rune::Latest<Update>,
+    copies: Copies,
+    slots: Option<usize>,
+    shown: Option<String>,
+    documents: [String; 2],
+    pub edits: BTreeMap<String, Edit>,
+}
+
+pub(super) struct Edit {
+    pub document: String,
+    pub at: V2,
+    pub label: String,
+    when: Instant,
+}
+
+type Copies = BTreeMap<PathBuf, CopyState>;
+
+struct CopyState {
+    engine: Engine,
+    files: Vec<(PathBuf, Option<SystemTime>)>,
+    drawn: bool,
+}
+
+struct Drawing {
+    document: String,
+    scene: Scene,
+    extent: (V2, V2),
+}
+
+struct Update {
+    copies: Copies,
+    selected: String,
+    drawings: Option<[Option<Drawing>; 2]>,
+    edits: BTreeMap<String, Option<Edit>>,
+    fallback: bool,
+}
+
+fn entry(task: &Path, project: Option<&Path>) -> Option<PathBuf> {
+    let root = task.join("design");
+    if !task.join("base.json").is_file() || !root.symlink_metadata().is_ok_and(|meta| meta.is_dir()) { return None; }
+    let expected = project.and_then(Path::file_name).map(|name| root.join(name).with_extension("kicad_pro"));
+    expected.filter(|file| file.is_file()).or_else(|| open::project_file(&root).ok())
+        .filter(|file| file.symlink_metadata().is_ok_and(|meta| meta.is_file()))
+}
+
+fn modified(path: &Path) -> Option<SystemTime> {
+    path.metadata().ok()?.modified().ok()
+}
+
+fn changed(before: &Design, after: &Design, root: &Path) -> Option<Edit> {
+    let mark = activity::read(root).ok().flatten();
+    let mut last = None;
+    let mut zone = None;
+    for doc in after.documents().into_iter().filter(|doc| matches!(doc, DocId::Board | DocId::Screen(_))) {
+        let document = after.name(doc);
+        let Ok(old) = before.document(&document) else { continue };
+        for (slot, id, kind) in after.entries(doc) {
+            let item = after.get(doc, slot);
+            if before.locate(old, id).is_some_and(|slot| before.get(old, slot) == item) { continue; }
+            let (at, label) = match item {
+                Item::Board(item) => (pcb_item::position(item.as_ref()), pcb_item::label(item.as_ref(), after.pcb())),
+                Item::Sch(item) => (sch_item::position(&item), sch_item::label(&item, None)),
+            };
+            let Some(at) = at else { continue };
+            let edit = Edit { document: document.clone(), at, label, when: Instant::now() };
+            if mark.as_ref().is_some_and(|location| location.document == document && location.id == id.to_string()) {
+                return Some(edit);
+            }
+            if kind == "zone" { zone = Some(edit); } else { last = Some(edit); }
+        }
+    }
+    last.or(zone)
+}
+
+struct Request {
+    selected: String,
+    tasks: Vec<(String, PathBuf, bool)>,
+    project: Option<PathBuf>,
+    here: bool,
+    look: open::Look,
+    copies: Copies,
+}
+
+fn reload(request: Request) -> Update {
+    let Request { selected, tasks, project, here, look, mut copies } = request;
+    let mut look = Some(look);
+    let mut update = Update { copies: Copies::new(), selected, drawings: None, edits: BTreeMap::new(), fallback: false };
+    for (name, task, working) in tasks {
+        let show = name == update.selected;
+        let previous = copies.remove(&task);
+        let root = task.join("design");
+        let private = entry(&task, project.as_deref());
+        let Some(file) = private.or_else(|| (show && !here).then(|| project.clone()).flatten()) else {
+            update.fallback |= show;
+            continue;
+        };
+        let old = previous.as_ref().filter(|copy| copy.files[0].0 == file);
+        let dirty = old.is_none_or(|copy| copy.files.iter().any(|(path, stamp)| modified(path) != *stamp));
+        if !dirty && (!show || old.is_some_and(|copy| copy.drawn)) {
+            let mut copy = previous.unwrap();
+            copy.drawn = show;
+            update.copies.insert(task, copy);
+            continue;
+        }
+        let started = SystemTime::now();
+        let engine = if show {
+            let Ok(opened) = open::open(&file, look.take().unwrap(), None) else {
+                if let Some(copy) = previous { update.copies.insert(task, copy); }
+                continue;
+            };
+            let design = opened.engine.design();
+            let board = opened.pcb.map(|(pcb, scene)| Drawing { document: design.name(DocId::Board), scene, extent: pcb.extent });
+            let sheet = opened.sheets.zip(opened.sheet_scene).map(|(sheets, scene)| {
+                let doc = DocId::Screen(design.schematic().hierarchy[sheets.current].screen);
+                Drawing { document: design.name(doc), scene, extent: (V2::ZERO, sheets.page_size) }
+            });
+            update.drawings = Some([board, sheet]);
+            opened.engine
+        } else {
+            let Ok(engine) = Engine::open(&file) else {
+                if let Some(copy) = previous { update.copies.insert(task, copy); }
+                continue;
+            };
+            engine
+        };
+        let design = engine.design();
+        if working && dirty && file.starts_with(&root) && let Some(old) = old {
+            update.edits.insert(name, changed(old.engine.design(), design, &root));
+        }
+        let files = std::iter::once(file.as_path()).chain(design.documents().into_iter().map(|doc| design.file(doc)))
+            .map(|path| (path.to_owned(), modified(path).filter(|time| *time < started))).collect();
+        update.copies.insert(task, CopyState { engine, files, drawn: show });
+    }
+    update
+}
+
+pub(super) fn close(s: &mut State) {
+    let own = std::mem::take(&mut s.bots.preview);
+    if let Some(start) = own.slots && s.canvases.len() == start + 2 {
+        s.canvases.truncate(start);
+    }
+}
+
+fn selected(s: &State) -> Option<&str> {
+    if !s.bots.shown || s.bots.side != Some(Side::Design) || s.agents.pending.is_some() { return None; }
+    s.bots.store.home.as_ref()?;
+    let member = s.bots.member()?;
+    let chat = s.bots.chat()?;
+    (busy(&member.phase) || member.parent.is_some() || chat.project.as_deref().is_some_and(|path| {
+        s.engine.as_ref().is_none_or(|engine| Some(engine.design().dir.as_path()) != path.parent())
+    })).then_some(&member.seat.name)
+}
+
+pub(super) fn poll(s: &mut State) -> bool {
+    let Some(selected) = selected(s).map(str::to_owned) else {
+        if s.bots.preview.chat.is_empty() { return false; }
+        close(s);
+        return true;
+    };
+    let chat = s.bots.chat().unwrap();
+    if s.bots.preview.chat != chat.id {
+        let id = chat.id.clone();
+        close(s);
+        s.bots.preview.chat = id;
+        s.bots.preview.reading = s.waker.clone().map(rune::Latest::new).unwrap_or_default().debounce(Duration::from_millis(180));
+    }
+    let mut refresh = false;
+    if let Some(update) = s.bots.preview.reading.take() {
+        let own = &mut s.bots.preview;
+        own.copies = update.copies;
+        refresh = !update.edits.is_empty();
+        for (name, edit) in update.edits {
+            if let Some(edit) = edit {
+                own.edits.insert(name, edit);
+            } else {
+                own.edits.remove(&name);
+            }
+        }
+        if update.selected == selected {
+            if let Some(drawings) = update.drawings {
+                let start = *own.slots.get_or_insert_with(|| {
+                    let start = s.canvases.len();
+                    s.canvases.extend([empty_canvas(), empty_canvas()]);
+                    start
+                });
+                for (i, drawing) in drawings.into_iter().enumerate() {
+                    let Some(drawing) = drawing else { own.documents[i].clear(); continue };
+                    let canvas = &mut s.canvases[start + i];
+                    canvas.scene = drawing.scene;
+                    if own.documents[i] != drawing.document {
+                        canvas.fit(drawing.extent.0, drawing.extent.1, [24.0; 4]);
+                    }
+                    own.documents[i] = drawing.document;
+                }
+                own.shown = Some(selected.clone());
+                refresh = true;
+            } else if update.fallback {
+                refresh |= own.shown.take().is_some();
+            }
+        }
+    }
+    let edits = &mut s.bots.preview.edits;
+    let count = edits.len();
+    edits.retain(|_, edit| edit.when.elapsed() < Duration::from_secs(6));
+    refresh |= count != edits.len();
+    if !s.bots.preview.reading.is_pending() {
+        let chat = s.bots.chat().unwrap();
+        let root = s.bots.store.home.as_ref().unwrap().work.join("tasks");
+        let project = s.bots.member().unwrap().seat.project.clone().or_else(|| chat.project.clone());
+        let tasks = chat.crew.members().filter_map(|m| {
+            if m.seat.name != selected && (!works(s, m) || m.seat.project.as_ref().or(chat.project.as_ref()) != project.as_ref()) { return None; }
+            let mut parts = Path::new(&m.seat.run).components();
+            let (Some(Component::Normal(run)), None) = (parts.next(), parts.next()) else { return None };
+            Some((m.seat.name.clone(), root.join(run), works(s, m)))
+        }).collect();
+        let here = project.as_ref().is_some_and(|path| s.engine.as_ref().is_some_and(|engine| Some(engine.design().dir.as_path()) == path.parent()));
+        let request = Request { selected, tasks, project, here, look: s.look(), copies: std::mem::take(&mut s.bots.preview.copies) };
+        s.bots.preview.reading.request(request, reload);
+    }
+    refresh
+}
+
+pub(super) fn slot(s: &State) -> Option<(usize, &str)> {
+    let own = &s.bots.preview;
+    if own.shown.as_deref()? != selected(s)? { return None; }
+    let index = match s.ui.view {
+        View::Board => BOARD,
+        View::Schematic => SHEET,
+        _ => return None,
+    };
+    Some((own.slots? + index, &own.documents[index]))
+}
+
+pub(super) fn view(s: &State, frame: &crate::shell::frame::Frame) -> Option<El> {
+    let (index, document) = slot(s)?;
+    let [x, y, w, h] = frame.focus_rect(s);
+    let area = rune::el().absolute(x, y).size(w, h).fill(s.theme.c.ground).clip_rounded(0.0);
+    if document.is_empty() {
+        let message = if s.ui.view == View::Board { "No board" } else { "No schematic" };
+        return Some(area.center().child(rune::text(message).font(crate::theme::text::BODY_MEDIUM).color(s.theme.c.ink_muted)));
+    }
+    Some(area.child(canvas::slot_scrolling(index, stage::canvases, |s, drag, tx| {
+        if let Some((index, _)) = slot(s) { s.canvases[index].drag(drag, tx.clock()); }
+    }, stage::scroll, |s, _| !s.bots.preview.edits.is_empty()).key("bots-copy").label("Design copy").focusable(true)))
+}
