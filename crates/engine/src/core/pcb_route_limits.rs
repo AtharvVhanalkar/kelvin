@@ -108,12 +108,13 @@ impl<'b> ViaBan<'b> {
         let accuracy = diameter / 2;
         let mut pads = Vec::new();
         let mut on_pads: FxHashMap<(i32, i32), Vec<u32>> = FxHashMap::default();
-        for pad in board.footprints.iter().flat_map(|footprint| footprint.pads.iter()).filter(|pad| matches!(pad.attribute, PadAttrib::Smd | PadAttrib::Conn)) {
-            let reach = pad.bounding_radius(PAD_ERROR) + accuracy;
+        for pad in board.footprints.iter().flat_map(|footprint| footprint.pads.iter()).filter(|pad| pad.attribute != PadAttrib::Npth) {
+            let margin = if pad.attribute == PadAttrib::Pth { drill / 2 + PAD_ERROR } else { accuracy };
+            let reach = pad.bounding_radius(PAD_ERROR) + margin;
             for cell in covered(pad.pos, reach) {
                 on_pads.entry(cell).or_default().push(pads.len() as u32);
             }
-            pads.push(Soldered { pad, reach: i64::from(reach), margin: accuracy, shapes: OnceCell::new() });
+            pads.push(Soldered { pad, reach: i64::from(reach), margin, shapes: OnceCell::new() });
         }
         let connectors = board.footprints.iter().filter(|footprint| footprint.pads.iter().any(|pad| pad.attribute == PadAttrib::Conn));
         let courtyards = connectors.map(|footprint| Courtyard::build(footprint, board.design.max_error));
