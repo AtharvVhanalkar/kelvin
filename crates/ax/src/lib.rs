@@ -2,6 +2,7 @@ pub mod access;
 pub mod attach;
 pub mod autoroute;
 pub mod ax;
+pub mod board_checks;
 mod board_command;
 pub mod check;
 pub mod claim;
