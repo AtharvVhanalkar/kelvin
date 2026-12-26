@@ -1,6 +1,6 @@
 # Agent mode and bots
 
-You open Agent mode to your bots and a conversation. The first decision is whether the brief says what you meant. The drawing opens only when you ask for it.
+I chose the version with a list of bots and a full conversation. You can open the design beside an answer and see exactly where a change would land. The three scenes use a sample conversation and a real design check, and I’m connecting the live agents now.
 
 ## One trip through Kelvin
 
@@ -54,7 +54,7 @@ The designer checks work many times a day. The short path is one key, the task t
 
 - [Grok Bot](https://docs.x.ai/grok-bot/bots) and the local 1.7.0 study in `~/kelvin-build/041/refs/grok-bot.md` suggest keeping the job, correction and next run together. Give each job a small circuit symbol. A waiting row names the decision. A draft belongs to its conversation. Access and the next scheduled run belong to the bot's details.
 - [T3 Code](https://github.com/pingdotgg/t3code/tree/67cbebd6bbc3713fe48a4263532a1aeb3a53895c) is MIT licensed. Read providerInstances.ts, ProviderInstanceRegistry.ts, CodexProvider.ts, AddProviderInstanceDialog.logic.ts, threadProviderInstance.ts and useComposerSelection.ts. Separate the program from the named account, scope the model list to that account and check session compatibility before continuing. Keep an unavailable selection visible. No code or artwork copied.
-- [Capy](https://docs.capy.ai/captains) collects decisions and asks for one budget. [Cursor](https://cursor.com/changelog/3-0) and [Antigravity](https://antigravity.google/docs/overview/) make multiple tasks visible. Kelvin needs the board in the middle throughout. The editor's existing view switch, Checks, review controls and chat keep their jobs.
+- [Capy](https://docs.capy.ai/captains) collects decisions and asks for one budget. [Cursor](https://cursor.com/changelog/3-0) and [Antigravity](https://antigravity.google/docs/overview/) make multiple tasks visible. Kelvin keeps the view switch, Checks, review controls and side chat in the editor. In Agent mode the drawing opens on request.
 - Task selection preserves the drawing and the draft. Opening a task is navigation. Only acceptance changes the live design. The product rules are `rule/preserve-mental-model`, `rule/preserve-user-input`, `rule/navigation-vs-action`, `rule/undo-only-when-honest`, `rule/cover-reachable-states` and `rule/keyboard-complete-flow`.
 
 ## Earlier directions, set aside
@@ -90,3 +90,15 @@ The three early native directions are in `~/kelvin-build/041/shots/m1/early/`. A
 3. **Focus.** The bot names run across the top. Hide the sidebar and centre the conversation. A switcher reopens saved chats.
 
 Reference images inspected from [Flavio Copes](https://flaviocopes.com/grok-bot-vs-cursor-projects/), [a public desktop screenshot](https://cdn.topbusinesssoftware.com/con/app/proj/grok-bot.s/screenshots/Screenshot%202026-08-11%20at%2011.59.20%E2%80%AFAM-687251e8.png/1000/auto/1) and [the desktop issue report](https://forum.cursor.com/t/grok-bot-mac-mobile-computer-stuck-connecting-messages-get-no-reply-ticket-t-f81493/171747). Use the stable roster, one obvious text input and results that stay with the conversation. Draw original marks from copper, pads, traces and board outlines.
+
+
+## Milestone 1. Contacts
+
+Keep Contacts. A bot stays in the same place while its last answer becomes a draft or a decision. A person who starts with one sentence can recognize Projects without knowing which files make up a board. Journal makes a long-running job easy to find but replaces the names a newcomer needs with tiny marks. Focus is appealing for one chat. Its strip loses every work preview and leaves no room for the next bot a person makes. Keep the collapse control for people who want that space.
+
+I looked at all four 1440 × 900 light captures in `~/kelvin-build/041/shots/m1/`. Each uses the native Rune tree and the pic_programmer design. The conversation is a scene fixture. Moving U2 3 mm to the right runs Kelvin's proposal and checks. The overlap with R12 and 51 new findings come from the result. Tapping View design showed the board beside the same answer, with the move marked in place. No canvas appears in the opening tree. The first render lost the white trace detail on each bot because Rune masks icons. Drawing copper and silk separately fixed it. The project title also fits in the drawing header now.
+
+- `contacts.png`, `journal.png`, `focus.png`, `inspect.png` and their matching trees. Run log in `~/kelvin-build/041/logs/bots-second.log`. Earlier passes in `initial/` and `early/`.
+- This compares directions. The result is provisional at the other widths and in dark mode. Keyboard travel, restart, closing the design, side-chat continuity, live agent isolation and creation from a first idea still need proof.
+- A separate reader identified failed-save retries, a rename collision, check sessions replacing chats, partial responses and draft replacement on project open. Correct these before relying on recovery. Distance lock review also found split saves and draft recovery problems. The author is correcting those on kelvin-3. The job permission review found lost scope on plugin permission intersection and a helper grant that still needs to be connected.
+- The initial macOS all-target check passed on Offstage. Three later sandbox jobs returned `409 sandbox-closed (credit-exhausted)`. That leaves those changes unverified on macOS. Use Linux for the pending probes. No authorization or credentials travel to a Linux box.

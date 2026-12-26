@@ -1,222 +1,166 @@
-use rune::{Color, Cursor, El, Icon, col, icon, row, spacer, text};
+mod faces;
+mod roster;
+mod view;
 
-use super::super::chrome::{Cut, disabled_with, icon_button, scrolled};
-use super::super::ghost_diff::Drc;
+use rune::{Color, Cursor, El, Key, KeyEvent, TextEdit, Tx, icon, row, text};
+
 use super::super::keymap::Action;
-use super::super::{State, View, dock, icons};
-use super::store::{Conversation, Outcome};
-use super::{Line, chat, glyph, line, review};
+use super::super::{State, View, icons};
+use super::store::Conversation;
+use super::{Line, glyph, line};
 use crate::theme::{motion, radius, space, step, text as ty};
-
-const RAIL: f32 = 52.0;
+pub(in crate::shell) use faces::Bot;
+pub(in crate::shell) use view::root;
+pub(super) use view::welcome;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Direction {
-    List,
-    Rail,
-    Desk,
+    Contacts,
+    Journal,
+    Focus,
+}
+
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Pane {
+    #[default]
+    Conversation,
+    History,
+    Bots,
+    Details,
+}
+
+struct Inspection {
+    view: View,
+    cameras: Vec<([f64; 2], f64, bool)>,
 }
 
 pub(super) struct Workspace {
     direction: Direction,
     was_open: bool,
     was_docked: bool,
-    panels: bool,
-    picking: bool,
+    pane: Pane,
+    inspection: Option<Inspection>,
+    collapsed: bool,
+    query: TextEdit,
 }
 
 pub(in crate::shell) fn shown(s: &State) -> bool {
-    s.agent_bar.workspace.is_some() && chat::shown(s)
+    s.agent_bar.workspace.is_some()
+}
+
+fn work(s: &State) -> &Workspace {
+    s.agent_bar.workspace.as_ref().expect("agent mode is open")
+}
+
+fn editing(s: &mut State) -> &mut Workspace {
+    s.agent_bar.workspace.as_mut().expect("agent mode is open")
 }
 
 pub(super) fn enter(s: &mut State, direction: Direction) {
     let was_open = s.agent_bar.open;
     let was_docked = s.agent_bar.docked;
-    let panels = s.ui.panels;
-    if !was_open {
-        super::toggle(s);
+    if !was_open && s.agent_bar.running.is_none() {
+        s.agent_bar.scan();
     }
-    dock::keeping_still(s, |s| {
-        let bar = &mut s.agent_bar;
-        bar.workspace = Some(Workspace { direction, was_open, was_docked, panels, picking: false });
-        bar.docked = true;
-        bar.menu = None;
-        s.ui.panels = true;
-    });
+    super::follow_project(s);
+    let bar = &mut s.agent_bar;
+    bar.workspace = Some(Workspace { direction, was_open, was_docked, pane: Pane::Conversation, inspection: None, collapsed: false, query: TextEdit::default() });
+    if bar.history.active.bot == Bot::Assistant && bar.history.active.turns.is_empty() && bar.edit.text.is_empty() {
+        bar.history.active.bot = Bot::Projects;
+    }
+    bar.open = true;
+    bar.menu = None;
+    bar.edit.focused = true;
 }
 
 pub(in crate::shell) fn toggle(s: &mut State) {
     if !crate::ai_switch::on(s) {
         return;
     }
-    if s.agent_bar.workspace.is_some() {
-        dock::keeping_still(s, |s| {
-            let bar = &mut s.agent_bar;
-            if let Some(old) = bar.workspace.take() {
-                bar.open = old.was_open;
-                bar.docked = old.was_docked;
-                bar.menu = None;
-                bar.edit.focused = false;
-                s.ui.panels = old.panels;
-            }
-        });
+    if shown(s) {
+        stop_inspecting(s);
+        let bar = &mut s.agent_bar;
+        if let Some(old) = bar.workspace.take() {
+            bar.open = old.was_open;
+            bar.docked = old.was_docked;
+            bar.menu = None;
+            bar.edit.focused = false;
+            bar.save();
+        }
     } else {
-        enter(s, Direction::List);
+        enter(s, Direction::Contacts);
     }
 }
 
 pub(in crate::shell) fn switch(s: &State, wide: bool) -> El {
     let c = &s.theme.c;
-    let active = s.agent_bar.workspace.is_some();
+    let active = shown(s);
     let label = if active { "Back to editor" } else { "Open agent mode" };
     row().key("agent-workspace").h(space::ROW_H).px(step::S2).gap(step::S1H).items_center()
-        .radius(radius::BUTTON).fill(if active { c.active } else { Color::TRANSPARENT })
-        .hover(c.hover).press(c.pressed).motion(motion::FAST).cursor(Cursor::Pointer).focusable(true)
+        .radius(radius::BUTTON).fill(Color::TRANSPARENT).hover(c.hover).press(c.pressed)
+        .motion(motion::FAST).cursor(Cursor::Pointer).focusable(true)
         .role("button").label(label).help(label).help_keys(s.keymap.caps(Action::AgentWorkspace))
-        .child(icon(&glyph::TASKS, 16.0).color(c.ink))
-        .children(wide.then(|| text("Agents").font(ty::BODY_MEDIUM).color(c.ink)))
+        .child(icon(if active { &icons::COLUMNS } else { &glyph::TASKS }, 16.0).color(c.ink))
+        .children(wide.then(|| text(if active { "Editor" } else { "Agents" }).font(ty::BODY_MEDIUM).color(c.ink)))
         .on_press(|s: &mut State| s.run(Action::AgentWorkspace))
 }
 
-pub(super) fn width(s: &State, room: f32) -> f32 {
-    let Some(work) = s.agent_bar.workspace.as_ref() else { return 0.0 };
-    if room < RAIL {
+pub(super) fn contacts(s: &State) -> bool {
+    shown(s) && work(s).direction != Direction::Journal
+}
+
+fn sidebar(s: &State, width: f32) -> f32 {
+    if work(s).direction == Direction::Focus || width < 700.0 {
         0.0
-    } else if work.direction == Direction::Rail || room < 212.0 {
-        RAIL
-    } else if work.direction == Direction::Desk {
-        room.min(272.0)
+    } else if work(s).collapsed || (work(s).inspection.is_some() && width < 1210.0) {
+        72.0
     } else {
-        room.min(244.0)
+        (width * 0.235).clamp(264.0, 340.0)
     }
 }
 
-pub(super) fn on_drawing(s: &State) -> bool {
-    shown(s) && s.agent_bar.workspace.as_ref().is_some_and(|work| work.direction == Direction::Rail) && line::of(s) == Line::Review
+pub(in crate::shell) fn drawing_left(s: &State, width: f32) -> Option<f32> {
+    s.agent_bar.workspace.as_ref()?.inspection.as_ref()?;
+    let start = sidebar(s, width);
+    Some(if width < 820.0 { 0.0 } else { start + ((width - start) * 0.415).clamp(340.0, 500.0) })
 }
 
-fn title(chat: &Conversation) -> &str {
-    let prompt = chat.turns.first().map_or(chat.draft.as_str(), |turn| turn.prompt.as_str());
-    prompt.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("New task")
+pub(super) fn inspecting(s: &State) -> bool {
+    s.agent_bar.workspace.as_ref().is_some_and(|work| work.inspection.is_some())
 }
 
-fn subtitle(chat: &Conversation, reviewing: bool) -> (&'static Icon, &str) {
-    if reviewing {
-        return (&glyph::PLACEMENT, "Ready for review");
-    }
-    if !chat.draft.is_empty() {
-        return (&icons::SHEETS, "Draft");
-    }
-    match chat.turns.last() {
-        None => (&glyph::TASKS, "Start a conversation"),
-        Some(turn) => match &turn.outcome {
-            Outcome::Running => (&glyph::TRACE, turn.steps.last().map_or("Working", String::as_str)),
-            Outcome::Failed(problem) => (&icons::MARK, problem),
-            Outcome::Stopped => (&glyph::HISTORY, "Stopped"),
-            Outcome::Answered => (&icons::CHECKS, turn.reply.lines().next().unwrap_or("Answered")),
+fn stop_inspecting(s: &mut State) {
+    if let Some(saved) = editing(s).inspection.take() {
+        s.set_view(saved.view);
+        for (canvas, (centre, zoom, fitted)) in s.canvases.iter_mut().zip(saved.cameras) {
+            canvas.jump_to((centre, zoom));
+            canvas.fitted = fitted;
         }
     }
 }
 
-fn pick(s: &mut State) {
-    if let Some(work) = &mut s.agent_bar.workspace {
-        work.picking = !work.picking;
+pub(super) fn inspect(s: &mut State) {
+    if !shown(s) { return; }
+    if work(s).inspection.is_some() {
+        stop_inspecting(s);
+        return;
     }
-}
-
-pub(super) fn has_new(s: &State) -> bool {
-    let frame = super::super::frame::Frame::of(s, s.ui.window_size);
-    frame.sidebar > 0.0 && s.agent_bar.workspace.as_ref().is_some_and(|work| work.direction != Direction::Desk)
-}
-
-pub(super) fn choosing(s: &State) -> bool {
-    s.agent_bar.workspace.as_ref().is_some_and(|work| work.picking)
-}
-
-fn open(s: &mut State, id: Option<u64>) {
-    if choosing(s) {
-        pick(s);
-    }
-    if Some(s.agent_bar.history.active.id) != id {
-        super::select_chat(s, id);
-    }
-}
-
-fn blocked(s: &State) -> Option<&'static str> {
-    if s.agents.pending.is_some() {
-        Some("Review the proposed edit first")
+    let saved = Inspection { view: s.ui.view, cameras: s.canvases.iter().map(|c| (c.center, c.points_per_nm, c.fitted)).collect() };
+    editing(s).inspection = Some(saved);
+    let view = if s.pcb.is_some() { View::Board } else { View::Schematic };
+    s.set_view(view);
+    let [_, _, width, height] = super::super::frame::Frame::of(s, s.ui.window_size).free();
+    s.canvases[view.canvas()].set_viewport([f64::from(width), f64::from(height)]);
+    if view == View::Board && s.agents.ghost.as_ref().is_some_and(|g| g.bounds().is_some()) {
+        locate(s);
     } else {
-        s.agent_bar.running.is_some().then_some("Stop the run before changing tasks")
+        s.fit(view, false);
     }
 }
 
-fn item(s: &State, chat: &Conversation, compact: bool) -> El {
-    let c = &s.theme.c;
-    let id = chat.id;
-    let active = id == s.agent_bar.history.active.id;
-    let reviewing = active && line::of(s) == Line::Review;
-    let (face, detail) = subtitle(chat, reviewing);
-    let name = title(chat);
-    let label = format!("{name}. {detail}");
-    let ink = if reviewing { c.accent } else if active { c.ink } else { c.ink_muted };
-    let button = row().key(format!("agent-task-{id}")).min_w(0.0).radius(radius::ROW)
-        .fill(if active { c.selected_wash } else { Color::TRANSPARENT }).hover(c.hover).press(c.pressed)
-        .cursor(Cursor::Pointer).focusable(true).role("button").label(&label).help(label)
-        .child(icon(face, 16.0).color(ink));
-    let button = if compact {
-        button.size(36.0, 36.0).items_center().justify_center()
-    } else {
-        button.px(step::S2).py(step::S2H).gap(step::S2H).items_center()
-            .child(col().min_w(0.0).grow(1.0).gap(step::HALF)
-                .child(Cut::Tail.text(name).font(if active { ty::BODY_STRONG } else { ty::BODY_MEDIUM }).color(c.ink).max_lines(1).min_w(0.0))
-                .child(Cut::Tail.text(detail).font(ty::LABEL).color(if reviewing { c.accent } else { c.ink_muted }).max_lines(1).min_w(0.0)))
-    };
-    if !active && let Some(why) = blocked(s) {
-        button.help(why)
-    } else {
-        button.on_press(move |s: &mut State| open(s, Some(id)))
-    }
-}
-
-fn list(s: &State, compact: bool) -> El {
-    let mut chats: Vec<_> = s.agent_bar.history.chats().collect();
-    chats.sort_unstable_by_key(|chat| std::cmp::Reverse(chat.id));
-    scrolled(col().key("agent-task-list").min_h(0.0).min_w(0.0).grow(1.0).padding(step::S2)
-        .gap(if compact { step::S2 } else { step::HALF }))
-        .role("region").label("Saved tasks")
-        .children(chats.into_iter().map(|chat| item(s, chat, compact)))
-}
-
-fn new_task(s: &State) -> El {
-    let c = &s.theme.c;
-    let button = icon_button(c, "task-new".into(), &icons::PLUS, space::ICON_BUTTON, false).role("button").label("New task");
-    if let Some(why) = blocked(s) {
-        disabled_with(button, Some(why))
-    } else {
-        button.help("New task").on_press(|s: &mut State| open(s, None))
-    }
-}
-
-pub(super) fn heading(s: &State) -> El {
-    let c = &s.theme.c;
-    let active = &s.agent_bar.history.active;
-    let name = title(active);
-    let label = if choosing(s) { "Back to conversation" } else { "Switch tasks" };
-    row().key("task-chooser").min_w(0.0).shrink().mx(-step::S1H).px(step::S1H).h(space::ROW_H)
-        .gap(step::S1H).items_center().radius(radius::ROW).hover(c.hover).press(c.pressed)
-        .cursor(Cursor::Pointer).focusable(true).role("button").label(label).help(label)
-        .child(Cut::Tail.text(if choosing(s) { "All tasks" } else { name }).font(ty::BODY_STRONG).color(c.ink).max_lines(1).min_w(0.0).shrink())
-        .child(icon(&icons::CHEVRON_DOWN, 13.0).color(c.ink_muted)).on_press(pick)
-}
-
-pub(super) fn picker(s: &State) -> El {
-    list(s, false)
-}
-
-pub(super) fn locate(s: &mut State) {
+fn locate(s: &mut State) {
     let Some(bounds) = s.agents.ghost.as_ref().and_then(|ghost| ghost.bounds()) else { return };
     let (lo, hi) = (bounds.origin(), bounds.end());
-    s.set_view(View::Board);
     let centre = [(f64::from(lo.x) + f64::from(hi.x)) / 2.0, (f64::from(lo.y) + f64::from(hi.y)) / 2.0];
     let canvas = &mut s.canvases[super::super::BOARD];
     let [width, height] = canvas.viewport();
@@ -225,42 +169,74 @@ pub(super) fn locate(s: &mut State) {
     canvas.jump_to((centre, (width / wide).min(height / high) / 2.4));
 }
 
-fn evidence(s: &State) -> El {
-    let c = &s.theme.c;
-    let task = &s.agent_bar.history.active;
-    let request = task.turns.last().map_or(title(task), |last| &last.prompt);
-    let mut body = scrolled(col().key("task-evidence").min_h(0.0).grow(1.0).padding(step::S4).gap(step::S2))
-        .child(text("Request").font(ty::LABEL_STRONG).color(c.ink_muted))
-        .child(text(request).font(ty::BODY_MEDIUM).color(c.ink).wrap_anywhere());
-    if let Some(ghost) = s.agents.ghost.as_ref().filter(|_| !s.proposal_stale()) {
-        body = body.child(text("On the drawing").font(ty::LABEL_STRONG).color(c.ink_muted).pt(step::S4))
-            .children(review::edit_lines(s).into_iter().map(|line| text(line).font(ty::BODY).color(c.ink).wrap_anywhere()))
-            .child(row().child(super::view::soft(c, "task-locate", "Show the proposed change").gap(step::S1H).px(step::S1H).ml(-step::S1H)
-                .child(icon(&icons::MARK, 15.0).color(c.accent))
-                .child(text("Show change").font(ty::LABEL_STRONG).color(c.accent)).on_press(locate)));
-        if let Drc::Delta { new, cleared } = &ghost.drc {
-            body = body.child(text("Board checks").font(ty::LABEL_STRONG).color(c.ink_muted).pt(step::S4))
-                .child(text(format!("{} new, {} cleared", new.len(), cleared.len())).font(ty::BODY_STRONG).color(if new.is_empty() { c.ink } else { c.error }))
-                .children(new.iter().map(|line| text(line).font(ty::LABEL).color(c.ink).wrap_anywhere().py(step::S1)));
-        }
-    }
-    body
+fn title(chat: &Conversation) -> &str {
+    let prompt = chat.turns.first().map_or(chat.draft.as_str(), |turn| turn.prompt.as_str());
+    prompt.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("New conversation")
 }
 
-pub(in crate::shell) fn navigator(s: &State, width: f32) -> El {
-    let c = &s.theme.c;
-    let compact = width <= RAIL;
-    let desk = !compact && s.agent_bar.workspace.as_ref().is_some_and(|work| work.direction == Direction::Desk);
-    let header = row().h(space::HEADER_H).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.rule);
-    let header = if compact {
-        header.justify_center().child(icon_button(c, "task-expand".into(), &icons::SIDEBAR, space::ICON_BUTTON, false)
-            .role("button").label("Show task names").help("Show task names").on_press(pick))
+fn show(s: &mut State, pane: Pane) {
+    let work = editing(s);
+    work.pane = if work.pane == pane { Pane::Conversation } else { pane };
+    s.agent_bar.menu = None;
+}
+
+fn open(s: &mut State, id: Option<u64>, bot: Bot) {
+    if s.agent_bar.history.active.id != id.unwrap_or(u64::MAX) {
+        if s.agent_bar.running.is_some() || s.agents.pending.is_some() {
+            s.agent_bar.problem = Some("Finish this run before switching conversations.".into());
+            return;
+        }
+        super::select_chat(s, id);
+        if id.is_none() {
+            s.agent_bar.history.active.bot = bot;
+            s.agent_bar.save();
+        }
+    }
+    if shown(s) {
+        let work = editing(s);
+        work.pane = Pane::Conversation;
+        work.query = TextEdit::default();
+    }
+}
+
+fn open_bot(s: &mut State, bot: Bot) {
+    let history = &s.agent_bar.history;
+    let id = if history.active.bot == bot {
+        Some(history.active.id)
     } else {
-        header.pl(step::S4).pr(step::S2).child(text(if desk { "Review" } else { "Tasks" }).font(ty::BODY_STRONG).color(c.ink))
-            .child(spacer()).children((!desk).then(|| new_task(s)))
+        history.saved.iter().filter(|c| c.bot == bot).map(|c| c.id).max()
     };
-    col().key("task-navigator").min_h(0.0).min_w(0.0).grow(1.0)
-        .child(header)
-        .child(if desk { evidence(s) } else { list(s, compact) })
-        .children(compact.then(|| row().justify_center().py(step::S2).child(new_task(s))))
+    open(s, id, bot);
+}
+
+pub(super) fn escape(s: &mut State, tx: &mut Tx) -> bool {
+    if !shown(s) { return false; }
+    if work(s).pane != Pane::Conversation {
+        editing(s).pane = Pane::Conversation;
+    } else if !work(s).query.text.is_empty() {
+        editing(s).query = TextEdit::default();
+    } else if work(s).inspection.is_some() {
+        stop_inspecting(s);
+    } else {
+        tx.blur();
+    }
+    true
+}
+
+pub(in crate::shell) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if ev.key == Key::Escape {
+        return super::view::escape(s, tx);
+    }
+    let allow = |action: &Action| matches!(action, Action::AgentWorkspace | Action::StopAgent | Action::RejectProposal | Action::AcceptProposal | Action::KeepAgentRun | Action::UndoAgentRun);
+    if let Some(action) = s.keymap.actions(ev, tx, s.area()).into_iter().find(allow) {
+        tx.instant();
+        s.run(action);
+        return true;
+    }
+    if let Key::Text(value) = &ev.key && !ev.mods.alt && !ev.mods.ctrl && !ev.mods.cmd && work(s).pane == Pane::Conversation && line::of(s) == Line::Ask {
+        s.agent_bar.edit.paste(value);
+        tx.focus("agent-input", false);
+        return true;
+    }
+    false
 }

@@ -463,43 +463,53 @@ pub fn chat_dark(s: &mut State) {
 fn tasks(s: &mut State, direction: super::tasks::Direction) {
     use super::super::ghost_diff::Drc;
     use super::store::Conversation;
+    use super::tasks::Bot;
     s.set_view(View::Board);
     opened(s, vec![agent(Like::Claude, "Claude"), agent(Like::Codex, "Codex")]);
     let Some((calls, asked)) = move_u2(s) else { return };
     let Some((_, board)) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()) else { return };
     let Some(chip) = board.footprints.iter().find(|part| part.reference() == "U2") else { return };
-    let origin = format!("U2 is the **{}**, with {} pads. Its centre is {:.2} mm from the drawing origin along X.", chip.value(), chip.pads.len(), f64::from(chip.pos.x) / 1e6);
-    let answer = |id, question: &str, reply: String| Conversation {
-        id, agent: Some("Claude".into()), turns: vec![turn(question, &["Read the board"], &reply, Outcome::Answered)], ..Default::default()
+    let neighbor = board.footprints.iter().filter(|part| part.pos.x > chip.pos.x)
+        .min_by_key(|part| (i64::from(part.pos.x) - i64::from(chip.pos.x)).abs() + (i64::from(part.pos.y) - i64::from(chip.pos.y)).abs())
+        .map(|part| part.reference()).unwrap_or("another part");
+    let origin = format!("U2 is the {} with {} pads. **{}** is close to its right side. How much room do you need?", chip.value(), chip.pads.len(), neighbor);
+    let answer = |id, bot, question: &str, reply: String| Conversation {
+        id, bot, agent: Some("Claude".into()), turns: vec![turn(question, &["Read the board"], &reply, Outcome::Answered)], ..Default::default()
     };
     let count = |prefix: &str| board.footprints.iter().filter(|fp| fp.reference().starts_with(prefix)).count();
     s.agent_bar.history.saved = vec![
-        answer(1, "Count the capacitors", format!("{} capacitor references", count("C"))),
-        answer(2, "Check the parts list", format!("{} parts on the board", board.footprints.len())),
-        Conversation { id: 3, draft: "Check the mounting holes".into(), ..Default::default() },
-        answer(4, "Trace the power supply", format!("{} copper segments to inspect", board.tracks.len())),
+        answer(1, Bot::Reviewer, "Count the capacitors", format!("I found {} capacitor references.", count("C"))),
+        answer(2, Bot::Parts, "How many parts are there?", format!("There are {} parts on the board.", board.footprints.len())),
+        Conversation { id: 3, bot: Bot::Case, draft: "Check the mounting holes".into(), ..Default::default() },
+        answer(4, Bot::Projects, "How much of the board is routed?", format!("I counted {} tracks and vias.", board.tracks.len())),
     ];
-    s.agent_bar.history.active = answer(5, "Make room beside U2", origin);
+    s.agent_bar.history.active = answer(5, Bot::Layout, "I need room for a capacitor beside U2. Can we move the chip?", origin);
     super::tasks::enter(s, direction);
     proposed(s, calls, asked);
     tick_until(s, |s| s.agents.ghost.as_ref().is_some_and(|ghost| ghost.drc != Drc::Checking));
     let reply = match s.agents.ghost.as_ref().map(|g| &g.drc) {
-        Some(Drc::Delta { new, .. }) if !new.is_empty() => format!("Moving U2 would introduce **{} new violations**. I’d keep it where it is and look for space on the other side.", new.len()),
+        Some(Drc::Delta { new, .. }) if !new.is_empty() => {
+            let collision = new.iter().find_map(|issue| issue.strip_prefix("courtyards_overlap: ")).and_then(|parts| parts.split_once(", "));
+            if let Some((left, right)) = collision {
+                format!("No. The space reserved for **{left}** would overlap **{right}**. I’d keep {left} in place and check the other side for the capacitor.")
+            } else {
+                format!("That move introduces **{} new violations**. I’d keep U2 in place.", new.len())
+            }
+        }
         Some(Drc::Delta { .. }) => "The local check found no new violations.".into(),
         _ => "I couldn’t check this move.".into(),
     };
     s.agent_bar.history.active.turns.push(turn("Try moving it 3 mm to the right. Will it still fit?", &["Found U2", "Moved U2 on a copy", "Checked the area around U2"], &reply, Outcome::Answered));
-    super::tasks::locate(s);
 }
 
-pub fn tasks_list(s: &mut State) {
-    tasks(s, super::tasks::Direction::List);
+pub fn tasks_contacts(s: &mut State) {
+    tasks(s, super::tasks::Direction::Contacts);
 }
 
-pub fn tasks_rail(s: &mut State) {
-    tasks(s, super::tasks::Direction::Rail);
+pub fn tasks_journal(s: &mut State) {
+    tasks(s, super::tasks::Direction::Journal);
 }
 
-pub fn tasks_desk(s: &mut State) {
-    tasks(s, super::tasks::Direction::Desk);
+pub fn tasks_focus(s: &mut State) {
+    tasks(s, super::tasks::Direction::Focus);
 }

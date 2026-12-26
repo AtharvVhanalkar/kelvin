@@ -515,6 +515,7 @@ fn select_chat(s: &mut State, id: Option<u64>) {
         }
         None => store::Conversation {
             id: history.chats().map(|chat| chat.id).max().unwrap_or(0).saturating_add(1),
+            bot: history.active.bot,
             agent: history.active.agent.clone(),
             choices: history.active.choices.clone(),
             mode: history.active.mode,

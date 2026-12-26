@@ -17,7 +17,7 @@ const EDGE_FADE: f32 = 24.0;
 const EXAMPLES: [&str; 3] = ["Review the power and decoupling", "Explain the open design-rule violations", "Which parts have no part number?"];
 
 pub(crate) fn shown(s: &State) -> bool {
-    s.agent_bar.docked && s.agent_bar.open && s.ui.panels && !s.tour_agent_intro() && !s.reviewing_sample() && matches!(line::of(s), Line::Ask | Line::Working | Line::Review | Line::NoAgent)
+    !tasks::shown(s) && s.agent_bar.docked && s.agent_bar.open && s.ui.panels && !s.tour_agent_intro() && !s.reviewing_sample() && matches!(line::of(s), Line::Ask | Line::Working | Line::Review | Line::NoAgent)
 }
 
 pub(crate) fn resize(s: &mut State, width: f32) {
@@ -52,11 +52,9 @@ pub(crate) fn hand_over(from: &State, to: &mut State) {
 
 pub(crate) fn reserve(s: &State, width: f32, mut layout: dock::Resolved) -> dock::Resolved {
     if shown(s) {
-        let wanted = match s.agent_bar.chat_width { 0.0 if tasks::shown(s) => 392.0, 0.0 => DEFAULT_WIDTH, w => w };
+        let wanted = match s.agent_bar.chat_width { 0.0 => DEFAULT_WIDTH, w => w };
         layout.inspector = wanted.min((width - dock::MIN_CANVAS_W).max(MIN_WIDTH)).min(width);
-        if tasks::shown(s) {
-            layout.sidebar = tasks::width(s, width - layout.inspector - dock::MIN_CANVAS_W);
-        } else if width - layout.inspector - layout.sidebar < dock::MIN_CANVAS_W {
+        if width - layout.inspector - layout.sidebar < dock::MIN_CANVAS_W {
             layout.sidebar = 0.0;
         }
     }
@@ -67,7 +65,6 @@ pub(crate) fn set(s: &mut State, docked: bool) {
     dock::keeping_still(s, |s| {
         if docked { s.ui.panels = true; }
         s.agent_bar.menu = None;
-        if !docked { s.agent_bar.workspace = None; }
         s.agent_bar.docked = docked;
         s.agent_bar.scrolled_up = false;
     });
@@ -93,7 +90,6 @@ fn tool(s: &State, key: &str, glyph: &'static rune::Icon, label: &str) -> El {
 fn header(s: &State) -> El {
     let c = &s.theme.c;
     let bar = &s.agent_bar;
-    let workspace = tasks::shown(s);
     let fresh = tool(s, "chat-new", &icons::PLUS, "New conversation");
     let fresh = if bar.running.is_some() {
         disabled_with(fresh, Some("Stop the run to start a new conversation"))
@@ -104,10 +100,10 @@ fn header(s: &State) -> El {
         })
     };
     row().key("chat-header").h(space::HEADER_H).pl(step::S4).pr(step::S2).gap(step::HALF).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.rule)
-        .child(if workspace { tasks::heading(s) } else { text("Chat").font(ty::BODY_STRONG).color(c.ink) })
+        .child(text("Chat").font(ty::BODY_STRONG).color(c.ink))
         .child(spacer())
-        .children(((!workspace || !tasks::has_new(s)) && !bar.history.active.turns.is_empty()).then_some(fresh))
-        .children((!workspace).then(|| tool(s, "chat-float", &super::glyph::FLOAT, "Move chat to the floating bar").help("Move chat to the floating bar").on_press(|s: &mut State| move_to(s, false))))
+        .children((!bar.history.active.turns.is_empty()).then_some(fresh))
+        .child(tool(s, "chat-float", &super::glyph::FLOAT, "Move chat to the floating bar").help("Move chat to the floating bar").on_press(|s: &mut State| move_to(s, false)))
         .child(tool(s, "chat-close", &glyphs::CLOSE, "Close chat").help("Close chat").help_keys(s.keymap.caps(Action::AgentBar)).on_press(super::close))
 }
 
@@ -160,15 +156,19 @@ fn entry(s: &State, index: usize, named: bool, style: &MarkdownStyle) -> El {
     let c = &s.theme.c;
     let turns = &s.agent_bar.history.active.turns;
     let turn = &turns[index];
+    let bubbles = tasks::contacts(s);
     let asked = row().pl(BUBBLE_INSET).justify_end().child(
-        row().min_w(0.0).shrink().px(step::S3).py(step::S2).radius(radius::PANEL).fill(c.well)
-            .child(text(&turn.prompt).font(ty::BODY).color(c.ink).wrap_anywhere().selectable(true).shrink().min_w(0.0)),
+        row().min_w(0.0).shrink().px(if bubbles { step::S4 } else { step::S3 }).py(if bubbles { step::S2H } else { step::S2 }).radius(if bubbles { radius::PLATE } else { radius::PANEL }).fill(if bubbles { c.primary_fill } else { c.well })
+            .child(text(&turn.prompt).font(if tasks::shown(s) { ty::MESSAGE } else { ty::BODY }).color(if bubbles { c.primary_ink } else { c.ink }).wrap_anywhere().selectable(true).shrink().min_w(0.0)),
     );
     let name = named.then(|| row().gap(step::S1H).items_center()
         .child(view::mark_icon(c, super::review::like_named(&turn.agent), 14.0))
         .child(Cut::Tail.text(&turn.agent).font(ty::LABEL_STRONG).color(c.ink_muted).max_lines(1)));
     let reply = (!turn.reply.is_empty()).then(|| Markdown::new(&turn.reply).selectable(true).tasks_read_only().scroll_wide(true)
         .render(style).key(format!("chat-reply-{index}")).min_w(0.0));
+    let reply = reply.map(|body| if bubbles {
+        row().pr(BUBBLE_INSET).child(col().min_w(0.0).shrink().radius(radius::PLATE).fill(c.ground).px(step::S4).py(step::S2H).child(body))
+    } else { body });
     col().key(format!("chat-turn-{index}")).gap(step::S3).min_w(0.0)
         .child(asked)
         .child(col().gap(step::S2).min_w(0.0)
@@ -197,9 +197,10 @@ fn empty(s: &State) -> El {
         .children(EXAMPLES.into_iter().enumerate().map(example))
 }
 
-fn thread(s: &State, line: Line) -> El {
+pub(super) fn thread(s: &State, line: Line) -> El {
     let c = &s.theme.c;
-    let style = MarkdownStyle::from_kit(&s.theme.kit).text(c.ink).muted(c.ink_muted).body_font(ty::BODY)
+    let bot = tasks::shown(s);
+    let style = MarkdownStyle::from_kit(&s.theme.kit).text(c.ink).muted(c.ink_muted).body_font(if bot { ty::MESSAGE } else { ty::BODY })
         .heading_font(1, ty::BODY_STRONG).heading_font(2, ty::BODY_STRONG).heading_font(3, ty::BODY_STRONG).heading_font(4, ty::BODY_STRONG)
         .strong_weight(600.0).list(step::S5, step::S1)
         .code_block(c.well, c.rule).code_block_font(ty::MONO).code_block_padding(step::S3, step::S2H).code_margin(step::S2, step::S3)
@@ -210,8 +211,9 @@ fn thread(s: &State, line: Line) -> El {
     let list = col().key("chat-thread").grow(1.0).min_h(0.0).min_w(0.0).px(step::S4).py(step::S4).gap(step::S6)
         .scroll(ScrollSpec { stick_bottom: true }).scroll_edge_fade(EDGE_FADE).focusable(true).role("region").label("Conversation")
         .on_at_bottom(|s: &mut State, at| s.agent_bar.scrolled_up = !at)
-        .children((turns.is_empty() && line == Line::Ask).then(|| empty(s)))
+        .children((turns.is_empty() && line == Line::Ask).then(|| if bot { tasks::welcome(s) } else { empty(s) }))
         .children((0..turns.len()).map(|index| entry(s, index, mixed && (index == 0 || turns[index - 1].agent != turns[index].agent), &style)))
+        .children((bot && line == Line::Review).then(|| super::review::result(s)))
         .children((!turns.is_empty()).then(|| el().h(0.0).a11y_hidden()));
     let latest = (s.agent_bar.scrolled_up && !turns.is_empty()).then(|| {
         let button = icon_button(c, "chat-latest".into(), &icons::MOVE_DOWN, space::ICON_BUTTON, false)
@@ -248,15 +250,20 @@ fn agent_button(s: &State) -> El {
         .on_press(|s: &mut State| super::toggle_menu(s, Menu::Provider))
 }
 
-fn composer(s: &State, working: bool) -> El {
+pub(super) fn composer(s: &State, working: bool) -> El {
     let c = &s.theme.c;
     let send = if working { stop_button(s) } else { view::send_button(s) };
+    if tasks::shown(s) {
+        return row().key("agent-bar").padding(step::S2).gap(step::S2).items_center().fill(c.raised)
+            .border(1.0, c.edge).radius(23.0).role("region").label("Message a bot")
+            .child(agent_button(s)).child(view::input(s)).child(send);
+    }
     col().key("agent-bar").padding(step::S1H).gap(step::S1).fill(c.panel).border(1.0, c.edge).radius(radius::PANEL).role("region").label("Ask an agent")
         .child(row().px(step::S1H).pt(step::HALF).child(view::input(s)))
         .child(row().items_center().gap(step::HALF).child(agent_button(s)).children((!working).then(|| view::mode_button(s, true))).child(spacer()).child(send))
 }
 
-fn no_agent(s: &State) -> El {
+pub(super) fn no_agent(s: &State) -> El {
     let c = &s.theme.c;
     col().key("agent-bar").padding(step::S3).gap(step::S3).fill(c.panel).border(1.0, c.edge).radius(radius::PANEL)
         .child(col().gap(step::HALF)
@@ -273,7 +280,6 @@ pub(crate) fn panel(s: &State, width: f32, height: f32) -> El {
     let inner = width - 2.0 * step::S3;
     let room = (height - space::HEADER_H - 140.0).max(100.0);
     let foot = match line {
-        Line::Review if tasks::on_drawing(s) => el(),
         Line::Review => super::review::chat_card(s, inner),
         Line::NoAgent => no_agent(s),
         _ => composer(s, line == Line::Working),
@@ -282,7 +288,7 @@ pub(crate) fn panel(s: &State, width: f32, height: f32) -> El {
     col().key("agent-chat").pin(None, Some(BAR_H), Some(0.0), Some(0.0)).w(width).fill(c.panel)
         .border_sides([0.0, 0.0, 0.0, 0.5], c.rule).clip_rounded(0.0)
         .child(header(s))
-        .child(if tasks::choosing(s) { tasks::picker(s) } else { thread(s, line) })
+        .child(thread(s, line))
         .child(col().px(step::S3).pb(step::S3).gap(step::S2)
             .children(super::answer::problem(s, inner))
             .children(menu)

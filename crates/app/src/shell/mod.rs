@@ -1404,6 +1404,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.first_run.is_some() {
         return crate::first_run::on_key(s, ev, tx);
     }
+    if agentbar::tasks::shown(s) && !modal_open(s) && !s.confirm.is_open() { return agentbar::tasks::on_key(s, ev, tx); }
     if s.ui.feedback.history_open && ev.key == rune::Key::Escape {
         history::close(s);
         return true;
@@ -1580,6 +1581,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     let (width, height) = cx.viewport();
     let frame = frame::Frame::of(s, [width, height]);
+    if agentbar::tasks::shown(s) && !modal_open(s) {
+        return agentbar::tasks::root(s, cx, &frame);
+    }
     let e = space::EDGE;
     let simulator_over = s.simulator.as_ref().is_some_and(|simulator| simulator.expanded);
     let mut root = el().key("shell").w_full().h_full().fill(s.theme.c.ground).accepts_files(os_open::accepts_drop).on_drop_files(|s: &mut State, files, _| s.dropped_files(files)).on_window_focus(stage::window_focus).children((!s.manager.shown).then(|| stage::view(s, &frame, cx.env().scale)));

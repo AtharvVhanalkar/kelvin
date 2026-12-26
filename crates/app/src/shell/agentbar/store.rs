@@ -30,6 +30,8 @@ pub struct Turn {
 pub struct Conversation {
     #[serde(default)]
     pub id: u64,
+    #[serde(default)]
+    pub(in crate::shell) bot: super::tasks::Bot,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub draft: String,
     #[serde(default)]

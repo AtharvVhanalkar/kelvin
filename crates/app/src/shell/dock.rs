@@ -743,10 +743,7 @@ pub fn left(s: &State, frame: &Frame) -> Option<El> {
     let c = &s.theme.c;
     let content_h = frame.free()[3] + frame.dock;
     let width = frame.sidebar;
-    let tasks = super::agentbar::tasks::shown(s);
-    let body = if tasks {
-        super::agentbar::tasks::navigator(s, width)
-    } else if let Some(vcs) = crate::vcs::view(s, content_h) {
+    let body = if let Some(vcs) = crate::vcs::view(s, content_h) {
         col().key("sidebar-vcs").grow(1.0).min_h(96.0).min_w(0.0).child(vcs)
     } else {
         match s.ui.view {
@@ -775,7 +772,7 @@ pub fn left(s: &State, frame: &Frame) -> Option<El> {
             View::Symbol => col().grow(1.0).min_h(96.0).min_w(0.0).child(symbol_editor::panel(s, content_h)),
         }
     };
-    let body = if !tasks && matches!(s.ui.view, View::Board | View::Schematic) && !s.vcs.open {
+    let body = if matches!(s.ui.view, View::Board | View::Schematic) && !s.vcs.open {
         let upper = if let Some(route) = super::tools::route::inspector(s) {
             col().grow(1.0).min_h(0.0).child(body).child(route)
         } else {

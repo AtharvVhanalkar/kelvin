@@ -162,6 +162,7 @@ pub(super) fn escape(s: &mut State, tx: &mut rune::Tx) -> bool {
         tx.return_focus(trigger_key(menu), true);
         return true;
     }
+    if super::tasks::escape(s, tx) { return true; }
     if s.agent_bar.open {
         if !super::chat::shown(s) {
             close(s);
@@ -189,15 +190,17 @@ pub(super) fn input(s: &State) -> El {
     let c = &s.theme.c;
     let bar = &s.agent_bar;
     let name = bar.agent().map_or("the agent", |agent| agent.name.as_str());
-    let field = text_input(&bar.edit, ty::BODY)
+    let bots = super::tasks::shown(s);
+    let hint = if bots { format!("Message {}", bar.history.active.bot.name()) } else { "Ask about this design…".to_owned() };
+    let field = text_input(&bar.edit, if bots { ty::MESSAGE } else { ty::BODY })
         .color(c.ink)
         .key("agent-input")
         .label(format!("Ask {name}"))
-        .placeholder("Ask about this design…", c.ink_muted)
+        .placeholder(hint, c.ink_muted)
         .caret(c.accent, c.accent_wash)
         .on_edit(edit_access(|s: &mut State| &mut s.agent_bar.edit))
         .on_input_key(on_key);
-    let field = if bar.docked { field } else { field.autofocus() };
+    let field = if bar.docked || bots { field } else { field.autofocus() };
     col().key("agent-field").grow(1.0).min_w(0.0).min_h(SEG_H).justify_center().child(auto_grow(field, 1, INPUT_LINES))
 }
 
