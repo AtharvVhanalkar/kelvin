@@ -10,6 +10,7 @@ mod page;
 mod picker;
 mod places;
 mod programs;
+pub(super) mod routines;
 mod running;
 pub(super) mod scenes;
 mod store;
@@ -270,6 +271,7 @@ fn stays(action: Action) -> bool {
 pub(super) fn poll(s: &mut State) -> bool {
     if s.bots.shown && !crate::ai_switch::agent_mode(s) {
         leave(s);
+        s.bots.feed = None;
         return true;
     }
     if !crate::ai_switch::agent_mode(s) {
