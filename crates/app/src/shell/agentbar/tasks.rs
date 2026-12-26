@@ -95,7 +95,7 @@ pub(in crate::shell) fn home(s: &mut State, headless: bool) {
 pub(crate) fn after_setup(s: &mut State) {
     if !cfg!(test) && !rune::is_headless() && !shown(s) && s.first_run.is_none() && s.engine.is_none()
         && crate::project_manager::welcome_shown(s) && crate::ai_switch::on(s) {
-        enter(s, Direction::Contacts);
+        super::super::bots::enter(s);
     }
 }
 
@@ -113,8 +113,10 @@ pub(in crate::shell) fn toggle(s: &mut State) {
             bar.edit.focused = false;
             bar.save();
         }
+    } else if s.bots.shown {
+        super::super::bots::leave(s);
     } else {
-        enter(s, Direction::Contacts);
+        super::super::bots::enter(s);
     }
 }
 

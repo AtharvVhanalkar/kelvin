@@ -133,6 +133,7 @@ pub enum Event {
     Doing { name: String, words: String },
     Said(Message),
     Read { name: String, upto: u64 },
+    Chose { name: String, model: Model },
     Noted(Note),
     Waiting { name: String, on: Vec<String>, any: bool, until: u64 },
     Parked { name: String, on: Vec<String> },
@@ -314,6 +315,7 @@ impl Crew {
                 let member = self.at(&name)?;
                 member.read = member.read.max(upto);
             }
+            Event::Chose { name, model } => self.at(&name)?.seat.model = model,
             Event::Noted(note) => {
                 match self.notes.iter_mut().find(|old| old.key == note.key) {
                     Some(old) => *old = note,

@@ -22,7 +22,7 @@ impl Home {
 }
 
 impl Bot {
-    pub(super) fn id(self) -> String {
+    pub(in crate::shell) fn id(self) -> String {
         match self {
             Self::Custom(bytes) => format!("custom-{}", Kiid(bytes)),
             _ => self.name().to_ascii_lowercase(),

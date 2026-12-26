@@ -6,7 +6,7 @@ use kelvin_ax::crew::{Cause, Crew, Entry, Member, Message, Party, Phase, Pointer
 use rune::{Color, Cursor, Cycle, El, LineCap, LoopSpec, Shape, canvas, col, el, row, text};
 use rune_kit::glyphs;
 
-use super::{Chat, Here, State, act, busy, faces};
+use super::{Chat, Here, State, act, busy, faces, first_sentence, since};
 use crate::shell::chrome::{self, Cut, Weight};
 use crate::shell::icons;
 use crate::theme::{marks, motion, radius, space, step, stroke, text as ty};
@@ -116,15 +116,6 @@ fn plain(text: &str) -> String {
     text.replace("**", "").replace('`', "")
 }
 
-fn first_sentence(text: &str) -> String {
-    let text = plain(text);
-    let text = text.lines().next().unwrap_or_default();
-    match text.find(". ") {
-        Some(end) => text[..=end].to_owned(),
-        None => text.to_owned(),
-    }
-}
-
 fn result(member: &Member) -> String {
     member.entries.iter().rev().find_map(|(_, entry)| match entry {
         Entry::Ended { text, .. } => Some(first_sentence(text)),
@@ -179,16 +170,6 @@ fn state_word(phase: &Phase) -> &'static str {
     }
 }
 
-fn since(member: &Member) -> String {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
-    match now.saturating_sub(member.since) {
-        0..60 => "now".to_owned(),
-        seconds @ 60..3600 => format!("{} min", seconds / 60),
-        seconds @ 3600..86_400 => format!("{} h", seconds / 3600),
-        seconds => format!("{} d", seconds / 86_400),
-    }
-}
-
 fn model_name(s: &State, member: &Member) -> String {
     let model = &member.seat.model;
     s.bots.account(&model.account).and_then(|account| account.models.iter().find(|offered| offered.id == model.model))
@@ -199,7 +180,7 @@ fn end(s: &State, line: &Line, who: &str) -> El {
     let c = &s.theme.c;
     let member = line.member;
     let held = row().w(line.end()).justify_end().items_center().gap(step::HALF);
-    let aged = (!line.narrow).then(|| text(&since(member)).font(ty::LABEL).color(c.ink_muted).max_lines(1));
+    let aged = (!line.narrow).then(|| text(&since(member.since)).font(ty::LABEL).color(c.ink_muted).max_lines(1));
     if s.bots.map.hover.as_deref() != Some(member.seat.name.as_str()) {
         return held.children(aged);
     }

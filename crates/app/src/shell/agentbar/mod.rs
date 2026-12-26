@@ -747,7 +747,7 @@ pub fn poll(s: &mut State) -> bool {
     if s.agent_bar.open && s.agent_bar.project.is_none() && s.agent_bar.home.is_some() && s.agent_bar.history.active.turns.is_empty() && s.engine.is_some() {
         follow_project(s);
     }
-    let listed = hear_models(s) | jobs::poll(s) | tasks::logins::poll(s) | routines::poll(s);
+    let listed = hear_models(s) | jobs::poll(s) | tasks::logins::poll(s) | routines::poll(s) | crate::shell::bots::poll(s);
     let bar = &mut s.agent_bar;
     if bar.open && bar.journal.loaded && bar.history.active.draft != bar.edit.text {
         bar.history.active.draft.clone_from(&bar.edit.text);

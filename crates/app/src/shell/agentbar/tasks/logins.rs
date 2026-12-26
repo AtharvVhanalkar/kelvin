@@ -22,7 +22,7 @@ pub(super) struct Accounts {
 
 pub(in crate::shell::agentbar) fn open(s: &mut State) {
     if !shown(s) {
-        super::enter(s, super::Direction::Contacts);
+        return crate::shell::bots::open_accounts(s);
     }
     show(s, Pane::Accounts);
     refresh(s);

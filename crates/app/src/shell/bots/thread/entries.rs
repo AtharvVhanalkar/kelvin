@@ -3,7 +3,7 @@ use rune::{Cursor, El, col, el, icon, row, text};
 use rune_kit::{Markdown, MarkdownStyle, glyphs};
 
 use super::super::super::chrome::{Cut, Weight, button, disclosure};
-use super::super::{Here, Side, State, act, faces, picker};
+use super::super::{Here, Side, State, act, faces, first_sentence, picker};
 use super::{listed, faces_of, who};
 use crate::theme::{radius, space, step, stroke, text as ty};
 
@@ -215,11 +215,6 @@ fn started(s: &State, first: usize, names: &[&str]) -> Block {
     Block { voice: Voice::Trace, el: row().min_w(0.0).child(line) }
 }
 
-fn first_sentence(text: &str) -> &str {
-    let line = text.trim().lines().next().unwrap_or_default();
-    line.find(". ").map_or(line, |at| &line[..=at])
-}
-
 fn returned(s: &State, index: usize, name: &str) -> Option<Block> {
     let c = &s.theme.c;
     let member = s.bots.chat()?.crew.member(name)?;
@@ -233,7 +228,7 @@ fn returned(s: &State, index: usize, name: &str) -> Option<Block> {
         _ => "finished",
     };
     let title = who(s, member);
-    let words = format!("{verb}. {}", first_sentence(result).replace('`', "").replace("**", ""));
+    let words = format!("{verb}. {}", first_sentence(result));
     let words = if result.is_empty() { verb.to_owned() } else { words };
     let to = name.to_owned();
     let line = link_line(s, format!("bots-returned-{index}"), format!("{title} {words} Open its conversation"))

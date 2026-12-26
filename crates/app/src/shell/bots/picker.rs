@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use kelvin_ax::bots::Model;
 use rune::{Cursor, El, Key, KeyEvent, TextEdit, Tx, col, edit_access, el, icon, row, spacer, text, text_input};
 use rune_kit::glyphs;
@@ -19,7 +17,6 @@ pub struct Own {
     query: TextEdit,
     cursor: Option<usize>,
     back: bool,
-    pub(super) chosen: BTreeMap<String, Model>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,14 +53,12 @@ fn bot_id(s: &State) -> Option<&str> {
 fn chosen(s: &State, picking: &Picking) -> Vec<Model> {
     let bot = bot_id(s).and_then(|id| s.bots.bot(id));
     let one = match picking {
-        Picking::Chat => Some(s.bots.chat()
-            .and_then(|chat| s.bots.picker.chosen.get(&chat.id).cloned().or_else(|| Some(chat.crew.lead()?.seat.model.clone())))
-            .unwrap_or_else(|| s.bots.model.clone())),
+        Picking::Chat => Some(s.bots.member().map_or_else(|| s.bots.model.clone(), |member| member.seat.model.clone())),
         Picking::Helpers => return bot.map(|bot| bot.helpers.clone()).unwrap_or_default(),
         Picking::Page => bot.map(|bot| Model { account: bot.account.clone().unwrap_or_default(), model: bot.model.clone(), effort: bot.effort.clone() }),
         Picking::Mate(mate) => bot.and_then(|bot| bot.team.iter().find(|known| known.bot == *mate)?.model.clone()),
     };
-    one.into_iter().filter(|model| !model.model.is_empty()).collect()
+    one.into_iter().filter(|model| !model.model.is_empty() || !model.account.is_empty()).collect()
 }
 
 fn offered<'a>(s: &'a State, model: &Model) -> (Option<&'a Account>, Option<&'a Offered>) {
@@ -76,6 +71,7 @@ fn twins(s: &State, account: &Account) -> bool {
 }
 
 fn shown(effort: &str) -> String {
+    if effort == "xhigh" { return "Extra high".to_owned(); }
     let mut letters = effort.chars();
     letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default()
 }
@@ -94,7 +90,7 @@ pub(super) fn button(s: &State, picking: Picking) -> El {
     };
     let effort = first.filter(|_| models.len() == 1).map(|model| shown(&model.effort)).filter(|effort| !effort.is_empty());
     let twin = account.filter(|account| twins(s, account)).map(|account| account.name.clone());
-    let unready = account.is_some_and(|account| account.standing != Standing::Ready);
+    let unready = account.is_some_and(|account| !account.allowed || !matches!(account.standing, Standing::Ready | Standing::Unchecked));
     let open = opened(s, &picking);
     let spoken = [Some("Model".to_owned()), Some(name.clone()), effort.clone(), twin.clone()].into_iter().flatten().collect::<Vec<_>>().join(", ");
     let face = pressable(row().key(format!("bots-model-{picking:?}")).h(space::ICON_BUTTON).min_w(0.0).shrink().items_center().px(step::S2).gap(step::S1H).radius(radius::BUTTON), c)
@@ -140,8 +136,9 @@ fn lines<'a>(s: &'a State, picking: &Picking) -> Vec<Line<'a>> {
         }
         lines.push(Line::Head(account));
         match account.standing {
+            _ if !account.allowed => lines.push(Line::Item(Item::SignIn(account.key.clone()))),
             Standing::SignedOut | Standing::Missing => lines.push(Line::Item(Item::SignIn(account.key.clone()))),
-            Standing::Ready | Standing::Limit => lines.extend(found.into_iter().map(|model| Line::Item(Item::Model(account.key.clone(), model.id.clone())))),
+            Standing::Ready | Standing::Limit | Standing::Unchecked => lines.extend(found.into_iter().map(|model| Line::Item(Item::Model(account.key.clone(), model.id.clone())))),
         }
     }
     if query.is_empty() {
@@ -353,11 +350,15 @@ fn entry(s: &State, at: usize, item: &Item, lit: bool, chosen: &[Model]) -> El {
                     s.bots.picker.cursor = Some(at);
                     activate(s, tx, &owned);
                 });
-            return col().child(face).children(picked.zip(model).map(|(picked, model)| efforts(s, account, model, &picked.effort)));
+            return col().child(face).children(picked.zip(model).filter(|(_, model)| !model.efforts.is_empty()).map(|(picked, model)| efforts(s, account, model, &picked.effort)));
         }
         Item::SignIn(account) => {
-            let missing = s.bots.account(account).is_some_and(|account| account.standing == Standing::Missing);
-            let label = if missing { "Not installed" } else { "Sign in" };
+            let known = s.bots.account(account);
+            let label = match known {
+                Some(account) if !account.allowed => "Allow in Accounts",
+                Some(account) if account.standing == Standing::Missing => "Not installed",
+                _ => "Sign in",
+            };
             line(s, key, label.to_owned(), false, lit).child(words(s, label, false))
         }
         Item::Helpers => {

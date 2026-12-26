@@ -8,19 +8,23 @@ mod list;
 mod page;
 mod picker;
 mod places;
+mod programs;
 pub(super) mod scenes;
+mod store;
 mod thread;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use kelvin_ax::bots::{Bot, Model};
-use kelvin_ax::crew::{Crew, Member, Phase};
+use kelvin_ax::crew::{Crew, Event, Fault, Member, Phase};
 use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx, col, el, row};
 
 use super::State;
+use super::View;
+use super::keymap::Action;
 use super::frame::{BAR_H, Frame};
-use super::{confirm, stage, titlebar, toasts};
+use super::{stage, titlebar, toasts};
 use crate::theme::{space, step};
 
 pub(super) use design::design_left;
@@ -59,6 +63,7 @@ pub enum Standing {
     SignedOut,
     Limit,
     Missing,
+    Unchecked,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -75,17 +80,33 @@ pub struct Account {
     pub like: Option<kelvin_ax::programs::agents::Like>,
     pub models: Vec<Offered>,
     pub standing: Standing,
+    pub allowed: bool,
 }
 
 pub struct Chat {
     pub id: String,
     pub bot: String,
+    pub name: String,
     pub project: Option<PathBuf>,
     pub title: String,
     pub crew: Crew,
     pub draft: String,
     pub unread: bool,
     pub held: bool,
+    pub log: Vec<(u64, Event)>,
+}
+
+impl Chat {
+    fn apply(&mut self, at: u64, event: Event) -> Result<(), Fault> {
+        self.crew.apply(at, event.clone())?;
+        self.log.push((at, event));
+        Ok(())
+    }
+}
+
+struct Back {
+    view: View,
+    cameras: Vec<([f64; 2], f64, bool)>,
 }
 
 #[derive(Default)]
@@ -110,6 +131,15 @@ pub struct Desk {
     pub picker: picker::Own,
     pub places: places::Own,
     pub problem: Option<String>,
+    back: Option<Back>,
+    store: store::Own,
+    found: programs::Own,
+}
+
+impl Drop for Desk {
+    fn drop(&mut self) {
+        store::sync(self);
+    }
 }
 
 impl Desk {
@@ -128,11 +158,14 @@ impl Desk {
     }
 
     pub fn name<'a>(&'a self, id: &'a str) -> &'a str {
-        self.bots.get(id).map_or(id, |bot| bot.name.as_str())
+        self.bots.get(id).map(|bot| bot.name.as_str())
+            .or_else(|| self.chats.iter().find(|chat| chat.bot == id && !chat.name.is_empty()).map(|chat| chat.name.as_str()))
+            .unwrap_or(id)
     }
 
     pub fn latest(&self, bot: &str) -> Option<&Chat> {
-        self.chats.iter().rev().find(|chat| chat.bot == bot)
+        let mine = || self.chats.iter().rev().filter(|chat| chat.bot == bot);
+        mine().find(|chat| chat.held || chat.crew.for_person().is_some()).or_else(|| mine().next())
     }
 
     pub fn account(&self, key: &str) -> Option<&Account> {
@@ -142,6 +175,101 @@ impl Desk {
 
 fn busy(phase: &Phase) -> bool {
     matches!(phase, Phase::Ready | Phase::Working | Phase::Waiting | Phase::Parked)
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs()
+}
+
+fn member_name(s: &State, member: &Member) -> String {
+    let name = s.bots.name(&member.seat.bot);
+    match member.seat.name.rsplit_once('-').filter(|(_, number)| number.parse::<u32>().is_ok()) {
+        Some((_, number)) => format!("{name} {number}"),
+        None => name.to_owned(),
+    }
+}
+
+fn first_sentence(text: &str) -> String {
+    let text = text.replace("**", "").replace('`', "");
+    let line = text.trim().lines().next().unwrap_or_default();
+    line.find(". ").map_or(line, |at| &line[..=at]).to_owned()
+}
+
+fn since(at: u64) -> String {
+    let ago = now().saturating_sub(at);
+    match ago {
+        0..60 => "now".into(),
+        60..3600 => format!("{} min", ago / 60),
+        3600..86_400 => format!("{} h", ago / 3600),
+        86_400..604_800 => ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"][(at / 86_400 % 7) as usize].into(),
+        _ => format!("{} w", ago / 604_800),
+    }
+}
+
+fn last_at(chat: &Chat) -> u64 {
+    chat.crew.members().flat_map(|member| member.entries.iter().map(|(at, _)| *at).chain([member.since])).max().unwrap_or_default()
+}
+
+pub(super) fn enter(s: &mut State) {
+    if s.bots.shown { return; }
+    s.ui.palette_open = false;
+    s.palette.menu = None;
+    s.bots.back = Some(Back { view: s.ui.view, cameras: s.canvases.iter().map(|canvas| (canvas.center, canvas.points_per_nm, canvas.fitted)).collect() });
+    s.bots.shown = true;
+    s.bots.drawer = false;
+    if s.bots.store.home.is_none() {
+        let home = s.agent_bar.home.get_or_insert_with(super::agentbar::Home::of_this_computer).clone();
+        store::load(&mut s.bots, home);
+        programs::scan(s);
+        let problem = s.bots.problem.take();
+        s.bots.edit = TextEdit::default();
+        s.bots.model = programs::default_model(&s.bots);
+        act::arrive(s, Here::default());
+        s.bots.problem = problem;
+    } else {
+        programs::scan(s);
+    }
+}
+
+pub(super) fn leave(s: &mut State) {
+    if !s.bots.shown { return; }
+    store::sync(&mut s.bots);
+    s.bots.shown = false;
+    s.bots.picking = None;
+    let Some(back) = s.bots.back.take() else { return };
+    if s.ui.view != back.view {
+        s.set_view(back.view);
+    }
+    for (canvas, (center, zoom, fitted)) in s.canvases.iter_mut().zip(back.cameras) {
+        if (canvas.center, canvas.points_per_nm) != (center, zoom) {
+            canvas.jump_to((center, zoom));
+        }
+        canvas.fitted = fitted;
+    }
+}
+
+pub(super) fn open_accounts(s: &mut State) {
+    enter(s);
+    act::go(s, Here::Accounts);
+}
+
+pub(super) fn stays(action: Action) -> bool {
+    matches!(action, Action::AgentWorkspace | Action::Palette | Action::OpenPreferences | Action::Hotkeys | Action::QuitEditor)
+}
+
+pub(super) fn poll(s: &mut State) -> bool {
+    if s.bots.shown && !crate::ai_switch::on(s) {
+        leave(s);
+        return true;
+    }
+    let heard = programs::poll(&mut s.bots);
+    store::sync(&mut s.bots);
+    heard
+}
+
+fn focused(s: &mut State) {
+    store::retry(&mut s.bots);
+    programs::scan(s);
 }
 
 fn list_width(s: &State, width: f32) -> f32 {
@@ -178,7 +306,11 @@ pub(in crate::shell) fn root(s: &State, cx: &Cx<State>, frame: &Frame) -> El {
         .fill(c.raised).clip_rounded(0.0)
         .child(places::head(s, room, if list == 0.0 { leading } else { step::S4 }))
         .child(row().min_h(0.0).grow(1.0).justify_center().child(col().w(page).min_w(0.0).min_h(0.0).child(main)));
-    el().key("shell").w_full().h_full().fill(c.raised).on_window_focus(stage::window_focus)
+    el().key("shell").w_full().h_full().fill(c.raised)
+        .on_window_focus(|s: &mut State, on, tx| {
+            stage::window_focus(s, on, tx);
+            if on { focused(s); }
+        })
         .children((list > 0.0 && side != Some(0.0)).then(|| list::view(s, list, leading)))
         .children((room > 0.0).then_some(chat))
         .children(side.and_then(|x| match s.bots.side? {
@@ -188,10 +320,14 @@ pub(in crate::shell) fn root(s: &State, cx: &Cx<State>, frame: &Frame) -> El {
         .children(side.map(|x| design::bar(s, x, width - x)))
         .children((s.bots.drawer && list == 0.0).then(|| list::view(s, width.min(LIST_MAX), leading)))
         .child(col().pin(None, None, Some(space::EDGE), Some(90.0)).child(toasts::view(s)))
-        .children(confirm::view(s, [width, height]))
 }
 
 pub(in crate::shell) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if let Some(action) = s.keymap.actions(ev, tx, s.area()).into_iter().find(|action| stays(*action)) {
+        tx.instant();
+        s.run(action);
+        return true;
+    }
     match &ev.key {
         Key::Escape => act::back(s, tx),
         Key::Text(typed) if !ev.mods.alt && !ev.mods.ctrl && !ev.mods.cmd && matches!(s.bots.here, Here::New { .. } | Here::Chat { .. }) => {

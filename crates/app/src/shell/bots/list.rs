@@ -11,7 +11,7 @@ use super::super::chrome::{self, Cut, icon_button, scrolled};
 use super::super::frame::BAR_H;
 use super::super::keymap::Action;
 use super::super::{State, icons};
-use super::{Chat, Here, Side, Standing, act, faces};
+use super::{Chat, Here, Side, Standing, act, faces, last_at, member_name, since};
 use crate::theme::{marks, radius, size, space, step, stroke, text as ty};
 
 const BOT_H: f32 = 48.0;
@@ -184,14 +184,6 @@ fn did_at(member: &Member) -> u64 {
     member.entries.iter().rev().find(|(_, entry)| matches!(entry, Entry::Did(_))).map_or(0, |(at, _)| *at)
 }
 
-fn member_name(s: &State, member: &Member) -> String {
-    let name = s.bots.name(&member.seat.bot);
-    match member.seat.name.rsplit_once('-').filter(|(_, number)| number.parse::<u8>().is_ok()) {
-        Some((_, number)) => format!("{name} {number}"),
-        None => name.to_owned(),
-    }
-}
-
 fn doing(member: &Member) -> String {
     match &member.phase {
         Phase::Working if !member.doing.is_empty() => member.doing.clone(),
@@ -237,18 +229,6 @@ fn second_line(s: &State, bot: &Bot) -> Line {
     Line { asks: false, words }
 }
 
-fn since(chat: &Chat) -> String {
-    let last = chat.crew.members().flat_map(|member| member.entries.iter().map(|(at, _)| *at).chain([member.since])).max().unwrap_or_default();
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
-    let ago = now.saturating_sub(last);
-    match ago {
-        0..60 => "now".into(),
-        60..3600 => format!("{} min", ago / 60),
-        3600..86_400 => format!("{} h", ago / 3600),
-        86_400..604_800 => ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"][(last / 86_400 % 7) as usize].into(),
-        _ => format!("{} w", ago / 604_800),
-    }
-}
 
 fn chosen(s: &State) -> Option<&str> {
     match &s.bots.here {
@@ -388,7 +368,7 @@ fn bot_row(s: &State, id: &str) -> El {
     let first = row().min_w(0.0).gap(step::S1H).items_center()
         .child(Cut::Tail.text(bot.name.clone()).font(ty::BODY_MEDIUM).color(c.ink).max_lines(1).min_w(0.0).grow(1.0).shrink())
         .children(chat.filter(|chat| helpers(chat).next().is_some()).map(|_| chevron(s, id, open)))
-        .children(chat.map(|chat| text(since(chat)).font(ty::LABEL).color(c.ink_muted)))
+        .children(chat.map(|chat| text(since(last_at(chat))).font(ty::LABEL).color(c.ink_muted)))
         .children(chat.is_some_and(|chat| chat.unread).then(|| el().size(size::DOT, size::DOT).radius(radius::FULL).fill(c.accent).label("Unread")));
     let face = pressable_row(s, key.clone(), Some(id.to_owned()), BOT_H).px(step::S2).gap(step::S2H).label(words)
         .child(face_of(s, id, FACE))

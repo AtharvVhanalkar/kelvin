@@ -291,6 +291,11 @@ impl Library {
         Ok(bot)
     }
 
+    pub fn find(&self, id: &str) -> io::Result<Option<Bot>> {
+        let path = self.path(id, "bot.json")?;
+        if check_path(&path)? { self.load(id).map(Some) } else { Ok(None) }
+    }
+
     pub fn list(&self) -> io::Result<Vec<Bot>> {
         let mut bots = Vec::new();
         if self.exists()? {

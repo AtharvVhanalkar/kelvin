@@ -106,7 +106,7 @@ fn mention_menu(s: &State, width: f32) -> Option<El> {
 }
 
 fn connected(s: &State) -> bool {
-    s.bots.accounts.iter().any(|account| account.standing == Standing::Ready)
+    s.bots.accounts.iter().any(|account| account.allowed && matches!(account.standing, Standing::Ready | Standing::Unchecked))
 }
 
 fn submit(s: &mut State) {
