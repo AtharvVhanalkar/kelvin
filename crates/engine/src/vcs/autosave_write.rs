@@ -62,7 +62,7 @@ impl Content {
 pub fn autosave_snapshot(engine: &Engine) -> Snapshot {
     let design = engine.design();
     let mut kept_back = false;
-    let files: Vec<(String, PathBuf, Content)> = engine
+    let mut files: Vec<(String, PathBuf, Content)> = engine
         .modified()
         .iter()
         .filter(|doc| matches!(doc, DocId::Screen(_) | DocId::Board))
@@ -85,6 +85,10 @@ pub fn autosave_snapshot(engine: &Engine) -> Snapshot {
             Some((relative, file, content))
         })
         .collect();
+    if engine.modified().contains(&DocId::Board) && let Some((file, text)) = design.distance_file()
+        && let Some(relative) = relative_to_project(&design.dir, &file) {
+        files.push((relative, file, Content::Later(Box::new(move || text))));
+    }
     let moved = engine.disk_changes().iter().filter_map(|file| relative_to_project(&design.dir, file)).collect();
     let stamps = files.iter().map(|(relative, file, _)| (relative.clone(), file.clone(), stamp(file))).collect();
     Snapshot { dir: design.dir.clone(), files, kept_back, route_candidate: false, moved, stamps }
