@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use kelvin_ax::access::Job;
-use kelvin_ax::bots::{Bot, Mate, Schedule};
+use kelvin_ax::bots::{Bot, Mate, Model, Schedule};
 use kelvin_ax::crew::{Crew, Event, Message, Party, Phase, Seat};
 use rune::{TextEdit, Tx};
 
@@ -182,6 +182,15 @@ pub(super) fn leave(s: &mut State) {
     resume(s);
     let Some(lead) = s.bots.chat().map(lead) else { return };
     stop(s, &lead);
+}
+
+pub(super) fn choose_model(s: &mut State, model: Model) {
+    match &s.bots.here {
+        Here::Chat { chat, .. } => {
+            s.bots.picker.chosen.insert(chat.clone(), model);
+        }
+        _ => s.bots.model = model,
+    }
 }
 
 pub(super) fn side(s: &mut State, side: Side) {

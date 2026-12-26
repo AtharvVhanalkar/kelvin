@@ -23,7 +23,7 @@ pub(super) fn mark_of(like: Option<Like>) -> &'static Icon {
     like.map_or(&glyphs::SPARKLE, marks::of_like)
 }
 
-pub(super) fn mark_icon(c: &Colors, like: Option<Like>, size: f32) -> El {
+pub(in crate::shell) fn mark_icon(c: &Colors, like: Option<Like>, size: f32) -> El {
     let color = match like {
         Some(Like::Claude) => crate::theme::marks::claude_mark(),
         Some(Like::Codex | Like::Droid | Like::OpenCode) => c.ink,
