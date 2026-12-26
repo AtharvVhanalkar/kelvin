@@ -105,6 +105,7 @@ setup/rule_editor/mod.rs	whole design	2
 setup/rules.rs	whole design	1
 setup/stackup.rs	whole design	1
 shell/agentbar/agents.rs	file	2
+shell/agentbar/jobs/project/saved.rs	file	1
 shell/agentbar/models.rs	file	1
 shell/agentbar/run.rs	file	4
 shell/agentbar/run.rs	process	1

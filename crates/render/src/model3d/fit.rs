@@ -66,6 +66,7 @@ pub fn check(
     let mut instances = model_instances(board, (0., 0.)).into_iter().peekable();
     let half = f64::from(board.design.board_thickness) / 2e6;
     for (index, fp) in board.footprints.iter().enumerate() {
+        if fp.models.is_empty() && fp.fpid.format().starts_with("MountingHole:MountingHole_") { continue; }
         let origin = cache.origin(board, fp);
         let mut bodies = Vec::new();
         let mut missing = false;

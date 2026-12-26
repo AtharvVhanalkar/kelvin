@@ -251,12 +251,52 @@ fn open_product(s: &mut State, previous: Option<usize>) -> Result<(), String> {
     Ok(())
 }
 
+pub(in crate::shell::agentbar) fn attach(s: &mut State, tx: &mut rune::Tx) {
+    if s.engine.is_some() || !s.agent_bar.jobs.live.is_empty() {
+        s.agent_bar.problem = Some("Wait for your active tasks to finish before opening another board.".into());
+        return;
+    }
+    let options = rune::FileDialogOptions { title: "Open a project in Agent mode".into(), ..Default::default() }
+        .filter("KiCad project", &["kicad_pro"]);
+    tx.open_file(options, |s: &mut State, result: rune::FileDialogResult, _: &mut rune::Tx| {
+        if !tasks::shown(s) || s.engine.is_some() { return; }
+        match result {
+            Ok(Some(file)) => {
+                let bar = &mut s.agent_bar;
+                if !bar.jobs.live.is_empty() {
+                    bar.problem = Some("Wait for your active tasks to finish before opening another board.".into());
+                    return;
+                }
+                bar.save();
+                if bar.journal.problem.is_some() { return; }
+                bar.jobs.attaching = Some((bar.history.active.bot, bar.edit.text.clone()));
+                bar.jobs.opening = Some(file.clone());
+                crate::project_manager::open(s, &file, false);
+            }
+            Ok(None) => {}
+            Err(error) => s.agent_bar.problem = Some(error.to_string()),
+        }
+    });
+}
+
 pub(super) fn opened(s: &mut State) {
     if s.agent_bar.jobs.opening.is_none() { return; }
     let Some(path) = super::super::project_of(s) else { return };
+    let attaching = s.agent_bar.jobs.attaching.take();
     if s.agent_bar.jobs.opening.take() != Some(path) { return; }
     if tasks::shown(s) { super::super::follow_project(s); } else { tasks::enter(s, tasks::Direction::Contacts); }
-    if !tasks::inspecting(s) { tasks::inspect(s); }
+    if let Some((bot, draft)) = attaching {
+        if !draft.trim().is_empty() {
+            super::super::select_chat(s, None);
+            let bar = &mut s.agent_bar;
+            bar.history.active.bot = bot;
+            bar.bot_defaults(bot);
+            bar.edit = rune::TextEdit::new(&draft);
+            bar.save();
+        } else if bot != Bot::Projects {
+            tasks::open_bot(s, bot);
+        }
+    } else if !tasks::inspecting(s) { tasks::inspect(s); }
 }
 
 fn current(bar: &Bar) -> Option<&Project> {

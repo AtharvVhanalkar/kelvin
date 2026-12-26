@@ -519,6 +519,11 @@ pub fn tasks_idea(s: &mut State) {
     super::tasks::enter(s, super::tasks::Direction::Contacts);
 }
 
+pub fn tasks_case(s: &mut State) {
+    tasks_idea(s);
+    s.agent_bar.history.active.bot = super::tasks::Bot::Case;
+}
+
 pub fn tasks_disconnected(s: &mut State) {
     opened(s, Vec::new());
     super::tasks::enter(s, super::tasks::Direction::Contacts);

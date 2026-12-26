@@ -49,6 +49,7 @@ pub(crate) fn hand_over(from: &State, to: &mut State) {
     }
     if let Some(file) = &from.agent_bar.jobs.opening {
         to.agent_bar.jobs.opening = Some(file.clone());
+        to.agent_bar.jobs.attaching = from.agent_bar.jobs.attaching.clone();
     }
     restore(to, &to_value(from));
 }
@@ -218,6 +219,7 @@ pub(super) fn thread(s: &State, line: Line) -> El {
         .children((0..turns.len()).map(|index| entry(s, index, mixed && (index == 0 || turns[index - 1].agent != turns[index].agent), &style)))
         .children((line != Line::Review).then(|| super::jobs::result(s)).flatten())
         .children(bot.then(|| super::jobs::project_card(s)).flatten())
+        .children(bot.then(|| super::jobs::casing::card(s)).flatten())
         .children((bot && line == Line::Review).then(|| super::review::result(s)))
         .children((!turns.is_empty()).then(|| el().h(0.0).a11y_hidden()));
     let latest = (s.agent_bar.scrolled_up && !turns.is_empty()).then(|| {

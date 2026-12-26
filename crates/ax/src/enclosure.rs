@@ -139,6 +139,7 @@ pub fn measure(board: &Board, cache: &mut ModelCache) -> Measurements {
                 });
             }
         }
+        if fp.models.is_empty() && fp.fpid.format().starts_with("MountingHole:MountingHole_") { continue; }
         let origin = cache.origin(board, fp);
         let mut lo = [f64::INFINITY; 3];
         let mut hi = [f64::NEG_INFINITY; 3];
@@ -231,6 +232,24 @@ pub struct Plan {
 }
 
 impl Measurements {
+    pub fn draft(&self, wall: f64, clearance: f64, headroom: f64, cutouts: &[usize]) -> Result<String, Error> {
+        let board = self.board.as_ref().ok_or(Error::Measure("A measured rectangular outline is needed for the two-piece case."))?;
+        if !self.missing_models.is_empty() { return Err(Error::Measure("Add the missing 3D models before building the case.")); }
+        let bore = self.holes.iter().map(|hole| hole.diameter).reduce(f64::min).unwrap_or(2.2);
+        let post = self.holes.iter().map(|hole| hole.diameter).fold(bore, f64::max) + 2.0;
+        let openings = cutouts.iter().map(|&index| {
+            let part = self.candidates.get(index).ok_or(Error::Measure("Check the selected connector again."))?;
+            Ok(Opening { edge: part.edge, along: part.along, z: part.z, width: part.width + 2.0 * clearance, height: part.height + 2.0 * clearance })
+        }).collect::<Result<Vec<_>, Error>>()?;
+        let json = serde_json::json!({
+            "board": board, "above": self.above, "below": self.below, "wall": wall, "clearance": clearance,
+            "headroom": headroom, "standoff": (self.below + clearance + 1.0).max(3.0),
+            "holes": self.holes, "post_diameter": post, "bore": bore, "openings": openings
+        }).to_string();
+        self.plan(&json)?;
+        Ok(json)
+    }
+
     pub fn plan(&self, json: &str) -> Result<Plan, Error> {
         use Error::Measure;
         if json.len() > 65536 {
@@ -372,6 +391,8 @@ impl Measurements {
         if !bytes.is_empty() {
             return Err(bad);
         }
+        files.push(("measurements.json", json.as_bytes()));
+        fs::create_dir_all(private_copy)?;
         let mut dir = private_copy.join("case");
         for n in 2.. {
             match fs::create_dir(&dir) {

@@ -22,6 +22,11 @@ fn line(s: &State, label: &str, problem: Option<&str>) -> El {
         .children(problem.map(|why| text(why.to_owned()).font(ty::LABEL).color(c.ink_muted).wrap_anywhere().selectable(true)))
 }
 
+fn price(usd: f64) -> String {
+    let cents = (usd * 100.0).round() as u64;
+    format!("{}.{:02} USD per board", cents / 100, cents % 100)
+}
+
 fn cost(s: &State, project: &Project) -> String {
     let replies = if project.repair { 3 } else { 2 };
     let money = if s.agent_bar.agent().is_some_and(|agent| agent.like == Like::Claude) {
@@ -46,13 +51,13 @@ fn approval(s: &State, project: &Project) -> El {
         .child(summary(s, "Size", size))
         .child(summary(s, "Power", brief.power.clone()))
         .child(summary(s, "Connectors", brief.connectors.clone()))
-        .child(summary(s, "Parts", format!("{:.2} USD per board", brief.usd_per_board)))
+        .child(summary(s, "Parts", price(brief.usd_per_board)))
         .child(summary(s, "Case", if brief.case { "Printable case requested" } else { "Board only" }));
     let checks = col().gap(step::S1H)
         .child(text("What to check").font(ty::BODY_MEDIUM).color(c.ink))
         .children(brief.requirements.iter().enumerate().map(|(i, item)| {
             row().gap(step::S2)
-                .child(text(format!("{}.", i + 1)).font(ty::BODY).color(c.ink_muted))
+                .child(text(format!("{}.", i + 1)).font(ty::BODY).color(c.ink))
                 .child(text(item).font(ty::BODY).color(c.ink).min_w(0.0).grow(1.0).wrap_anywhere())
         }));
     let retry = button(kit, "brief-repair", if project.repair { "One repair" } else { "No repairs" }, Weight::Secondary)
@@ -68,7 +73,7 @@ fn approval(s: &State, project: &Project) -> El {
         .child(col().gap(step::S2)
             .child(text("Build plan").font(ty::BODY_MEDIUM).color(c.ink))
             .child(text("Check pins and stock, draw the circuit, route the board and review the result. No order is placed.").font(ty::BODY).color(c.ink).wrap())
-            .children(who.map(|who| text(format!("{who} · {}", cost(s, project))).font(ty::LABEL).color(c.ink_muted).wrap_anywhere())))
+            .children(who.map(|who| text(format!("{who} · {}", cost(s, project))).font(ty::LABEL).color(c.ink).wrap_anywhere())))
         .child(row().items_center().gap(step::S2).flex_wrap()
             .child(retry).child(spacer())
             .child(button(kit, "brief-edit", "Edit brief", Weight::Secondary).on_press(editor::begin))
@@ -96,7 +101,7 @@ fn result(s: &State, project: &Project, product: &Product) -> El {
         Some(Ok(())) => None,
     };
     let expanded = s.agent_bar.jobs.audit.as_ref().is_some_and(|audit| audit.expanded);
-    let facts = format!("{} parts · {} pins · {:.2} USD per board", board.parts, board.pins, board.cost_micros as f64 / 1e6);
+    let facts = format!("{} parts · {} pins · {}", board.parts, board.pins, price(board.cost_micros as f64 / 1e6));
     let show = if super::tasks::inspecting(s) { "Close design" } else { "View design" };
     let mut panel = col().gap(step::S3)
         .child(text(facts).font(ty::BODY).color(c.ink))

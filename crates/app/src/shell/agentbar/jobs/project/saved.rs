@@ -23,8 +23,11 @@ fn resume(home: &Home, chat: &mut Conversation) -> Result<bool, String> {
     for attempt in [2, 1] {
         let root = folder.attempt(attempt, false)?;
         let path = root.join("design/.kelvin/build/result.json");
-        if !path.try_exists().map_err(|e| e.to_string())? { continue; }
-        let result = fs::read(&path).map_err(|e| e.to_string())?;
+        let result = match fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error.to_string()),
+        };
         let board: Product = serde_json::from_slice(&result).map_err(|e| format!("Cannot recover the saved review. {e}"))?;
         let bytes = fs::read(path.with_file_name("brief.json")).map_err(|e| e.to_string())?;
         let brief: Brief = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;

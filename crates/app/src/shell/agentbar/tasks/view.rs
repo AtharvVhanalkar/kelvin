@@ -47,6 +47,8 @@ fn head(s: &State, width: f32, left: f32, leading: f32) -> El {
         .children((compact && width > 420.0).then(|| soft(s, "bot-past", &glyph::HISTORY, "All conversations", false).on_press(|s: &mut State| show(s, Pane::History))))
         .children((!back && !s.agent_bar.history.active.turns.is_empty()).then(|| soft(s, "chat-new", &icons::PLUS, "New conversation", false)
             .on_press(move |s: &mut State| open(s, None, bot))))
+        .children((!back && s.engine.is_none()).then(|| soft(s, "bot-project-open", &glyphs::FOLDER_OPEN, "Open project…", width >= 580.0)
+            .on_press_tx(super::super::jobs::attach)))
         .children((s.engine.is_some() && !preview).then(|| soft(s, "bot-inspect", &icons::LAYERS, "View design", width >= 580.0).on_press(inspect)))
         .children(compact.then(|| super::switch(s, width >= 620.0)))
 }
@@ -94,7 +96,7 @@ fn conversation(s: &State, width: f32, height: f32) -> El {
     let line = line::of(s);
     let padding = if width < 460.0 { step::S3 } else { step::S5 };
     let inner = width - 2.0 * padding;
-    let centered = width >= 430.0 && height >= 490.0 && s.agent_bar.history.active.turns.is_empty()
+    let centered = !super::super::jobs::casing::has_result(s) && width >= 430.0 && height >= 490.0 && s.agent_bar.history.active.turns.is_empty()
         && matches!(line, Line::Ask | Line::NoAgent);
     let width = if centered { inner.min(680.0) } else { inner };
     let room = if centered { height * 0.5 - 84.0 } else { height - BAR_H - 140.0 }.max(100.0);
@@ -111,6 +113,7 @@ fn conversation(s: &State, width: f32, height: f32) -> El {
             .child(col().w(width).gap(step::S4)
                 .child(greeting(s, width >= 510.0))
                 .child(foot)
+                .children(super::super::jobs::casing::actions(s).map(|buttons| row().justify_center().child(buttons)))
                 .children(examples.then(|| starters(s))));
     }
     page.child(chat::thread(s, line)).child(foot.px(padding).pb(padding))
@@ -134,7 +137,7 @@ fn starters(s: &State) -> El {
                         tx.focus("agent-input", false);
                     })
             } else {
-                hint.opacity(0.0).disabled(true)
+                el().h(space::CONTROL)
             }
         }))
 }

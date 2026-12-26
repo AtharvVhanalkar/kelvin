@@ -224,7 +224,7 @@ fn open(s: &mut State, id: Option<u64>, bot: Bot) {
     }
 }
 
-fn open_bot(s: &mut State, bot: Bot) {
+pub(super) fn open_bot(s: &mut State, bot: Bot) {
     let history = &s.agent_bar.history;
     let id = if history.active.bot == bot {
         Some(history.active.id)

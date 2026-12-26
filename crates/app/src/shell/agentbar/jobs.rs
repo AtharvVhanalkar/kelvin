@@ -1,6 +1,7 @@
+pub(super) mod casing;
 mod copy;
 mod project;
-pub(super) use project::{Project, answered as project_answered, card as project_card, edit as edit_brief, recover as recover_boards};
+pub(super) use project::{Project, attach, answered as project_answered, card as project_card, edit as edit_brief, recover as recover_boards};
 mod review;
 pub(super) use review::result;
 
@@ -71,11 +72,13 @@ impl Drop for Live {
 
 #[derive(Default)]
 pub(super) struct Pool {
+    pub(super) casing: casing::Case,
     live: BTreeMap<u64, Live>,
     review: review::Review,
     edit: Option<project::Edit>,
     audit: Option<project::audit::Audit>,
     pub(super) opening: Option<std::path::PathBuf>,
+    pub(super) attaching: Option<(Bot, String)>,
 }
 
 impl Bar {
@@ -348,7 +351,7 @@ fn log(library: &kelvin_ax::bots::Library, bot: Bot, turn: &Turn, stage: Stage) 
 
 pub(super) fn poll(s: &mut State) -> bool {
     project::opened(s);
-    let mut changed = project::audit::poll(s);
+    let mut changed = project::audit::poll(s) | casing::poll(s);
     let bar = &mut s.agent_bar;
     let mut save = false;
     let history = &mut bar.history;
