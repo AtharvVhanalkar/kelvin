@@ -1,10 +1,7 @@
-from concurrent.futures import ThreadPoolExecutor
 import json
 import shutil
 import math
-import os
 from pathlib import Path
-import subprocess
 import sys
 
 
@@ -100,20 +97,21 @@ def generate(root):
 def drc(root):
     for stem, *_ in cases():
         report = root / (stem + ".drc.json")
-        subprocess.run(["timeout", "25", os.environ["KICAD_CLI"], "pcb", "drc", "--format", "json",
-                        "--refill-zones", "--save-board", "-o", report, root / (stem + ".kicad_pcb")],
-                       check=True, stdout=subprocess.DEVNULL)
         data = json.loads(report.read_text())
         issues = data["violations"] + data["unconnected_items"]
+        if not data["kicad_version"].startswith("10.") or any(i["type"] != "lib_footprint_issues" for i in issues):
+            raise ValueError((stem, data["kicad_version"], issues))
         print(stem, data["kicad_version"], [i["type"] for i in issues], flush=True)
+
+
+def covered():
+    return (case for case in cases() if case[2] in ("gap", "return_via", "branch"))
 
 
 def native(root):
     dest = root / "native"
     dest.mkdir(exist_ok=True)
-
-    def check(case):
-        stem, nets, kind, *_ = case
+    for stem, nets, kind, *_ in covered():
         source = root / stem
         target = dest / stem
         text = source.with_suffix(".kicad_pcb").read_text().rstrip()
@@ -122,28 +120,28 @@ def native(root):
         chain = f'(net_chains (net_chain (name "SIG_A") (members (net "{nets[0]}"))))'
         target.with_suffix(".kicad_pcb").write_text(text[:-1] + chain + ")")
         shutil.copyfile(source.with_suffix(".kicad_pro"), target.with_suffix(".kicad_pro"))
-        constraint, issue = ('return_path (layer "In1.Cu") (net "GND")', "net_chain_return_path")
-        if kind == "branch":
-            constraint, issue = "stub_length (max 2mm)", "net_chain_stub_length"
+        constraint = "stub_length (max 2mm)" if kind == "branch" else 'return_path (layer "In1.Cu") (net "GND")'
         rule = f"""(version 1)
 (rule "signal" (condition "A.inNetChain('SIG_A')") (constraint {constraint}))
 """
         target.with_suffix(".kicad_dru").write_text(rule)
+
+
+def collect(root):
+    oracle = {}
+    for stem, _, kind, *_ in covered():
+        target = root / "native" / stem
+        issue = "net_chain_stub_length" if kind == "branch" else "net_chain_return_path"
         report = target.with_suffix(".drc.json")
-        result = subprocess.run(["timeout", "90", os.environ["KICAD_CLI"], "pcb", "drc",
-                                 "--format", "json", "-o", report, target.with_suffix(".kicad_pcb")],
-                                check=True, capture_output=True, text=True)
+        stderr = target.with_suffix(".stderr").read_text()
         data = json.loads(report.read_text())
-        if result.stderr or not data["kicad_version"].startswith("11.") or data["unconnected_items"]:
-            raise ValueError((stem, result.stderr, data["kicad_version"]))
+        if stderr or not data["kicad_version"].startswith("11.") or data["unconnected_items"]:
+            raise ValueError((stem, stderr, data["kicad_version"]))
         issues = [v for v in data["violations"] if v["type"] != "lib_footprint_issues"]
         if any(v["type"] != issue for v in issues):
             raise ValueError((stem, issues))
         print(stem, [v["description"] for v in issues], flush=True)
-        return stem, {kind: bool(issues)}
-
-    with ThreadPoolExecutor(4) as pool:
-        oracle = dict(pool.map(check, (c for c in cases() if c[2] in ("gap", "return_via", "branch"))))
+        oracle[stem] = {kind: bool(issues)}
     (root / "oracle.json").write_text(json.dumps(oracle, indent=2) + "\n")
 
 
@@ -185,4 +183,4 @@ def score(root):
 
 
 if __name__ == "__main__":
-    {"generate": generate, "drc": drc, "native": native, "score": score}[sys.argv[1]](Path(sys.argv[2]))
+    {"generate": generate, "drc": drc, "native": native, "collect": collect, "score": score}[sys.argv[1]](Path(sys.argv[2]))

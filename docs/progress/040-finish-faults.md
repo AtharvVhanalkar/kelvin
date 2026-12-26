@@ -54,7 +54,17 @@ Next generate the pairs, validate both revisions and score the independent detec
 
 ## KiCad 10 run
 
-Run `python3 xtask/router-signals/exam.py generate boards` and then `python3 xtask/router-signals/exam.py drc boards` in a private scratch copy with KICAD_CLI set. The second command fills ground and saves the boards. Use those copies with their adjacent project files. The six copper layers have 35 µm foil and spacings of 0.15, 0.15, 0.79, 0.15 and 0.15 mm. The unused barrel from In2.Cu to B.Cu spans 1.195 mm between copper centres.
+In private scratch with the box wrapper set, save the fills and check every report. Keep the project beside each board.
+
+```sh
+set -euo pipefail
+python3 xtask/router-signals/exam.py generate boards
+for b in boards/*.kicad_pcb; do
+  timeout 25 "$KICAD_CLI" pcb drc --refill-zones --save-board --format json -o "${b%.kicad_pcb}.drc.json" "$b"
+done
+python3 xtask/router-signals/exam.py drc boards
+```
+ The six copper layers have 35 µm foil and spacings of 0.15, 0.15, 0.79, 0.15 and 0.15 mm. The unused barrel from In2.Cu to B.Cu spans 1.195 mm between copper centres.
 
 On c-3 in /var/tmp/kelvin-040-signals, 10.0.8 saved all 60. The 60 JSON reports contained zero errors, zero opens and 210 lib_footprint_issues warnings. Every pad is embedded and its Coupon library is absent. No settings suppressed warnings.
 
@@ -62,7 +72,17 @@ Place one report per board beside it, e.g. `19-fault.json` with `{"warnings":[{"
 
 ## KiCad 11 rule probes
 
-On c-3 use `cd /var/tmp/kelvin-040-signals` and `KICAD_CLI="$PWD/run-k11" python3 xtask/router-signals/exam.py native boards`. The private RC1 image 05a1c65b2170 reports 11.0.0. This writes separate boards/native copies with a single member in SIG_A, a project and an adjacent rule file. Reports end in .drc.json. The 24 booleans in boards/oracle.json are explicit rule answers. True means a violation. Run Kelvin's automatic check on the original 60 and its explicit check on these 24 copies. Put the explicit answer under rules in the matching automatic report, keyed by gap, return_via or branch. Then run `python3 xtask/router-signals/exam.py score boards`. Missing reports or verdicts fail.
+The private RC1 image 05a1c65b2170 reports 11.0.0. Make separate boards/native copies with a single member in SIG_A, a project and an adjacent rule file. On c-1 use the following commands from the same scratch folder as above. On c-3 substitute /var/tmp/kelvin-040-signals/run-k11 for the wrapper.
+
+```sh
+python3 xtask/router-signals/exam.py native boards
+export KICAD_CLI="$HOME/finish/oracle11/run-k11"
+for b in boards/native/*.kicad_pcb; do
+  timeout 90 "$KICAD_CLI" pcb drc --format json -o "${b%.kicad_pcb}.drc.json" "$b" 2>"${b%.kicad_pcb}.stderr"
+done
+python3 xtask/router-signals/exam.py collect boards
+```
+ Reports end in .drc.json. The 24 booleans in boards/oracle.json are explicit rule answers. True means a violation. Run Kelvin's automatic check on the original 60 and its explicit check on these 24 copies. Put the explicit answer under rules in the matching automatic report, keyed by gap, return_via or branch. Then run `python3 xtask/router-signals/exam.py score boards`. Missing reports or verdicts fail.
 
 | Rule on SIG_A | Faults flagged | Controls flagged | Evidence |
 | --- | ---: | ---: | --- |
@@ -73,3 +93,5 @@ On c-3 use `cd /var/tmp/kelvin-040-signals` and `KICAD_CLI="$PWD/run-k11" python
 Nine controls differ from the automatic expectations. The plane rule sees the clearance hole around the signal via. It does not distinguish the distance to the ground stitch here. For a chain without terminals the stub rule counts the entire member. In separate copies in boundary, replacing only `max 2mm` with `max 80mm` flagged the six longer traces and no controls. This diagnostic does not change the exam.
 
 RC1 accepted a terminal_pad string for each end but dropped both on save for U1.1, U1:1 and pad UUIDs paired with their U2 counterparts. Nested fields and two strings failed to parse. These probes do not establish behaviour for recognized chain terminals. There is no Kelvin agreement result yet.
+
+On 26 December I repeated all 60 fills and 24 native checks on c-1 in `~/finish/exam`. The two oracles gave the same verdicts as on c-3. In `~/finish/term-proof`, a 10 mm trunk plus 3 mm branch with correct pad IDs still measured 13 mm. RC1 resolves both pads while parsing, then drops their pointers when it [rebuilds the net list](https://gitlab.com/kicad/code/kicad/-/blob/11.0.0-rc1/pcbnew/netinfo_list.cpp#L187). Its [length checker](https://gitlab.com/kicad/code/kicad/-/blob/11.0.0-rc1/pcbnew/drc/drc_test_provider_matched_length.cpp#L747) then uses the member's full length.

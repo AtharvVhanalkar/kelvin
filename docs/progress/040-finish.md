@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-The best complete-pair run leaves 137 of 3,745 VME connections open in about 20 minutes, down from 226, with no new KiCad error, ten narrow spots and one loose end. Paired wires still run side by side for 33% of their length against the 95% target; the same setup without EARLY kept none of its copper, so EARLY stays. The three-pad from-to fault is fixed: a track tip inside a pad now counts by half width, all 19 tune tests pass, and the tuner meanders instead of refusing.
+Kelvin now brings all eight lines of a memory bus to the same length, including the resistors in the middle. KiCad 11 found no length error or broken connection on that test board. The best experimental VME route still leaves 137 connections open, and the test for fast signals now has 30 faults and 30 clean boards to check.
 
 ## Starting point
 
@@ -229,6 +229,14 @@ The integrated stitching filter passed seven engine and two AX tests. The releas
 
 [Placement evidence](040-finish-place.md) includes twelve app images on c-3. I inspected cut-dark-800x560, after-cut-1280x820 and probe040-dark-800x560. The readout showed 15 mm and the report fit in the smaller window. I found a separate problem in combined clearance. On c-3 two tracks 0.65 mm apart got 0.6 mm test contacts at the same distance along each one. Adding both to a scratch board gave one new clearance error. Keeping earlier choices in the trial board moved the second contact from x = 70 to x = 45 mm. Repeating the same case on c-1 removed that error and kept two existing track-width errors. With 0.2 mm tracks the board had zero errors and opens before and after adding both contacts. Reproduce with `~/finish/points.py` and `points2.py`, passing `~/target/debug/kelvin` as the sole argument. My rerun of `~/finish/place/mcp040.py` on the integrated debug binary passed the shuffled 24-part order on all three patterns, with 0 / 0 KiCad errors and opens before and after each, schematic placement and stretch. The arc, group and overflow cases made no edit. All five read-only probe cases left the files alone. The integrated app and CLI built again after splitting palette code. File lengths fell from 1,539 to 1,534 and from 1,291 to 1,287, and both previous limits fell with them. All ten source checks passed. No new permanent tests.
 
+## Matching a memory bus
+
+The [memory bus run](040-finish-bus.md) has the exact recipe and limits. Before `1f9d7a225e`, the short line on the constructed SRAM board stopped at 41.4155 mm. Moving the selected neighbours brought all eight lines to 43.7397 mm. KiCad 11 RC1 reported seven length errors on the input, one with the old matcher, zero with the new matcher. KiCad 10 and 11 both found zero opens and no new errors. Both locked segments survived. One undo restored all 25 segments, redo all 501. One and 16 cores gave the same geometry. On H1 the real connector group now matches 8/8 at 42.132 mm. The helper ran ten source checks. The integrated build still needs to run.
+
+## Checking fast signals
+
+The [30 cases](040-finish-faults.md) were frozen in `8f9f85649c` before detector changes. The first run on c-3 and independent repeat on c-1 used 60 KiCad 10 boards with saved ground fills, no errors or opens and 210 missing library warnings. The 24 KiCad 11 checks give nine different answers from what the automatic warnings must report. A nearby ground connection cannot remove a hole in a ground area. RC1 also counts a whole wire as a branch if its ends are unresolved. The score keeps these questions separate. The detector and editor are in progress.
+
 ## Refuted
 
 | Experiment | Measurement |
@@ -271,6 +279,4 @@ The integrated stitching filter passed seven engine and two AX tests. The releas
 
 ## Next
 
-Rerun the complete-pair VME setup with the three-pad fix, because braid-attached used the old length guard. Try the spread matcher on a memory bus that runs through series resistors. Build the preregistered table of 30 planted faults and run the detection pass against it. The fast-signal survey still needs its crosstalk return-path rubric. Test narrower entrances and smaller drilled holes only on nets that failed to escape. The hand-routing, placement, fence and pin changes are on the lead branch. No new permanent tests or allowance increases.
-
-The c-4 disk is near full; the proof build printed incremental copy warnings. Clear the stale /var/tmp experiment scratch there before the next build.
+Run the three-pad fix on VME with the saved complete pairs in `braid-guard` and with two vias at a pair of pads in `door`. Both are on c-1. Check pair survival, other open connections and all KiCad errors. Test narrower entrances on failed nets on c-4. Implement the explicit KiCad 11 checks and combine them with automatic results on all 60 inputs. Do not tune on sealed boards. No test-count changes.
