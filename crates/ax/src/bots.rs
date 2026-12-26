@@ -64,6 +64,14 @@ fn check_path(path: &Path) -> io::Result<bool> {
     for part in path.ancestors().filter(|p| !p.as_os_str().is_empty()).collect::<Vec<_>>().into_iter().rev() {
         match part.symlink_metadata() {
             Ok(meta) => {
+                #[cfg(target_os = "macos")]
+                if part != path
+                    && matches!(part.to_str(), Some("/tmp" | "/var"))
+                    && meta.is_symlink()
+                    && fs::canonicalize(part)? == Path::new("/private").join(part.file_name().unwrap())
+                {
+                    continue;
+                }
                 require(!meta.is_symlink(), "symlink in bot path")?;
                 #[cfg(windows)]
                 {
@@ -132,6 +140,20 @@ impl Bot {
     }
 }
 
+#[cfg(unix)]
+fn restrict(path: &Path, mode: u32) -> io::Result<()> {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let meta = path.symlink_metadata()?;
+    require(
+        if mode == 0o700 { meta.is_dir() } else { meta.is_file() && meta.nlink() == 1 },
+        "invalid private bot entry",
+    )?;
+    if meta.mode() & 0o7777 != mode {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode))?;
+    }
+    Ok(())
+}
+
 impl Library {
     pub fn new(root: PathBuf) -> Self {
         Self(root)
@@ -139,18 +161,46 @@ impl Library {
 
     fn path(&self, id: &str, suffix: &str) -> io::Result<PathBuf> {
         valid_id(id)?;
-        Ok(self.0.join(format!("{id}.{suffix}")))
+        let path = self.0.join(format!("{id}.{suffix}"));
+        #[cfg(unix)]
+        if self.exists()? && check_path(&path)? {
+            restrict(&path, 0o600)?;
+        }
+        Ok(path)
     }
 
-    fn prepare(&self) -> io::Result<()> {
-        check_path(&self.0)?;
-        fs::create_dir_all(&self.0)
+    fn exists(&self) -> io::Result<bool> {
+        require(self.0.file_name().is_some(), "expected a dedicated bot directory")?;
+        let exists = check_path(&self.0)?;
+        #[cfg(unix)]
+        if exists {
+            restrict(&self.0, 0o700)?;
+        }
+        Ok(exists)
+    }
+
+    fn write_private(&self, path: &Path, bytes: &[u8], limit: usize) -> io::Result<()> {
+        if !self.exists()? {
+            let mut builder = fs::DirBuilder::new();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::DirBuilderExt;
+                builder.mode(0o700);
+            }
+            builder.recursive(true).create(&self.0)?;
+            #[cfg(unix)]
+            restrict(&self.0, 0o700)?;
+        }
+        write(path, bytes, limit)?;
+        #[cfg(unix)]
+        restrict(path, 0o600)?;
+        Ok(())
     }
 
     pub fn fresh_id(&self) -> io::Result<String> {
         for _ in 0..32 {
             let id = format!("custom-{}", Kiid::random());
-            if !check_path(&self.0)? {
+            if !self.exists()? {
                 return Ok(id);
             }
             let mut found = false;
@@ -176,7 +226,7 @@ impl Library {
 
     pub fn list(&self) -> io::Result<Vec<Bot>> {
         let mut bots = Vec::new();
-        if check_path(&self.0)? {
+        if self.exists()? {
             for entry in fs::read_dir(&self.0)? {
                 let name = entry?.file_name();
                 if let Some(id) = name.to_str().and_then(|n| n.strip_suffix(".bot.json")) {
@@ -194,8 +244,7 @@ impl Library {
         if check_path(&path)? {
             self.load(&bot.id)?;
         }
-        self.prepare()?;
-        write(&path, &serde_json::to_vec_pretty(bot)?, JSON_LIMIT)
+        self.write_private(&path, &serde_json::to_vec_pretty(bot)?, JSON_LIMIT)
     }
 
     pub fn remove(&self, id: &str) -> io::Result<()> {
@@ -262,8 +311,7 @@ impl Library {
 
     fn set_text(&self, id: &str, suffix: &str, text: &str) -> io::Result<()> {
         let path = self.path(id, suffix)?;
-        self.prepare()?;
-        write(&path, text.as_bytes(), TEXT_LIMIT)
+        self.write_private(&path, text.as_bytes(), TEXT_LIMIT)
     }
 
     pub fn memory(&self, id: &str) -> io::Result<String> {
@@ -317,8 +365,7 @@ impl Library {
                 runs.commit = commit.map(str::to_owned);
             }
         }
-        self.prepare()?;
-        write(&self.path(&bot.id, "runs.json")?, &serde_json::to_vec(&runs)?, 1024)
+        self.write_private(&self.path(&bot.id, "runs.json")?, &serde_json::to_vec(&runs)?, 1024)
     }
 }
 
