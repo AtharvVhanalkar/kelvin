@@ -1,5 +1,5 @@
 use kelvin_engine::core::{DocId, Engine};
-use kelvin_engine::sch::SchItem;
+use kelvin_engine::sch::screen::SchItem;
 
 use super::Pointer;
 

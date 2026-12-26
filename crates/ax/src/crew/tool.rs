@@ -25,7 +25,7 @@ pub fn schema() -> Value {
         "start": list(json!({"name": text, "bot": text, "model": {"type": "string", "description": "account/model/effort"}, "job": text, "give": strings, "done": strings, "checks": strings, "share": {"type": "number", "description": "of your tokens and time"}, "project": text}), &["name", "job"]),
         "say": list(json!({"to": {"type": "string", "description": "a job or person"}, "text": text, "ask": {"type": "boolean"}, "about": strings, "choices": strings, "pass": {"type": "integer", "description": "pass up question number"}}), &["to"]),
         "answer": list(json!({"to": {"type": "integer"}, "text": text}), &["to", "text"]),
-        "take": text, "choose": {"type": "object"}, "stop": text,
+        "take": {"type": "string", "description": "a finished helper, or lead for your starter's present design"}, "choose": {"type": "object", "description": "clash name to mine or theirs"}, "stop": text,
         "wait": {"type": "array", "items": {"type": ["string", "integer"]}, "description": "job names or m<number>"},
         "any": {"type": "boolean"},
         "see": {"type": "string", "description": "crew, or a job name"}

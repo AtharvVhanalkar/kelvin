@@ -234,6 +234,24 @@ fn plain(item: &List, text: &str) -> String {
     item.children().filter(|child| !matches!(child.name(), "filled_polygon" | "fill_segments")).map(|child| &text[child.span.clone()]).collect()
 }
 
+fn base_fills(base: &str, theirs: &str) -> Result<String, String> {
+    let zones = |text: &str| -> Result<Vec<(String, std::ops::Range<usize>, String)>, String> {
+        let root = sexpr::parse(text).map_err(|error| error.to_string())?;
+        Ok(root.children().filter(|item| item.name() == "zone").filter_map(|zone| {
+            let id = zone.child("uuid")?.atom(0)?.text().into_owned();
+            Some((id, zone.span.clone(), plain(&zone, text)))
+        }).collect())
+    };
+    let original: BTreeMap<String, (std::ops::Range<usize>, String)> = zones(base)?.into_iter().map(|(id, span, shape)| (id, (span, shape))).collect();
+    let mut joined = theirs.to_owned();
+    for (id, span, shape) in zones(theirs)?.into_iter().rev() {
+        if let Some((was, _)) = original.get(&id).filter(|(_, known)| *known == shape) {
+            joined.replace_range(span, &base[was.clone()]);
+        }
+    }
+    Ok(joined)
+}
+
 fn items(text: &str) -> Result<BTreeMap<String, (String, String)>, String> {
     let root = sexpr::parse(text).map_err(|error| error.to_string())?;
     let mut found = BTreeMap::new();
@@ -243,7 +261,9 @@ fn items(text: &str) -> Result<BTreeMap<String, (String, String)>, String> {
             .find(|child| child.name() == "property" && child.atom(0).is_some_and(|name| name.text() == "Reference"))
             .and_then(|child| child.atom(1))
             .map(|value| value.text().into_owned());
-        let label = reference.unwrap_or_else(|| item.name().to_owned());
+        let label = reference
+            .or_else(|| item.atom(0).filter(|atom| atom.quoted).map(|atom| atom.text().chars().take(40).collect()))
+            .unwrap_or_else(|| item.name().to_owned());
         found.insert(id.text().into_owned(), (label, plain(&item, text)));
     }
     Ok(found)
@@ -264,6 +284,11 @@ fn changed(before: &Snapshot, after: &Snapshot) -> Result<Vec<Pointer>, String> 
         }
     }
     Ok(found)
+}
+
+fn named(items: &[&Pointer]) -> Vec<String> {
+    let labels: BTreeSet<&str> = items.iter().map(|item| item.label()).collect();
+    labels.into_iter().take(NAMED).map(str::to_owned).collect()
 }
 
 fn item_ids(pointers: &[Pointer]) -> BTreeSet<&str> {
@@ -303,7 +328,7 @@ fn told(crew: &Crew, tasks: &Path, me: &str, from: &str, items: &[Pointer]) -> V
         if hit.is_empty() {
             continue;
         }
-        let named: Vec<&str> = hit.iter().take(NAMED).map(|item| item.label()).collect();
+        let named = named(&hit);
         let text = format!("{me} took the changes of {from}. Changed items you also have: {} ({} in all). Read them again before you change them.", named.join(", "), hit.len());
         messages.push(Message {
             number: (crew.messages().len() + messages.len()) as u64 + 1, from: Party::Kelvin, to: Party::Bot(name.clone()), text, ask: false, answers: None,
@@ -433,7 +458,15 @@ pub fn take(journal: &mut Journal, caller: &Caller, project: Option<&Path>, from
 
     let (mut writes, mut open) = extras(&pair.base.extra, &mine_extra, &their_extra, &takes)?;
     let revision = engine.revision();
-    let parked = match task_merge::prepare(&mut engine, &pair.base.docs, &their_docs, &takes, Some(revision))? {
+    let mut proposed = their_docs.clone();
+    for (path, text) in &mut proposed {
+        if path.extension().is_some_and(|extension| extension == "kicad_pcb")
+            && let Some(before) = pair.base.docs.get(path)
+        {
+            *text = base_fills(before, text)?;
+        }
+    }
+    let parked = match task_merge::prepare(&mut engine, &pair.base.docs, &proposed, &takes, Some(revision))? {
         Prepared::Conflicts(clashes) => {
             open.extend(clashes.into_iter().map(|(file, clash)| {
                 let [mine, theirs] = clash.excerpts();
@@ -500,6 +533,6 @@ pub fn take(journal: &mut Journal, caller: &Caller, project: Option<&Path>, from
     if files.is_empty() {
         return Ok(json!({"took": from, "changed": "nothing: you already have its changes"}));
     }
-    let named: Vec<&str> = items.iter().take(NAMED).map(Pointer::label).collect();
+    let named = named(&items.iter().collect::<Vec<_>>());
     Ok(json!({"took": from, "files": files, "items": items.len(), "such as": named, "reloaded": true}))
 }
