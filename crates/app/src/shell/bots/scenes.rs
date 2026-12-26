@@ -299,7 +299,19 @@ pub fn one(s: &mut State) {
 
 pub fn page(s: &mut State) {
     list(s);
+    s.bots.page.memory.insert(PROGRAMMER.into(), "Uses 0805 passives so they can be soldered by hand.\nKeeps the board at 95 × 80 mm.\nOrders from LCSC first, then Mouser.".into());
     s.bots.here = Here::Page(PROGRAMMER.into());
+}
+
+pub fn stock_page(s: &mut State) {
+    list(s);
+    s.bots.here = Here::Page("layout".into());
+}
+
+pub fn faces(s: &mut State) {
+    list(s);
+    s.bots.page.sheet = true;
+    s.bots.here = Here::Page(String::new());
 }
 
 pub fn new_bot(s: &mut State) {
