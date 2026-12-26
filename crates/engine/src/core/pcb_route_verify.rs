@@ -50,7 +50,7 @@ pub(super) const PLACEMENT: [DrcCode; 9] = [
 ];
 pub(super) const SIZES: [DrcCode; 5] = [DrcCode::TrackWidth, DrcCode::ViaDiameter, DrcCode::DrillOutOfRange, DrcCode::AnnularWidth, DrcCode::TrackSegmentLength];
 const VIA_SIZES: [DrcCode; 3] = [DrcCode::ViaDiameter, DrcCode::DrillOutOfRange, DrcCode::AnnularWidth];
-pub(super) const MEASURED: [DrcCode; 3] = [DrcCode::LengthOutOfRange, DrcCode::SkewOutOfRange, DrcCode::ViaCountOutOfRange];
+pub(super) const MEASURED: [DrcCode; 5] = [DrcCode::LengthOutOfRange, DrcCode::SkewOutOfRange, DrcCode::ViaCountOutOfRange, DrcCode::NetChainReturnPath, DrcCode::NetChainStubLength];
 const FILL_REACH: i32 = 5_000_000;
 
 #[derive(Clone, Copy, PartialEq, Eq)]

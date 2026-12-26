@@ -158,6 +158,35 @@ def matches(w, nets, kind, x, y, size):
     return any(math.hypot(dx, w["y"]-line) <= 1 for line in lines)
 
 
+def measure(root):
+    import subprocess
+
+    def check(board, args):
+        query = 'return kelvin.query("board.check_signals", ' + json.dumps(args) + ')'
+        cli = [sys.argv[3], "do", board, query, "--json"]
+        response = json.loads(subprocess.check_output(cli, timeout=60))
+        if response["ok"] is not True:
+            raise ValueError((board, response))
+        return response["reply"]["result"]
+
+    for stem, nets, kind, *_ in cases():
+        board = root / (stem + ".kicad_pcb")
+        result = check(board, {})
+        if result["rules"]:
+            raise ValueError((stem, result))
+        if kind in ("return_via", "branch", "gap"):
+            native_board = board.parent / "native" / board.name
+            verdict = check(native_board, {"nets": []})
+            issue = "net_chain_stub_length" if kind == "branch" else "net_chain_return_path"
+            if verdict["warnings"] or verdict["nets"]:
+                raise ValueError((stem, verdict))
+            if any(item["kind"] != issue or item["rule"] != "signal" or item["nets"] != nets for item in verdict["rules"]):
+                raise ValueError((stem, verdict))
+            native_board.with_suffix(".query.json").write_text(json.dumps(verdict, indent=2) + "\n")
+            result["rules"] = {kind: bool(verdict["rules"])}
+        board.with_suffix(".json").write_text(json.dumps(result, indent=2) + "\n")
+
+
 def score(root):
     oracle = json.loads((root / "oracle.json").read_text())
     hits = worst = disagreements = 0
@@ -183,4 +212,4 @@ def score(root):
 
 
 if __name__ == "__main__":
-    {"generate": generate, "drc": drc, "native": native, "collect": collect, "score": score}[sys.argv[1]](Path(sys.argv[2]))
+    {"generate": generate, "drc": drc, "native": native, "collect": collect, "measure": measure, "score": score}[sys.argv[1]](Path(sys.argv[2]))

@@ -18,7 +18,7 @@ use crate::pcb::export::{Reporter, Severity};
 use crate::pcb::item::Drawing;
 use crate::sexpr::{self, FormatMode, ParseError};
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 pub const SEXPR_BOARD_FILE_VERSION_11: i32 = 20261217;
 pub const SEXPR_SCHEMATIC_FILE_VERSION_11: i32 = 20261130;
@@ -37,6 +37,7 @@ pub struct Origin {
     bold: bool,
     unseen: Vec<Unseen>,
     scaled: Vec<String>,
+    pub(crate) net_chains: BTreeMap<String, String>,
     pub(crate) stitches: Vec<stitch::Area>,
 }
 
@@ -65,11 +66,12 @@ impl View {
     pub(crate) fn of(source: &str, kind: Kind) -> Result<Option<View>, ViewError> {
         let Some(version) = header_version(source) else { return Ok(None) };
         let (ten, eleven) = kind.versions();
-        if version <= ten || version > eleven {
+        let extended = version <= ten && kind == Kind::Board && source.contains("net_chains") && view::tree(source)?.child("net_chains").is_some();
+        if version <= ten && !extended || version > eleven {
             return Ok(None);
         }
         let renamed = view::rename(&lf(source), kind)?;
-        let mut text = view::hide(&renamed, kind, ten)?;
+        let mut text = view::hide(&renamed, kind, version.min(ten))?;
         let bold = version >= bold::VERSION;
         if bold {
             text = bold::bake(&text, kind);
@@ -81,7 +83,12 @@ impl View {
     }
 
     pub(crate) fn origin(self, source: &str, base: String) -> Origin {
-        Origin { kind: self.kind, original: lf(source), renamed: self.renamed, base, bold: self.bold, unseen: self.unseen, scaled: self.scaled, stitches: self.stitches }
+        let net_chains = if self.kind == Kind::Board && self.renamed.contains("net_chains") {
+            view::net_chains(&view::tree(&self.renamed).expect("validated KiCad board"))
+        } else {
+            BTreeMap::new()
+        };
+        Origin { kind: self.kind, original: lf(source), net_chains, renamed: self.renamed, base, bold: self.bold, unseen: self.unseen, scaled: self.scaled, stitches: self.stitches }
     }
 }
 
@@ -96,10 +103,6 @@ impl Origin {
 
     pub(crate) fn original(&self) -> &str {
         &self.original
-    }
-
-    pub(crate) fn net_chains(&self) -> Vec<Vec<String>> {
-        view::tree(&self.renamed).map(|root| view::net_chains(&root)).unwrap_or_default()
     }
 
     pub(crate) fn save(&self, written: String, mode: FormatMode) -> String {

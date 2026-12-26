@@ -1,4 +1,5 @@
 mod coupling;
+mod native;
 mod planes;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,8 +24,8 @@ pub(super) const CHECK_SIGNALS: QueryDef = QueryDef {
     effects: &[],
     scope: ReadScope::Board,
     title: "Check fast signals",
-    description: "Finds fast nets by name and project class. Marks gaps in ground, distant return vias, unused via barrels, coupled traces, forks and impedance changes. Positions are in millimetres.",
-    args: &[ArgDef::new("nets", ArgKind::Texts, "Replace automatic selection with these net names. An empty list checks none.")],
+    description: "Finds fast nets by name and project class. Checks explicit KiCad 11 return path and stub length rules separately on all named chains. Marks gaps in ground, distant return vias, unused via barrels, coupled traces, forks and impedance changes. Positions are in millimetres.",
+    args: &[ArgDef::new("nets", ArgKind::Texts, "Replace automatic selection with these net names. An empty list skips automatic checks. Explicit board rules always apply.")],
     run: check,
 };
 
@@ -174,7 +175,7 @@ fn check(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
         coupling::inspect(&nets, &mut report);
     }
     let names: Vec<_> = nets.iter().map(|&id| board.net_name(id)).collect();
-    Ok(json!({"nets":names, "warnings":report.warnings, "notes":report.notes, "rules":[]}))
+    Ok(json!({"nets":names, "warnings":report.warnings, "notes":report.notes, "rules":native::findings(engine, board)?}))
 }
 
 #[derive(Default)]

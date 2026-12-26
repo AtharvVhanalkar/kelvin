@@ -384,6 +384,10 @@ impl<'a> ExprBoard<'a> {
         map.get(uuid).copied()
     }
 
+    pub(crate) fn net_chain(&self, net: i32) -> Option<&str> {
+        self.board.kicad11.as_ref()?.net_chains.get(self.board.net_name(net)).map(String::as_str).filter(|name| !name.is_empty())
+    }
+
     pub fn effective_net_class(&self, item: ItemId) -> &Arc<NetClass> {
         item.net(self.board).and_then(|code| self.net_classes.get(usize::try_from(code).ok()?)).unwrap_or(&self.default_net_class)
     }

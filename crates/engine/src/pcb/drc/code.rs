@@ -72,12 +72,14 @@ pub enum DrcCode {
     SchematicFieldsParity,
     LineWidth,
     CopperOutsideBoard,
+    NetChainStubLength,
+    NetChainReturnPath,
 }
 
 use DrcCode::*;
 
 impl DrcCode {
-    pub const ALL: [DrcCode; 70] = [
+    pub const ALL: [DrcCode; 72] = [
         UnconnectedItems,
         ShortingItems,
         AllowedItems,
@@ -148,6 +150,8 @@ impl DrcCode {
         SchematicFieldsParity,
         LineWidth,
         CopperOutsideBoard,
+        NetChainStubLength,
+        NetChainReturnPath,
     ];
 
     pub const WITH_SEVERITIES: [DrcCode; 62] = [
@@ -286,6 +290,8 @@ impl DrcCode {
             TextHeight => ("Text height out of range", "text_height"),
             TextThickness => ("Text thickness out of range", "text_thickness"),
             LineWidth => ("Line width out of range", "line_width"),
+            NetChainReturnPath => ("Net chain routed without continuous copper on the required reference layer", "net_chain_return_path"),
+            NetChainStubLength => ("Net chain stub length out of range", "net_chain_stub_length"),
             CopperOutsideBoard => ("Copper outside board outline", "copper_outside_board"),
             LengthOutOfRange => ("Track length out of range", "length_out_of_range"),
             SkewOutOfRange => ("Skew between tracks out of range", "skew_out_of_range"),

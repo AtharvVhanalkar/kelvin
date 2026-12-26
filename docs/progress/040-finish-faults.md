@@ -92,6 +92,19 @@ python3 xtask/router-signals/exam.py collect boards
 
 Nine controls differ from the automatic expectations. The plane rule sees the clearance hole around the signal via. It does not distinguish the distance to the ground stitch here. For a chain without terminals the stub rule counts the entire member. In separate copies in boundary, replacing only `max 2mm` with `max 80mm` flagged the six longer traces and no controls. This diagnostic does not change the exam.
 
-RC1 accepted a terminal_pad string for each end but dropped both on save for U1.1, U1:1 and pad UUIDs paired with their U2 counterparts. Nested fields and two strings failed to parse. These probes do not establish behaviour for recognized chain terminals. There is no Kelvin agreement result yet.
+RC1 accepted a terminal_pad string for each end but dropped both on save for U1.1, U1:1 and pad UUIDs paired with their U2 counterparts. Nested fields and two strings failed to parse. These probes do not establish behaviour for recognized chain terminals. The integrated run below compares the behaviour of loaded files.
 
 On 26 December I repeated all 60 fills and 24 native checks on c-1 in `~/finish/exam`. The two oracles gave the same verdicts as on c-3. In `~/finish/term-proof`, a 10 mm trunk plus 3 mm branch with correct pad IDs still measured 13 mm. RC1 resolves both pads while parsing, then drops their pointers when it [rebuilds the net list](https://gitlab.com/kicad/code/kicad/-/blob/11.0.0-rc1/pcbnew/netinfo_list.cpp#L187). Its [length checker](https://gitlab.com/kicad/code/kicad/-/blob/11.0.0-rc1/pcbnew/drc/drc_test_provider_matched_length.cpp#L747) then uses the member's full length.
+
+## Integrated query on 26 December
+
+On c-1, `~/finish/bin/signals` was built with the automatic checker from de2ea95b76 and the new native rules. In `~/finish/exam`, run the following on the saved copies.
+
+```sh
+python3 xtask/router-signals/exam.py measure boards ~/finish/bin/signals
+python3 xtask/router-signals/exam.py score boards
+```
+
+The first command uses `kelvin do` and `board.check_signals`, with automatic detection on all 60 boards. On the 24 native copies it passes an empty selection and records the rule findings separately. No KiCad answer goes into either query. The second command reads the oracle. Result in `score-signals` was 30/30 hits, at most one extra warning per board, and zero rule disagreements. The extra warnings were the three larger distances to ground at the three breaks. All 30 controls had zero automatic warnings.
+
+The full `pcb drc` report in `kelvin-signals` returned the same violation types as RC1 on those 24 copies and no open contacts. In `native-more` another 15 valid rule variations agreed on type, severity and description. These include the 80 mm limit, a changed reference layer, missing copper and chain membership conditions. In `~/finish/term-proof`, the older header of `branch.kicad_pcb` still declared a chain. Both programs measured 13 mm on it. The other two findings there concern the deliberately incomplete board outline and library.
