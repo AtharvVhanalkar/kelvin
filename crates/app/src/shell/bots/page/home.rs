@@ -11,7 +11,7 @@ use crate::theme::{step, text as ty};
 
 const STARTS: [(Schedule, &str); 3] = [(Schedule::Manual, "when I ask"), (Schedule::Weekly, "every week"), (Schedule::AfterCommit, "after each commit")];
 
-pub(super) fn open_project(s: &State) -> Option<PathBuf> {
+pub(in super::super) fn open_project(s: &State) -> Option<PathBuf> {
     s.agent_bar.project.clone().or_else(|| {
         let board = &s.engine.as_ref()?.design().board.as_ref()?.0;
         Some(board.with_extension("kicad_pro"))

@@ -5,7 +5,12 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::access::Job;
-use crate::bots::Model;
+use crate::bots::{Bot, Model};
+
+mod make;
+
+pub use make::Lesson;
+use make::{MAX_LESSON, MAX_MADE};
 
 pub const MAX_DEPTH: usize = 4;
 pub const MAX_MEMBERS: usize = 24;
@@ -135,6 +140,10 @@ pub struct Seat {
     pub team: Vec<Teammate>,
     #[serde(default)]
     pub give: Vec<String>,
+    #[serde(default)]
+    pub makes: bool,
+    #[serde(default)]
+    pub projects: Vec<PathBuf>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -150,6 +159,10 @@ pub struct Teammate {
     pub helpers: Vec<Model>,
     #[serde(default)]
     pub team: Vec<Teammate>,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub made_by: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -178,6 +191,8 @@ pub enum Event {
     Taken { by: String, from: String, items: Vec<Pointer> },
     Spent { name: String, tokens: u64, seconds: u64 },
     Ended { name: String, phase: Phase, text: String, points: Vec<Point> },
+    Made { by: String, bot: Box<Bot> },
+    Taught { by: String, bot: String, instructions: String, because: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -188,6 +203,8 @@ pub enum Entry {
     Started(String),
     Returned(String),
     Ended { phase: Phase, text: String },
+    Made(String),
+    Taught(usize),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -214,6 +231,7 @@ pub struct Member {
     pub points: Vec<Point>,
     pub spent: (u64, u64),
     pub since: u64,
+    pub began: u64,
     pub entries: Vec<(u64, Entry)>,
 }
 
@@ -237,6 +255,15 @@ pub enum Fault {
     Over(String),
     NotYours(String),
     NoQuestion(u64),
+    NoMaking,
+    MakeAccess(String),
+    MakeProject(String),
+    MakeTeam(String),
+    MakeName(String),
+    MakeMany,
+    Teach(String),
+    TeachLong,
+    TeachMany(String),
 }
 
 impl fmt::Display for Fault {
@@ -260,6 +287,15 @@ impl fmt::Display for Fault {
             Fault::Over(name) => write!(f, "This run of {name} has ended. Stop here."),
             Fault::NotYours(what) => write!(f, "{what} is not yours to change. Ask the one who made it."),
             Fault::NoQuestion(number) => write!(f, "m{number} is not an open question. Leave it and go on."),
+            Fault::NoMaking => write!(f, "You may not make bots. Do the work yourself or ask the person."),
+            Fault::MakeAccess(name) => write!(f, "{name} would get more access than you have. Give it less, using one of the access words."),
+            Fault::MakeProject(name) => write!(f, "{name} cannot work on that project. Leave project out or pick one that see \"crew\" lists."),
+            Fault::MakeTeam(who) => write!(f, "{who} cannot join that bot: it is not on your team or stock, or needs more access than the bot has. Change team or may."),
+            Fault::MakeName(name) => write!(f, "{name:.40} cannot name a new bot. Use 1 to 40 characters that no bot on your team has."),
+            Fault::MakeMany => write!(f, "This crew has made {MAX_MADE} bots. Use the ones you have."),
+            Fault::Teach(who) => write!(f, "You may rewrite your own instructions and those of bots you made, not those of {who}."),
+            Fault::TeachLong => write!(f, "Instructions take up to {MAX_LESSON} characters and because up to 200. Shorten them."),
+            Fault::TeachMany(who) => write!(f, "The instructions of {who} already changed several times in this crew. Keep them and go on."),
         }
     }
 }
@@ -272,6 +308,8 @@ pub struct Crew {
     notes: Vec<Note>,
     past_notes: Vec<Note>,
     results: u64,
+    made: Vec<Bot>,
+    lessons: Vec<Lesson>,
 }
 
 fn sub(a: (u64, u64), b: (u64, u64)) -> (u64, u64) {
@@ -457,7 +495,7 @@ impl Crew {
             seat, parent, depth, phase: Phase::Ready, doing: String::new(), on: Vec::new(), any: false, until: None,
             launch: None, read: 0, seen: 0, result: 0, results_read: 0, results_seen: 0,
             budget, held: (0, 0), returned: (0, 0), unreported: false, unknown: false,
-            points, spent: (0, 0), since: at, entries: Vec::new(),
+            points, spent: (0, 0), since: at, began: at, entries: Vec::new(),
         });
         Ok(())
     }
@@ -518,6 +556,7 @@ impl Crew {
                 member.on.clear();
                 member.until = None;
                 member.since = at;
+                member.began = at;
             }
             Event::Doing { name, words } => {
                 self.going(&name)?;
@@ -567,6 +606,8 @@ impl Crew {
                 member.unreported = false;
             }
             Event::Ended { name, phase, text, points } => self.ended(at, &name, phase, text, points)?,
+            Event::Made { by, bot } => self.make(at, &by, *bot)?,
+            Event::Taught { by, bot, instructions, because } => self.teach(at, &by, bot, instructions, because)?,
         }
         Ok(())
     }
