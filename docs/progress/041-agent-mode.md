@@ -1,6 +1,10 @@
 # Agent mode and bots
 
-Bots can now be thought of as people you arrange: one for each project with its own specialists, a main bot that starts helpers on other models, or one that leads several projects. The design is written, a fresh reader attacked it, and the fixes are in. The new screens and the engine under them are being built; nothing below about crews works in the app yet.
+Agent mode has its full set of screens in the running app: the list of bots, the chat, the crew on the right, a page for each bot, a way to make one, accounts, all chats and one model picker for every agent program. The screens still show prepared conversations: no crew works in the app yet, because the journal, the runner and the person's own bots are being built and joined now. The rules by which bots wait, stop and answer are checked by a model, and any program that speaks the Agent Client Protocol can now be launched beside Claude, Codex, Droid and OpenCode.
+
+Pictures (26 December, 1440x900, light), all judged by eye: `~/kelvin-build/041/all2/desk-{first,list,one,crew,page,new-bot,models,accounts}-1440x900-light.png`.
+
+Not proven: a crew of real agents, two providers in one crew (the Codex and Droid quota returns on 1 January), recovery after a kill, and every screen with real data.
 
 ## One trip through Kelvin
 
