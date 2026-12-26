@@ -1749,7 +1749,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &bots::scenes::joined::<{ OWN.len(
     ("first-run-1-choose-parts", crate::first_run::scenes::choose_parts),
     ("first-run-1-two-versions", crate::first_run::scenes::two_versions),
     ("first-run-1-old-format", crate::first_run::scenes::old_format),
-    ("first-run-2", crate::first_run::scenes::ai),
+    ("first-run-2", crate::first_run::scenes::ai), ("first-run-2-editor-only", crate::first_run::scenes::editor_only), ("first-run-talk-new", crate::first_run::scenes::talk_new), ("first-run-talk", crate::first_run::scenes::talk), ("first-run-talk-expert", crate::first_run::scenes::talk_expert),
     ("first-run-2-no-ai", crate::first_run::scenes::no_ai),
     ("first-run-3", crate::first_run::scenes::board_list),
     ("first-run-3-second-board", crate::first_run::scenes::second_board),
