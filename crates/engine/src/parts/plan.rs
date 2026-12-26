@@ -1,3 +1,5 @@
+pub mod sources;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
