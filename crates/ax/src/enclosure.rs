@@ -311,29 +311,19 @@ impl Measurements {
     }
 }
 
+mod tools;
+pub use tools::{install_tools, tools_ready};
+
 const RELEASE: &str = "text-to-cad-505e299a1bfe506a31c20a655f677c1bed951533";
 const RECIPE: &str = include_str!("enclosure/recipe.py");
 
 impl Measurements {
     pub fn build(&self, private_copy: &Path, json: &str) -> Result<PathBuf, Error> {
         let plan = self.plan(json)?;
-        let exe = std::env::current_exe()?;
-        let tools = exe
-            .parent()
-            .ok_or(Error::Tool("Cannot locate Kelvin tools."))?
-            .join("tools")
-            .join(RELEASE);
-        let python = tools.join(if cfg!(windows) {
-            "python.exe"
-        } else {
-            "bin/python3"
-        });
-        if !python.is_file() || !tools.join("packages/cad").is_dir() {
-            return Err(Error::Tool(
-                "Kelvin needs its text-to-cad 0.11.30 bundle with Python and cad[build123d]. Install the case tools first.",
-            ));
-        }
-        let mut cmd = Command::new(python);
+        let tools = tools::locate().ok_or(Error::Tool(
+            "Install the case tools before building a case.",
+        ))?;
+        let mut cmd = Command::new(tools.join(tools::PYTHON));
         cmd.env_clear()
             .current_dir(&tools)
             .args(["-I", "-S", "-B", "-c", RECIPE])
