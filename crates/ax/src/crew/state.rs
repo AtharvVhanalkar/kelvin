@@ -146,6 +146,8 @@ pub enum Entry {
     Did(String),
     Message(u64),
     Took { from: String, items: Vec<Pointer> },
+    Started(String),
+    Returned(String),
     Ended { phase: Phase, text: String },
 }
 
@@ -287,7 +289,9 @@ impl Crew {
                     return Err(Fault::Rights(seat.name));
                 }
                 let depth = parent.depth + 1;
-                self.seat(seat, Some(by), depth, at)?;
+                let name = seat.name.clone();
+                self.seat(seat, Some(by.clone()), depth, at)?;
+                self.at(&by)?.entries.push((at, Entry::Started(name)));
             }
             Event::Launched { name, launch } => {
                 let member = self.at(&name)?;
@@ -336,6 +340,9 @@ impl Crew {
                 member.until = None;
                 member.since = at;
                 member.entries.push((at, Entry::Ended { phase, text }));
+                if let Some(parent) = member.parent.clone() {
+                    self.at(&parent)?.entries.push((at, Entry::Returned(name)));
+                }
             }
         }
         Ok(())
