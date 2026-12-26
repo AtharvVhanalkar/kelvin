@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+use kelvin_ax::access::Job;
+use kelvin_ax::bots::{Bot, Mate, Schedule};
 use kelvin_ax::crew::{Event, Message, Party, Phase};
 use rune::{TextEdit, Tx};
 
@@ -28,6 +30,18 @@ fn keep_draft(s: &mut State) {
     if let Some(chat) = chat(s) {
         chat.draft = text;
     }
+}
+
+pub(super) fn add_bot(s: &mut State, name: String, project: PathBuf) -> String {
+    let id = format!("custom-{}", kelvin_engine::kiid::Kiid::random());
+    let mate = |bot: &str, most| Mate { bot: bot.into(), model: None, most };
+    s.bots.bots.insert(id.clone(), Bot {
+        id: id.clone(), instructions: format!("Look after {name}. Split larger changes between the specialists and check their work together."), name,
+        requested: Job::Design, grant: Some(Job::Design), account: None, model: String::new(), effort: String::new(), schedule: Schedule::Manual, project: Some(project),
+        team: vec![mate("schematic", 1), mate("parts", 3), mate("layout", 1), mate("reviewer", 1)], helpers: Vec::new(), face: None, crew_trigger: String::new(),
+    });
+    s.bots.order.insert(0, id.clone());
+    id
 }
 
 pub(super) fn go(s: &mut State, here: Here) {

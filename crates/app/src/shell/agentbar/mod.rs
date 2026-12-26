@@ -2,7 +2,7 @@ pub(super) mod accounts;
 pub mod agents;
 mod answer;
 pub(crate) mod chat;
-mod glyph;
+pub(in crate::shell) mod glyph;
 mod jobs;
 mod line;
 mod menus;
