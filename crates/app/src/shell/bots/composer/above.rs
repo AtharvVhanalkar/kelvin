@@ -60,7 +60,7 @@ fn question(s: &State, chat: &Chat, message: &Message) -> El {
 
 fn held(s: &State, chat: &Chat) -> El {
     let c = &s.theme.c;
-    let at_work = chat.crew.members().filter(|member| busy(&member.phase) && member.phase != kelvin_ax::crew::Phase::Parked).count().max(1);
+    let at_work = chat.crew.members().filter(|member| member.parent.is_some() && busy(&member.phase)).count().max(1);
     let subject = if at_work == 1 { "1 bot was".to_owned() } else { format!("{at_work} bots were") };
     col().key("bots-held").min_w(0.0).padding(step::S4).gap(step::S3).fill(c.raised)
         .corners([radius::PLATE, radius::PLATE, 0.0, 0.0]).border_sides([1.0, 1.0, 0.0, 1.0], c.edge)

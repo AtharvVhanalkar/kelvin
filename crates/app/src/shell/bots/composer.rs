@@ -192,11 +192,14 @@ pub(super) fn view(s: &State, width: f32) -> El {
         });
     let field = col().key("bots-box").min_w(0.0).padding(step::S2H).gap(step::S2).fill(c.raised)
         .border(1.0, c.edge)
-        .box_shadow(Shadow { y: 2.0, blur: 6.0, color: c.shadow, ..Shadow::default() })
         .role("region").label("Message a bot")
         .child(row().px(step::S2).child(input(s)))
         .child(tools);
-    let field = if joined { field.corners([0.0, 0.0, radius::PLATE, radius::PLATE]) } else { field.radius(radius::PLATE) };
+    let field = if joined {
+        field.corners([0.0, 0.0, radius::PLATE, radius::PLATE])
+    } else {
+        field.radius(radius::PLATE).box_shadow(Shadow { y: 2.0, blur: 6.0, color: c.shadow, ..Shadow::default() })
+    };
     let menu = mention_menu(s, width)
         .or_else(|| matches!(s.bots.picking, Some(picker::Picking::Chat | picker::Picking::Helpers)).then(|| picker::menu(s, width, MENU_H)).flatten())
         .map(|menu| el().h(0.0).child(menu.pin(Some(0.0), None, None, Some(step::S2))));

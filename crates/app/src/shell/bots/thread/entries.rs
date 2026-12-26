@@ -190,7 +190,7 @@ fn did(s: &State, member: &Member, first: usize, steps: &[&str], live: bool) -> 
 
 fn link_line(s: &State, key: String, label: String) -> El {
     let c = &s.theme.c;
-    row().key(key).gap(step::S2).items_center().min_h(space::ICON_BUTTON).px(step::S1H).mx(-step::S1H).min_w(0.0)
+    row().key(key).gap(step::S2).items_center().min_h(space::ICON_BUTTON).px(step::S1H).mx(-step::S1H).shrink().min_w(0.0)
         .radius(radius::ROW).cursor(Cursor::Pointer).hover(c.hover).press(c.pressed).focusable(true).role("button").label(label)
 }
 
