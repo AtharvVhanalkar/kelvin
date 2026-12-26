@@ -6,7 +6,6 @@ use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::board_outline::update_board_outline;
 use crate::router::pns_kicad_iface::net_handle;
-use crate::router::router_tool::RouterTool;
 
 use super::super::CommandError;
 use super::super::job::Job;
@@ -52,9 +51,15 @@ pub(super) struct Survey<'a> {
 }
 
 impl Survey<'_> {
-    pub(super) fn styles(&self, spec: &mut Spec) -> Result<(RouterTool, Styles), CommandError> {
+    pub(super) fn prepare(&self, spec: &mut Spec) -> Result<(Crew, Styles), CommandError> {
         let layers = self.base.enabled_layers.cu_stack();
-        let mut tool = self.inputs.build(&self.plan.world_board(self.base))?;
+        let mut board = self.plan.world_board(self.base);
+        for pad in board.footprints.iter_mut().flat_map(|part| &mut part.pads) {
+            if pad.is_free_pad(self.base.net_name(pad.net)) {
+                pad.pin_type.clear();
+            }
+        }
+        let mut tool = self.inputs.build(&board)?;
         tool.use_command_settings();
         let board_least = tool.board_min_track_width();
         let presets = style::preset_vias(self.base, self.inputs.project_file());
@@ -71,7 +76,7 @@ impl Survey<'_> {
             styles.members[index].push(net);
             styles.of.insert(net, index);
         }
-        Ok((tool, styles))
+        Ok((Crew::of(tool, &board, self.inputs)?, styles))
     }
 
     pub(super) fn lattice(&self, styles: &Styles) -> Option<Lattice> {
@@ -105,7 +110,8 @@ impl Survey<'_> {
             openings::give_openings(base, bridged, lattice, style, walls);
         }
         let poured: BTreeSet<i32> = base.zones.iter().filter(|zone| !zone.is_rule_area).map(|zone| zone.net).collect();
-        let surveyor = stubs::Surveyor { lattice, board: base, tips: couples::tips(base, coupled), job };
+        let spares = base.footprints.iter().map(|part| part.pads.iter().filter(|pad| pad.is_free_pad(base.net_name(pad.net))).collect()).collect();
+        let surveyor = stubs::Surveyor { lattice, board: base, tips: couples::tips(base, coupled), spares, job };
         let codes: Vec<i32> = starts.keys().copied().collect();
         let allowed: Vec<u32> = codes.iter().map(|&code| lattice.layers.iter().enumerate().filter(|&(_, &layer)| plan.allows(code, layer)).fold(0, |mask, (index, _)| mask | 1 << index)).collect();
         let nets = crew.each(codes.len(), |tool, at| {

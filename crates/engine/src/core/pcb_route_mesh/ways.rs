@@ -8,7 +8,6 @@ use crate::pcb::layer::PcbLayerId;
 use super::super::CommandError;
 use super::super::pcb_route_spec::Spec;
 use super::couples::Couple;
-use super::crew::Crew;
 use super::negotiate::Mesh;
 use super::nets::Path;
 use super::search::Scratch;
@@ -33,8 +32,7 @@ impl Walls {
 pub(super) fn in_the_way(bare: &Survey<'_>, spec: &RefCell<Spec>, bridged: &BTreeSet<Kiid>, couples: &[&Couple], mesh: &Mesh<'_>) -> Result<BTreeSet<usize>, CommandError> {
     let mut blamed = BTreeSet::new();
     let lattice = mesh.lattice;
-    let (tool, styles) = bare.styles(&mut spec.borrow_mut())?;
-    let mut crew = Crew::of(tool, &bare.plan.world_board(bare.base), bare.inputs)?;
+    let (mut crew, styles) = bare.prepare(&mut spec.borrow_mut())?;
     let mut open = bare.mesh(lattice, styles, &mut crew, spec, bridged);
     drop(crew);
     if bare.job.cancelled() {

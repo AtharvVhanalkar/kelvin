@@ -340,8 +340,7 @@ fn attempt(request: &Request<'_>, recipe: Recipe, starts: &BTreeMap<i32, V2>, co
     let base = &couples::with_couples(before, couples);
     let judge = Judge::new(plan, before, base, couples::owners(couples), inputs, job, checkpoints.guard(plan, before, inputs, job), baseline);
     let survey = setup::Survey { plan, base, inputs, starts, recipe, coupled: base.tracks.len() - before.tracks.len(), job };
-    let (tool, styles) = survey.styles(&mut spec.borrow_mut())?;
-    let mut crew = crew::Crew::of(tool, &plan.world_board(base), inputs)?;
+    let (mut crew, styles) = survey.prepare(&mut spec.borrow_mut())?;
     let Some(lattice) = survey.lattice(&styles) else {
         return Ok(Tried { effort: 0, open: None, bad: BTreeSet::new(), state: None });
     };

@@ -3,8 +3,10 @@ use std::f64::consts::{FRAC_PI_2, FRAC_PI_4};
 
 use crate::geom::V2;
 use crate::geom::seg::Seg;
+use crate::geom::shape::ShapeRef;
 use crate::pcb::board::Board;
 use crate::pcb::board_connected_item::ItemRef;
+use crate::pcb::pad::Pad;
 use crate::router::pns_kicad_iface::net_handle;
 use crate::router::router_tool::{FieldProbe, RouterTool};
 
@@ -16,6 +18,8 @@ use super::lattice::Lattice;
 use super::search::STEP;
 use super::style::Style;
 use super::walls::{OPEN, SHUT, Walls};
+
+mod spare;
 
 const BEYOND: i32 = 3_000_000;
 const LONGER: usize = 6;
@@ -34,6 +38,17 @@ pub(super) struct Stub {
 }
 
 impl Stub {
+    fn prepend(&mut self, lattice: &Lattice, ray: &Ray) {
+        let length = (self.points[0] - ray.from).euclidean_norm();
+        self.points.insert(0, ray.from);
+        self.cost += (i64::from(length) * i64::from(STEP) / i64::from(lattice.pitch)) as u32;
+        self.beside.extend((0..length / lattice.pitch).map(|step| ray.beside(lattice, ray.at(f64::from(step * lattice.pitch)))));
+    }
+
+    fn clears(&self, shape: ShapeRef<'_>, reach: i32) -> bool {
+        self.points.windows(2).all(|ends| !shape.collide_seg(&Seg::new(ends[0], ends[1]), reach, None, None))
+    }
+
     pub(super) fn tip(&self) -> Option<V2> {
         matches!(self.item, ItemRef::Track(_)).then_some(self.points[0])
     }
@@ -48,6 +63,7 @@ pub(super) struct Surveyor<'a> {
     pub(super) lattice: &'a Lattice,
     pub(super) board: &'a Board,
     pub(super) tips: BTreeMap<i32, Vec<Tip>>,
+    pub(super) spares: Vec<Vec<&'a Pad>>,
     pub(super) job: &'a Job,
 }
 
@@ -78,6 +94,12 @@ impl Surveyor<'_> {
                     self.fan(tool, &rays, length, style, walls, &mut stubs);
                     if stubs.len() == before && (sin.abs() < 1e-9 || cos.abs() < 1e-9) {
                         self.slots(tool, &rays, length, style, walls, &mut stubs);
+                    }
+                    if !self.spares[footprint].is_empty() {
+                        let (sin, cos) = (turn + FRAC_PI_4).sin_cos();
+                        let diagonal = [(cos, -sin), (-cos, sin), (sin, cos), (-sin, -cos)].map(|toward| Ray { toward, ..rays[0] });
+                        self.fan(tool, &diagonal, length, style, walls, &mut stubs);
+                        self.through_spares(tool, &rays[0], style, walls, &mut stubs);
                     }
                 }
             }
@@ -140,7 +162,7 @@ impl Surveyor<'_> {
                     } else if blocked {
                         for node in nodes.into_iter().filter(|&node| free(node)) {
                             let mut stub = turn.stub(lattice, along, thin, node);
-                            stub.points.insert(0, from);
+                            stub.prepend(lattice, ray);
                             candidates.push(stub);
                         }
                         if candidates.len() >= LONGER * 2 {
@@ -152,14 +174,9 @@ impl Surveyor<'_> {
                     continue;
                 }
                 tool.visit_obstacle_items(net_handle(net), None, None, None, probe, from, length + lattice.pitch * 2, &mut |shape, reach, _, _| {
-                    candidates.retain(|stub| stub.points.windows(2).all(|p| !shape.collide_seg(&Seg::new(p[0], p[1]), reach, None, None)));
+                    candidates.retain(|stub| stub.clears(shape, reach));
                 });
-                for mut stub in candidates.into_iter().take(LONGER) {
-                    let steps = distance / lattice.pitch;
-                    stub.beside.extend((0..steps).map(|step| ray.beside(lattice, ray.at(f64::from(step * lattice.pitch)))));
-                    stub.cost += (distance as u32 * STEP) / lattice.pitch as u32;
-                    stubs.push(stub);
-                }
+                stubs.extend(candidates.into_iter().take(LONGER));
             }
         }
     }
