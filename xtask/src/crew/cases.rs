@@ -291,7 +291,12 @@ fn repair(base: &Path) -> Outcome {
     let world = repaired(base, "repair-parts", false, vec![part("fix", "projects"), part("other", "layout")], vec![turn.clone(); 4])?;
     let (phase, launches, back, said) = ending(&world, "Parts of the plan")?;
     require(phase == Phase::Short && launches == 2 && back.len() == 1 && back[0].contains(": other.") && said.contains("parts not reached: other"), &format!("parts: {phase:?} after {launches} launches, {back:?}, {said}"))?;
-    Ok("mended after 3 failures; short after 8 returns; an open part sent back once".to_owned())
+    let world = World::new(base, "repair-question", true, &scripts(vec![("lead", json!([{"end": "It has two layers."}]))]))?;
+    world.begin(team(1), Vec::new(), true)?;
+    finish(world.run(60)?)?;
+    let (phase, launches, back, _) = ending(&world, "Kelvin's check failed")?;
+    require(phase == Phase::Done && launches == 1 && back.is_empty(), &format!("a question: {phase:?} after {launches} launches, {back:?}"))?;
+    Ok("mended after 3 failures; short after 8 returns; an open part sent back once; a question repairs nothing".to_owned())
 }
 
 fn agree(base: &Path) -> Outcome {

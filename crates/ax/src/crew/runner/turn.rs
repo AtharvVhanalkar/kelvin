@@ -202,7 +202,7 @@ impl Engine {
         let settling = !crew.targets(&name, &member.on).is_empty() || crew.children(&name).any(|child| !child.phase.ended());
         let found = match self.copy_of(crew, &name) {
             Ok(Some(copy)) if !settling => {
-                let owed = if crew.full() && member.parent.is_none() { checks::owed(&copy, &member.seat.checks, member.seat.access) } else { member.seat.checks.clone() };
+                let owed = if crew.full() && crew.plan().is_some() && member.parent.is_none() { checks::owed(&copy, &member.seat.checks, member.seat.access) } else { member.seat.checks.clone() };
                 checks::run(&copy, &owed, &self.work.join("tasks").join(&member.seat.run))
             }
             _ => Vec::new(),

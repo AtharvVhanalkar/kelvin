@@ -12,14 +12,15 @@ Not seen on a real machine: sign-in, the live state of an account, the import of
 
 Not proven: a crew of real agents, two providers in one crew (the Codex and Droid quota returns on 1 January), recovery after a kill, and every screen with real data.
 
-## State, 26 December 2026, 09:39
+## State, 26 December 2026, 10:10
 
 - Merged: the runner, `kelvin crew`, private copies and `take`, and the rules of planning (`crates/ax/src/crew/plan.rs`). `cargo xtask crew` on Linux with everything merged: 10 of 10 cases in 48 s, 39 kill rounds (runner 11, agent 11, server 15, too late 2).
 - Merged: Chief first in the list, bots that make lasting bots, bots that rewrite instructions with versions and Undo. A made bot never has full access or the right to make bots. App 13 passed and 3 ignored, ax 3, cli 22. I judged `~/kelvin-build/041/desk-m/{desk-first dark, desk-taught, desk-page-versions}` and `~/kelvin-build/041/m-merged/{desk-made,desk-page-made}` at 1440x900. Not seen in a live run: Show, Use, Open, Undo.
+- Merged: a crew without a project makes a new one and `crew::deliver` puts it into a new folder; with full access the lead repairs until ERC and DRC pass (at most 8 returns, only once a plan exists, so a question repairs nothing); the lead hears the person's level; `kelvin crew run --full --talk`, `agree`, `full`. `cargo xtask crew` on Linux: 13 of 13 in 48 s with 63 kill runs, 59 of them landed. `cargo checks` clean. Tool text: 1,095 tokens (helper's count, characters / 4). Known: with full access on a design that had errors before, the lead is sent back for those too.
 - The gate found two faults, both repaired: `wait` came back early for a message without saying that the wait was not over, and a helper started only from a part of the plan was never launched.
-- Merged after it: the first run (agent mode, editor only or none; how much electronics you know) and questions that explain themselves. I judged `~/kelvin-build/041/desk-l-proof/{first-run-2,first-run-talk-new,ai-off-preferences}-1440x900-light.png`, `desk-question-1440x900-dark.png` and `~/kelvin-build/041/l-merged/{preferences-agents-1440x900,desk-question-new-700x800}-light.png`. 36 app tests passed, 4 ignored. The level is stored; jobs N and J bring it into the prompts.
+- Merged after it: the first run (agent mode, editor only or none; how much electronics you know) and questions that explain themselves. I judged `~/kelvin-build/041/desk-l-proof/{first-run-2,first-run-talk-new,ai-off-preferences}-1440x900-light.png`, `desk-question-1440x900-dark.png` and `~/kelvin-build/041/l-merged/{preferences-agents-1440x900,desk-question-new-700x800}-light.png`. 36 app tests passed, 4 ignored. The level is stored; the prompts take it; job J passes it on from the app.
 - The app's tests are in its binary: `cargo test -p kelvin-app --bin kelvin-app`. With `--lib` nothing runs and it still says ok.
-- Running (briefs in `~/kelvin-build/briefs/041-desk/`): N building from nothing and repairs, O the plan and full access on the screen, J the desk on the crew.
+- Running (briefs in `~/kelvin-build/briefs/041-desk/`): O the plan and full access on the screen, J the desk on the crew.
 - Not proven: macOS and Windows builds of the runner, any real model in a crew, two providers in one crew (quota returns on 1 January), sign-in from the desk.
 
 ## One trip through Kelvin
