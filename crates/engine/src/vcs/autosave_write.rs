@@ -176,9 +176,44 @@ pub fn autosave_write(snapshot: Snapshot, config: &HistoryConfig, baseline: Opti
     written && noted
 }
 
+fn restore_board(copy: &Path, board: &Path, stale: &[(PathBuf, PathBuf)]) -> Result<bool, String> {
+    use crate::core::distances;
+    let Some(file) = distances::sidecar(board) else { return Ok(false) };
+    let explicit = stale.iter().find(|(_, source)| source == &file);
+    let Some(lock_copy) = explicit.map(|(copy, _)| copy.clone()).or_else(|| distances::sidecar(copy)) else { return Ok(false) };
+    if copy == board || lock_copy == file || lock_copy == board || copy == file {
+        return Err(format!("Recovery copies must be separate from '{}'.", board.display()));
+    }
+    if explicit.is_none() && !lock_copy.try_exists().map_err(|e| e.to_string())? {
+        if file.try_exists().map_err(|e| e.to_string())? {
+            return Err(format!("Missing distance recovery copy for '{}'.", board.display()));
+        }
+        return Ok(false);
+    }
+    let check_newer = explicit.is_none() && !super::history_savers::newer_or_equal(&lock_copy, &file);
+    distances::restore(board, copy, &file, &lock_copy, check_newer).map_err(|error| error.to_string())?;
+    for path in [copy, lock_copy.as_path()] {
+        std::fs::remove_file(path).map_err(|error| format!("Recovered '{}', but could not remove '{}': {error}", board.display(), path.display()))?;
+    }
+    Ok(true)
+}
+
 pub fn restore_autosave_files(stale: &[(PathBuf, PathBuf)]) -> Vec<String> {
     let mut failures = Vec::new();
     for (autosave, source) in stale {
+        if source.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("kicad_pcb")) {
+            match restore_board(autosave, source, stale) {
+                Ok(true) => continue,
+                Err(error) => { failures.push(error); continue; }
+                Ok(false) => {}
+            }
+        } else if source.parent().and_then(Path::file_name).is_some_and(|dir| dir == ".kelvin")
+            && source.file_name().is_some_and(|name| name.to_string_lossy().ends_with(".distances.json")) {
+            if !stale.iter().any(|(_, board)| crate::core::distances::sidecar(board).as_ref() == Some(source)) {
+                failures.push(format!("Missing board recovery copy for '{}'.", source.display()));
+            }
+            continue;
+        }
         match crate::atomic_file::copy(autosave, source) {
             Ok(_) => {
                 let _ = std::fs::remove_file(autosave);
