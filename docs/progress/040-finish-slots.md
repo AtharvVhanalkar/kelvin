@@ -16,3 +16,9 @@ Falera had identical copper (SHA-256 c7d4380cc33f4628a7678b988b37d70fe68be7bf2f7
 The candidate used opposing obstacle bounds to find a turn on pads without straight stubs. It checked each segment against the router's obstacle shapes. The final board alone cannot tell whether the search generated a legal exit and discarded it. Trace U7.6 through candidate generation, scoring and final acceptance before trying this approach again.
 
 The paused box holds candidate.rs and run-{base,slot}-{openrx,falera} under ~/finish/slots. Each run includes records.jsonl and the board's judged/judged.drc.json. The earlier physical proof remains in ~/finish/openrx/report.md.
+
+## U7.6 trace on 2fd21607a4
+
+The old candidate discards the west turn before scoring. At 45 µm pitch and 90 µm width, U7.6 has zero straight exits. The west ray sees the first wall 465.5 µm away. The candidate keeps only three opposing edges at 184.5 µm, so the 281 µm difference fails its one-pitch test. No slot reaches the search or the final clearance check. The old cutoff for opposing edges was the pad radius plus two pitches, about 449 µm here.
+
+The trace is in /var/tmp/slot-check/trace-run4/openrx/router/log.txt on kelvin-c-3. The next trial keeps opposing edges within the full probe radius and checks every segment as before.
