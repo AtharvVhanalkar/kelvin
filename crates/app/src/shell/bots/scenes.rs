@@ -272,8 +272,8 @@ pub fn done(s: &mut State) {
     desk(s);
     others(s);
     let mut tale = working();
-    for name in ["schematic", "parts-1", "parts-2", "layout"] {
-        tale.ends(name, Phase::Done, "Finished.", Vec::new());
+    for (name, result) in [("parts-1", "MT3608, 60,300 in stock at $0.07."), ("parts-2", "A 22 µH shielded inductor and an SS34 diode."), ("schematic", "VPP is 13.1 V at 50 mA in the simulation."), ("layout", "The supply fits in the old corner.")] {
+        tale.ends(name, Phase::Done, result, Vec::new());
     }
     tale.launch("lead");
     tale.does("lead", "Merged the circuit and the layout");

@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use kelvin_ax::access::Job;
 use kelvin_ax::bots::{Bot, Mate, Schedule};
-use kelvin_ax::crew::{Event, Message, Party, Phase};
+use kelvin_ax::crew::{Crew, Event, Message, Party, Phase, Seat};
 use rune::{TextEdit, Tx};
 
 use super::{Chat, Here, Side, State};
@@ -88,13 +88,59 @@ fn say(s: &mut State, to: Party, text: String, answers: Option<u64>, on_behalf: 
 pub(super) fn send(s: &mut State) {
     let text = s.bots.edit.text.trim().to_owned();
     if text.is_empty() { return; }
-    let Here::Chat { member, .. } = &s.bots.here else { return };
-    let to = Party::Bot(member.clone());
+    let member = match &s.bots.here {
+        Here::Chat { member, .. } => member.clone(),
+        Here::New { bot, project } => {
+            let (bot, project) = (bot.clone(), project.clone());
+            return start(s, &bot, project, text);
+        }
+        _ => return,
+    };
+    let to = Party::Bot(member);
     s.bots.edit = TextEdit::default();
     match question(s) {
         Some(number) => answer(s, number, &text),
         None => say(s, to, text, None, None),
     }
+}
+
+fn start(s: &mut State, bot: &str, project: Option<PathBuf>, text: String) {
+    let Some(access) = s.bots.bot(bot).map(|known| known.effective_job()) else { return };
+    let Some(access) = access else {
+        s.bots.problem = Some(format!("{} has no permission yet. Set it on the bot's page.", s.bots.name(bot)));
+        return;
+    };
+    let at = now();
+    let seat = Seat { name: "lead".into(), bot: bot.to_owned(), run: String::new(), job: String::new(), done: Vec::new(), checks: Vec::new(), access, model: s.bots.model.clone(), project: project.clone(), tokens: 0, seconds: 0 };
+    let mut crew = Crew::default();
+    if let Err(fault) = crew.apply(at, Event::Opened { seat }) {
+        s.bots.problem = Some(format!("Kelvin could not do that. {fault:?}"));
+        return;
+    }
+    let id = format!("chat-{at}-{}", s.bots.chats.len());
+    let title = text.lines().next().unwrap_or_default().to_owned();
+    s.bots.edit = TextEdit::default();
+    s.bots.chats.push(Chat { id: id.clone(), bot: bot.to_owned(), project, title, crew, draft: String::new(), unread: false, held: false });
+    go(s, Here::Chat { chat: id, member: "lead".into() });
+    say(s, Party::Bot("lead".into()), text, None, None);
+}
+
+pub(super) fn retry(s: &mut State, name: &str) {
+    say(s, Party::Bot(name.to_owned()), "Try again".into(), None, None);
+}
+
+pub(super) fn attach(_: &mut State, tx: &mut Tx) {
+    let options = rune::FileDialogOptions { title: "Add a project".into(), ..Default::default() }.filter("KiCad project", &["kicad_pro"]);
+    tx.open_file(options, |s: &mut State, result: rune::FileDialogResult, _: &mut Tx| match result {
+        Ok(Some(file)) => match &mut s.bots.here {
+            Here::New { project, .. } => *project = Some(file),
+            _ => {
+                if let Some(chat) = chat(s) { chat.project = Some(file); }
+            }
+        },
+        Ok(None) => {}
+        Err(error) => s.bots.problem = Some(error.to_string()),
+    });
 }
 
 pub(super) fn question(s: &State) -> Option<u64> {
