@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
 
@@ -32,12 +32,18 @@ fn through(at: V2, net: i32, (diameter, drill): (i32, i32)) -> BoardTrack {
     BoardTrack::Via(via)
 }
 
-fn copper(mesh: &Mesh<'_>, net: &Net, path: &Path) -> Vec<BoardTrack> {
+fn copper(mesh: &Mesh<'_>, net: &Net, path: &Path, exits: &mut BTreeSet<(usize, i32, V2, V2)>) -> Vec<BoardTrack> {
     let lattice = mesh.lattice;
     let place = |(x, y): (i32, i32)| lattice.place(x, y);
     let mut items: Vec<BoardTrack> = path.runs(lattice).into_iter().map(|run| track(net, mesh, run.layer, place(run.a), place(run.b), run.thin)).collect();
     for stub in path.stubs.iter().map(|&stub| &net.stubs[stub]) {
-        items.extend(stub.points.windows(2).map(|ends| track(net, mesh, stub.layer, ends[0], ends[1], stub.thin)));
+        let width = mesh.styles[net.style].width_at(stub.layer, stub.thin);
+        for ends in stub.points.windows(2) {
+            let (a, b) = (ends[0], ends[1]);
+            if exits.insert((stub.layer, width, a.min(b), a.max(b))) {
+                items.push(track(net, mesh, stub.layer, a, b, stub.thin));
+            }
+        }
     }
     let style = &mesh.styles[net.style];
     items.extend(path.holes(lattice).map(|((x, y), small)| through(lattice.place(x, y), net.code, style.via_at(small))));
@@ -54,8 +60,9 @@ pub(super) fn lay(mesh: &Mesh<'_>, board: &Board) -> Vec<Laid> {
     let mut ids = CopperIds::new(board, []);
     let mut laid = Vec::new();
     for (index, net) in mesh.nets.iter().enumerate() {
+        let mut exits = BTreeSet::new();
         for (slot, path) in net.paths.iter().enumerate() {
-            let changes = copper(mesh, net, path)
+            let changes = copper(mesh, net, path, &mut exits)
                 .into_iter()
                 .map(|mut item| {
                     ids.assign(&mut item);
