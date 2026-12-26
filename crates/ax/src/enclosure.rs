@@ -83,7 +83,7 @@ pub struct Measurements {
     pub below: f64,
 }
 
-fn dimensions(board: &Board) -> Option<Dimensions> {
+pub(crate) fn dimensions(board: &Board) -> Option<Dimensions> {
     let (ok, poly) = board_polygon_outlines(board, false);
     if !ok || poly.outline_count() != 1 || poly.hole_count(0) != 0 {
         return None;

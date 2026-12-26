@@ -108,13 +108,22 @@ pub fn build(
     engine.save().map_err(|e| e.to_string())?;
     drop(engine);
     let reopened = Engine::open(project).map_err(|e| e.to_string())?;
-    plan.verify(evidence, &reopened)
+    plan.verify(evidence, &reopened, outline.holes)
         .map_err(|e| e.to_string())?;
     let (_, board) = reopened
         .design()
         .board
         .as_ref()
         .ok_or("Missing saved board")?;
+    if board.footprints.len() != plan.parts.len() + usize::from(outline.holes) {
+        return Err("Saved board component count differs from the approved plan.".into());
+    }
+    for index in 1..=outline.holes {
+        let reference = format!("H{index}");
+        if !board.footprints.iter().any(|fp| fp.reference() == reference && fp.fpid.format() == "MountingHole:MountingHole_2.2mm_M2") {
+            return Err(format!("Missing mounting hole {reference}."));
+        }
+    }
     for part in &plan.parts {
         let mut matches = board
             .footprints

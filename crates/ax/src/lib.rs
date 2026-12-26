@@ -23,6 +23,7 @@ pub mod merge;
 pub mod package;
 pub mod parts;
 pub mod planned_board;
+pub mod project_run;
 pub mod plot;
 pub mod plugin;
 pub mod preview;

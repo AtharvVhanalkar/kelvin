@@ -1,0 +1,229 @@
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use kelvin_engine::core::Engine;
+use kelvin_engine::parts::Fetcher;
+use kelvin_engine::parts::plan::{Connection, Intent, Part, Pin, Plan, catalog};
+use serde::{Deserialize, Serialize};
+
+use crate::board_checks::{self, Check, Status};
+use crate::planned_board::{self, Outline};
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Brief {
+    pub title: String,
+    pub purpose: String,
+    pub size_mm: [f64; 2],
+    pub power: String,
+    pub connectors: String,
+    pub quantity: u32,
+    pub usd_per_board: f64,
+    pub case: bool,
+    pub requirements: Vec<String>,
+}
+
+impl Brief {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.title.trim().is_empty() || self.title.len() > 120 {
+            return Err("Give the board a short name.".into());
+        }
+        if !self.size_mm.iter().all(|n| (1.0..=1000.0).contains(n) && *n == (*n * 1e6).round() / 1e6) {
+            return Err("Enter a width and height between 1 and 1,000 mm.".into());
+        }
+        if !(1..=100_000).contains(&self.quantity) || !(0.01..=1_000_000.0).contains(&self.usd_per_board) {
+            return Err("Enter a quantity and a parts budget in US dollars per board.".into());
+        }
+        if !(1..=20).contains(&self.requirements.len()) {
+            return Err("List one to twenty things to check on the finished board.".into());
+        }
+        if [&self.purpose, &self.connectors, &self.power].into_iter().chain(&self.requirements)
+            .any(|s| s.trim().is_empty() || s.len() > 1000 || s.contains('\0')) {
+            return Err("Describe the purpose, connectors and power supply. Keep each requirement brief.".into());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Component {
+    reference: String,
+    mpn: String,
+    code: String,
+    symbol: String,
+    footprint: String,
+    pins: Vec<(String, String, Option<String>)>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Proposal {
+    parts: Vec<Component>,
+    nets: BTreeMap<String, Vec<String>>,
+    unconnected: Vec<String>,
+    holes: u8,
+    rails: Vec<String>,
+}
+
+struct Candidate {
+    plan: Plan,
+    intent: Vec<Intent>,
+    codes: BTreeMap<String, String>,
+    outline: Outline,
+}
+
+impl Proposal {
+    fn plan(self, brief: &Brief) -> Result<Candidate, String> {
+        if !(1..=200).contains(&self.parts.len()) || self.holes > 8 {
+            return Err("Use one to 200 parts and up to eight mounting holes.".into());
+        }
+        let mut notes = BTreeMap::new();
+        let assigned = self.nets.iter().map(|(name, pads)| (Connection::Net(name.clone()), pads))
+            .chain(std::iter::once((Connection::NoConnect, &self.unconnected)));
+        for (connection, pads) in assigned {
+            if let Connection::Net(name) = &connection
+                && (pads.len() < 2 || name.trim().is_empty() || name.len() > 128 || name.contains(char::is_control)) {
+                return Err(format!("Name the net and connect at least two pins on {name}."));
+            }
+            for pad in pads {
+                if notes.insert(pad, connection.clone()).is_some() {
+                    return Err(format!("{pad} is assigned more than once."));
+                }
+            }
+        }
+        if let Some(missing) = self.rails.iter().find(|name| !self.nets.contains_key(*name)) {
+            return Err(format!("Supply rail {missing} has no connections."));
+        }
+        let mut parts = Vec::new();
+        let mut intent = Vec::new();
+        let mut codes = BTreeMap::new();
+        for c in self.parts {
+            let reference = &c.reference;
+            if reference.len() > 32 || !reference.starts_with(|ch: char| ch.is_ascii_alphabetic())
+                || !reference.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                || codes.insert(reference.clone(), c.code).is_some() {
+                return Err(format!("Give {reference} a unique component reference."));
+            }
+            if !(1..=1024).contains(&c.pins.len()) {
+                return Err(format!("List every pin on {reference}."));
+            }
+            let mut pins = Vec::with_capacity(c.pins.len());
+            for (number, signal, net) in c.pins {
+                let address = format!("{reference}.{number}");
+                let claimed = net.map_or(Connection::NoConnect, Connection::Net);
+                let Some(actual) = notes.remove(&address) else {
+                    return Err(format!("Missing or repeated connection for {address}."));
+                };
+                if claimed != actual {
+                    return Err(format!("{address} disagrees with the circuit connections."));
+                }
+                intent.push(Intent { reference: reference.clone(), mpn: c.mpn.clone(), number: number.clone(), connection: actual });
+                pins.push(Pin { number, signal, connection: claimed, page: 0, line: 0, quote: String::new() });
+            }
+            parts.push(Part { reference: c.reference, mpn: c.mpn, symbol: c.symbol, footprint: c.footprint, pins });
+        }
+        if let Some(pad) = notes.keys().next() {
+            return Err(format!("The circuit calls for {pad}, which has no pin."));
+        }
+        let plan = Plan { quantity: brief.quantity, parts };
+        let outline = Outline { size_mm: brief.size_mm, holes: self.holes, rails: self.rails };
+        Ok(Candidate { plan, intent, codes, outline })
+    }
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Finding {
+    pub name: String,
+    pub problem: Option<String>,
+    pub warnings: Vec<String>,
+}
+
+impl Finding {
+    fn from_check(name: &str, check: Check) -> Self {
+        let problem = match check.status {
+            Status::Passed => None,
+            Status::Failed(problems) => Some(problems.into_iter().take(4).collect::<Vec<_>>().join("\n")),
+            Status::Unavailable(reason) => Some(reason),
+        };
+        Self { name: name.to_owned(), problem, warnings: check.warnings }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Built {
+    pub parts: usize,
+    pub pins: usize,
+    pub cost_micros: u64,
+    pub live_quotes: bool,
+    pub findings: Vec<Finding>,
+}
+
+impl Built {
+    pub fn passes(&self) -> bool {
+        self.live_quotes && self.parts > 0 && self.pins > 0 && self.findings.len() == 7 && self.findings.iter().all(|c| c.problem.is_none())
+    }
+}
+
+fn save(path: &Path, data: &impl Serialize) -> Result<(), String> {
+    let bytes = serde_json::to_vec_pretty(data).map_err(|e| e.to_string())?;
+    kelvin_engine::atomic_file::replace_entry(path, &bytes).map_err(|e| e.to_string())
+}
+
+pub fn project(root: &Path) -> PathBuf {
+    root.join("design/Board.kicad_pro")
+}
+
+fn geometry(engine: &Engine, brief: &Brief) -> Result<(), String> {
+    let (_, board) = engine.design().board.as_ref().ok_or("No board in this project.")?;
+    let shape = crate::enclosure::dimensions(board).ok_or("The board needs a closed rectangular outline.")?;
+    if [shape.width, shape.depth] != brief.size_mm {
+        return Err(format!("The outline differs from the {} × {} mm brief.", brief.size_mm[0], brief.size_mm[1]));
+    }
+    Ok(())
+}
+
+pub fn build(root: &Path, brief: &Brief, proposed: Proposal, client: &Fetcher, mut progress: impl FnMut(&str) -> Result<(), String>) -> Result<Built, String> {
+    brief.validate()?;
+    let Candidate { plan, intent, codes, outline } = proposed.plan(brief)?;
+    progress("Checking supplier quotes and pin citations")?;
+    let (plan, checked) = catalog::verify(&plan, intent, &codes, client).map_err(|e| e.to_string())?;
+    let proof = &checked.evidence;
+    let cost_micros = plan.parts.iter().try_fold(0u64, |sum, part| {
+        let price = proof.offers.iter().find(|offer| offer.mpn == part.mpn && offer.currency == "USD")
+            .ok_or_else(|| format!("Missing a USD price for {}.", part.reference))?;
+        sum.checked_add(price.unit_price_micros).ok_or_else(|| "The parts total is too large.".to_owned())
+    })?;
+    if cost_micros > (brief.usd_per_board * 1e6).round() as u64 {
+        return Err(format!("Parts cost {:.2} USD per board. The approved limit is {:.2} USD.", cost_micros as f64 / 1e6, brief.usd_per_board));
+    }
+    progress("Drawing the circuit and routing the board")?;
+    let path = project(root);
+    planned_board::build(&path, &plan, proof, &outline)?;
+    progress("Comparing the saved board with the brief")?;
+    let mut engine = Engine::open(&path).map_err(|e| e.to_string())?;
+    let geometry = geometry(&engine, brief);
+    let dir = root.join("design/.kelvin");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let dir = dir.join("build");
+    fs::create_dir(&dir).map_err(|e| e.to_string())?;
+    save(&dir.join("brief.json"), brief)?;
+    save(&dir.join("pins.json"), &plan)?;
+    save(&dir.join("sources.json"), &codes)?;
+    save(&dir.join("quotes.json"), &proof.offers)?;
+    fs::write(dir.join("parts.csv"), checked.bom_csv).map_err(|e| e.to_string())?;
+    progress("Checking the circuit, routing and simulation")?;
+    let report = board_checks::inspect(&mut engine);
+    save(&dir.join("checks.json"), &report)?;
+    let findings = vec![
+        Finding { name: "Outline".into(), problem: geometry.err(), warnings: Vec::new() },
+        Finding::from_check("Electrical rules", report.erc),
+        Finding::from_check("Design rules", report.drc),
+        Finding::from_check("Circuit and board match", report.parity),
+        Finding::from_check("Connections", report.opens),
+        Finding::from_check("Power and heat", report.xray),
+        Finding::from_check("Simulation", report.simulation),
+    ];
+    Ok(Built { parts: plan.parts.len(), pins: plan.parts.iter().map(|part| part.pins.len()).sum(),
+        cost_micros, live_quotes: !checked.has_saved_quotes, findings })
+}

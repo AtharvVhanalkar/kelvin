@@ -222,12 +222,22 @@ impl Plan {
         Ok(())
     }
 
-    pub fn verify(&self, evidence: &Evidence, engine: &Engine) -> Result<(), PlanError> {
+    pub fn verify(&self, evidence: &Evidence, engine: &Engine, mounting_holes: u8) -> Result<(), PlanError> {
         self.check(evidence)?;
         let loaded = schematic_for_netlist(engine).map_err(|e| PlanError(e.to_string()))?;
         let netlist = netlist_of_loaded(&loaded).map_err(|e| PlanError(e.to_string()))?;
-        if netlist.components.len() != self.parts.len() {
+        if netlist.components.len() != self.parts.len() + usize::from(mounting_holes) {
             return Err(PlanError("Schematic part count differs from plan".into()));
+        }
+        for index in 1..=mounting_holes {
+            let reference = format!("H{index}");
+            let hole = unique(netlist.components.iter().filter(|c| c.reference == reference), "mounting hole", &reference)?;
+            if hole.library != "Mechanical" || hole.name != "MountingHole" || !hole.nets.is_empty()
+                || hole.fpid.format() != "MountingHole:MountingHole_2.2mm_M2"
+                || self.parts.iter().any(|part| part.reference == reference)
+            {
+                return Err(PlanError(format!("Unexpected mounting hardware at {reference}")));
+            }
         }
         for part in &self.parts {
             let reference = &part.reference;
