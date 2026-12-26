@@ -1,6 +1,6 @@
 # Agent mode and bots
 
-Projects can now return a base and lid with the board. In Case you can remove the lid and inspect the fit in 3D without changing your layout. The trial caught an edited print file and kept the order step closed while the electrical checks were incomplete.
+I clicked two mounting holes, typed 10 mm and reopened the board with that distance still locked. Releasing the lock kept both holes where I left them. The first case on a stock board cleared all three parts but still needs a way to hold the board and reach the connector.
 
 ## One trip through Kelvin
 
@@ -158,3 +158,14 @@ A fresh file-lifetime review found two faults. Both failed before the fix in log
 On the same board, logs/jointcase1.log passed both replays in 13.51 seconds. One built a standalone case. The other requested a case in the brief, generated it against the saved board, restored the project and opened the report in Case. A change to the copied lid changed the file digest. The agent transport used a local stand-in, with real CAD output. This board still falls short of ordering. The package includes case files only when the checks pass.
 
 I inspected shots/m8/shape.png and shape-side.png at 1280 and 540 pixels. The dimensions follow the CAD inputs. In m8/print.png and fit.png the lid looked too dark in the 3D view. I kept automatic lighting bright for cases only. The new m9/fit.png and open.png show the same assembled board and the base with the lid removed. The normal editor lighting preference stays unchanged.
+
+
+## A ruler that holds, 26 December
+
+Projects can now return a base and lid with the board. In Case you can remove the lid and inspect the fit in 3D without changing your layout. The trial caught an edited print file and kept the order step closed while the electrical checks were incomplete.
+
+In the board editor, measure between two pad, via or footprint centres or straight edge midpoints. Select the distance, horizontal or vertical separation. The first stays fixed. Setting a lock moves the second, provides an undo record and saves the constraint beside the design under .kelvin. Pick the same pair in either order to change or release a lock. The panel belongs to that exact project and revision.
+
+In shots/m10/hold.png the ruler covered the values with its ticks and its button missed the click. I moved the button into the editor's tool layer. I inspected m11/hold.png, m11/distance.png and m11/axis.png in light and dark. The first input probe ran without a viewport and clicked outside the canvas. After setting the same viewport as the renderer, logs/ruler2.log passed one full interaction on a private board. The first hole stayed still, 23 mm became exactly 10,000,000 nm, reopening retained the lock, and Tab and Return released it. Reopening again showed the new distance with no lock. The lower-level run in logs/distance4.log covered 39 cases. KiCad 11 and the timed first-use study remain unverified.
+
+The stock-trial manifest names 18 verified STEP files from KiCad 10.0.8. In logs/ruler2.log Kelvin saw 3/3 lamp models, 68/68 for complex_hierarchy and 23/25 for sonde xilinx. Lamp passed the part check but has no measured mounting holes or openings. The second outline failed the rectangle rule. Two DSUBs have no supplied STEP file. This makes zero of three complete real cases. Never infer access or how a board stays in place from a clean part check alone.
