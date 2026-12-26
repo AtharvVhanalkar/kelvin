@@ -238,7 +238,15 @@ fn task_of(tasks: &Path, run: &str) -> Result<PathBuf, String> {
 }
 
 fn copy_of(tasks: &Path, member: &Member) -> Result<(PathBuf, PathBuf), String> {
-    let task = task_of(tasks, &member.seat.run)?;
+    project_of(tasks, &member.seat.run)
+}
+
+pub fn working_project(work: &Path, run: &str) -> Result<PathBuf, String> {
+    project_of(&work.join("tasks"), run).map(|(_, path)| path)
+}
+
+fn project_of(tasks: &Path, run: &str) -> Result<(PathBuf, PathBuf), String> {
+    let task = task_of(tasks, run)?;
     let entry = task.join("design").join(basis(&task)?.entry);
     Ok((task, entry))
 }

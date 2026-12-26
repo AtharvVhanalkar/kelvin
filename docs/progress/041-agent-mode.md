@@ -1,12 +1,18 @@
 # Agent mode and bots
 
-The desk can start a crew, show its plan and let you approve it after restarting Kelvin. In a Linux replay a scripted Layout helper drew a 30 mm board and the lead took its edits. The result still lives only in the crew folder, so opening the project from the finished chat is the next fix.
+The desk can start a crew, show its plan and let you approve it after restarting Kelvin. In a Linux replay a scripted Layout helper drew a 30 mm board and the lead took its edits. Review mode saved the new project on request and full access saved it automatically. The next step is to show the actual working design inside replies.
 
 ## 26 December, resumed integration
 
 - Preserved J's pending acceptance work and joined J and O on 5b1c7122b9. The pending P worktree is untouched. The plan and access actions use the journal. Linux app check passed. See `~/kelvin-build/041/resume/before/{review,approved}.png`, 1440×900, light and dark, taps on Send, restart, Build it. Review A, result D because Open the project has no target. Full access produced the same private-only result in `before-full/automatic.png`.
 - First merged `~/target/debug/xtask crew` passed 12/13. The deep run logged 43 followed by an empty line among counts of 1–6. e9b53c16c0 appends count and newline together. First source checks passed 9/10. Frame scan found the new worker's directory read, its shutdown join, and five extra migration operations. Check again after integration.
 - Five Astra 6.3 low workers cover live copies, schedules, mentions, existing-project acceptance and readiness. This branch owns new project delivery, talk level, planning, real app verification and the final gates. Never run cargo on this MacBook. Linux box kelvin-5, `~/kelvin-build/041/resume/run` for the new replay. No real provider or Mac proof yet.
+
+### Project delivery and recovery
+
+- 64187526ba delivers from the crew through a staging directory, records the destination and restores it on reopen. On kelvin-5, `~/kelvin-build/041/resume/run manual3 "verify(False)"` and `full3 "verify(True)"` found one project each with all three files, BENCH and the outline intact after restarting and opening. Inspected `manual3/save.png` and `full3/reopen.png`, 960×640, taps, grade B. Both runs used a scripted provider.
+- c6e33d8aea fixed a duplicate edit after the stand-in was killed during a checkpoint write. `~/kelvin-build/041/logs/resume4` on 0d9b6c82da records 10/10 source checks, 13/13 crew cases in 48 s including 61 crash runs, 24 agents at depth 4 and peak 6, 9 refusals and 3 stopped writers. a92c0b94b7 passes the chosen experience level into the running crew. The headless fixture ignored the on-disk preference, so the full path still needs proof.
+- Integrated schedule 00fc85e91d, readiness c93cbacd5b, mentions ca1dc57d7c and the first renderer 5840102a37. Recheck the combined build and inspect real inline views next. Live copy and existing project acceptance still in progress.
 
 ## Earlier checkpoints
 Pictures (26 December, 1440x900, light), all judged by eye: `~/kelvin-build/041/all2/desk-{first,list,one,crew,page,new-bot,models,accounts}-1440x900-light.png`.

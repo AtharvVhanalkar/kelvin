@@ -57,6 +57,7 @@ fn news(crew: &Crew, member: &Member, out: &mut String) {
 }
 
 fn closing(member: &Member, out: &mut String) {
+    out.push_str("\n\nTo show the person your design, put one view in your reply before any checks, like this:\n~~~kelvin-view\nschematic R1\n~~~\nUse schematic or board with an optional part reference, or 3d for the whole board. Kelvin renders your working copy. Explain what to look for.");
     if !member.seat.done.is_empty() {
         block(out, "Done when:", member.seat.done.iter().enumerate().map(|(index, want)| format!("{}. {want}", index + 1)));
         out.push_str(&format!("\nEnd your last message with\n{CLAIMS}\n[[1,true,\"evidence\"]]\n~~~\none row per number, true only if tools or files show it."));
