@@ -158,3 +158,30 @@ I built the debug CLI on kelvin-c-4 with `cargo build -p kelvin-cli -p kelvin-ap
 - On the original router inputs, Neo PMID and /Charger/SW_CHG together reduced 400 opens to 399 in 4.402 s. TP10.1 to PWR_SW stayed skipped. Ocellus A_BAT on 29742f79e1-open took 4.729 s. Kelvin reported three routes but KiCad still counted 499 opens. Both A_BAT zone edges stayed skipped. Koppar +3V8 on fb4b44ccee-open-light went from 171 to 166 in 7.852 s. Both VBAT feed edges stayed skipped, so the five closures do not count as new fill repairs.
 
 These runs cover selected nets and a finished control. They do not establish a whole-board speedup or a full arena result. No mesh or length tuning changes were needed.
+
+## Radian, octilinear escape checks
+
+I repeated the three successful V1V8 offsets on copies of fb4b44ccee-open-light judged copper with a 0.20 mm track, half the power class width. Moving the start inside U1.106 to (101.5, 93.53) permits a straight 45° approach to (101.03, 94) or (101, 94.03). Starting at (101.5, 93.542426) reaches (101.021213, 94.021213) at 45°. The board minimum via is 0.50 mm with a 0.25 mm drill and 0.125 mm annulus. KiCad refill left two opens and zero errors in all three trials.
+
+**Ground is physically blocked at this scale.** For each half-pitch centre I measured the distance to the nearest foreign track centreline, less half its width, the minimum via radius (0.25 mm) and the clearance (0.15 mm). The following amounts are deficits in mm. Moving the centre by 0.03 mm can recover at most 0.03 mm by the triangle inequality.
+
+| Ball | Northwest | Southwest | Northeast | Southeast |
+| --- | --- | --- | --- | --- |
+| U1.148 | V3V3 0.5500 | JTAG_TMS 0.3866 | V3V3 0.1581 | V3V3 0.2491 |
+| U1.109 | adc_sclk 0.3159 | V3V3 0.1000 | V3V3 0.0846 | adc_sclk 0.3159 |
+
+For U1.148 even a 0.15 mm shift cannot clear those tracks. The B.Cu V3V3 segment from (96.025, 96.65) to (95.425, 96.05) covers both eastern sites. In2.Cu JTAG_TMS from (94.825, 96.95) to (95.575, 97.7) covers the southwest. For U1.109 I also tried eight directions at radii 0.09, 0.12 and 0.15 mm at each of (104, 94) and (105, 93). None of those 48 KiCad trials passed.
+
+**Second-pass control.** The archived fb4b44ccee binary on its own three-open judged Radian copy took 15.188 s to leave one open with zero errors after refill. The debug build with the fallback took 83.366 s and also left C119.2 open. No original track, via, arc or footprint was removed or altered. The 13 additions include a 0.55 mm via at (101.149, 93.918), a 0.40 mm approach and a GND detour from U1.109 through (105.175, 93). Neither repair used the half-pitch fallback. The archived Falera control stayed at zero opens and errors in 0.152 s.
+
+**Rejected offset fallback.** After a failed field route, the trial used half the local array pitch and shifts of one fifth of the clearance. It tested both class and minimum legal via sizes, an octilinear start within the pad, local checks and connectivity after refill. The optimized build on c-4 took 57.365 s on the original Radian board (496 opens to the same three, zero errors), 13.304 s on judged Radian (three to one) and 0.110 s on finished Falera (zero to zero). All three had zero dangling removals and unjoined paths. Since the archived binary already achieves those results, I removed that code.
+
+## Rebuild the failed rail connections
+
+The three failed V1V8 requests on the original plan name pads U1.104, U1.138 and C109.1 opposite U1.106. After the other tracks are down those three pads belong to one connected group. The remaining edge runs to an In2.Cu track. A fresh connection to that group can satisfy all three original requests.
+
+The first stitch experiment refilled and grouped the laid board, tried the new edge, then checked the original pairs and the candidate copper before accepting it. Full Radian went from 496 opens to two GND opens in 59.519 s (originalrun7h7ye311 on c-4). The same build left one open on the three-open judged copy in 15.920 s and kept Falera complete in 0.128 s. A separate invocation on that two-open result left one open in 10.847 s, with zero field paths and an empty passes list. That extra closure is outside the field stitch pass. KiCad found zero errors after refill in each run.
+
+A further trial targeted the four nearest existing vias in the opposite connected group after direct search failed. It still left both ground gaps on original Radian (54.914 s), one on the judged copy (14.040 s) and zero on Falera (0.089 s), all with zero errors. I removed that trial and kept the exact earlier stitch implementation. The remaining ground gaps need a path beyond the local via sites or a different arrangement of the blocking tracks.
+
+The retained implementation runs on whole-board full checks with field routing and vias enabled, only for failed power or ground pad pairs without length windows or protection. It adds copper only, checks the allowed layers, stops on the job’s search deadline, and requires the existing settlement and rule checks. No new tests. Timings are single optimized CLI runs on kelvin-c-4 with a 900 s limit, not arena scores. The box reached 295 MiB free during the last build. I removed the stale debug engine archive from my earlier build, leaving 1.3 GiB free, and paused the box. Shared credits last read $11.29.
