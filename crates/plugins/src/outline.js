@@ -68,21 +68,23 @@
     const rings = drawn.map(inMm);
     const [left, top, right, bottom] = boxOf(rings);
     const full = (zone) => (Math.min(zone.x2, right) - Math.max(zone.x1, left)) * (Math.min(zone.y2, bottom) - Math.max(zone.y1, top)) >= 0.8 * (right - left) * (bottom - top);
-    const zones = find({ kind: "zone", fields: ["id", "net", "layers", "keepout", "teardrop", "x1", "y1", "x2", "y2", "points"], limit: EVERY })
-      .filter((zone) => zone.net && !zone.keepout && !zone.teardrop && zone.x2 > left && zone.x1 < right && zone.y2 > top && zone.y1 < bottom && full(zone));
+    const areas = find({ kind: "zone", fields: ["id", "net", "layers", "keepout", "teardrop", "x1", "y1", "x2", "y2", "points"], limit: EVERY }).filter((zone) => !zone.keepout);
+    const zones = areas.filter((zone) => zone.net && !zone.teardrop && zone.x2 > left && zone.x1 < right && zone.y2 > top && zone.y1 < bottom && full(zone));
     const { closed, polygons } = call("outline");
     if (!zones.length || !closed || polygons.length !== 1) return {};
+    const textOf = (id) => call("query", { name: "item", args: { id } }).text;
+    const filled = areas.map((zone) => zone.id).filter((id) => textOf(id).includes("(fill yes"));
     const now = inMm(polygons[0].outline);
     const along = alongEdge(rings);
     const pours = { pours_follow: [], pours_kept: [] };
     for (const { id, net, layers, points } of zones) {
-      const { text } = call("query", { name: "item", args: { id } });
+      const text = textOf(id);
       const cutouts = text.split("(filled_polygon")[0].split("(polygon").slice(2).map((part) => [...part.matchAll(/\((?:xy|start|mid|end) (-?[\d.]+) (-?[\d.]+)\)/g)].map((match) => [Number(match[1]), Number(match[2])]));
       const follows = along(points.flatMap((x, at) => (at % 2 ? [] : [[x, points[at + 1]]]))) && cutouts.flatMap(everyMm).every((point) => inPolygon(point, now));
       if (follows) apply("item.replace", { id, text: withPoints(text, "poly", polygons[0].outline) });
       pours[follows ? "pours_follow" : "pours_kept"].push(`${net} ${layers}`);
     }
-    apply("zone.fill_dirty", {});
+    if (filled.length) apply("zone.fill_selected", { zones: filled });
     return Object.fromEntries(Object.entries(pours).filter(([, names]) => names.length));
   };
 
