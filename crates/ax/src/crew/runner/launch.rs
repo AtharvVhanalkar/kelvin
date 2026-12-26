@@ -1,8 +1,9 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use kelvin_engine::kiid::Kiid;
+use kelvin_engine::project::lockfile::{lock_path, project_lock_files};
 
 use super::super::{Cause, Crew, Event, Journal, Launch, Member, Party, Phase, builds, copy, prompt};
 use super::{Command, Engine, record, Key, busy, crews, turn};
@@ -25,6 +26,16 @@ pub(super) fn wakeable(crew: &Crew, member: &Member) -> bool {
 
 fn design_file(project: &std::path::Path) -> PathBuf {
     crate::ax::design_file(project).unwrap_or_else(|| project.to_path_buf()).with_extension("kicad_pro")
+}
+
+fn wait_for_previous_server(project: &std::path::Path) {
+    let started = Instant::now();
+    for document in project_lock_files(project) {
+        let Ok(file) = std::fs::File::open(lock_path(&document)) else { continue };
+        while matches!(file.try_lock(), Err(std::fs::TryLockError::WouldBlock)) && started.elapsed() < Duration::from_secs(1) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
 }
 
 impl Engine {
@@ -132,6 +143,9 @@ impl Engine {
             None => prompt::launch(&before, member, &prompt::About { name: &bot_name, instructions: &instructions, memory: &memory, talk: self.setup.talk }),
         };
         let project = self.copy_of(&crew, name).map_err(died)?;
+        if attempt > 1 && let Some(project) = &project {
+            wait_for_previous_server(project);
+        }
         let work = match &project {
             Some(project) => project.parent().map(PathBuf::from).unwrap_or_default(),
             None => self.work.join("tasks").join(&now.seat.run).join("session"),
