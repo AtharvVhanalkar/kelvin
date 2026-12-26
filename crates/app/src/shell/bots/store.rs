@@ -4,10 +4,11 @@ use std::path::{Path, PathBuf};
 
 use kelvin_ax::access::Job;
 use kelvin_ax::bots::{Bot, Library, Model};
-use kelvin_ax::crew::{Cause, Crew, Event, Message, Party, Phase, Seat};
+use kelvin_ax::crew::{Cause, Crew, Event, Journal, Message, Party, Phase, Seat};
 use kelvin_engine::atomic_file;
 use serde::{Deserialize, Serialize};
 
+use super::running::Op;
 use super::{Chat, Desk, Here};
 use crate::shell::agentbar::Home;
 use crate::shell::agentbar::store::{Conversation, History, Outcome};
@@ -15,7 +16,7 @@ use crate::shell::agentbar::store::{Conversation, History, Outcome};
 const ELSEWHERE: &str = "This bot changed in another window. Reopen the bot before editing it.";
 const MEMORY_ELSEWHERE: &str = "Memory changed. Reopen the bot before editing it.";
 
-type Stamp = (usize, String, bool, bool, Option<PathBuf>);
+type Stamp = (String, bool, String, Option<PathBuf>, u64);
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -23,7 +24,7 @@ pub(super) struct Layout {
     order: Vec<String>,
     pub(super) drafts: BTreeMap<String, String>,
     pub(super) allowed: BTreeSet<String>,
-    imported: bool,
+    pub(super) imported: bool,
 }
 
 #[derive(Default)]
@@ -36,24 +37,35 @@ pub struct Own {
     remembered: BTreeMap<String, String>,
     tried_memory: BTreeMap<String, String>,
     chats: BTreeMap<String, Stamp>,
+    pub(super) delivered: BTreeMap<String, u64>,
+    left: BTreeSet<String>,
     failing: BTreeMap<String, String>,
     said: Option<String>,
 }
 
-#[derive(Serialize, Deserialize)]
-struct Kept {
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub(super) struct Kept {
+    pub(super) bot: String,
+    pub(super) name: String,
+    pub(super) project: Option<PathBuf>,
+    pub(super) draft: String,
+    pub(super) unread: bool,
+    pub(super) put: u64,
+}
+
+#[derive(Deserialize)]
+struct Old {
     id: String,
     bot: String,
     name: String,
     project: Option<PathBuf>,
-    title: String,
     draft: String,
     unread: bool,
-    held: bool,
     events: Vec<(u64, Event)>,
 }
 
-pub(super) struct Chats(PathBuf);
+struct Chats(PathBuf);
 
 impl Chats {
     fn of(home: &Home) -> Self {
@@ -64,45 +76,9 @@ impl Chats {
         self.0.join(format!("{id}.json"))
     }
 
-    fn read(path: &Path) -> Result<Chat, String> {
-        let bytes = std::fs::read(path).map_err(|error| error.to_string())?;
-        let kept: Kept = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
-        let mut crew = Crew::default();
-        for (at, event) in &kept.events {
-            crew.apply(*at, event.clone()).map_err(|fault| format!("{fault}"))?;
-        }
-        let asked = kept.events.iter().any(|(_, event)| matches!(event, Event::Said(_)));
-        let interrupted = crew.members().any(|member| matches!(member.phase, Phase::Working | Phase::Waiting) || asked && member.phase == Phase::Ready);
-        let held = kept.held || interrupted;
-        Ok(Chat { id: kept.id, bot: kept.bot, name: kept.name, project: kept.project, title: kept.title, draft: kept.draft, unread: kept.unread, held, crew, log: kept.events })
-    }
-
-    fn load(&self) -> (Vec<Chat>, Option<String>) {
-        let mut chats = Vec::new();
-        let mut problem = None;
-        let entries = match std::fs::read_dir(&self.0) {
-            Ok(entries) => entries,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return (chats, None),
-            Err(error) => return (chats, Some(format!("Could not read your chats. {error}"))),
-        };
-        for path in entries.filter_map(|entry| entry.ok().map(|entry| entry.path())) {
-            if path.extension().is_none_or(|extension| extension != "json") { continue; }
-            match Self::read(&path) {
-                Ok(chat) => chats.push(chat),
-                Err(error) => problem = Some(format!("Could not read a chat in {}. {error}", path.display())),
-            }
-        }
-        chats.sort_by_key(|chat| (chat.log.first().map(|(at, _)| *at), chat.id.clone()));
-        (chats, problem)
-    }
-
-    fn save(&self, chat: &Chat) -> io::Result<()> {
-        let kept = Kept {
-            id: chat.id.clone(), bot: chat.bot.clone(), name: chat.name.clone(), project: chat.project.clone(), title: chat.title.clone(),
-            draft: chat.draft.clone(), unread: chat.unread, held: chat.held, events: chat.log.clone(),
-        };
+    fn save(&self, id: &str, kept: &Kept) -> io::Result<()> {
         std::fs::create_dir_all(&self.0)?;
-        atomic_file::replace_entry(&self.file(&chat.id), &serde_json::to_vec(&kept)?)
+        atomic_file::replace_entry(&self.file(id), &serde_json::to_vec(kept)?)
     }
 
     fn remove(&self, id: &str) -> io::Result<()> {
@@ -110,6 +86,71 @@ impl Chats {
             Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
             _ => Ok(()),
         }
+    }
+}
+
+pub(super) fn kept(home: &Home, id: &str) -> Kept {
+    std::fs::read(Chats::of(home).file(id)).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
+}
+
+fn journal(home: &Home, id: &str, events: &[(u64, Event)]) -> Result<(), String> {
+    let dir = kelvin_ax::crew::crews(&home.work).join(id);
+    if dir.join("journal").exists() { return Ok(()); }
+    let Some(((at, Event::Opened { seat }), rest)) = events.split_first() else { return Err("It does not start with a bot.".into()) };
+    let mut seat = seat.clone();
+    if seat.tokens == 0 {
+        let budget = Bot::stock().next().map(|bot| Seat::lead(&bot, &BTreeMap::new(), seat.access, seat.model.clone(), None));
+        (seat.tokens, seat.seconds) = budget.map_or((0, 0), |lead| (lead.tokens, lead.seconds));
+    }
+    let half = home.work.join(format!("import-{id}"));
+    if half.exists() {
+        std::fs::remove_dir_all(&half).map_err(|error| error.to_string())?;
+    }
+    let mut journal = Journal::create(&half, seat, *at).map_err(|error| error.to_string())?;
+    for (at, event) in rest {
+        journal.write_at(*at, |_| Ok(vec![event.clone()])).map_err(|error| error.to_string())?;
+    }
+    drop(journal);
+    if let Some(parent) = dir.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    std::fs::rename(&half, &dir).map_err(|error| error.to_string())
+}
+
+fn convert(home: &Home, path: &Path) -> Result<(), String> {
+    let bytes = std::fs::read(path).map_err(|error| error.to_string())?;
+    let Ok(old) = serde_json::from_slice::<Old>(&bytes) else {
+        return serde_json::from_slice::<Kept>(&bytes).map(drop).map_err(|error| error.to_string());
+    };
+    journal(home, &old.id, &old.events)?;
+    std::fs::rename(path, path.with_extension("json.old")).map_err(|error| error.to_string())?;
+    let kept = Kept { bot: old.bot, name: old.name, project: old.project, draft: old.draft, unread: old.unread, put: 0 };
+    Chats::of(home).save(&old.id, &kept).map_err(|error| error.to_string())
+}
+
+fn converted(home: &Home) -> Option<String> {
+    let entries = match std::fs::read_dir(Chats::of(home).0) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return None,
+        Err(error) => return Some(format!("Could not read your chats. {error}")),
+    };
+    let mut problem = None;
+    for path in entries.filter_map(|entry| entry.ok().map(|entry| entry.path())) {
+        if path.extension().is_none_or(|extension| extension != "json") { continue; }
+        if let Err(error) = convert(home, &path) {
+            problem = Some(format!("Could not read a chat in {}. {error}", path.display()));
+        }
+    }
+    problem
+}
+
+pub(super) fn migrate(home: &Home) -> (Option<String>, bool) {
+    let problem = converted(home);
+    if read_layout(home).is_ok_and(|layout| layout.imported) { return (problem, false); }
+    let bots: BTreeMap<String, Bot> = Bot::stock().chain(home.library().list().unwrap_or_default()).map(|bot| (bot.id.clone(), bot)).collect();
+    match import(home, &bots) {
+        Ok(()) => (problem, true),
+        Err(error) => (Some(error), false),
     }
 }
 
@@ -179,28 +220,23 @@ pub(super) fn load(desk: &mut Desk, home: Home) {
             Err(error) => problem = Some(format!("Cannot read a bot's memory. {error}")),
         }
     }
-    let (chats, unread) = Chats::of(&home).load();
-    for chat in &chats {
-        desk.store.chats.insert(chat.id.clone(), stamp(chat));
-    }
-    desk.chats = chats;
-    problem = problem.or(unread);
-    if !desk.store.layout.imported {
-        match import(&home, &desk.bots) {
-            Ok(found) => {
-                desk.chats.extend(found);
-                desk.chats.sort_by_key(|chat| (chat.log.first().map(|(at, _)| *at), chat.id.clone()));
-                desk.store.layout.imported = true;
-            }
-            Err(error) => problem = Some(error),
-        }
-    }
     desk.problem = problem;
     desk.store.home = Some(home);
 }
 
-fn stamp(chat: &Chat) -> Stamp {
-    (chat.log.len(), chat.draft.clone(), chat.unread, chat.held, chat.project.clone())
+impl Own {
+    fn stamp(&self, chat: &Chat) -> Stamp {
+        (chat.draft.clone(), chat.unread, chat.name.clone(), chat.project.clone(), self.delivered.get(&chat.id).copied().unwrap_or_default())
+    }
+
+    pub(super) fn keep(&mut self, chat: &Chat) {
+        let stamp = self.stamp(chat);
+        self.chats.insert(chat.id.clone(), stamp);
+    }
+
+    pub(super) fn forget(&mut self, id: &str) {
+        self.chats.remove(id);
+    }
 }
 
 pub(super) fn keep_draft(desk: &mut Desk) {
@@ -310,22 +346,33 @@ fn save_memory(desk: &mut Desk, library: &Library) {
 
 fn save_chats(desk: &mut Desk, chats: &Chats) {
     for chat in &desk.chats {
-        let now = stamp(chat);
+        let now = desk.store.stamp(chat);
         if desk.store.chats.get(&chat.id) == Some(&now) { continue; }
         let key = format!("chat:{}", chat.id);
-        match chats.save(chat) {
+        let kept = Kept { bot: chat.bot.clone(), name: chat.name.clone(), project: chat.project.clone(), draft: chat.draft.clone(), unread: chat.unread, put: now.4 };
+        match chats.save(&chat.id, &kept) {
             Ok(()) => desk.store.failing.remove(&key),
             Err(error) => desk.store.failing.insert(key, format!("Chat not saved. {error}")),
         };
         desk.store.chats.insert(chat.id.clone(), now);
     }
-    let gone: Vec<String> = desk.store.chats.keys().filter(|id| !desk.chats.iter().any(|chat| chat.id == **id)).cloned().collect();
+    let held_back = desk.places.removed.as_ref().map(|(_, chat)| chat.id.clone());
+    if let Some(id) = &held_back && desk.store.left.insert(id.clone()) && let Some(feed) = &desk.feed {
+        feed.act(id, Op::Leave);
+    }
+    if held_back.is_none() {
+        desk.store.left.clear();
+    }
+    let gone: Vec<String> = desk.store.chats.keys().filter(|id| Some(*id) != held_back.as_ref() && !desk.chats.iter().any(|chat| chat.id == **id)).cloned().collect();
     for id in gone {
         let key = format!("chat:{id}");
         match chats.remove(&id) {
             Ok(()) => desk.store.failing.remove(&key),
             Err(error) => desk.store.failing.insert(key, format!("Chat not removed. {error}")),
         };
+        if let Some(feed) = &desk.feed {
+            feed.act(&id, Op::Remove);
+        }
         desk.store.chats.remove(&id);
     }
 }
@@ -434,15 +481,14 @@ fn imported(at: u64, conversation: &Conversation, bot: &str) -> Option<Vec<(u64,
     Some(events)
 }
 
-fn import(home: &Home, bots: &BTreeMap<String, Bot>) -> Result<Vec<Chat>, String> {
+fn import(home: &Home, bots: &BTreeMap<String, Bot>) -> Result<(), String> {
     let failed = |error: String| format!("Could not bring in your older conversations. {error}");
     let entries = match std::fs::read_dir(&home.store) {
         Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(error) => return Err(failed(error.to_string())),
     };
     let chats = Chats::of(home);
-    let mut found = Vec::new();
     for path in entries.filter_map(|entry| entry.ok().map(|entry| entry.path())) {
         if path.extension().is_none_or(|extension| extension != "json") { continue; }
         let at = std::fs::metadata(&path).and_then(|meta| meta.modified()).ok()
@@ -457,15 +503,11 @@ fn import(home: &Home, bots: &BTreeMap<String, Bot>) -> Result<Vec<Chat>, String
             let old = conversation.bot.id();
             let id = if old == "assistant" { "projects".to_owned() } else { old };
             let Some(log) = imported(at, conversation, &id) else { continue };
-            let mut crew = Crew::default();
-            log.iter().try_for_each(|(at, event)| crew.apply(*at, event.clone())).map_err(|fault| failed(format!("{fault}")))?;
-            let title = conversation.turns.first().map_or(conversation.draft.as_str(), |turn| turn.prompt.as_str());
-            let title = title.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("New chat").to_owned();
+            journal(home, &known, &log).map_err(failed)?;
             let name = bots.get(&id).map_or_else(|| "Removed bot".to_owned(), |bot| bot.name.clone());
-            let chat = Chat { id: known, bot: id, name, project: project.clone(), title, draft: conversation.draft.clone(), unread: false, held: false, crew, log };
-            chats.save(&chat).map_err(|error| failed(error.to_string()))?;
-            found.push(chat);
+            let kept = Kept { bot: id, name, project: project.clone(), draft: conversation.draft.clone(), unread: false, put: 0 };
+            chats.save(&known, &kept).map_err(|error| failed(error.to_string()))?;
         }
     }
-    Ok(found)
+    Ok(())
 }

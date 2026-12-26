@@ -24,7 +24,7 @@ const LIMITS: &str = "Kelvin cannot limit what this program does outside Kelvin.
 #[derive(Default)]
 pub struct Own {
     query: TextEdit,
-    removed: Option<(usize, Chat)>,
+    pub(super) removed: Option<(usize, Chat)>,
     adding: Option<Adding>,
     name: TextEdit,
     command: TextEdit,

@@ -236,7 +236,7 @@ impl Journal {
         self.write_at(now(), decide)
     }
 
-    fn write_at(&mut self, at: u64, decide: impl FnOnce(&Crew) -> Result<Vec<Event>, Fault>) -> Result<(), Error> {
+    pub fn write_at(&mut self, at: u64, decide: impl FnOnce(&Crew) -> Result<Vec<Event>, Fault>) -> Result<(), Error> {
         let _guard = self.locked()?;
         if let Some(why) = &self.broken {
             return Err(Error::ReadOnly(why.clone()));

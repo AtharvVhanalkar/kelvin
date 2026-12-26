@@ -179,7 +179,7 @@ fn place(s: &mut State, tale: Tale, title: &str, member: &str) {
     let desk = &mut s.bots;
     let (id, bot) = ("now".to_owned(), tale.crew.lead().expect("a lead").seat.bot.clone());
     let project = desk.bots.get(&bot).and_then(|bot| bot.project.clone());
-    desk.chats.push(Chat { id: id.clone(), bot, name: String::new(), project, title: title.into(), crew: tale.crew, draft: String::new(), unread: false, held: false, log: Vec::new() });
+    desk.chats.push(Chat { id: id.clone(), bot, name: String::new(), project, title: title.into(), crew: tale.crew, draft: String::new(), unread: false, held: false });
     desk.here = Here::Chat { chat: id, member: member.into() };
 }
 
@@ -189,7 +189,7 @@ fn other(s: &mut State, id: &str, bot_id: &str, asked: &str, finish: impl FnOnce
     tale.launch("lead");
     finish(&mut tale);
     let project: Option<PathBuf> = s.bots.bots.get(bot_id).and_then(|bot| bot.project.clone());
-    s.bots.chats.push(Chat { id: id.into(), bot: bot_id.into(), name: String::new(), project, title: asked.into(), crew: tale.crew, draft: String::new(), unread: false, held: false, log: Vec::new() });
+    s.bots.chats.push(Chat { id: id.into(), bot: bot_id.into(), name: String::new(), project, title: asked.into(), crew: tale.crew, draft: String::new(), unread: false, held: false });
 }
 
 fn others(s: &mut State) {
