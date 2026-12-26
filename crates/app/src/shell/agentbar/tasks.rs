@@ -94,13 +94,13 @@ pub(in crate::shell) fn home(s: &mut State, headless: bool) {
 
 pub(crate) fn after_setup(s: &mut State) {
     if !cfg!(test) && !rune::is_headless() && !shown(s) && s.first_run.is_none() && s.engine.is_none()
-        && crate::project_manager::welcome_shown(s) && crate::ai_switch::on(s) {
+        && crate::project_manager::welcome_shown(s) && crate::ai_switch::agent_mode(s) {
         super::super::bots::enter(s);
     }
 }
 
 pub(in crate::shell) fn toggle(s: &mut State) {
-    if !crate::ai_switch::on(s) {
+    if !crate::ai_switch::agent_mode(s) {
         return;
     }
     if shown(s) {

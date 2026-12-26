@@ -422,7 +422,12 @@ fn notes(s: &State, chat: &Chat, width: f32) -> Option<El> {
         };
         col().py(step::S2H).gap(step::S1)
             .border_sides([if index == 0 { 0.0 } else { 0.5 }, 0.0, 0.0, 0.0], c.rule)
-            .child(text(&plain(&note.text)).font(ty::BODY).color(c.ink).w(width).wrap())
+            .children((!note.means.is_empty()).then(|| text(&plain(&note.means)).font(ty::BODY).color(c.ink).w(width).wrap()))
+            .child(if note.means.is_empty() {
+                text(&plain(&note.text)).font(ty::BODY).color(c.ink).w(width).wrap()
+            } else {
+                text(&plain(&note.text)).font(ty::LABEL).color(c.ink).w(width).wrap()
+            })
             .child(row().gap(step::S1H).items_center()
                 .children(author)
                 .child(Cut::Tail.text(note.source.clone()).font(ty::LABEL).color(c.ink_muted).max_lines(1).min_w(0.0)))

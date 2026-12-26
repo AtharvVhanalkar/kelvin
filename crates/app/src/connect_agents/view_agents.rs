@@ -1,13 +1,16 @@
 use kelvin_ax::ax::{Link, Preview};
+use kelvin_ax::talk::Talk;
 use rune::{El, col, icon, row, spacer, text};
 use rune_kit::glyphs;
 
 use super::agents::{Progress, Row};
 use super::kit::{Weight, button, note};
 use super::{ConnectAgents, marks};
+use crate::ai_switch::Use;
 use crate::shell::State;
 use crate::shell::chrome::caps;
 use crate::shell::keymap::Action;
+use crate::shell::palette::form::chip;
 use crate::theme::{Colors, step, stroke, text as ty};
 
 fn status(open: &ConnectAgents, c: &Colors, entry: &Row) -> El {
@@ -76,9 +79,37 @@ fn client_row(open: &ConnectAgents, c: &Colors, entry: &Row) -> El {
     body
 }
 
+fn picks<T: Copy + PartialEq + 'static>(c: &Colors, key: &str, label: &str, all: [T; 3], chosen: T, name: fn(T) -> &'static str, pick: fn(&mut State, T)) -> El {
+    let chips = all.into_iter().enumerate().map(|(at, value)| {
+        chip(format!("{key}-{at}"), name(value).to_owned(), value == chosen, c).on_press(move |s: &mut State| pick(s, value))
+    });
+    col().gap(step::S1H)
+        .child(text(label).font(ty::BODY_STRONG).color(c.ink).wrap())
+        .child(row().role("radiogroup").label(label).gap(step::S1H).flex_wrap().children(chips))
+}
+
+fn level(value: Talk) -> &'static str {
+    match value {
+        Talk::New => "is new to electronics",
+        Talk::Some => "has built a few boards",
+        Talk::Expert => "designs electronics",
+    }
+}
+
+fn in_kelvin(s: &State) -> El {
+    let c = &s.theme.c;
+    let chosen = Use::of(crate::ai_switch::on(s), s.ui.agent_mode);
+    let talk = (chosen != Use::Off).then(|| picks(c, "preferences-talk", "Bots talk to me as someone who", [Talk::New, Talk::Some, Talk::Expert], s.ui.talk, level, |s, value| crate::ai_switch::keep(s, s.ui.agent_mode, value)));
+    col().gap(step::S3).pb(step::S3)
+        .child(col().gap(step::S1H)
+            .child(picks(c, "preferences-ai", "AI in Kelvin", Use::ALL, chosen, Use::title, crate::ai_switch::choose))
+            .child(text(chosen.words()).font(ty::LABEL).color(c.ink_muted).wrap()))
+        .children(talk)
+}
+
 pub fn view(s: &State) -> El {
     let c = &s.theme.c;
-    let page = col().px(step::S4).gap(step::S2).child(crate::ai_switch::switch(s));
+    let page = col().px(step::S4).gap(step::S2).child(in_kelvin(s));
     if !s.ui.ai {
         return page;
     }

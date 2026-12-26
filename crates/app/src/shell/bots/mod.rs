@@ -28,6 +28,7 @@ use super::frame::{BAR_H, Frame};
 use super::{stage, titlebar, toasts};
 use crate::theme::{space, step};
 
+pub(crate) use composer::{Asker, card};
 pub(super) use design::design_left;
 
 const COLUMN: f32 = 760.0;
@@ -270,7 +271,7 @@ fn stays(action: Action) -> bool {
 }
 
 pub(super) fn poll(s: &mut State) -> bool {
-    if s.bots.shown && !crate::ai_switch::on(s) {
+    if s.bots.shown && !crate::ai_switch::agent_mode(s) {
         leave(s);
         return true;
     }

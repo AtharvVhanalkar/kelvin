@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use kelvin_ax::talk::Talk;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -86,6 +87,8 @@ pub struct Ledger {
     pub newer_told: Vec<String>,
     pub hints_on: Option<bool>,
     pub ai: Option<bool>,
+    pub agent_mode: Option<bool>,
+    pub talk: Option<Talk>,
     pub found: Option<FoundRec>,
     pub imported: Option<ImportedRec>,
     pub started_fresh_at: Option<u64>,
@@ -197,6 +200,8 @@ pub(crate) fn read_in(dir: &Path) -> Ledger {
             Some("off") => Some(false),
             _ => field(&held, "ai"),
         },
+        agent_mode: held.get("agent_mode").and_then(Value::as_str).map(|mode| mode != "off"),
+        talk: held.get("talk").and_then(|value| Talk::deserialize(value).ok()),
         hints: field(&held, if held.contains_key("hint_counts") { "hint_counts" } else { "hints" }),
         agents: field(&held, "agents"),
         reopened: field(&held, "reopened"),
