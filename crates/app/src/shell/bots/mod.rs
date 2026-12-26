@@ -1,3 +1,4 @@
+mod accept;
 mod act;
 mod composer;
 mod crew_map;
@@ -126,6 +127,7 @@ pub struct Desk {
     pub places: places::Own,
     pub problem: Option<String>,
     pub elsewhere: bool,
+    put: accept::Put,
     feed: Option<running::Feed>,
     back: Option<Back>,
     store: store::Own,
@@ -275,7 +277,7 @@ pub(super) fn poll(s: &mut State) -> bool {
     } else {
         running::start(&mut s.bots, s.waker.clone());
     }
-    let heard = programs::poll(&mut s.bots) | running::poll(s);
+    let heard = programs::poll(&mut s.bots) | running::poll(s) | accept::poll(s);
     store::sync(&mut s.bots);
     heard
 }

@@ -5,11 +5,11 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use kelvin_ax::bots::Model;
-use kelvin_ax::crew::{self, Crew, Journal, Party, Phase, Runner, Setup};
+use kelvin_ax::crew::{self, Changes, Crew, Journal, Party, Phase, Runner, Setup};
 use kelvin_ax::programs::agents::Like;
 use rune::TextEdit;
 
-use super::{Chat, Desk, Here, State, store};
+use super::{Chat, Desk, Here, State, accept, store};
 use crate::shell::agentbar::Home;
 
 const EVERY: Duration = Duration::from_secs(1);
@@ -26,6 +26,7 @@ pub(super) enum Op {
 enum Ask {
     Do(String, Op),
     Resume(String),
+    Proposal(String, u64),
     Allowed(BTreeSet<String>),
     Wake,
     Quit,
@@ -34,6 +35,7 @@ enum Ask {
 pub(super) enum News {
     Chat { id: String, crew: Box<Crew>, held: bool, kept: Option<store::Kept> },
     Gone(String),
+    Proposal(String, u64, Result<Changes, String>),
     Loaded(bool),
     Failed { chat: String, words: Option<String>, problem: String },
     Elsewhere(bool),
@@ -61,6 +63,10 @@ impl Feed {
 
     pub(super) fn allowed(&self, allowed: &BTreeSet<String>) {
         self.send(Ask::Allowed(allowed.clone()));
+    }
+
+    pub(super) fn propose(&self, chat: &str, at: u64) {
+        self.send(Ask::Proposal(chat.to_owned(), at));
     }
 
     pub(super) fn wake(&self) {
@@ -143,6 +149,10 @@ impl Worker {
                             runner.resume(&chat);
                         }
                         self.send_chat(&chat, None);
+                    }
+                    Ask::Proposal(chat, at) => {
+                        let found = crew::proposal(&crew::crews(&self.home.work).join(&chat));
+                        self.tell(News::Proposal(chat, at, found));
                     }
                     Ask::Allowed(allowed) => {
                         self.restart |= allowed != self.allowed;
@@ -367,6 +377,7 @@ pub(super) fn poll(s: &mut State) -> bool {
             News::Chat { id, crew, held, kept } => {
                 hear_chat(s, id, *crew, held, kept);
             }
+            News::Proposal(chat, at, found) => accept::heard(s, chat, at, found),
             News::Gone(id) => {
                 s.bots.chats.retain(|chat| chat.id != id);
                 s.bots.store.forget(&id);
