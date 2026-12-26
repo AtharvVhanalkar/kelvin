@@ -78,7 +78,9 @@ pub(super) fn lessons(draft: &mut Draft, me: &str, teach: &[Teach], reply: &mut 
     for lesson in teach {
         let seat = &draft.crew.member(me).ok_or_else(|| Fault::Unknown(me.to_owned()))?.seat;
         let bot = lesson.bot.as_ref().map_or_else(|| seat.bot.clone(), |named| mate(seat, named).map_or_else(|| named.clone(), |mate| mate.bot.clone()));
-        draft.push(Event::Taught { by: me.to_owned(), bot: bot.clone(), instructions: lesson.instructions.clone(), because: lesson.because.clone() })?;
+        if draft.crew.lessons().iter().rev().find(|old| old.bot == bot).is_none_or(|old| old.instructions != lesson.instructions) {
+            draft.push(Event::Taught { by: me.to_owned(), bot: bot.clone(), instructions: lesson.instructions.clone(), because: lesson.because.clone() })?;
+        }
         taught.push(json!(bot));
     }
     if !taught.is_empty() {
