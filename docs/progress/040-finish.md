@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-Kelvin can now use smaller holes where the board allows them, including under the big chip. That cut missing connections from 621 to 358, with no new KiCad errors. The 119 that need exact lengths are still untried, and no measured limit rules them out.
+Kelvin can put rows of grounded holes beside a trace and keep them there when it moves. At the only gap wider than requested, the preview named the crossing wire that left no room. All 100 edits in each file format matched a fresh placement, and all 400 copies passed KiCad's check.
 
 ## Starting point
 
@@ -49,6 +49,9 @@ The first two speed changes with no counters, in `bin/reuse`, reproduced all thr
 | vme base | 621 | 0 | 0 | 7 / 42 | 2.19% | 1201.8 / 1493.5 | 9ed266bc5a |
 | vme fixed exits | 473 | 0 | 0 | 7 / 42 | 1.32% | 1197.9 / 1785.1 | 3d51f2508e |
 | vme local via rules, experiment | 358 | 0 | 0 | 7 / 42 | 2.19% | 1209.4 / 1855.2 | 7de7e89744 |
+| vme local vias and pair planning | 356 | 0 | 0 | 21 / 42 | 36.51% | 1216.9 / 1711.7 | ced030bb5c |
+| vme pairs checked before search | 307 | 0 | 0 | 19 / 42 | 31.96% | 1232.2 / 1754.3 | fc78903ceb |
+| thor pairs checked before search | 9 | 0 | 0 | 142 / 144 | 66.08% | 1191.3 / 1825.4 | 357eebeeb7 |
 
 The untouched vme input on c-1 has SHA-256 prefix `a3890732d14e`. The first search connects all planned pad groups before resolving 1,938 clashes. Of 354,094,436 positions explored, 273,787,228 (77%) were on just 91 long searches. The first draft's check found 35 drills outside their size rules, 12 clearance errors, one hole separation error, and 61 pair errors. Those are rejected candidates, not errors left on a saved board. Source in `~/finish/logs/where` on c-1.
 
@@ -59,6 +62,10 @@ The other design runs `board.escape` before the mesh on the same input. It place
 The local rule design wins over fixed exits by 115 actual connections. In `runs/by-area` the 358 remaining are 124 ordinary signals (88 at IC14), 119 with length rules (69), 48 on names also listed for a skipped pour (12), and 67 on pairs (28). The eight new warnings are for connection width. I inspected the result-faults image, which still shows the cluster between the big chip and both memory chips. The [length bounds](040-finish-bound.md) cover 69 nets and 94 paths. There is enough straight-line distance allowance on all 94. No open connection is yet proved necessary.
 
 Keep the legal hole sizes as part of a routing style. Read the board-wide rule apart from the first pad. Share the grid between nets that have the same local permissions. Use one query per tile where no rule boundary can reach the tile, and test individual points near a boundary. Refill and run the whole guard on every accepted board. This version is `bin/area`. It is a separate run from the measured experiment above.
+
+On c-1, `runs/guard-pairs` tested checking proposed pairs before the search, discarding those that broke existing copper and blaming a nearby pair for a split with no known cause. The check dropped 8 of 48 pieces on vme and 5 of 192 on thor. Of the 307 missing on vme, 119 have length rules, 42 are on pairs, 40 share a name with a skipped pour and 106 are ordinary. The 19 new warnings are 17 width and two dangling vias. Thor has three new width warnings. These are experiments. The precheck alone does not explain either result.
+
+The first separate search on the 59 unpaired memory nets under length rules found a path on every request in 19.2 seconds. It left 78 lengths short and four long. Adjusting lengths and checking the whole board took the total to 441.6 seconds. Kelvin accepted 38 nets with 62 connections. A second experiment with stricter track gaps and local obstacle checks kept 41 nets with 65 connections in 243.4 seconds. These counts come from the guard in memory. Neither is an official saved-board score.
 
 ## Hand routing
 
@@ -71,6 +78,12 @@ KiCad 11 on c-1 uses the official Ubuntu 24.04 package `11.0.0~rc1~ubuntu24.04.1
 ## Pin swaps
 
 The [pin checks](040-finish-pins.md) cover a stock STM32 symbol, a valid two-file change, undo and five refused changes including the missing fill. KiCad 10 found no board error and no open connection on each input and output. The small fixture still has its original 12 schematic errors.
+
+## Ground vias along a trace
+
+[Fence checks](040-finish-fence.md) list the live edit runs, native area layouts, generator membership, collisions and retained manual vias. I checked the 400 reports and repeated the bent trace through the integrated CLI and MCP on c-2. Run `~/finish/fenceproof.py` from its scratch area. At a 2 mm spacing and a 1 mm offset, 26 of 27 places fitted. The crossing V at (16.330033, 8) mm blocked the only larger gap. Moving V left 0.8 mm added one via. Undo restored the 26, and undoing placement removed the recipe and all vias. All ten KiCad checks returned 0 errors and 0 opens. Version 10 retains a board property with ordinary vias. Version 11 also keeps a native area. KiCad 10 refuses a native 11 generator on a 10 board.
+
+I inspected the Linux app at 1220 by 760 in light and dark modes on c-2. See `~/finish/snaps/{arc-view,arc-proposal,arc-accept,arc-undo,accepted,rejected,undo2}.png` with their input scripts and accessibility trees. The app used Show all, Run, then Accept, Reject or Accept and Undo, then Save. The last three files saved 26, 0 and 0 vias and 1, 0 and 0 recipes, with zero KiCad 10 errors or opens in all three. I fixed the missing obstruction name in the preview and result, and a stale count and overlay after undo. A further replay in `undo3.png` also retired the stale Undo notice. Its saved board matched undo2 byte for byte and again had zero errors and opens. All ten source checks passed. The earlier preview cropped the board until Show all. Manual regeneration inside KiCad's GUI and full custom rule parity remain unverified.
 
 ## Placement
 
@@ -86,7 +99,8 @@ The [pin checks](040-finish-pins.md) cover a stock STM32 symbol, a valid two-fil
 | Give each signal its own combination of local and normal holes | Two extra styles would raise the estimated 16,465,062,462 bytes by 1,004,789,760 past the 16 GiB limit. No mesh started. Stopped the fallback after 167 s. Group candidates by class and check the location instead. |
 | Take all three changes from hunt/autoroute-speed on trust | Identical copper on three controls, 57.1 extra CPU seconds on cm5. The first two on their own won on all three controls. |
 | Check pad attachments only against the stored fill when swapping pins | Deleting the cached polygon, keeping its outline and refilling with KiCad gave zero opens before the swap and one after. The command had saved the broken connection. |
+| Use the first guarded pair trial on every board | Thor regressed from two to nine opens and still ran only 66.08% side by side. Vme improved by 51 over the first local via trial. |
 
 ## Next
 
-Compare the production local rules to the measured experiment. Trace the remaining opens through the refill and guard, improve pair exits and route the timed memory connections. Review native fences and run the shared checks. The hand-routing, placement and pin changes are on the lead branch. No new permanent tests or allowance changes.
+Compare the production local rules to the measured experiment. Trace the remaining opens through the refill and guard, improve pair exits and route the timed memory connections. Fix the arena's parsing of the qa8909 voltage decision. The hand-routing, placement, fence and pin changes are on the lead branch. No new permanent tests or allowance increases.

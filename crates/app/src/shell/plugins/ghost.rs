@@ -247,6 +247,9 @@ impl State {
     pub(in crate::shell) fn settle_parked(&mut self, change: ParkedChange, reply: Option<Answer>, named: Option<Out>, accept: bool, session: u64) {
         let ParkedChange { parked, on_board, label, author, report, .. } = change;
         if !accept {
+            if session == 0 {
+                self.settle_preview(false);
+            }
             let refusal = AxError::new(Fault::Refused, Some(&label), "the user rejected the proposal; nothing changed", "ask the user what to change, or propose something else");
             if let Some(reply) = &reply {
                 let _ = reply.send(Err(named.map_or_else(|| refusal.cause.clone(), |out| out.error(&refusal))));
@@ -291,6 +294,9 @@ impl State {
 
     pub(in crate::shell) fn settled(&mut self, settled: Settled) {
         let Settled { applied, label, mut report, reply, named, session, author_name, auto } = settled;
+        if session == 0 {
+            self.settle_preview(applied.is_ok());
+        }
         let answer = |value: Result<Value, String>| {
             if let Some(reply) = &reply {
                 let _ = reply.send(value);
