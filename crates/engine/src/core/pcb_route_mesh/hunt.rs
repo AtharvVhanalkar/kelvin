@@ -1,3 +1,4 @@
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::geom::V2;
@@ -5,6 +6,7 @@ use crate::geom::V2;
 use super::super::CommandError;
 use super::super::pcb_route_auto::Checkpoints;
 use super::couples::{self, Couple};
+use super::judge::Baseline;
 use super::warm::Warm;
 use super::{EFFORT, Recipe, Request, Tried, attempt};
 
@@ -23,13 +25,14 @@ pub(super) struct Hunt<'a> {
     pub(super) kept: Vec<usize>,
     fewest: usize,
     spent: usize,
+    baseline: OnceCell<Baseline>,
 }
 
 impl<'a> Hunt<'a> {
     pub(super) fn of(request: &'a Request<'a>, starts: &'a BTreeMap<i32, V2>, all: Vec<Couple>) -> Hunt<'a> {
         let mut wanted = BTreeMap::new();
         all.iter().for_each(|couple| *wanted.entry(couple.nets).or_default() += 1);
-        Hunt { request, starts, kept: (0..all.len()).collect(), all, wanted, fewest: usize::MAX, spent: 0 }
+        Hunt { request, starts, kept: (0..all.len()).collect(), all, wanted, fewest: usize::MAX, spent: 0, baseline: OnceCell::new() }
     }
 
     pub(super) fn is_over(&self, checkpoints: &Checkpoints) -> bool {
@@ -52,7 +55,7 @@ impl<'a> Hunt<'a> {
             let couples = self.laid(&now);
             let missing = self.missing(&now);
             let last = missing.is_empty() || puts == PUT_BACKS;
-            let tried = attempt(self.request, recipe, self.starts, &couples, warm.take(), last, checkpoints)?;
+            let tried = attempt(self.request, recipe, self.starts, &couples, warm.take(), last, &self.baseline, checkpoints)?;
             self.spent += tried.effort;
             let Tried { open, bad, state: Some((finished, state)), .. } = tried else { break };
             let bad: BTreeSet<usize> = bad.iter().map(|&couple| now[couple]).collect();

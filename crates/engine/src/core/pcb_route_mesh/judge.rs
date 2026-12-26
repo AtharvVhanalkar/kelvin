@@ -1,3 +1,4 @@
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 use std::sync::Arc;
@@ -13,7 +14,7 @@ use crate::pcb::drc::report::Violation;
 use crate::pcb::layer::{F_CU, PcbLayerId};
 use crate::pcb::track::BoardTrack;
 
-use super::super::job::Job;
+use super::super::job::{Job, Stop};
 use super::super::pcb_route::RouterInputs;
 use super::super::pcb_route_auto::{Checked, Entry, Plan, planes};
 use super::super::pcb_route_check::Joins;
@@ -89,6 +90,14 @@ fn credit(log: &mut [Entry], joined: &[bool], net_of: impl Fn(usize) -> i32) {
     }
 }
 
+#[derive(Clone, Default)]
+pub(super) struct Baseline {
+    before: Arc<BTreeMap<Issue, usize>>,
+    bare: Arc<Board>,
+    openings: Arc<Openings>,
+    pub(super) bridged: Arc<BTreeSet<Kiid>>,
+}
+
 pub(super) struct Judge<'a> {
     plan: &'a Plan,
     base: &'a Board,
@@ -96,33 +105,38 @@ pub(super) struct Judge<'a> {
     job: &'a Job,
     design: BoardDesignSettings,
     couple_of: BTreeMap<Kiid, usize>,
-    before: Arc<BTreeMap<Issue, usize>>,
     guard: Option<Arc<Guard>>,
-    bare: Arc<Board>,
-    openings: Arc<Openings>,
-    pub(super) bridged: Arc<BTreeSet<Kiid>>,
+    pub(super) known: Baseline,
 }
 
 impl<'a> Judge<'a> {
-    pub(super) fn new(plan: &'a Plan, before: &'a Board, base: &'a Board, couple_of: BTreeMap<Kiid, usize>, inputs: &'a RouterInputs, job: &'a Job, guard: Option<Arc<Guard>>) -> Judge<'a> {
-        let mut judge = Judge { plan, base: before, inputs, job, design: BoardDesignSettings::load(inputs.project_file(), before), couple_of, before: Arc::default(), guard, bare: Arc::default(), openings: Arc::default(), bridged: Arc::default() };
-        let zones: Vec<u32> = (0..before.zones.len() as u32).collect();
-        let mut found = Vec::new();
-        if let Some(poured) = judge.pour(&[]) {
-            found = judge.check(poured.clone(), &POURED, &zones);
-            judge.bare = Arc::new(poured);
-        }
-        let mut known = BTreeMap::new();
-        found.iter().map(issue).for_each(|issue| *known.entry(issue).or_default() += 1);
-        judge.before = Arc::new(known);
-        judge.openings = Arc::new(Openings::of(before, &found));
-        judge.bridged = Arc::new(judge.openings.shapes());
+    pub(super) fn new(plan: &'a Plan, before: &'a Board, base: &'a Board, couple_of: BTreeMap<Kiid, usize>, inputs: &'a RouterInputs, job: &'a Job, guard: Option<Arc<Guard>>, baseline: &OnceCell<Baseline>) -> Judge<'a> {
+        let mut judge = Judge { plan, base: before, inputs, job, design: BoardDesignSettings::load(inputs.project_file(), before), couple_of, guard, known: Baseline::default() };
+        judge.known = baseline.get().cloned().unwrap_or_else(|| {
+            let zones: Vec<u32> = (0..before.zones.len() as u32).collect();
+            let mut found = Vec::new();
+            let mut bare = Arc::default();
+            if let Some(poured) = judge.pour(&[]) {
+                found = judge.check(poured.clone(), &POURED, &zones);
+                bare = Arc::new(poured);
+            }
+            let whole = job.stop() == Stop::Run && !job.cancelled();
+            let mut issues = BTreeMap::new();
+            found.iter().map(issue).for_each(|issue| *issues.entry(issue).or_default() += 1);
+            let openings = Openings::of(before, &found);
+            let bridged = Arc::new(openings.shapes());
+            let known = Baseline { before: Arc::new(issues), bare, openings: Arc::new(openings), bridged };
+            if whole {
+                _ = baseline.set(known.clone());
+            }
+            known
+        });
         judge.base = base;
         judge
     }
 
     pub(super) fn over<'b>(&'b self, base: &'b Board, couple_of: BTreeMap<Kiid, usize>) -> Judge<'b> {
-        Judge { base, couple_of, design: self.design.clone(), before: self.before.clone(), guard: self.guard.clone(), bare: self.bare.clone(), openings: self.openings.clone(), bridged: self.bridged.clone(), ..*self }
+        Judge { base, couple_of, design: self.design.clone(), guard: self.guard.clone(), known: self.known.clone(), ..*self }
     }
 
     pub(super) fn with_copper(&self, laid: &[Laid]) -> Board {
@@ -138,7 +152,7 @@ impl<'a> Judge<'a> {
     }
 
     pub(super) fn cuts(&self, net: i32, layer: PcbLayerId, at: V2) -> bool {
-        let fills = self.bare.zones.iter().filter(|zone| zone.net == net).filter_map(|zone| zone.fills.get(&layer));
+        let fills = self.known.bare.zones.iter().filter(|zone| zone.net == net).filter_map(|zone| zone.fills.get(&layer));
         fills.into_iter().flat_map(|fill| &fill.outlines).any(|edge| ShapeLineChain::from_points(&edge.points, true).point_inside(at, 0, false))
     }
 
@@ -150,7 +164,7 @@ impl<'a> Judge<'a> {
         let codes: Vec<DrcCode> = PLACEMENT.iter().chain(&PAIRED).chain(&SIZES).copied().collect();
         let board = self.with_copper(laid);
         let mut found = self.check(board.clone(), &codes, &[]);
-        self.openings.keep_new(&board, &mut found);
+        self.known.openings.keep_new(&board, &mut found);
         let owner = self.owners(laid);
         let ours: Vec<Violation> = found.into_iter().filter(|violation| self.is_ours(&owner, violation)).collect();
         self.blame(mesh, &owner, &ours, true)
@@ -165,10 +179,10 @@ impl<'a> Judge<'a> {
     pub(super) fn poured(&self, mesh: &Mesh<'_>, laid: &[Laid], board: &Board) -> Verdict {
         let zones: Vec<u32> = (0..board.zones.len() as u32).collect();
         let mut found = self.check(board.clone(), &POURED, &zones);
-        self.openings.keep_new(board, &mut found);
+        self.known.openings.keep_new(board, &mut found);
         let owner = self.owners(laid);
         found.retain(|violation| violation.code != DrcCode::SoldermaskBridge || self.is_ours(&owner, violation));
-        let mut known = (*self.before).clone();
+        let mut known = (*self.known.before).clone();
         found.retain(|violation| match known.get_mut(&issue(violation)).filter(|left| **left > 0) {
             Some(left) => {
                 *left -= 1;

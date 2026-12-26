@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::geom::V2;
@@ -36,7 +36,7 @@ mod web;
 
 use couples::Couple;
 use hunt::Hunt;
-use judge::{Cut, Judge, Lost, Scar, Verdict};
+use judge::{Baseline, Cut, Judge, Lost, Scar, Verdict};
 use lay::Laid;
 use negotiate::Mesh;
 use nets::Net;
@@ -286,16 +286,16 @@ impl Desk<'_> {
         }
     }
 
-    fn settle(&self, mesh: &mut Mesh<'_>, mut changes: Vec<Change>, looks: &mut usize) -> usize {
+    fn settle(&self, mesh: &mut Mesh<'_>, mut changes: Vec<Change>, looks: &mut usize) -> (usize, Option<Checked>) {
         while !changes.is_empty() {
             let found = if *looks > 0 { self.inspect(mesh, false) } else { None };
             *looks = looks.saturating_sub(1);
             let verdict = match found {
                 None => {
                     mesh.revert(&changes, &mut Vec::new());
-                    return 0;
+                    return (0, None);
                 }
-                Some(Ok(_)) if mesh.open() == 0 => return changes.len(),
+                Some(Ok(checked)) if mesh.open() == 0 => return (changes.len(), Some(checked)),
                 Some(found) => found.err().unwrap_or_default(),
             };
             let named: BTreeSet<usize> = verdict.bad.iter().map(|&(net, _)| net).collect();
@@ -303,18 +303,19 @@ impl Desk<'_> {
             if undone.is_empty() && kept.len() > 1 {
                 let later = kept.split_off(kept.len() / 2);
                 mesh.revert(&later, &mut kept);
-                let settled = self.settle(mesh, kept, looks);
+                let (settled, _) = self.settle(mesh, kept, looks);
                 let later = mesh.apply(later);
-                return settled + self.settle(mesh, later, looks);
+                let (more, checked) = self.settle(mesh, later, looks);
+                return (settled + more, checked);
             }
             if undone.is_empty() {
                 mesh.revert(&kept, &mut Vec::new());
-                return 0;
+                return (0, None);
             }
             mesh.revert(&undone, &mut kept);
             changes = kept;
         }
-        0
+        (0, None)
     }
 
     fn polish(&self, mesh: &mut Mesh<'_>, via_cost: u32, checkpoints: &mut Checkpoints) {
@@ -322,8 +323,8 @@ impl Desk<'_> {
         for _ in 0..POLISHES {
             let vias = mesh.vias();
             let changes = mesh.polish(via_cost);
-            let settled = self.settle(mesh, changes, &mut LOOKS.clone());
-            if settled > 0 && let Some(Ok(checked)) = self.inspect(mesh, false) {
+            let (settled, checked) = self.settle(mesh, changes, &mut LOOKS.clone());
+            if settled > 0 && let Some(Ok(checked)) = checked.map(Ok).or_else(|| self.inspect(mesh, false)) {
                 self.offer(checked, checkpoints);
             }
             let now = mesh.vias();
@@ -334,17 +335,17 @@ impl Desk<'_> {
     }
 }
 
-fn attempt(request: &Request<'_>, recipe: Recipe, starts: &BTreeMap<i32, V2>, couples: &[&Couple], warm: Option<Warm>, last: bool, checkpoints: &mut Checkpoints) -> Result<Tried, CommandError> {
+fn attempt(request: &Request<'_>, recipe: Recipe, starts: &BTreeMap<i32, V2>, couples: &[&Couple], warm: Option<Warm>, last: bool, baseline: &OnceCell<Baseline>, checkpoints: &mut Checkpoints) -> Result<Tried, CommandError> {
     let Request { plan, base: before, inputs, spec, job } = *request;
     let base = &couples::with_couples(before, couples);
-    let judge = Judge::new(plan, before, base, couples::owners(couples), inputs, job, checkpoints.guard(plan, before, inputs, job));
+    let judge = Judge::new(plan, before, base, couples::owners(couples), inputs, job, checkpoints.guard(plan, before, inputs, job), baseline);
     let survey = setup::Survey { plan, base, inputs, starts, recipe, coupled: base.tracks.len() - before.tracks.len(), job };
     let (tool, styles) = survey.styles(&mut spec.borrow_mut())?;
     let mut crew = crew::Crew::of(tool, &plan.world_board(base), inputs)?;
     let Some(lattice) = survey.lattice(&styles) else {
         return Ok(Tried { effort: 0, open: None, bad: BTreeSet::new(), state: None });
     };
-    let mut mesh = survey.mesh(&lattice, styles, &mut crew, spec, &judge.bridged);
+    let mut mesh = survey.mesh(&lattice, styles, &mut crew, spec, &judge.known.bridged);
     drop(crew);
     if job.cancelled() {
         return Ok(Tried { effort: 0, open: None, bad: BTreeSet::new(), state: None });
@@ -422,7 +423,7 @@ fn attempt(request: &Request<'_>, recipe: Recipe, starts: &BTreeMap<i32, V2>, co
     }
     let blockers = couples::blockers(couples, &mesh, |stuck| {
         let starts = &starts.iter().filter(|(net, _)| stuck.contains(net)).map(|(&net, &at)| (net, at)).collect();
-        ways::in_the_way(&setup::Survey { base: before, starts, coupled: 0, ..survey }, spec, &desk.judge.bridged, couples, &mesh)
+        ways::in_the_way(&setup::Survey { base: before, starts, coupled: 0, ..survey }, spec, &desk.judge.known.bridged, couples, &mesh)
     })?;
     if !clean && (blockers.is_empty() || !desk.has_time()) {
         desk.harvest(&mut mesh, checkpoints, usize::MAX, false);
