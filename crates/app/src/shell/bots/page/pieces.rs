@@ -1,7 +1,7 @@
 use rune::{Align, Color, Cursor, El, Side, col, el, row, text};
 
 use super::super::{State, faces};
-use crate::shell::chrome::{Cut, pressable, surface};
+use crate::shell::chrome::{Cut, pressable, scrolled, surface};
 use crate::theme::{motion, radius, space, step, stroke, text as ty};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,7 +38,7 @@ pub(super) fn menu(s: &State, key: &'static str, anchor: &str, width: f32, rows:
         .transition(motion::fade(motion::FAST, motion::FAST_EXIT))
         .anchored_fit(anchor, Side::Bottom, Align::Start, step::S1)
         .modal(true, |s: &mut State| s.bots.page.open = None)
-        .child(col().key("page-menu-list").min_h(0.0).shrink().focus_group().scroll(rune::ScrollSpec { stick_bottom: false }).children(rows))
+        .child(scrolled(col().key("page-menu-list").min_h(0.0).shrink().focus_group()).children(rows))
 }
 
 pub(super) fn item(s: &State, key: String, lead: Option<El>, title: &str, selected: bool) -> El {
@@ -65,7 +65,7 @@ pub(super) fn sheet(s: &State, width: f32) -> El {
     };
     col().key("bot-faces").w(width).padding(step::S6).gap(BETWEEN_SIZES)
         .children([16.0, 28.0, 56.0].map(|size| {
-            col().gap(step::S2).child(text(format!("{size} px")).font(ty::LABEL).color(c.ink_muted)).child(rows(size))
+            col().gap(step::S2).child(text(format!("{size} px")).font(ty::LABEL).color(c.ink)).child(rows(size))
         }))
         .child(el().h(1.0).a11y_hidden())
 }

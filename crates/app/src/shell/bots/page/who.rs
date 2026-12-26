@@ -69,7 +69,6 @@ pub(super) fn view(s: &State, bot: &Bot) -> El {
                 let project = s.bots.bot(&id).and_then(|bot| bot.project.clone());
                 act::open_bot(s, &id, project);
             }))
-        .children((s.bots.page.open == Some(Open::Face)).then(|| chooser(s, bot)))
 }
 
 fn pick(s: &State, key: String, label: String, chosen: bool, face: impl Fn(&mut Face) + 'static) -> El {
@@ -85,13 +84,13 @@ fn pick(s: &State, key: String, label: String, chosen: bool, face: impl Fn(&mut 
         })
 }
 
-fn chooser(s: &State, bot: &Bot) -> El {
+pub(super) fn chooser(s: &State, bot: &Bot) -> El {
     let c = &s.theme.c;
     let now = faces::chosen(s, &bot.id);
-    let ink = faces::color(s, &bot.id);
+    let shape = faces::outline(s, &bot.id);
     let line = || row().justify_center().gap(step::HALF).focus_group();
     let outlines = line().label("Outline").children((0..faces::OUTLINES).map(|n| {
-        pick(s, format!("face-outline-{n}"), format!("Outline {}", n + 1), usize::from(now.outline) == n, move |face| face.outline = n as u8)
+        pick(s, format!("face-outline-{n}"), format!("Outline {}", n + 1), shape == Some(n), move |face| face.outline = n as u8)
             .child(faces::outline_only(n, 22.0, c.ink_muted))
     }));
     let marks = [0, 1].map(|half| line().label("Mark").children((half * 6..half * 6 + 6).map(|n| {
@@ -109,7 +108,7 @@ fn chooser(s: &State, bot: &Bot) -> El {
         .transition(motion::fade(motion::FAST, motion::FAST_EXIT))
         .anchored_fit("page-face", Side::Bottom, Align::Start, step::S1)
         .modal(true, |s: &mut State| s.bots.page.open = None)
-        .child(row().justify_center().py(step::S2).key("page-face-preview").child(faces::face(s, &bot.id, PREVIEW)).a11y_value(format!("{ink:?}")))
+        .child(row().justify_center().py(step::S2).key("page-face-preview").child(faces::face(s, &bot.id, PREVIEW)))
         .child(outlines)
         .children(marks)
         .child(colors)
@@ -121,7 +120,7 @@ fn fresh() -> String {
 
 fn copy(s: &mut State, id: &str) {
     let Some(bot) = s.bots.bot(id) else { return };
-    let copy = Bot { id: fresh(), name: format!("{} 2", bot.name), ..bot.clone() };
+    let copy = Bot { id: fresh(), name: format!("{} 2", bot.name), face: faces::copied(s, id), ..bot.clone() };
     let at = s.bots.order.iter().position(|known| known == id).map_or(s.bots.order.len(), |at| at + 1);
     s.bots.order.insert(at, copy.id.clone());
     let next = copy.id.clone();

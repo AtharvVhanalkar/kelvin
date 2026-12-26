@@ -54,7 +54,7 @@ pub(super) fn instructions(s: &State, bot: &Bot) -> El {
         });
     col().min_w(0.0).ml(-step::S2H).mr(-step::S2H).padding(step::S2H).radius(radius::CONTROL)
         .border(1.0, if value.focused { c.edge } else { Color::TRANSPARENT })
-        .hover(c.hover)
+        .hover(c.hover).press(c.pressed)
         .child(auto_grow(input, 2, 14))
 }
 

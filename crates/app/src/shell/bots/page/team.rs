@@ -1,5 +1,5 @@
 use kelvin_ax::bots::{Bot, Mate};
-use rune::{Color, El, LineCap, Shape, canvas, col, el, icon, row, text};
+use rune::{El, LineCap, Shape, canvas, col, el, icon, row, text};
 
 use super::super::picker::{self, Picking};
 use super::super::{State, faces};
@@ -60,7 +60,7 @@ fn mate_row(s: &State, mate: &Mate) -> El {
         .child(el().key(format!("page-mate-{id}")).child(picker::button(s, Picking::Mate(id.clone()))))
         .child(row().items_center().gap(step::HALF)
             .child(step_to("fewer", &rune_kit::glyphs::DASH, "Fewer", most.saturating_sub(1), most > 1))
-            .child(text(format!("up to {most}")).font(ty::FIGURE).color(c.ink_muted))
+            .child(text(format!("up to {most}")).font(ty::FIGURE).color(c.ink))
             .child(step_to("more", &icons::PLUS, "More", most + 1, most < 6)))
         .child(el().group_opacity(0.0, 1.0).child(remove))
 }
@@ -70,28 +70,28 @@ fn others<'a>(s: &'a State, bot: &'a Bot) -> impl Iterator<Item = &'a Bot> {
         .filter(move |other| other.id != bot.id && !bot.team.iter().any(|mate| mate.bot == other.id))
 }
 
+pub(super) fn adding(s: &State, bot: &Bot) -> El {
+    menu(s, "page-mate-menu", "page-add-mate", 260.0, others(s, bot).map(|other| {
+        let id = other.id.clone();
+        item(s, format!("page-pick-{id}"), Some(faces::face(s, &id, 22.0)), &other.name, false)
+            .on_press(move |s: &mut State| {
+                s.bots.page.open = None;
+                let id = id.clone();
+                change(s, |bot| bot.team.push(Mate { bot: id, model: None, most: 1 }));
+            })
+    }))
+}
+
 pub(super) fn view(s: &State, bot: &Bot) -> El {
     let c = &s.theme.c;
     let add = quiet(s, "page-add-mate", "Add a bot").h(space::CONTROL).expanded(s.bots.page.open == Some(Open::Mate))
         .child(icon(&icons::PLUS, 14.0).color(c.ink_muted).a11y_hidden())
         .child(text("Add a bot").font(ty::BODY_MEDIUM).color(c.ink))
         .on_press(|s: &mut State| toggle(s, Open::Mate));
-    let list = (s.bots.page.open == Some(Open::Mate)).then(|| {
-        menu(s, "page-mate-menu", "page-add-mate", 260.0, others(s, bot).map(|other| {
-            let id = other.id.clone();
-            item(s, format!("page-pick-{id}"), Some(faces::face(s, &id, 22.0)), &other.name, false)
-                .on_press(move |s: &mut State| {
-                    s.bots.page.open = None;
-                    let id = id.clone();
-                    change(s, |bot| bot.team.push(Mate { bot: id, model: None, most: 1 }));
-                })
-        }))
-    });
     col().gap(step::S2)
         .child(heading(s, "Team"))
         .children((!bot.team.is_empty()).then(|| col()
             .child(trace(bot.team.len()))
             .children(bot.team.iter().map(|mate| mate_row(s, mate)))))
-        .child(row().ml(-step::S2).child(add).fill(Color::TRANSPARENT))
-        .children(list)
+        .child(row().ml(-step::S2).child(add))
 }

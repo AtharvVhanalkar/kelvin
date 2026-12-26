@@ -42,7 +42,7 @@ fn sentence(s: &State, lead: &'static str, key: &'static str, value: String, ope
             .on_press(move |s: &mut State| toggle(s, open)))
 }
 
-fn project_menu(s: &State, bot: &Bot) -> El {
+pub(super) fn project_menu(s: &State, bot: &Bot) -> El {
     let choices = std::iter::once(None).chain(projects(s).into_iter().map(Some));
     menu(s, "page-project-menu", "page-project", 260.0, choices.enumerate().map(|(n, path)| {
         let title = path.as_deref().map_or_else(|| "any project".into(), stem);
@@ -55,7 +55,7 @@ fn project_menu(s: &State, bot: &Bot) -> El {
     }))
 }
 
-fn starts_menu(s: &State, bot: &Bot) -> El {
+pub(super) fn starts_menu(s: &State, bot: &Bot) -> El {
     menu(s, "page-starts-menu", "page-starts", 220.0, STARTS.iter().enumerate().map(|(n, &(schedule, title))| {
         item(s, format!("page-starts-{n}"), None, title, bot.schedule == schedule).on_press(move |s: &mut State| {
             s.bots.page.open = None;
@@ -71,6 +71,4 @@ pub(super) fn view(s: &State, bot: &Bot) -> El {
         .child(sentence(s, "Works on", "page-project", home, Open::Project))
         .child(sentence(s, "Starts", "page-starts", starts.to_owned(), Open::Starts))
         .children((bot.schedule != Schedule::Manual).then(|| words(s, "Only while Kelvin is open.")))
-        .children((s.bots.page.open == Some(Open::Project)).then(|| project_menu(s, bot)))
-        .children((s.bots.page.open == Some(Open::Starts)).then(|| starts_menu(s, bot)))
 }

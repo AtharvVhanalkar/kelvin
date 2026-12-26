@@ -62,7 +62,16 @@ fn bind(s: &mut State) {
     s.bots.page.problem = None;
 }
 
-fn popover(s: &State) -> Option<El> {
+fn own_popover(s: &State, bot: &Bot) -> Option<El> {
+    Some(match s.bots.page.open? {
+        Open::Face => who::chooser(s, bot),
+        Open::Mate => team::adding(s, bot),
+        Open::Project => home::project_menu(s, bot),
+        Open::Starts => home::starts_menu(s, bot),
+    })
+}
+
+fn model_popover(s: &State) -> Option<El> {
     let anchor = match s.bots.picking.as_ref()? {
         Picking::Page => "page-model".to_owned(),
         Picking::Helpers => "page-helpers".to_owned(),
@@ -92,7 +101,8 @@ pub(super) fn view(s: &State, width: f32) -> El {
         .child(past::chats(s, bot))
         .child(who::end(s, bot));
     col().key("bot-page").grow(1.0).min_h(0.0).h(0.0)
-        .child(scrolled(col().key("bot-page-scroll").grow(1.0).min_h(0.0))
+        .child(scrolled(col().key(format!("bot-page-scroll-{}", bot.id)).grow(1.0).min_h(0.0))
             .child(row().justify_center().shrink().child(body)))
-        .children(popover(s))
+        .children(own_popover(s, bot))
+        .children(model_popover(s))
 }

@@ -5,7 +5,7 @@ use kelvin_engine::pcb::board_outline::board_polygon_outlines;
 use rune::{El, Icon, Shape, canvas, el, icon};
 
 use super::State;
-use crate::theme::{marks, motion};
+use crate::theme::{marks, motion, radius};
 
 macro_rules! board {
     ($name:literal, $body:literal) => {
@@ -48,7 +48,7 @@ static MARK: [Icon; MARKS] = [
     silk!("capacitor", r#"<path d="M7 16H13.5M18.5 16H25M13.5 9.5V22.5M18.5 9.5V22.5"/>"#),
     silk!("resistor", r#"<path d="M5 16H8L10.5 11L14 21L18 11L21.5 21L24 16H27"/>"#),
     silk!("opamp", r#"<path d="M11 8.5V23.5L23 16ZM6 12.5H11M6 19.5H11M23 16H27"/>"#),
-    silk!("connector", r#"<path d="M18 7.5H23.5V24.5H18M7.5 10.5H15M7.5 16H15M7.5 21.5H15"/>"#),
+    silk!("connector", r#"<g fill="currentColor" stroke="none"><circle cx="12.5" cy="9.5" r="2.1"/><circle cx="19.5" cy="9.5" r="2.1"/><circle cx="12.5" cy="16" r="2.1"/><circle cx="19.5" cy="16" r="2.1"/><circle cx="12.5" cy="22.5" r="2.1"/><circle cx="19.5" cy="22.5" r="2.1"/></g>"#),
     silk!("coil", r#"<path d="M5 19H7A3 4 0 0 1 13 19A3 4 0 0 1 19 19A3 4 0 0 1 25 19H27"/>"#),
     silk!("crystal", r#"<path d="M5 16H9M9 10V22M13.5 10H18.5V22H13.5ZM23 10V22M23 16H27"/>"#),
     silk!("antenna", r#"<path d="M9 9H23L16 17ZM16 9V25"/>"#),
@@ -92,10 +92,30 @@ fn look(s: &State, id: &str) -> Look {
     if bot.is_some_and(|bot| bot.project.is_some()) { Look::Board(face) } else { Look::Made(face) }
 }
 
+fn stock_like(index: usize) -> Face {
+    const NEAREST: [u8; 7] = [3, 0, 5, 1, 11, 8, 9];
+    Face { outline: index as u8, mark: NEAREST[index], color: index as u8 }
+}
+
+pub(super) fn copied(s: &State, id: &str) -> Option<Face> {
+    match look(s, id) {
+        Look::Stock(index) => Some(stock_like(index)),
+        _ => s.bots.bot(id).and_then(|bot| bot.face),
+    }
+}
+
 pub(super) fn chosen(s: &State, id: &str) -> Face {
     match look(s, id) {
-        Look::Stock(index) => Face { outline: index as u8, mark: derived(id).mark, color: index as u8 },
+        Look::Stock(index) => stock_like(index),
         Look::Made(face) | Look::Board(face) => face,
+    }
+}
+
+pub(super) fn outline(s: &State, id: &str) -> Option<usize> {
+    match look(s, id) {
+        Look::Stock(index) => Some(index),
+        Look::Made(face) => Some(usize::from(face.outline) % OUTLINES),
+        Look::Board(_) => None,
     }
 }
 
@@ -182,7 +202,7 @@ fn board(s: &State, id: &str, face: Face, size: f32) -> El {
     let base = if points.is_some() {
         base.child(canvas(shape).size(size, size).absolute(0.0, 0.0))
     } else {
-        base.child(el().absolute(unit, 6.0 * unit).size(30.0 * unit, 20.0 * unit).radius(4.0 * unit).fill(ink))
+        base.child(el().absolute(unit, 6.0 * unit).size(30.0 * unit, 20.0 * unit).radius(radius::INSET * unit).fill(ink))
     };
     base.child(icon(&MARK[usize::from(face.mark) % MARKS], mark_size).color(marks::silkscreen()).absolute(inset, inset))
 }
@@ -199,15 +219,16 @@ pub(super) fn alive(s: &State, bot: &str, size: f32) -> El {
     let (width, gap) = if size < 20.0 { (1.25, 1.5) } else { (1.5, 2.0) };
     let out = gap + width;
     let across = size + 2.0 * out;
-    let radius = (across - width) / 2.0;
-    let still = motion::reduced();
-    let sweep = if still { std::f32::consts::TAU } else { std::f32::consts::FRAC_PI_2 };
-    let steps = if still { 96 } else { 24 };
-    let arc: Vec<[f32; 2]> = (0..=steps).map(|step| {
-        let angle = sweep * step as f32 / steps as f32 - std::f32::consts::FRAC_PI_2;
-        [across / 2.0 + radius * angle.cos(), across / 2.0 + radius * angle.sin()]
-    }).collect();
-    let ring = canvas(Shape::new().stroke(arc, width, color(s, bot))).size(across, across).absolute(-out, -out).a11y_hidden();
-    let ring = if still { ring.opacity(0.5) } else { ring.looping(rune::LoopSpec::rotation(1.6)) };
-    el().size(size, size).a11y_hidden().child(face(s, bot, size)).child(ring)
+    let ink = color(s, bot);
+    let ring = if motion::reduced() {
+        el().size(across, across).radius(radius::FULL).border(width, ink.alpha(0.5))
+    } else {
+        let radius = (across - width) / 2.0;
+        let arc: Vec<[f32; 2]> = (0..=24).map(|step| {
+            let angle = std::f32::consts::FRAC_PI_2 * step as f32 / 24.0 - std::f32::consts::FRAC_PI_2;
+            [across / 2.0 + radius * angle.cos(), across / 2.0 + radius * angle.sin()]
+        }).collect();
+        canvas(Shape::new().stroke(arc, width, ink)).size(across, across).looping(rune::LoopSpec::rotation(1.6))
+    };
+    el().size(size, size).a11y_hidden().child(face(s, bot, size)).child(ring.absolute(-out, -out).a11y_hidden())
 }

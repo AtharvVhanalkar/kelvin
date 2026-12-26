@@ -300,6 +300,12 @@ pub fn one(s: &mut State) {
 pub fn page(s: &mut State) {
     list(s);
     s.bots.page.memory.insert(PROGRAMMER.into(), "Uses 0805 passives so they can be soldered by hand.\nKeeps the board at 95 × 80 mm.\nOrders from LCSC first, then Mouser.".into());
+    other(s, "e", PROGRAMMER, "Is the reset line safe without a pull-up?", |tale| {
+        tale.ends("lead", Phase::Done, "Add 10 kΩ from MCLR to VCC.", Vec::new());
+    });
+    other(s, "f", PROGRAMMER, ASKED, |tale| {
+        tale.does("lead", "Reading the MT3608 datasheet");
+    });
     s.bots.here = Here::Page(PROGRAMMER.into());
 }
 

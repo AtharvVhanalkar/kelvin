@@ -10,14 +10,15 @@ use crate::shell::chrome::{Weight, button_if};
 use crate::theme::{radius, space, step, text as ty};
 
 const INPUT: &str = "bot-words";
+const ONE_LINE: f32 = 520.0;
 
 const TOPICS: [(&[&str], &str, u8, u8, u8); 9] = [
     (&["stock", "shortage", "price", "buy", "order"], "Stock", 2, 3, 2),
     (&["part", "replacement", "footprint", "bom"], "Parts", 2, 3, 2),
-    (&["route", "routing", "place", "layout", "board"], "Routing", 3, 1, 3),
+    (&["route", "routing", "place", "layout"], "Routing", 3, 1, 3),
     (&["case", "enclosure", "lid", "print"], "Case", 5, 8, 5),
     (&["firmware", "code", "flash", "blink"], "Firmware", 6, 9, 6),
-    (&["test", "check", "review", "verify"], "Testing", 4, 11, 1),
+    (&["test", "review", "verify"], "Testing", 4, 11, 1),
     (&["power", "battery", "supply", "charge", "usb"], "Power", 7, 7, 0),
     (&["schematic", "circuit", "draw", "wire"], "Circuit", 1, 0, 1),
     (&["sensor", "temperature", "measure"], "Sensor", 1, 10, 4),
@@ -154,18 +155,18 @@ pub(super) fn view(s: &State, width: f32) -> El {
             .child(text(name).font(ty::BODY_MEDIUM).color(c.ink))
             .on_press_tx(move |s: &mut State, tx| {
                 let Some(from) = s.bots.bot(&id) else { return };
-                let copy = Bot { id: format!("custom-{}", Kiid::random()), name: format!("{} 2", from.name), ..from.clone() };
+                let copy = Bot { id: format!("custom-{}", Kiid::random()), name: format!("{} 2", from.name), face: faces::copied(s, &id), ..from.clone() };
                 open(s, tx, copy);
             })
     });
     let inner = width.min(640.0 + 2.0 * step::S6) - 2.0 * step::S6;
-    col().key("bot-new").grow(1.0).min_h(0.0).items_center().justify_center().px(step::S6).pb(2.0 * space::DIALOG_HEADER_H)
+    col().key("bot-new").grow(1.0).min_h(0.0).items_center().justify_center().px(step::S6).pb(space::DIALOG_HEADER_H * 2.0)
         .child(col().w(inner).items_center().gap(step::S5)
             .child(taking_shape(s, &value.text))
             .child(text("What should this bot take care of?").font(ty::ONBOARD).color(c.ink).wrap().align(Align::Center))
             .child(composer)
-            .child(row().flex_wrap().justify_center().items_center().gap(step::S2)
+            .child(if inner < ONE_LINE { col() } else { row() }.justify_center().items_center().gap(step::S2)
                 .child(el().px(step::S1).child(text("or start from").font(ty::LABEL).color(c.ink_muted)))
-                .children(starters))
+                .child(row().flex_wrap().justify_center().gap(step::S1).children(starters)))
             .fill(Color::TRANSPARENT))
 }
