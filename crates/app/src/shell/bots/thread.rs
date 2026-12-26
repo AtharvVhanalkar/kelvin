@@ -4,7 +4,7 @@ pub(super) use entries::items;
 
 use std::collections::BTreeSet;
 
-use kelvin_ax::crew::{Member, Phase};
+use kelvin_ax::crew::{Member};
 use rune::{El, ScrollSpec, Shadow, col, row, text};
 use rune_kit::MarkdownStyle;
 
