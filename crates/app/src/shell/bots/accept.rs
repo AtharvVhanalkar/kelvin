@@ -205,6 +205,12 @@ pub(super) fn poll(s: &mut State) -> bool {
     changed | act_on_intent(s)
 }
 
+pub(in crate::shell) fn showing(s: &State, session: u64) -> bool {
+    s.bots.shown && s.bots.put.proposal.as_ref().is_some_and(|p| {
+        p.session == session && s.bots.chat().is_some_and(|chat| chat.id == p.chat)
+    })
+}
+
 fn looking(s: &State, chat: &str) -> bool {
     s.bots.put.proposal.as_ref().is_some_and(|p| p.chat == chat && s.agents.pending.as_ref().is_some_and(|pending| pending.session == p.session))
 }
