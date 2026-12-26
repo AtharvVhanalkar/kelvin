@@ -18,12 +18,12 @@ use super::retie;
 const TOLL: u16 = 2_000;
 
 impl Walls {
-    fn shuts_track(&self, net: i32, at: usize) -> bool {
+    pub(super) fn shuts_track(&self, net: i32, at: usize) -> bool {
         let shut = |wall: u16| wall != OPEN && i32::from(wall) != net;
         shut(self.track[at]) && self.neck.as_ref().is_none_or(|neck| shut(neck[at]))
     }
 
-    fn shuts_via(&self, net: i32, spot: usize) -> bool {
+    pub(super) fn shuts_via(&self, net: i32, spot: usize) -> bool {
         let shut = |wall: u16| wall != OPEN && i32::from(wall) != net;
         shut(self.via[spot]) && self.small.as_ref().is_none_or(|small| shut(small[spot]))
     }

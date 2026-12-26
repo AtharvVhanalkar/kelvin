@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4};
 
+use rustc_hash::FxHashSet;
+
 use crate::geom::V2;
 use crate::geom::seg::Seg;
 use crate::geom::shape::ShapeRef;
@@ -14,7 +16,7 @@ use super::super::job::Job;
 use super::super::pcb_route_auto::{PAD_ERROR, layers_of};
 use super::couples::Tip;
 use super::halo::Piece;
-use super::lattice::Lattice;
+use super::lattice::{DX, DY, Lattice};
 use super::search::STEP;
 use super::style::Style;
 use super::walls::{OPEN, SHUT, Walls};
@@ -116,6 +118,26 @@ impl Surveyor<'_> {
         stubs
     }
 
+    fn grid_exit(&self, ray: &Ray, length: i32, walls: &Walls) -> bool {
+        let lattice = self.lattice;
+        let start = lattice.nearest(ray.from);
+        let mut pending = vec![start];
+        let mut seen = FxHashSet::default();
+        seen.insert(start);
+        while let Some((x, y)) = pending.pop() {
+            if !walls.shuts_via(ray.net, lattice.spot(x, y)) || (lattice.place(x, y) - ray.from).euclidean_norm() >= length {
+                return true;
+            }
+            for (dx, dy) in DX.into_iter().zip(DY) {
+                let (x, y) = (x + dx, y + dy);
+                if lattice.holds(x, y) && !walls.shuts_track(ray.net, lattice.node(ray.layer, x, y) as usize) && seen.insert((x, y)) {
+                    pending.push((x, y));
+                }
+            }
+        }
+        false
+    }
+
     fn slots(&self, tool: &mut RouterTool, rays: &[Ray], length: i32, style: &Style, walls: &Walls, stubs: &mut Vec<Stub>) {
         let lattice = self.lattice;
         let Ray { net, layer, from, .. } = rays[0];
@@ -176,6 +198,9 @@ impl Surveyor<'_> {
                 tool.visit_obstacle_items(net_handle(net), None, None, None, probe, from, length + lattice.pitch * 2, &mut |shape, reach, _, _| {
                     candidates.retain(|stub| stub.clears(shape, reach));
                 });
+                if !candidates.is_empty() && self.grid_exit(ray, length, walls) {
+                    return;
+                }
                 stubs.extend(candidates.into_iter().take(LONGER));
             }
         }
