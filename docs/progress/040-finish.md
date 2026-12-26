@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-On the Apple board a trial joined 199 of 200 connections, up from 184. It uses a spare chip contact only where the design says the contact is free. KiCad found no new errors, and I am checking the last gap and whether the different runs agree.
+The Apple trial joined all 200 connections on one, four and sixteen cores, with identical tracks each time. It turns through two spare chip contacts that the design marks as free. OpenRX improved from nine gaps to five, and KiCad found no new errors on either board.
 
 ## Starting point
 
@@ -88,6 +88,22 @@ Using the new [short folds](040-finish-tune.md) on all 59 unpaired memory signal
 
 On thor, `runs/gauge` records the distance the judge uses for each pair. Changing no score, I measured the proposed copper before the full search. The original proposal covered 137 pairs and scored 69.92% together by sampling every 0.1 mm or less. Charging more on the layers where the rules spread the halves farther apart gave 141 pairs and 73.98%. This estimate gives unplanned pairs zero. Kept proposals still fall short. See `pairStats.py` and `logs/{pair-plain,tight}` on c-1.
 
+## Narrow gaps and free contacts
+
+On c-2, reserving free contacts for the router and allowing a turn through one of them brought Apple to 199/200. I checked the last cluster at U2 B3, B4 and C3 with `~/finish/localcut.py`. At 0.15 mm width and 0.50/0.30 mm via size, no combination of the 15, 15 and 8 candidates for those three fitted. The 1,800 combinations used eight directions, four distances and at most one free contact per exit. Allowing two free contacts joined all three and also gave one simultaneous solution for 11 nearby exits. KiCad confirmed the input and the groups of 3, 8 and 11 have just the same pre-existing U2/U5 courtyard clash. This is a limit of the sampled exits only.
+
+On the full Apple board, `runs/bent-short` reached 200/200 in 14.91 s on two cores. No new errors, warnings, broken pad groups or lost locked copper. `runs/bent-cores` matched its copper SHA-256 prefix ffaf91f7e878 at 1, 4 and 16 cores. The prototype is `bin/bent`, using WALL=1 BORROW=1 BENT=1 STAR=1 ENDS=6. The actual board retains each net and pin type. The implementation under test uses a separate obstacle map for automatic routing. Its integrated score still needs checking.
+
+The [OpenRX trace](040-finish-slots.md) at 501d0e5e16 shows the exact turn through the 0.27 mm gap at U7.6. The full run on c-3 kept 131/136, 0 new errors, no drills in pads, against 127 before. Falera stayed at 235/235 with identical copper. Both branches of RXEN24 used the same first 0.465 mm of track. Check for one copy after assembly.
+
+## Time and memory
+
+`aa4c14c1b8` limits the search to the eight jobs in each batch. Obstacle work still uses up to sixteen cores. On vme this removes 6,430,654,464 bytes from the upper bound for 50,239,488 cells. The 11-style experiment fits under 16 GiB. A trial with the cheaper search loop visited the same 356,159,831 positions in the first pass and repeated the 226-gap copper c8a3698eeb. On c-1, `runs/stride-control` repeated the earlier copper on cm5, pic, qa8909 and stickhub with zero gaps, new errors or split groups in 192, 4, 104 and 20 seconds.
+
+On c-4, `4149fef88a` allows the location cache to use net identity for the comparison of two NetName values. All 368 Zynq conditions then qualified. The first search started after 81.74 s against 263.39 s in `runs/{cached-all,prof-all}`. The same 583 jobs remained at the first accepted result. All ten source checks passed. A debug test build ran out of space. Moving the interrupted files to scratch and testing under the performance profile gave 54 passed, 2 ignored and 0 failed across route_field_tests, route_command_tests, pns_basics and route_run_tests. See `logs/test-stride`.
+
+Zynq's reported extra length error in `runs/prof-solo` and `runs/prof-all` was already on the input. KiCad stops after 199 length reports. On scratch copies, `~/finish/timingProof.py` checks five partitions of the 246 length rules, retaining the other checks. It compares rule and item identifiers. U1 G5 to NT2039.1 already measured 63.57 ps against 405.30 ps. The input has 362 reports. The base, solo and all trials had 362, 361 and 359, with zero added. Keep the original arena verdicts. No score or saved project changed.
+
 ## Repeating the arena
 
 On c-2, `runs/area-core` used `bin/area` (SHA-256 starts ebb1e5b803), four cores, 1,200 seconds, and the old judge. 18 finished cleanly before the thor result. qa8909 never ran. Kelvin asked for a voltage decision and the arena added the text after the net name to its answer. Only the test runner needs the fix. It still gives the same project-rules answer as before. The app and CLI still require the user's decision. The new `bin/judge2` (520d2b89ed) on the same machine and same prepared input 47a698317 brought all 296 opens to zero in 101.2 seconds. No warnings, errors, broken groups or locked copper lost. The c-1 preparation 94b4011dd differed in 814 UUID lines only. Removing UUIDs for comparison gave the same bytes, SHA-256 prefix 3f60a6e4bacc. Both runs gave the same copper f4b052d51f. The 1-core pic and stickhub copies also matched their 4-core hashes. Ten source checks passed.
@@ -169,6 +185,9 @@ The integrated stitching filter passed seven engine and two AX tests. The releas
 | Add exits without first reserving free pins, or reserve them without adding exits | c-2, 17 gaps in `runs/loose`, 30 in `runs/solid2`. Combining the two gave two gaps. |
 | Try the first exact-width exit finder where straight exits are missing | c-3, OpenRX stayed at nine gaps including both on RXEN24 and took 66 s longer. Falera had the same copper. |
 | Apply smaller pad exits on every net that ever failed in a search | c-2 `runs/retry-ctrl`, Stickhub closed but pairs fell to 36.87% and wall time rose to 27 s. Neo had three gaps and 2.90% together in `runs/retry-rare`. |
+| Turn through just one free chip contact | Apple stalled at one gap for all eight choices of direction, ordering and penalty. The local sample above explains why. |
+| Charge even more for layers with a wide gap between paired tracks | c-1 `runs/near-thor`, 73.01% together but 17 gaps with zero new errors. |
+| Enforce board-wide minimum widths alone on Zynq and route all signals with count and delay limits | c-4 `runs/minima-all` removed 28 width findings on the first draft and left 586 gaps at 900 s. The same cache without adding those signals gave 474 in `runs/cached-base`. |
 
 ## Next
 
