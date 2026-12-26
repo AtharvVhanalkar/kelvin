@@ -2,6 +2,10 @@ import json, os, pathlib, struct, sys, tempfile
 
 out = os.fdopen(os.dup(1), "wb")
 os.dup2(2, 1)
+runtime = tempfile.TemporaryDirectory(prefix="kelvin-case-")
+os.environ.update(dict.fromkeys(("HOME", "USERPROFILE", "XDG_CACHE_HOME", "XDG_CONFIG_HOME",
+                                "TEMP", "TMP", "TMPDIR", "LOCALAPPDATA", "APPDATA"), runtime.name))
+tempfile.tempdir = runtime.name
 sys.path.insert(0, str(pathlib.Path.cwd() / "packages"))
 try:
     import cad

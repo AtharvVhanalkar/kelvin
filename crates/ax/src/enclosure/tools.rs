@@ -129,11 +129,25 @@ fn prepare(stage: &Path) -> Result<(), Error> {
     Ok(())
 }
 
+fn compatible() -> bool {
+    let (command, arg, minimum) = match OS {
+        "linux" => ("/usr/bin/getconf", "GNU_LIBC_VERSION", (2, 28)),
+        "macos" => ("/usr/bin/sw_vers", "-productVersion", (12, 0)),
+        _ => return true,
+    };
+    let Ok(output) = Command::new(command).arg(arg).env_clear().output() else { return false };
+    let text = String::from_utf8_lossy(&output.stdout);
+    let Some(version) = text.split_whitespace().last() else { return false };
+    let mut values = version.split('.').map(str::parse::<u32>);
+    matches!((values.next(), values.next()), (Some(Ok(major)), Some(Ok(minor))) if output.status.success() && (major, minor) >= minimum)
+}
+
 pub fn install_tools() -> Result<(), Error> {
     if tools_ready() {
         return Ok(());
     }
     if cfg!(test) || offline::network_is_forbidden() {
+        offline::record_refusal("case tool installation");
         return Err(Error::Tool(offline::REFUSAL));
     }
     if !cfg!(any(
@@ -148,6 +162,9 @@ pub fn install_tools() -> Result<(), Error> {
         return Err(Error::Tool(
             "This platform needs a bundled copy of the case tools.",
         ));
+    }
+    if !compatible() {
+        return Err(Error::Tool("Installing case tools requires macOS 12 or later, or Linux with glibc 2.28 or later."));
     }
     let parent = cache().ok_or(Error::Tool("Cannot locate the user cache."))?;
     let dest = parent.join(RELEASE);
