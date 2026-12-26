@@ -6,6 +6,7 @@ mod cursors;
 mod design;
 mod faces;
 mod list;
+mod mentions;
 mod page;
 mod picker;
 mod places;

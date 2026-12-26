@@ -61,6 +61,16 @@ pub fn say(work: &Path, id: &str, to: &str, text: &str) -> Result<(), String> {
     open(work, id)?.write(|crew| Ok(vec![Event::Said(message(crew, Party::Bot(to.to_owned()), text, None))])).map_err(words)
 }
 
+pub fn mention(work: &Path, id: &str, team: Vec<super::super::Teammate>, text: &str) -> Result<(), String> {
+    open(work, id)?.write(|crew| {
+        let lead = &crew.lead().ok_or(Fault::Empty)?.seat;
+        let mut events: Vec<_> = team.into_iter().filter(|mate| mate.bot != lead.bot && !lead.team.iter().any(|known| known.bot == mate.bot))
+            .map(|mate| Event::TeamAdded { mate }).collect();
+        events.push(Event::Said(message(crew, Party::Bot(lead.name.clone()), text, None)));
+        Ok(events)
+    }).map_err(words)
+}
+
 pub fn answer(work: &Path, id: &str, question: u64, text: &str) -> Result<(), String> {
     open(work, id)?.write(|crew| Ok(vec![Event::Said(message(crew, Party::Person, text, Some(question)))])).map_err(words)
 }

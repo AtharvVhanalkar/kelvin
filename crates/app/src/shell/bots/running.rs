@@ -15,6 +15,7 @@ use crate::shell::agentbar::Home;
 const EVERY: Duration = Duration::from_secs(1);
 
 pub(super) enum Op {
+    Mention { team: Vec<crew::Teammate>, text: String },
     Say { to: String, text: String },
     Answer { number: u64, text: String },
     Choose { name: String, model: Model },
@@ -271,11 +272,12 @@ impl Worker {
     fn act(&mut self, chat: &str, op: Op) {
         let work = self.home.work.clone();
         let words = match &op {
-            Op::Say { text, .. } | Op::Answer { text, .. } => Some(text.clone()),
+            Op::Mention { text, .. } | Op::Say { text, .. } | Op::Answer { text, .. } => Some(text.clone()),
             _ => None,
         };
         let removing = matches!(op, Op::Remove);
         let done = match op {
+            Op::Mention { team, text } => crew::mention(&work, chat, team, &text),
             Op::Say { to, text } => crew::say(&work, chat, &to, &text),
             Op::Answer { number, text } => crew::answer(&work, chat, number, &text),
             Op::Choose { name, model } => crew::choose(&work, chat, &name, model),

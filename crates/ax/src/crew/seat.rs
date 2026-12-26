@@ -32,6 +32,16 @@ fn team(bot: &Bot, model: &Model, bots: &BTreeMap<String, Bot>, levels: usize) -
 }
 
 impl Seat {
+    pub fn include(&mut self, mate: Teammate) -> Result<(), super::Fault> {
+        if self.access.narrow(mate.access) != mate.access || mate.project.as_ref().is_some_and(|path| Some(path) != self.project.as_ref() && !self.projects.contains(path)) {
+            return Err(super::Fault::Rights(mate.name));
+        }
+        if self.bot != mate.bot && !self.team.iter().any(|known| known.bot == mate.bot) {
+            self.team.push(mate);
+        }
+        Ok(())
+    }
+
     pub fn lead(bot: &Bot, bots: &BTreeMap<String, Bot>, access: Job, model: Model, project: Option<PathBuf>, projects: Vec<PathBuf>) -> Seat {
         Seat {
             name: "lead".into(), bot: bot.id.clone(), run: String::new(), job: String::new(), done: Vec::new(), checks: Vec::new(),

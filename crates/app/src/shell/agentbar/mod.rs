@@ -3,7 +3,7 @@ pub(crate) mod chat;
 pub(in crate::shell) mod glyph;
 mod jobs;
 mod line;
-mod menus;
+pub(in crate::shell) mod menus;
 mod place;
 mod points;
 mod profiles;
