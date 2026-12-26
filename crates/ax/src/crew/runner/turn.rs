@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
-use super::super::{Cause, Event, Message, Party, Phase, Point, checks, prompt};
+use super::super::{Cause, Event, MAX_TEXT, Message, Party, Phase, Point, checks, prompt};
 use super::{Engine, record, Key, busy, crews};
 use crate::programs::accounts;
 use crate::programs::acp::Fault;
@@ -9,6 +9,9 @@ use crate::programs::run::{Ended, Process, Said};
 
 const AFTER_STEER: Duration = Duration::from_secs(2);
 const CHECK_FAILED: &str = "Kelvin's check failed";
+const PARTS_OPEN: &str = "Parts of the plan are not reached";
+const ANOTHER_WAY: &str = " This way has failed twice. Try another approach, or give it to a fresh helper with what you learned.";
+const MOST_RETURNS: usize = 8;
 
 pub(super) struct Live {
     process: Process,
@@ -198,7 +201,10 @@ impl Engine {
         let crew = journal.crew();
         let settling = !crew.targets(&name, &member.on).is_empty() || crew.children(&name).any(|child| !child.phase.ended());
         let found = match self.copy_of(crew, &name) {
-            Ok(Some(copy)) if !settling => checks::run(&copy, &member.seat.checks, &self.work.join("tasks").join(&member.seat.run)),
+            Ok(Some(copy)) if !settling => {
+                let owed = if crew.full() && member.parent.is_none() { checks::owed(&copy, &member.seat.checks, member.seat.access) } else { member.seat.checks.clone() };
+                checks::run(&copy, &owed, &self.work.join("tasks").join(&member.seat.run))
+            }
             _ => Vec::new(),
         };
         let failed: Vec<String> = found.iter().filter_map(|(check, result)| result.as_ref().filter(|result| !result.0).map(|result| format!("{check}: {}", result.1))).collect();
@@ -211,15 +217,33 @@ impl Engine {
                 return Ok(events);
             }
             let (mut phase, mut text) = (Phase::Done, text);
+            let open = if crew.full() && !settling && crew.lead().is_some_and(|lead| lead.seat.name == name) { crew.open_parts() } else { Vec::new() };
+            let warnings = |start: &str| {
+                let to_me = crew.messages().iter().rev().filter(|message| message.to == Party::Bot(name.clone()));
+                let since = to_me.take_while(|message| if crew.full() { message.from != Party::Person } else { message.from == Party::Kelvin });
+                since.filter(|message| message.from == Party::Kelvin && message.text.starts_with(start)).map(|message| message.text.as_str()).collect::<Vec<_>>()
+            };
+            let mut back = None;
             if !failed.is_empty() {
-                let last = |wanted: &dyn Fn(&Message) -> bool| crew.messages().iter().rposition(|message| message.to == Party::Bot(name.clone()) && wanted(message));
-                let warned = last(&|message| message.from == Party::Kelvin && message.text.starts_with(CHECK_FAILED));
-                if warned.is_some() && warned > last(&|message| message.from != Party::Kelvin) {
+                let warned = warnings(CHECK_FAILED);
+                if warned.len() >= if crew.full() { MOST_RETURNS } else { 1 } {
                     phase = Phase::Short;
                     text = format!("{text}\n\nShort: {}", failed.join("; "));
                 } else {
-                    events.push(Event::Said(Message { number: crew.messages().len() as u64 + 1, from: Party::Kelvin, to: Party::Bot(name.clone()), text: format!("{CHECK_FAILED}: {}. Repair it and end again.", failed.join("; ")), ask: false, answers: None, about: Vec::new(), choices: Vec::new(), why: String::new(), on_behalf: None, passed: None }));
+                    let again = crew.full() && warned.first().is_some_and(|last| failed.iter().any(|failure| failure.split_once(':').is_some_and(|(check, _)| last.contains(&format!("{check}:")))));
+                    let hint = if again { ANOTHER_WAY } else { "" };
+                    back = Some(format!("{CHECK_FAILED}: {}. Repair it and end again.{hint}", failed.join("; ")));
                 }
+            } else if !open.is_empty() {
+                if warnings(PARTS_OPEN).is_empty() {
+                    back = Some(format!("{PARTS_OPEN}: {}. Start a helper for each, or send a plan without them.", open.join(", ")));
+                } else {
+                    phase = Phase::Short;
+                    text = format!("{text}\n\nShort: parts not reached: {}", open.join(", "));
+                }
+            }
+            if let Some(back) = back {
+                events.push(Event::Said(Message { number: crew.messages().len() as u64 + 1, from: Party::Kelvin, to: Party::Bot(name.clone()), text: back.chars().take(MAX_TEXT).collect(), ask: false, answers: None, about: Vec::new(), choices: Vec::new(), why: String::new(), on_behalf: None, passed: None }));
             }
             events.push(Event::Ended { name: name.clone(), phase, text, points });
             Ok(events)
