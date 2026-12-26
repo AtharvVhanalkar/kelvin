@@ -141,7 +141,7 @@ pub fn commit_save_under_draft(manager: &mut HistoryManager, tags: &[(&str, &str
     committed
 }
 
-pub fn autosave_write(snapshot: Snapshot, config: &HistoryConfig, baseline: Option<AutosaveBlobs>, files_at_open: &[String]) -> bool {
+pub fn autosave_write(mut snapshot: Snapshot, config: &HistoryConfig, baseline: Option<AutosaveBlobs>, files_at_open: &[String]) -> bool {
     if snapshot.files.is_empty() {
         return snapshot.kept_back;
     }
@@ -156,6 +156,31 @@ pub fn autosave_write(snapshot: Snapshot, config: &HistoryConfig, baseline: Opti
             history.drop_kept_baseline();
         }
     }
+    if !config.enabled {
+        let root = super::autosave_root(config, &snapshot.dir);
+        let mut extra = Vec::new();
+        for (name, board, _) in &snapshot.files {
+            if !board.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("kicad_pcb")) {
+                continue;
+            }
+            let copy = super::history_savers::resolve_autosave_destination(&root, name, config.location);
+            let (Some(file), Some(locks)) = (super::distance_sidecar(board), super::distance_sidecar(&copy)) else { return false };
+            if snapshot.files.iter().any(|(_, path, _)| path == &file) {
+                continue;
+            }
+            let bytes = match crate::core::distances::recovery_bytes(board, &file) {
+                Ok(bytes) => bytes,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound && locks.exists() => b"[]".to_vec(),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(_) => return false,
+            };
+            let Ok(text) = String::from_utf8(bytes) else { return false };
+            let Some(relative) = relative_to_project(&snapshot.dir, &file) else { return false };
+            snapshot.stamps.push((relative.clone(), file.clone(), stamp(&file)));
+            extra.push((relative, file, Content::Later(Box::new(move || text))));
+        }
+        snapshot.files.extend(extra);
+    }
     let (dir, files, note) = drafted(snapshot);
     let config = config.clone();
     let mut manager = HistoryManager::new(LocalHistory::with_config(&dir, config.clone()));
@@ -168,6 +193,9 @@ pub fn autosave_write(snapshot: Snapshot, config: &HistoryConfig, baseline: Opti
         true => manager.run_registered_savers_and_commit("Autosave", "") && manager.wait_for_pending_save(),
         false => manager.run_registered_savers_as_autosave_files(),
     };
+    if !written && !config.enabled {
+        return false;
+    }
     let note = note();
     let noted = match config.enabled {
         true => manager.history().note_the_files_under_the_autosave(files_at_open, &note),
