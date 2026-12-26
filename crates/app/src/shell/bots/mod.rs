@@ -199,7 +199,7 @@ fn member_name(s: &State, member: &Member) -> String {
 }
 
 fn first_sentence(text: &str) -> String {
-    let text = text.replace("**", "").replace('`', "");
+    let text = thread::reply::summary(text).replace("**", "").replace('`', "");
     let line = text.trim().lines().next().unwrap_or_default();
     line.find(". ").map_or(line, |at| &line[..=at]).to_owned()
 }

@@ -168,7 +168,7 @@ fn sentence(words: &str) -> String {
 
 fn ending(member: &Member) -> String {
     let said = member.entries.iter().rev().find_map(|(_, entry)| match entry {
-        Entry::Ended { text, .. } => Some(sentence(text)),
+        Entry::Ended { text, .. } => Some(sentence(super::thread::reply::summary(text))),
         _ => None,
     });
     said.unwrap_or_default()

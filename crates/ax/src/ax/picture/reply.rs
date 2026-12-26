@@ -34,7 +34,7 @@ pub fn reply_view(project: &Path, view: &str, focus: Option<&str>) -> Result<Vec
                 .filter_map(|&handle| sheet.scene.bounds(handle)).map(|(lo, hi)| Box2I::by_corners(lo, hi)).reduce(|mut a, b| *a.merge(&b)),
             None => sheet.bounds.map(|(lo, hi)| Box2I::by_corners(lo, hi)),
         }.ok_or("Nothing to draw on this sheet.")?;
-        pad(&mut frame, focus, SCH_IU_PER_MM);
+        pad(&mut frame, focus, SCH_IU_PER_MM, 52.0);
         (sheet.scene, frame)
     } else {
         let (path, board) = engine.design().board.as_ref().ok_or("This project has no board.")?;
@@ -46,7 +46,7 @@ pub fn reply_view(project: &Path, view: &str, focus: Option<&str>) -> Result<Vec
             return angled(path, board, frame.height() > frame.width(), 0.76);
         }
         let inputs = kelvin_plugins::board_inputs(&engine, board);
-        pad(&mut frame, focus, 1e6);
+        pad(&mut frame, focus, 1e6, 24.0);
         let scene = BoardScene::build(board, &inputs, view_options(), camera(frame, EDGE).1.pixels_per_nm);
         (scene.scene, frame)
     };
@@ -54,9 +54,12 @@ pub fn reply_view(project: &Path, view: &str, focus: Option<&str>) -> Result<Vec
     Ok(gpu(&mut None).map_err(|error| error.to_string())?.png(&mut scene, &camera, pixels))
 }
 
-fn pad(frame: &mut Box2I, focus: Option<&str>, scale: f64) {
+fn pad(frame: &mut Box2I, focus: Option<&str>, scale: f64, span: f64) {
     if focus.is_some() {
         pad_frame(frame, scale);
+        let width = frame.width().max((span * scale) as i64).max(2 * frame.height());
+        let height = width / 2;
+        frame.inflate(((width - frame.width()) / 2) as i32, ((height - frame.height()) / 2) as i32);
     } else {
         let margin = (frame.width().max(frame.height()) / 35) as i32;
         frame.inflate(margin, margin);

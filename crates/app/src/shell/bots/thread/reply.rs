@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use kelvin_ax::crew::{self, Entry, Party, Phase};
+use kelvin_ax::crew::{Entry, Party, Phase};
 use rune::{Cursor, El, Key, KeyEvent, Pixels, SurfaceFit, col, el, row, spacer, text};
 use rune_kit::{MarkdownStyle, glyphs};
 
@@ -30,12 +30,13 @@ struct Embed<'a> {
 }
 
 fn embed(words: &str) -> Option<Embed<'_>> {
-    let (before, rest) = words.split_once("~~~kelvin-view")?;
+    let (before, rest, fence) = words.split_once("~~~kelvin-view").map(|(a, b)| (a, b, "~~~"))
+        .or_else(|| words.split_once("```kelvin-view").map(|(a, b)| (a, b, "```")))?;
     if !before.is_empty() && !before.ends_with('\n') { return None; }
     let (start, rest) = rest.split_once('\n')?;
     let (line, rest) = rest.split_once('\n')?;
     let (end, after) = rest.split_once('\n').unwrap_or((rest, ""));
-    if !start.trim().is_empty() || end.trim() != "~~~" { return None; }
+    if !start.trim().is_empty() || end.trim() != fence { return None; }
     let mut fields = line.split_ascii_whitespace();
     let view = match fields.next()? {
         "schematic" => View::Schematic,
@@ -61,6 +62,7 @@ struct Preview {
     index: usize,
     view: View,
     focus: Option<String>,
+    whole: bool,
     images: BTreeMap<View, Result<Pixels, String>>,
     loading: Option<View>,
     expanded: bool,
@@ -71,7 +73,7 @@ struct Preview {
 
 impl Preview {
     fn new(index: usize, view: View, focus: Option<String>) -> Self {
-        Self { index, view, focus, images: BTreeMap::new(), loading: None, expanded: false, zoom: 1.0, pan: [0.0; 2], start: [0.0; 2] }
+        Self { index, view, focus, whole: false, images: BTreeMap::new(), loading: None, expanded: false, zoom: 1.0, pan: [0.0; 2], start: [0.0; 2] }
     }
 
     fn zoom(&mut self, factor: f32) {
@@ -81,8 +83,26 @@ impl Preview {
         self.zoom = zoom;
     }
 
+    fn zoom_at(&mut self, factor: f32, x: f32, y: f32) {
+        let before = self.zoom;
+        self.zoom(factor);
+        if self.zoom > 1.0 {
+            let shift = 1.0 - self.zoom / before;
+            self.pan[0] += x * shift;
+            self.pan[1] += y * shift;
+        }
+    }
+
     fn focus(&self) -> Option<&str> {
-        self.focus.as_deref().filter(|_| self.view != View::Solid)
+        self.focus.as_deref().filter(|_| !self.whole && self.view != View::Solid)
+    }
+}
+
+pub(in crate::shell::bots) fn summary(words: &str) -> &str {
+    match embed(words) {
+        Some(item) if item.before.is_empty() && item.after.is_empty() => item.view.label(),
+        Some(item) if item.before.is_empty() => item.after,
+        _ => words,
     }
 }
 
@@ -94,7 +114,7 @@ fn latest(s: &State) -> Option<Preview> {
             Entry::Ended { phase: Phase::Done | Phase::Short, text } => text,
             Entry::Message(number) => {
                 let message = chat.crew.message(*number)?;
-                if message.to != Party::Person || message.from != Party::Bot(member.seat.name.clone()) || message.ask { continue; }
+                if message.to != Party::Person || !matches!(&message.from, Party::Bot(name) if name == &member.seat.name) || message.ask { continue; }
                 &message.text
             }
             _ => continue,
@@ -136,12 +156,7 @@ pub(in crate::shell::bots) fn poll(s: &mut State) -> bool {
         if let Some(waker) = &s.waker { own.worker.set_waker(waker.clone()); }
         preview.loading = Some(view);
         own.worker.request(input, move |(work, run, focus)| {
-            let path = crew::working_project(&work, &run)?;
-            let png = kelvin_ax::ax::reply_view(&path, view.id(), focus.as_deref())?;
-            let image = image::load_from_memory(&png).map_err(|error| error.to_string())?.into_rgba8();
-            let pixels = Pixels::new();
-            pixels.set(image.width(), image.height(), image.into_raw());
-            Ok(pixels)
+            super::super::preview::render(&work, &run, view.id(), focus.as_deref())
         });
         return true;
     }
@@ -168,6 +183,29 @@ fn tabs(s: &State, preview: &Preview, id: &str) -> El {
         }))
 }
 
+fn scope(s: &State, p: &Preview, id: &str, width: f32) -> Option<El> {
+    if width < 300.0 { return None; }
+    let c = &s.theme.c;
+    let Some(part) = p.focus.as_deref().filter(|_| p.view != View::Solid) else {
+        return (width >= 340.0).then(|| text("Working copy").font(ty::LABEL).color(c.ink_muted).pr(step::S1));
+    };
+    let label = if p.whole { format!("Find {part}") } else { "Show all".to_owned() };
+    Some(row().items_center().min_w(0.0).shrink().gap(step::S1)
+        .children((!p.whole && width > 342.0).then(|| text(part).font(ty::MONO).color(c.ink).max_lines(1).min_w(0.0).shrink()))
+        .child(el().key(format!("{id}-scope")).h(space::ICON_BUTTON).px(step::S2).center().radius(radius::SEGMENT)
+            .cursor(Cursor::Pointer).hover(c.hover).press(c.pressed).focusable(true).role("button").label(&label)
+            .child(text(label).font(ty::LABEL).color(c.ink).max_lines(1))
+            .on_press(|s: &mut State| {
+                s.bots.thread.reply.worker.cancel();
+                change(s, |p| {
+                    p.whole = !p.whole;
+                    p.loading = None;
+                    p.images.retain(|view, _| *view == View::Solid);
+                    p.zoom(0.0);
+                });
+            })))
+}
+
 fn picture(s: &State, preview: &Preview, w: f32, h: f32, large: bool) -> El {
     let c = &s.theme.c;
     let label = format!("{} of the working copy", preview.view.label());
@@ -190,6 +228,16 @@ fn picture(s: &State, preview: &Preview, w: f32, h: f32, large: bool) -> El {
     area.key("bots-view-detail").role("img").label(label)
         .child(el().pin(Some(origin(w, preview.pan[0])), Some(origin(h, preview.pan[1])), None, None)
             .size(w * zoom, h * zoom).pixels_fit(pixels, SurfaceFit::Fit))
+        .on_magnify(move |s: &mut State, e: rune::MagnifyEvent, tx| {
+            tx.instant();
+            change(s, |p| p.zoom_at(1.0 + e.delta, e.x - w / 2.0, e.y - h / 2.0));
+            true
+        })
+        .on_wheel(move |s: &mut State, e: rune::WheelEvent, tx| {
+            tx.instant();
+            change(s, |p| p.zoom_at((e.dy * 0.006).exp(), e.x - w / 2.0, e.y - h / 2.0));
+            true
+        })
         .on_drag(move |s: &mut State, d: &mut rune::Drag, tx| {
             tx.instant();
             change(s, |p| {
@@ -209,10 +257,9 @@ pub(super) fn body(s: &State, index: usize, words: &str, column: f32, style: &Ma
     let c = &s.theme.c;
     let panel = if let Some(p) = active {
         let width = column.max(1.0);
-        let detail = p.focus().unwrap_or("Working copy");
         col().key("bots-view").min_w(0.0).radius(radius::PLATE).clip_rounded(radius::PLATE).border(0.5, c.rule)
             .child(row().px(step::S2).py(step::S1).items_center().child(tabs(s, p, "bots-view")).child(spacer())
-                .children((width >= 340.0).then(|| text(detail).font(ty::LABEL).color(c.ink).max_lines(1).min_w(0.0).shrink().pr(step::S1))))
+                .children(scope(s, p, "bots-view", width)))
             .child(picture(s, p, width, (width * 0.52).clamp(172.0, 316.0), false))
     } else if let Some(item) = parsed {
         let view = item.view;
@@ -240,6 +287,7 @@ pub(in crate::shell::bots) fn expanded(s: &State, [w, h]: [f32; 2]) -> Option<El
         .label(label).help(label).on_press(move |s: &mut State| change(s, |p| p.zoom(factor)));
     let bar = row().h(48.0).px(step::S3).gap(step::S1).items_center()
         .child(tabs(s, p, "bots-large")).child(spacer())
+        .children(scope(s, p, "bots-large", w - 144.0))
         .child(tool("out", &icons::MIXED, "Zoom out", 0.75))
         .child(tool("fit", &icons::ZOOM_FIT, "Fit view", 0.0))
         .child(tool("in", &icons::PLUS, "Zoom in", 4.0 / 3.0))

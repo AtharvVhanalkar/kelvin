@@ -20,13 +20,13 @@ pub(super) fn view(s: &State, frame: &Frame, _left: f32, scale: f32) -> El {
 fn switch(s: &State, compact: bool) -> El {
     let c = &s.theme.c;
     let crewed = s.bots.chat().is_some_and(|chat| chat.crew.members().nth(1).is_some());
-    let copy = s.bots.store.home.is_some() && s.bots.member().is_some_and(|member| !member.seat.run.is_empty());
+    let copy = preview::available(s);
     let mut x = 0.0;
     let mut thumb = None;
     let mut segments = Vec::new();
     for (view, name, width) in SEGMENTS {
         if view.is_none() && !crewed { continue; }
-        if view.is_some() && s.engine.is_none() && (!copy || view == Some(View::Board3d)) { continue; }
+        if view.is_some() && s.engine.is_none() && !copy { continue; }
         let width = if compact { width - step::S2 } else { width };
         let on = match view {
             None => s.bots.side == Some(Side::Crew),

@@ -126,7 +126,7 @@ pub(super) fn head(s: &State, room: f32, leading: f32) -> El {
     let closed = s.bots.side.is_none();
     let crew = (closed && s.bots.chat().is_some_and(|chat| chat.crew.members().count() > 1))
         .then(|| tool(s, "bots-head-crew", &icons::BRANCH, "Show the crew").on_press(|s: &mut State| act::side(s, Side::Crew)));
-    let design = (closed && s.engine.is_some() && s.bots.chat().is_some())
+    let design = (closed && (s.engine.is_some() || super::preview::available(s)) && s.bots.chat().is_some())
         .then(|| tool(s, "bots-head-design", &icons::PACKAGE, "Show the design").on_press(|s: &mut State| act::side(s, Side::Design)));
     row().key("bots-head").h(BAR_H).pl(leading).pr(step::S3).gap(step::S2).items_center().window_drag()
         .border_sides([0.0, 0.0, 0.5, 0.0], c.rule)

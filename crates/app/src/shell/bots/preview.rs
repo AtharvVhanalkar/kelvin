@@ -3,11 +3,11 @@ use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use kelvin_app::canvas;
-use kelvin_ax::attach::activity;
+use kelvin_ax::{attach::activity, crew};
 use kelvin_engine::core::{Design, DocId, Engine, Item, pcb_item, sch_item};
 use kelvin_engine::geom::V2;
 use kelvin_render::Scene;
-use rune::El;
+use rune::{El, Pixels};
 
 use super::{Side, State, busy, works};
 use crate::shell::{BOARD, SHEET, View, empty_canvas, open, stage};
@@ -15,6 +15,9 @@ use crate::shell::{BOARD, SHEET, View, empty_canvas, open, stage};
 #[derive(Default)]
 pub(super) struct Own {
     chat: String,
+    solid: rune::Latest<Result<Pixels, String>>,
+    rendered: Option<Result<Pixels, String>>,
+    requested: Option<(String, u64)>,
     reading: rune::Latest<Update>,
     copies: Copies,
     slots: Option<usize>,
@@ -158,14 +161,27 @@ pub(super) fn close(s: &mut State) {
     }
 }
 
+pub(super) fn render(work: &Path, run: &str, view: &str, focus: Option<&str>) -> Result<Pixels, String> {
+    let path = crew::working_project(work, run)?;
+    let png = kelvin_ax::ax::reply_view(&path, view, focus)?;
+    let image = image::load_from_memory(&png).map_err(|error| error.to_string())?.into_rgba8();
+    let pixels = Pixels::new();
+    pixels.set(image.width(), image.height(), image.into_raw());
+    Ok(pixels)
+}
+
+pub(super) fn available(s: &State) -> bool {
+    s.bots.store.home.is_some() && s.bots.member().is_some_and(|m| !m.seat.run.is_empty()
+        && (m.parent.is_some() || m.seat.project.is_some() || crew::builds(m.seat.access)))
+}
+
 fn selected(s: &State) -> Option<&str> {
     if !s.bots.shown || s.bots.side != Some(Side::Design) || s.agents.pending.is_some() { return None; }
-    s.bots.store.home.as_ref()?;
+    if !available(s) { return None; }
     let member = s.bots.member()?;
     let chat = s.bots.chat()?;
-    (busy(&member.phase) || member.parent.is_some() || chat.project.as_deref().is_some_and(|path| {
-        s.engine.as_ref().is_none_or(|engine| Some(engine.design().dir.as_path()) != path.parent())
-    })).then_some(&member.seat.name)
+    let open = chat.project.as_ref().is_some_and(|path| crate::shell::workspace::opened_file(s).as_ref() == Some(path));
+    (busy(&member.phase) || member.parent.is_some() || !open).then_some(&member.seat.name)
 }
 
 pub(super) fn poll(s: &mut State) -> bool {
@@ -180,6 +196,28 @@ pub(super) fn poll(s: &mut State) -> bool {
         close(s);
         s.bots.preview.chat = id;
         s.bots.preview.reading = s.waker.clone().map(rune::Latest::new).unwrap_or_default().debounce(Duration::from_millis(180));
+    }
+    if s.ui.view == View::Board3d {
+        let member = s.bots.member().unwrap();
+        let key = (member.seat.run.clone(), member.result);
+        let own = &mut s.bots.preview;
+        if own.requested.as_ref() != Some(&key) {
+            own.rendered = None;
+            let work = s.bots.store.home.as_ref().unwrap().work.clone();
+            if let Some(waker) = &s.waker { own.solid.set_waker(waker.clone()); }
+            own.solid.request(key.0.clone(), move |run| render(&work, &run, "3d", None));
+            own.requested = Some(key);
+            return true;
+        }
+        if let Some(result) = own.solid.take() {
+            own.rendered = Some(result);
+            return true;
+        }
+        return false;
+    }
+    if s.bots.preview.requested.take().is_some() {
+        s.bots.preview.solid.cancel();
+        s.bots.preview.rendered = None;
     }
     let mut refresh = false;
     if let Some(update) = s.bots.preview.reading.take() {
@@ -249,9 +287,19 @@ pub(super) fn slot(s: &State) -> Option<(usize, &str)> {
 }
 
 pub(super) fn view(s: &State, frame: &crate::shell::frame::Frame) -> Option<El> {
-    let (index, document) = slot(s)?;
+    selected(s)?;
     let [x, y, w, h] = frame.focus_rect(s);
     let area = rune::el().absolute(x, y).size(w, h).fill(s.theme.c.ground).clip_rounded(0.0);
+    let status = |words: &str| rune::text(words).font(crate::theme::text::BODY).color(s.theme.c.ink).max_w(w - 32.0).wrap_anywhere();
+    if s.ui.view == View::Board3d {
+        let content = match &s.bots.preview.rendered {
+            Some(Ok(pixels)) => rune::el().size(w, h).pixels_fit(pixels, rune::SurfaceFit::Fit).role("img").label("3D view of the working copy"),
+            Some(Err(problem)) => status(problem),
+            None => status("Preparing 3D view…"),
+        };
+        return Some(area.center().child(content));
+    }
+    let Some((index, document)) = slot(s) else { return Some(area.center().child(status("Opening the working copy…"))); };
     if document.is_empty() {
         let message = if s.ui.view == View::Board { "No board" } else { "No schematic" };
         return Some(area.center().child(rune::text(message).font(crate::theme::text::BODY_MEDIUM).color(s.theme.c.ink_muted)));
