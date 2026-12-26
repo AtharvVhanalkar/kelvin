@@ -173,9 +173,7 @@ fn files_menu(s: &State, made: &Finished) -> El {
 fn actions(s: &State, made: &Finished) -> El {
     let c = &s.theme.c;
     let open = s.bots.thread.finished.files_open;
-    let files = (!made.files.is_empty()).then(|| pressable(row().key("bots-files").h(space::PRIMARY_H).px(step::S3).gap(step::S1H).items_center().radius(radius::BUTTON).border(0.5, c.edge), c)
-        .cursor(Cursor::Pointer).focusable(true).focus_ring(stroke::RING, 1.0, c.focus_ring).role("button").label("Files").expanded(open)
-        .child(text("Files").font(ty::BODY_MEDIUM).color(c.ink))
+    let files = (!made.files.is_empty()).then(|| button(&s.theme.kit, "bots-files", "Files", Weight::Secondary).h(space::PRIMARY_H).gap(step::S1H).expanded(open)
         .child(choice_mark(c, open))
         .on_press(|s: &mut State| s.bots.thread.finished.files_open = !s.bots.thread.finished.files_open));
     row().flex_wrap().gap(space::BUTTON_GAP).items_center()

@@ -611,7 +611,7 @@ fn plan_changed(s: &mut State) {
 fn picture() -> Option<rune::Pixels> {
     let path = PathBuf::from(std::env::var_os("KELVIN_REF")?).join("kicad/demos/royalblue54L_feather/RoyalBlue54L-Feather.kicad_pcb");
     let (board, file) = kelvin_engine::pcb::export::jobs::get_board_in(None, path.to_str()?, &mut Default::default())?;
-    let job = PcbRender { side: RenderSide::Top, perspective: true, rotation_x: -36.0, rotation_z: 108.0, zoom: 1.0, width: 1480, height: 640, ..PcbRender::default() };
+    let job = PcbRender { side: RenderSide::Top, perspective: true, rotation_x: -36.0, rotation_z: 108.0, zoom: 0.88, width: 1480, height: 640, ..PcbRender::default() };
     let traced = kelvin_ax::cli::pcb_render::trace_picture_owned(&job, board, &file, &mut Default::default())?;
     let pixels = rune::Pixels::new();
     pixels.set(traced.size[0], traced.size[1], traced.top_down_rgba());
