@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-Routing memory signals first left 150 gaps on VME after 30 minutes, down from 188. At 20 minutes the same change left 468 gaps, more than twice the previous 226. KiCad found no new errors, but the shorter run still rules out shipping that change.
+The latest experiment left 137 connections open on VME in 20 minutes, down from 226. KiCad found no new errors, but it flagged ten narrow spots and one loose end. Paired wires ran side by side for 33% of their length, well short of the 95% target.
 
 ## Starting point
 
@@ -111,6 +111,7 @@ The c-1 source snapshot `73d368f0bb` matches the eight pending engine files afte
 | time-first | 1,800 | 150 | 46 | 69 | 27 | 8 | 7 | 1.20% |
 | rails-vme | 1,200 | 168 | 85 | 35 | 15 | 33 | 20 | 42.79% |
 | reweave-vme | 1,800 | 165 | 46 | 41 | 42 | 36 | 19 | 39.39% |
+| braid-attached | 1,200 | 137 | 46 | 46 | 29 | 16 | 15 | 32.54% |
 
 The first two had one dangling track each and three and five width warnings respectively. The third had four dangling vias, one dangling track and six width warnings. The last had one dangling track and six width warnings. `logs/build-braid` ends in a successful build of `bin/braid` from `pairTrial.py`. The script and its switches belong only to the experiment. On c-2 both interrupted OpenRX commands returned complete results. Neither machine had a surviving build or router. A shell watcher on c-1 (PID 536534) started on 25 December at 00:21, before the branch's starting commit at 23:21 UTC. It is not this lane's process. Leave it alone.
 
@@ -124,11 +125,23 @@ After integration at f2a45890dc, c-2 `runs/spare-repeat` repeated all 200 at one
 
 The [OpenRX trace](040-finish-slots.md) at 501d0e5e16 shows the exact turn through the 0.27 mm gap at U7.6. The full run on c-3 kept 131/136, 0 new errors, no drills in pads, against 127 before. Falera stayed at 235/235 with identical copper. After 170937577e, c-2 `runs/spare-rx` gave 131/136 in 125 s, copper 852c260fd775. All 1,083 track segments were distinct. Both branches of RXEN24 use one 0.465 mm section from (116.45, 105.8) to (115.985, 105.8) mm, then turn north and south. Check with `python3 ejectproof.py spare-repeat spare-rx` in `~/finish`.
 
+### Complete pairs before the ordinary search
+
+On c-1, `runs/braid-attached` used `bin/braid` on VME, four cores, `PAIR=1 LPAIRS=1 ATTACH=1 EARLY=1 NEAR=1 BIAS=1000 DENSE=100000 INSET=100`. The timing pass kept 47 signals. Of 54 paired pieces, 25 belonged to pairs with an open end. Removing them before checking the pairs left 29. The check rejected three pieces and the planner removed their groups. The search started with 25 pieces and ended with 18.
+
+Both counters found 137 gaps. No groups broke and no locked copper disappeared. Hash `d4e2fbef23e4`, wall 1,209 s, CPU 2,108 s. It hit the limit, with ten width warnings and one dangling track. This run used the old length guard, not the three-pad fix. Other board probes ran on c-1 during the search, so do not use it as a speed comparison. `~/finish/prior-braid-040.tar.gz` holds all 12 experimental Rust files. `braid-settle` tests the same setup without `EARLY`, to see whether longer negotiation leaves fewer conflicts for the full-board check.
+
 ### Continuing the recovered runs
 
 The equal-hop test on c-4 now tries both file orders. The straight route measures under 13 mm and the bent route over 16 mm. Disabling the last check let the bent route pass a 13 to 18 mm rule even though KiCad could pick the straight one (`logs/red-from-to`). Restoring it caught the error, but only 18 of 19 tests passed. The three-pad test `each_from_to_window_of_a_net_is_met_on_its_own_segment` failed (`logs/green-from-to`). Do not ship that version.
 
-On c-1, `/var/tmp/kelvin040-bus/untouched` is a scratch copy of the VME demo upgraded by `~/finish/oracle11/run-k11`. The four groups H1, H2, L1 and L2 each have eight chains joining `HWBYTE` to `F_HWBYTE` across a resistor. The 150 mm minimum in `measured.json` is a probe to print every length, not a pass rule. KiCad 11 RC1 reports the longest H1 path as 41.6861 mm and H1_6 as 27.8698 mm. `lead` restores the original rules. Its first `kelvin do` attempt timed out at 70 seconds without output. This bus runs to a connector, not a memory chip. Check a memory bus too.
+In `logs/from-to-diagnose` the middle pad touches two tracks that also touch each other. One search order moves the entire 6.75 mm end segment into the wrong rule. On c-4, `/var/tmp/kelvin040-pad-order` reproduces the 82 segments. In `show-center`, a reporting rule made KiCad 10 print both lengths on ten shuffled record orders. Nine read 18.0000 and 21.8912 mm. One read 11.2500 and 28.6412 mm. Ending each track 0.105 mm from the middle of the pad gave 17.8950 and 21.7862 mm ten times in `show-apart`. With the original limits, ten checks of each layout in forward and reverse order had no gaps, new errors or dangling tracks.
+
+Discard the first KiCad 11 chain probe at `/var/tmp/kelvin040-bus/untouched` on c-1. It joined `HWBYTE` to `F_HWBYTE` by name, across a chip rather than the series resistor. Its `lead` run timed out at 70 seconds. On c-2, `/var/tmp/kelvin040-bus/bare` holds the demo board, project and rules without schematics. `bin/corridor do vme-wren.kicad_pcb - --json <H1.js` found the resistor from `HWBYTE.H1_6` to `Net-(IC123-2B7)`. H1_6 went from 29.665 to 37.849 mm, still 4.283 mm short of the longest signal. The other seven matched 42.132 mm. This bus runs to a connector, not a memory chip. Check a memory bus too.
+
+The tuner trace `logs/from-to-apart` confirms the separation inside Kelvin: the guard rejects the tuned board, separating the two leads at the middle pad verifies both rules (17.8950 and 21.7862 mm, one path choice), and only the own-contact check then refuses it: the walk that excuses planned contacts follows exact endpoints and misses a tip that ends inside a pad.
+
+The unmerged neighbour-shift design from `040-router-escape-bus` closes the boxed-in signal on this baseline. On c-2, `/var/tmp/kelvin040-bus/trial` holds the board-only copy and `spread` is the trial binary. It extends the length matcher with `plan/spread.rs` and a room-making pass; H1_6 went from 29.665 mm to 42.132 mm, matched like the other seven, on the first of seven neighbour slides. The command ran without `--save`, so the copper is a preview. `~/finish/prior-spread-040.tar.gz` keeps the experimental sources.
 
 ### What a local repair can still do
 
@@ -251,6 +264,7 @@ The integrated stitching filter passed seven engine and two AX tests. The releas
 | Tighten the entire OpenRX grid to fit two tracks through a 0.45 mm channel | c-2 `bin/corridor`, EXACT=1 WALLS=1, 2 cores. CELL=30000 (`tight-step`) left 12 gaps in 261 s. CELL=36000 (`tight-narrow`) left 11 in 233 s. Both had zero new errors. The branch left six. |
 | Fix all accepted memory tracks before searching the rest, without pairs | c-1 `time-applied` and `safe-vme` left 468 and 459 gaps at 1,200 s. Both left 46 on length rules. The other signals lost too much time or space. |
 | Remove and retry only the five blocked signals after the less conservative OpenRX search | c-2 `bin/corridor`, `EXACT=1 WALLS=1 REUSE=1 STUCK=1 PEEL=1`. The second search left nine gaps instead of five. After the final repairs, `soft-peel` matched `cx-soft`: four gaps, no new errors, broken groups or lost locked copper, hash `ccca85c462`. It took 165 s instead of 136 s. |
+| Use exact grid clearances and every slot without a filled area on other small boards | c-2 `soft-clear`, `EXACT=1 WALLS=1`, 2 cores, 600 s limit. Ocellus went from three gaps to two of 661 in 199 s. Neo went from two to five of 400 in 427 s. Neither split a group, lost locked copper or added an error. |
 
 ## Next
 
