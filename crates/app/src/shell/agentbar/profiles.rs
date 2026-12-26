@@ -72,7 +72,7 @@ impl Bot {
             team: Vec::new(),
             helpers: Vec::new(),
             face: None,
-            crew_trigger: String::new(),
+            crew_trigger: String::new(), full: false,
         })
     }
 }

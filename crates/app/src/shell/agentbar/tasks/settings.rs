@@ -97,7 +97,7 @@ fn begin(s: &mut State, origin: Origin, shared: Option<Profile>) -> Result<(), S
             team: Vec::new(),
             helpers: Vec::new(),
             face: None,
-            crew_trigger: String::new(),
+            crew_trigger: String::new(), full: false,
         },
     };
     if matches!(origin, Origin::Blank | Origin::Chat | Origin::Copy) && item.account.is_none() {

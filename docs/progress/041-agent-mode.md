@@ -12,6 +12,13 @@ Not seen on a real machine: sign-in, the live state of an account, the import of
 
 Not proven: a crew of real agents, two providers in one crew (the Codex and Droid quota returns on 1 January), recovery after a kill, and every screen with real data.
 
+## State, 26 December 2026, 09:39
+
+- Merged: the runner, `kelvin crew`, private copies and `take`, and the rules of planning (`crates/ax/src/crew/plan.rs`). `cargo xtask crew` on Linux: each of its 10 cases passed. The `kills` case (37 rounds, one kill at each journal line, lead takes three results) ran again after the last fix; `deep`, `circle`, `flood`, `hang` and `stop` ran on the runner before the planning rules.
+- The gate found two faults, both repaired: `wait` came back early for a message without saying that the wait was not over, and a helper started only from a part of the plan was never launched.
+- Running (briefs in `~/kelvin-build/briefs/041-desk/`): L first run and questions, M Chief, making and teaching bots, N building from nothing and repairs, O the plan and full access on the screen, J the desk on the crew.
+- Not proven: macOS and Windows builds of the runner, any real model in a crew, two providers in one crew (quota returns on 1 January), sign-in from the desk.
+
 ## One trip through Kelvin
 
 This is the intended journey. The evidence below records what actually works.

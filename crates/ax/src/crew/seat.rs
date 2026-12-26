@@ -34,7 +34,7 @@ impl Seat {
         Seat {
             name: "lead".into(), bot: bot.id.clone(), run: String::new(), job: String::new(), done: Vec::new(), checks: Vec::new(),
             access, project, tokens: TOKENS, seconds: SECONDS,
-            helpers: bot.helpers.clone(), team: team(bot, &model, bots, MAX_DEPTH), give: Vec::new(), part: None, full: false, model,
+            helpers: bot.helpers.clone(), team: team(bot, &model, bots, MAX_DEPTH), give: Vec::new(), part: None, full: bot.full, model,
         }
     }
 }

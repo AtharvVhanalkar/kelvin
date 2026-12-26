@@ -102,7 +102,7 @@ fn make(s: &mut State, tx: &mut Tx) {
         team: Vec::new(),
         helpers: Vec::new(),
         face: Some(face_for(&sentence)),
-        crew_trigger: String::new(),
+        crew_trigger: String::new(), full: false,
     };
     open(s, tx, bot);
 }

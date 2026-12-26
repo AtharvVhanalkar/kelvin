@@ -54,7 +54,7 @@ fn own(number: u8, name: &str, instructions: &str, job: Job) -> Bot {
     Bot {
         id: format!("custom-00000000-0000-4000-8000-{number:012}"), name: name.into(), instructions: instructions.into(), requested: job, grant: Some(job),
         account: Some("claude".into()), model: "opus".into(), effort: "high".into(), schedule: Schedule::Manual, project: None,
-        team: Vec::new(), helpers: Vec::new(), face: None, crew_trigger: String::new(),
+        team: Vec::new(), helpers: Vec::new(), face: None, crew_trigger: String::new(), full: false,
     }
 }
 

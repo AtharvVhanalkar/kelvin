@@ -27,7 +27,7 @@ pub(super) fn add_bot(s: &mut State, name: String, project: PathBuf) -> String {
     s.bots.bots.insert(id.clone(), Bot {
         id: id.clone(), instructions: format!("Look after {name}. Split larger changes between the specialists and check their work together."), name,
         requested: Job::Whole, grant: Some(Job::Whole), account: None, model: String::new(), effort: String::new(), schedule: Schedule::Manual, project: Some(project),
-        team: vec![mate("schematic", 1), mate("parts", 3), mate("layout", 1), mate("reviewer", 1)], helpers: Vec::new(), face: None, crew_trigger: String::new(),
+        team: vec![mate("schematic", 1), mate("parts", 3), mate("layout", 1), mate("reviewer", 1)], helpers: Vec::new(), face: None, crew_trigger: String::new(), full: false,
     });
     s.bots.order.insert(0, id.clone());
     id

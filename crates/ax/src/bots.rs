@@ -64,6 +64,8 @@ pub struct Bot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub face: Option<Face>,
     pub crew_trigger: String,
+    #[serde(default)]
+    pub full: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -170,7 +172,7 @@ impl Bot {
         STOCK.iter().map(|&(id, name, _, job, instructions)| Bot {
             id: id.into(), name: name.into(), instructions: instructions.into(), requested: job, grant: Some(job),
             account: None, model: String::new(), effort: String::new(), schedule: Schedule::Manual, project: None,
-            team: Vec::new(), helpers: Vec::new(), face: None, crew_trigger: String::new(),
+            team: Vec::new(), helpers: Vec::new(), face: None, crew_trigger: String::new(), full: false,
         })
     }
 
@@ -370,7 +372,7 @@ impl Library {
             schedule: Schedule::Manual,
             project: None,
             helpers: Vec::new(),
-            crew_trigger: String::new(),
+            crew_trigger: String::new(), full: false,
             ..bot.clone()
         })
     }
@@ -414,7 +416,7 @@ impl Library {
             team: Vec::new(),
             helpers: Vec::new(),
             face: shared.face,
-            crew_trigger: String::new(),
+            crew_trigger: String::new(), full: false,
         };
         bot.validate()?;
         Ok(bot)
