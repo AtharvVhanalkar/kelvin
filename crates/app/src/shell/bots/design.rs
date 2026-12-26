@@ -50,6 +50,9 @@ fn switch(s: &State) -> El {
             })
             .child(text(name).font(ty::BODY_MEDIUM).color(if on { c.ink } else { c.ink_muted })));
     }
+    if segments.len() == 1 {
+        return text("Crew").font(ty::BODY_STRONG).color(c.ink).pl(step::S1);
+    }
     el().padding(step::HALF).radius(radius::SEGMENTED).fill(c.active).children(thumb)
         .child(row().role("tablist").label("Beside the conversation").focus_group().children(segments))
 }
