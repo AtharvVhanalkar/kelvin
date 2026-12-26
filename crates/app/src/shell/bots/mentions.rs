@@ -10,6 +10,17 @@ fn intact(text: &str, at: usize, name: &str) -> bool {
         && !rest.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '-' | '_'))
 }
 
+pub(super) fn display(crew: &kelvin_ax::crew::Crew, words: &str) -> String {
+    let Some(lead) = crew.lead().filter(|_| words.contains('@')) else { return words.to_owned() };
+    let mut shown = words.to_owned();
+    for (at, _) in words.rmatch_indices('@') {
+        if let Some(mate) = lead.seat.team.iter().find(|mate| intact(words, at, &mate.bot)) {
+            shown.replace_range(at + 1..at + 1 + mate.bot.len(), &mate.name);
+        }
+    }
+    shown
+}
+
 pub(super) fn edited(s: &mut State, _: &mut Tx) {
     let desk = &mut s.bots;
     desk.thread.mentions.selected.retain(|(at, id)| desk.bots.get(id).is_some_and(|bot| intact(&desk.edit.text, *at, &bot.name)));

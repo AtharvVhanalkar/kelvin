@@ -358,7 +358,7 @@ impl Worker {
 pub(super) fn title(crew: &Crew) -> String {
     let asked = crew.messages().iter().find(|message| message.from == Party::Person).map(|message| message.text.as_str());
     let words = asked.or_else(|| crew.lead().map(|lead| lead.seat.job.as_str())).unwrap_or_default();
-    words.lines().map(str::trim).find(|line| !line.is_empty()).map_or_else(|| "New chat".to_owned(), |line| line.chars().take(80).collect())
+    super::mentions::display(crew, words).lines().map(str::trim).find(|line| !line.is_empty()).map_or_else(|| "New chat".to_owned(), |line| line.chars().take(80).collect())
 }
 
 fn opened(chat: &Chat) -> u64 {

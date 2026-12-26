@@ -150,7 +150,7 @@ fn message(s: &State, member: &Member, index: usize, number: u64, column: f32, s
     let key = format!("bots-message-{number}");
     let c = &s.theme.c;
     Some(match (&message.from, &message.to) {
-        (Party::Person, _) => Block { voice: Voice::Person, el: person(s, &message.text, column).key(key) },
+        (Party::Person, _) => Block { voice: Voice::Person, el: person(s, &super::super::mentions::display(&chat.crew, &message.text), column).key(key) },
         (Party::Kelvin, _) => Block { voice: Voice::Trace, el: text(&message.text).key(key).font(ty::LABEL).color(c.ink_muted).wrap_anywhere().selectable(true) },
         (Party::Bot(from), Party::Person) => match &message.on_behalf {
             Some(behalf) if message.ask => exchange(s, member, &Message { from: Party::Bot(behalf.clone()), ..message.clone() }, behalf),

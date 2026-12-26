@@ -116,14 +116,19 @@ fn picture(s: &State, made: &Finished, column: f32) -> Option<El> {
         .on_press(board_in_3d))
 }
 
-fn facts(s: &State, made: &Finished) -> Option<El> {
+fn facts(s: &State, made: &Finished, member: &Member) -> Option<El> {
     let c = &s.theme.c;
-    let facts: Vec<String> = [
+    let mut facts: Vec<String> = [
         made.size.clone(),
         made.parts.map(|parts| format!("{parts} parts")),
         made.price.clone(),
         made.open_checks.map(|open| format!("{open} open check{}", if open == 1 { "" } else { "s" })),
     ].into_iter().flatten().collect();
+    for point in &member.points {
+        if !matches!(point.found, Some((true, _))) { continue; }
+        if point.want.eq_ignore_ascii_case("drc") { facts.push("Board rules passed".into()); }
+        if point.want.eq_ignore_ascii_case("erc") { facts.push("Electrical rules passed".into()); }
+    }
     (!facts.is_empty()).then(|| row().flex_wrap().gap(step::S5).min_w(0.0)
         .children(facts.into_iter().map(|fact| text(fact).font(ty::BODY_MEDIUM).color(c.ink).max_lines(1))))
 }
@@ -189,9 +194,11 @@ pub(super) fn view(s: &State, member: &Member, column: f32) -> Option<El> {
     let none = Finished::default();
     let made = s.bots.thread.finished.made.get(&chat.id).unwrap_or(&none);
     let menu = (s.bots.thread.finished.files_open && !made.files.is_empty()).then(|| files_menu(s, made));
+    let details = facts(s, made, member);
+    let result = (made.picture.is_some() || details.is_some()).then(|| col().gap(step::S3).min_w(0.0).children(picture(s, made, column)).children(details));
     Some(col().key("bots-finished").w(column).min_w(0.0).gap(step::S5).role("region").label("The finished work")
         .children(short(s, member))
-        .child(col().gap(step::S3).min_w(0.0).children(picture(s, made, column)).children(facts(s, made)))
+        .children(result)
         .children(decided(s))
         .children(unchecked(s))
         .children(super::super::delivery::action(s, chat))

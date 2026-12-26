@@ -144,19 +144,21 @@ pub(in crate::shell::bots) fn poll(s: &mut State) -> bool {
         own.source = source;
         own.active = active;
     }
-    let own = &mut s.bots.thread.reply;
-    let (Some(preview), Some((run, _, _)), Some(home)) = (&mut own.active, &own.source, &s.bots.store.home) else { return !same };
-    if let Some(result) = own.worker.take() {
-        if let Some(view) = preview.loading.take() { preview.images.insert(view, result); }
+    let project = s.bots.member().and_then(|m| m.seat.project.as_ref());
+    let (Some(preview), Some((run, _, _)), Some(home)) = (&s.bots.thread.reply.active, &s.bots.thread.reply.source, &s.bots.store.home) else { return !same };
+    if let Some(result) = s.bots.thread.reply.worker.take() {
+        change(s, |p| if let Some(view) = p.loading.take() { p.images.insert(view, result); });
         return true;
     }
     let view = preview.view;
     if !preview.images.contains_key(&view) && preview.loading != Some(view) {
         let input = (home.work.clone(), run.clone(), preview.focus().map(str::to_owned));
+        let project = project.cloned();
+        let own = &mut s.bots.thread.reply;
         if let Some(waker) = &s.waker { own.worker.set_waker(waker.clone()); }
-        preview.loading = Some(view);
+        if let Some(preview) = &mut own.active { preview.loading = Some(view); }
         own.worker.request(input, move |(work, run, focus)| {
-            super::super::preview::render(&work, &run, view.id(), focus.as_deref())
+            super::super::preview::render(&work, &run, project.as_deref(), view.id(), focus.as_deref())
         });
         return true;
     }

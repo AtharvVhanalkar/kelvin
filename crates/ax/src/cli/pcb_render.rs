@@ -198,17 +198,21 @@ fn prepare_adapter(job: &PcbRender, board: Arc<Board>, connectivity: Arc<Connect
     Some(adapter)
 }
 
-enum RenderTarget {
+enum RenderTarget<'a> {
     Raytrace,
     OpenGL,
-    Reply,
+    Reply(Option<&'a Path>),
 }
 
-fn prepared_with_models(job: &PcbRender, board: Board, board_file: &BoardFile, reporter: &mut Reporter, target: RenderTarget) -> Option<(BoardAdapter, ModelCache)> {
+fn prepared_with_models(job: &PcbRender, board: Board, board_file: &BoardFile, reporter: &mut Reporter, target: RenderTarget<'_>) -> Option<(BoardAdapter, ModelCache)> {
     let project = Project::open(&board_file.path.with_extension("kicad_pro")).ok();
     let board_dir = board_file.path.parent().unwrap_or(Path::new(""));
-    let mut cache = ModelCache::new(project.as_ref(), board_dir).substituting_missing_wrl();
-    if matches!(target, RenderTarget::Reply) {
+    let models = match target {
+        RenderTarget::Reply(Some(folder)) => folder,
+        _ => board_dir,
+    };
+    let mut cache = ModelCache::new(project.as_ref(), models).substituting_missing_wrl();
+    if matches!(target, RenderTarget::Reply(_)) {
         cache = cache.memory_only().with_installed_libraries();
     }
     let (board, connectivity) = loaded_board_owned(board, project.as_ref().map(|project| &project.file));
@@ -247,11 +251,11 @@ pub fn trace_picture_owned(job: &PcbRender, board: Board, board_file: &BoardFile
     trace(job, board, board_file, reporter, RenderTarget::Raytrace)
 }
 
-pub(crate) fn trace_reply(job: &PcbRender, board: Board, board_file: &BoardFile) -> Option<TracedPicture> {
-    trace(job, board, board_file, &mut Reporter::default(), RenderTarget::Reply)
+pub(crate) fn trace_reply(job: &PcbRender, board: Board, board_file: &BoardFile, models: Option<&Path>) -> Option<TracedPicture> {
+    trace(job, board, board_file, &mut Reporter::default(), RenderTarget::Reply(models))
 }
 
-fn trace(job: &PcbRender, board: Board, board_file: &BoardFile, reporter: &mut Reporter, target: RenderTarget) -> Option<TracedPicture> {
+fn trace(job: &PcbRender, board: Board, board_file: &BoardFile, reporter: &mut Reporter, target: RenderTarget<'_>) -> Option<TracedPicture> {
     let (adapter, mut cache) = prepared_with_models(job, board, board_file, reporter, target)?;
     let reload_started = Instant::now();
     let mut camera = new_camera(job);

@@ -161,9 +161,9 @@ pub(super) fn close(s: &mut State) {
     }
 }
 
-pub(super) fn render(work: &Path, run: &str, view: &str, focus: Option<&str>) -> Result<Pixels, String> {
+pub(super) fn render(work: &Path, run: &str, project: Option<&Path>, view: &str, focus: Option<&str>) -> Result<Pixels, String> {
     let path = crew::working_project(work, run)?;
-    let png = kelvin_ax::ax::reply_view(&path, view, focus)?;
+    let png = kelvin_ax::ax::reply_view(&path, project.and_then(Path::parent), view, focus)?;
     let image = image::load_from_memory(&png).map_err(|error| error.to_string())?.into_rgba8();
     let pixels = Pixels::new();
     pixels.set(image.width(), image.height(), image.into_raw());
@@ -200,12 +200,13 @@ pub(super) fn poll(s: &mut State) -> bool {
     if s.ui.view == View::Board3d {
         let member = s.bots.member().unwrap();
         let key = (member.seat.run.clone(), member.result);
+        let project = member.seat.project.clone();
         let own = &mut s.bots.preview;
         if own.requested.as_ref() != Some(&key) {
             own.rendered = None;
             let work = s.bots.store.home.as_ref().unwrap().work.clone();
             if let Some(waker) = &s.waker { own.solid.set_waker(waker.clone()); }
-            own.solid.request(key.0.clone(), move |run| render(&work, &run, "3d", None));
+            own.solid.request(key.0.clone(), move |run| render(&work, &run, project.as_deref(), "3d", None));
             own.requested = Some(key);
             return true;
         }
