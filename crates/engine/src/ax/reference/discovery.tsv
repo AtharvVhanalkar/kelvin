@@ -183,6 +183,9 @@ board.arrange	place parts well: connectors at the edge, short wires, few crossin
 board.autoplace_selected	automatically arrange chosen components
 board.autoplace_offboard	auto position parts left beside the board after import
 board.place_footprints	apply computed positions to many components at once
+board.test_points	suggest exposed probe pads and list nets without a test point
+board.stretch	stretch the board and traces on one side of a line
+board.place_pattern	place parts by number on a line, circle or grid or copy schematic positions
 board.place_group	put several components in a row along an edge or beside another part
 board.decouple	bring bypass capacitors next to the power pins of a chip
 board.open_channel	nudge parts out of the way of a straight corridor so a trace can pass
