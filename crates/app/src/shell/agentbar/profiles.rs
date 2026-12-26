@@ -4,8 +4,8 @@ use kelvin_ax::access::Job;
 use kelvin_ax::bots::{Bot as Profile, Library, Schedule};
 use kelvin_engine::kiid::Kiid;
 
-use super::agents::Agent;
-use super::models::Choice;
+use kelvin_ax::programs::agents::Agent;
+use kelvin_ax::programs::models::Choice;
 use super::tasks::Bot;
 use super::{Bar, Home};
 

@@ -7,7 +7,7 @@ use super::super::chrome::{Cut, Weight, button_caps, button_caps_if, surface};
 use super::super::icons;
 use super::super::keymap::Action;
 use super::super::model::AgentMode;
-use super::agents::Like;
+use kelvin_ax::programs::agents::Like;
 use super::{Menu, close, close_menu, glyph, submit, toggle_menu};
 use crate::connect_agents::marks;
 use crate::theme::{Colors, motion, radius, space, text as ty};
@@ -20,13 +20,13 @@ pub(super) const PAD: f32 = 4.0;
 const INPUT_LINES: usize = 5;
 
 pub(super) fn mark_of(like: Option<Like>) -> &'static Icon {
-    like.map_or(&glyphs::SPARKLE, marks::of_like)
+    like.and_then(marks::of_like).unwrap_or(&glyphs::SPARKLE)
 }
 
 pub(super) fn mark_icon(c: &Colors, like: Option<Like>, size: f32) -> El {
     let color = match like {
         Some(Like::Claude) => crate::theme::marks::claude_mark(),
-        Some(Like::Codex | Like::Droid | Like::OpenCode) => c.ink,
+        Some(Like::Codex | Like::Droid | Like::OpenCode | Like::Acp) => c.ink,
         None => c.ink_muted,
     };
     icon(mark_of(like), size).color(color)
@@ -233,7 +233,7 @@ fn ask_row(s: &State, compact: bool) -> El {
     let c = &s.theme.c;
     let model = (!compact && s.agent_bar.agent().is_some_and(|agent| agent.like != Like::Droid)).then(|| {
         let choice = s.agent_bar.choice();
-        let name = if choice.model.is_empty() { "Model".to_owned() } else { choice.title(Menu::Model) };
+        let name = if choice.model.is_empty() { "Model".to_owned() } else { choice.model_title() };
         soft(c, "agent-model", format!("Choose model. {name}")).px(crate::theme::step::S1H).gap(crate::theme::step::S1)
             .child(Cut::Tail.text(name).font(ty::LABEL).color(c.ink).max_w(112.0).max_lines(1))
             .child(icon(&icons::CHEVRON_DOWN, 12.0).color(c.ink_muted))
@@ -271,7 +271,7 @@ fn working_row(s: &State, compact: bool) -> El {
 }
 
 fn unfenced(s: &State) -> Option<String> {
-    s.agent_bar.problem.clone().filter(|why| why == super::agents::CODEX_UNFENCED_ON_WINDOWS)
+    s.agent_bar.problem.clone().filter(|why| why == kelvin_ax::programs::agents::CODEX_UNFENCED_ON_WINDOWS)
 }
 
 pub(super) fn no_agent_words(s: &State) -> String {

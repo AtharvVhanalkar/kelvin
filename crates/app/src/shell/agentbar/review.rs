@@ -11,7 +11,7 @@ use super::super::ghost_diff::{Drc, Ghost};
 use super::super::icons;
 use super::super::keymap::Action;
 use super::super::plugins::Change;
-use super::agents::Like;
+use kelvin_ax::programs::agents::Like;
 use super::menus::card;
 use super::view::{action_button, action_button_if, divider, mark_icon, pill, soft, SEG_H};
 use super::{Menu, toggle_menu, waiting};

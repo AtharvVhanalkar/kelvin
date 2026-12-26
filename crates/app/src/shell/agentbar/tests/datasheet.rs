@@ -49,16 +49,16 @@ fn the_datasheet_check_sends_its_instructions_to_the_agent_and_shows_the_finding
 
 #[test]
 fn the_chat_bar_keeps_its_arguments_and_only_a_check_with_consent_gets_web_search() {
-    let agent = |like| agents::Agent { name: "A".into(), like, program: PathBuf::from("/bin/x"), env: Vec::new(), configured: false };
+    let agent = |like| agents::Agent { name: "A".into(), like, program: PathBuf::from("/bin/x"), args: Vec::new(), env: Vec::new(), configured: false };
     let default = models::Choice::default();
     let ask = |search| Ask { choice: &default, prompt: "p", session: None, kelvin: Path::new("/k/kelvin"), target: agents::Target::Editor { port: 4000, token: "t" }, run: "r", work: Path::new("/w"), search };
     let mcp = json!({ "mcpServers": { "kelvin": { "type": "stdio", "command": "/k/kelvin", "args": ["mcp", "--attach", "4000"], "env": { "KELVIN_AGENT_NAME": "A", "KELVIN_AGENT_RUN": "r" } } } }).to_string();
-    let chat = agent(Like::Claude).launch(&ask(false), vars()).args;
+    let chat = agent(Like::Claude).launch(&ask(false), Vec::new()).args;
     assert_eq!(chat, ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--setting-sources", "user", "--mcp-config", &mcp, "--strict-mcp-config", "--tools", "", "--allowedTools", "mcp__kelvin", "--append-system-prompt", agents::BRIEF]);
-    assert_eq!(agent(Like::Droid).launch(&ask(false), vars()).args, ["exec", "-o", "stream-json", "--cwd", "/w", "--only-tools", "MCP:kelvin", "--auto", "high", "--append-system-prompt", agents::BRIEF]);
+    assert_eq!(agent(Like::Droid).launch(&ask(false), Vec::new()).args, ["exec", "-o", "stream-json", "--cwd", "/w", "--only-tools", "MCP:kelvin", "--auto", "high", "--append-system-prompt", agents::BRIEF]);
     for (like, off, on) in [(Like::Claude, "", "WebSearch"), (Like::Codex, "web_search=\"disabled\"", "web_search=\"cached\""), (Like::Droid, "MCP:kelvin", "MCP:kelvin,WebSearch"), (Like::OpenCode, "0", "1")] {
-        let quiet = agent(like).launch(&ask(false), vars()).args;
-        let searching = agent(like).launch(&ask(true), vars()).args;
+        let quiet = agent(like).launch(&ask(false), Vec::new()).args;
+        let searching = agent(like).launch(&ask(true), Vec::new()).args;
         let changed: Vec<(&str, &str)> = quiet.iter().zip(&searching).filter(|(a, b)| a != b).map(|(a, b)| (a.as_str(), b.as_str())).collect();
         assert_eq!(quiet.len(), searching.len(), "{like:?}");
         assert_eq!(changed.first(), Some(&(off, on)), "{like:?}");

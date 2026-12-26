@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
-use super::Home;
 use super::agents::{self, Agent, Like};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,8 +14,8 @@ pub enum Status {
     Unsupported,
 }
 
-fn root(home: &Home, like: Like) -> PathBuf {
-    home.config.with_file_name("profiles").join(like.program())
+fn root(config: &Path, like: Like) -> PathBuf {
+    config.with_file_name("profiles").join(like.program())
 }
 
 fn valid(name: &str) -> bool {
@@ -27,7 +26,7 @@ fn valid_id(id: &str) -> bool {
     id.len() == 32 && id.bytes().all(|c| c.is_ascii_hexdigit())
 }
 
-pub(super) fn profile_id(agent: &Agent) -> Option<&str> {
+pub fn profile_id(agent: &Agent) -> Option<&str> {
     if agent.configured {
         return None;
     }
@@ -45,7 +44,7 @@ fn profile(mut agent: Agent, name: &str, path: &Path) -> io::Result<Agent> {
         Like::OpenCode => ["config", "data", "cache", "state"]
             .map(|part| (format!("XDG_{}_HOME", part.to_ascii_uppercase()), path.join(part).display().to_string()))
             .to_vec(),
-        Like::Droid => return Err(io::ErrorKind::Unsupported.into()),
+        Like::Droid | Like::Acp => return Err(io::ErrorKind::Unsupported.into()),
     };
     Ok(agent)
 }
@@ -57,14 +56,14 @@ fn check_dir(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-pub fn list(home: &Home) -> io::Result<Vec<Agent>> {
-    let mut found = agents::offered(agents::detect(&home.dirs)).0;
+pub fn list(config: &Path, dirs: &[PathBuf]) -> io::Result<Vec<Agent>> {
+    let mut found = agents::offered(agents::detect(dirs)).0;
     let mut named = Vec::new();
     for agent in &found {
-        if agent.like == Like::Droid {
+        if matches!(agent.like, Like::Droid | Like::Acp) {
             continue;
         }
-        let dir = root(home, agent.like);
+        let dir = root(config, agent.like);
         let parent = dir.parent().unwrap();
         if !parent.try_exists()? {
             continue;
@@ -102,16 +101,16 @@ pub fn list(home: &Home) -> io::Result<Vec<Agent>> {
     Ok(found)
 }
 
-pub fn add(home: &Home, like: Like, name: &str) -> io::Result<Agent> {
+pub fn add(config: &Path, dirs: &[PathBuf], like: Like, name: &str) -> io::Result<Agent> {
     if !valid(name) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    let agent = agents::offered(agents::detect(&home.dirs))
+    let agent = agents::offered(agents::detect(dirs))
         .0
         .into_iter()
         .find(|agent| agent.like == like)
         .ok_or(io::ErrorKind::NotFound)?;
-    let dir = root(home, like);
+    let dir = root(config, like);
     let path = dir.join(format!("account-{name}"));
     let mut bytes = [0; 16];
     getrandom::fill(&mut bytes).map_err(|e| io::Error::other(e.to_string()))?;
@@ -146,6 +145,7 @@ pub fn sign_in(agent: &Agent) -> Option<String> {
         Like::Claude | Like::OpenCode => " auth login",
         Like::Codex => " login",
         Like::Droid => "",
+        Like::Acp => return None,
     };
     let program = quote(agent.program.to_str()?);
     let mut allowed = agents::PASSED_ENV.to_vec();
@@ -182,7 +182,7 @@ pub fn status(agent: &Agent) -> Status {
     let args = match agent.like {
         Like::Claude => ["auth", "status"],
         Like::Codex => ["login", "status"],
-        Like::Droid | Like::OpenCode => return Status::Unsupported,
+        Like::Droid | Like::OpenCode | Like::Acp => return Status::Unsupported,
     };
     let claude = agent.like == Like::Claude;
     let env = agent.environment(std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))).collect());

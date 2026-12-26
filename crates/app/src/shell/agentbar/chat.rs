@@ -248,8 +248,8 @@ fn agent_button(s: &State) -> El {
     let agent = s.agent_bar.agent();
     let choice = s.agent_bar.choice();
     let account = agent.map_or("Agent", |agent| agent.name.as_str());
-    let name = if choice.model.is_empty() { account.to_owned() } else { format!("{account} · {}", choice.title(Menu::Model)) };
-    let effort = (!choice.effort.is_empty()).then(|| choice.title(Menu::Effort));
+    let name = if choice.model.is_empty() { account.to_owned() } else { format!("{account} · {}", choice.model_title()) };
+    let effort = (!choice.effort.is_empty()).then(|| choice.effort_title());
     view::soft(c, "agent-mark", view::provider_label(s)).min_w(0.0).shrink().px(step::S2).gap(step::S1H)
         .child(view::mark_icon(c, agent.map(|agent| agent.like), 16.0))
         .child(Cut::Tail.text(name).font(ty::LABEL).color(c.ink).max_lines(1).shrink().min_w(0.0))

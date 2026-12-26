@@ -1,7 +1,8 @@
 use rune::{El, col, el, text};
 
 use super::{Catalog, Menu, State, draft, form};
-use crate::shell::agentbar::{agents::Like, list_models, menus, models::Choice, view::mark_icon};
+use crate::shell::agentbar::{list_models, menus, view::mark_icon};
+use kelvin_ax::programs::{agents::Like, models::Choice};
 use crate::shell::chrome::scrolled;
 use crate::theme::{step, text as ty};
 
@@ -106,8 +107,8 @@ pub(super) fn view(s: &State) -> El {
             .child(action(Menu::Provider, "bot-account", "Account", account, agent.map(|a| mark_icon(c, Some(a.like), 16.0)))))
         .children((f.picker == Some(Menu::Provider)).then(|| options(s, Menu::Provider)))
         .children(models.then(|| super::setting(s, &rune_kit::glyphs::SPARKLE, "Model")
-            .child(action(Menu::Model, "bot-model", "Model", &choice.title(Menu::Model), None))
+            .child(action(Menu::Model, "bot-model", "Model", &choice.model_title(), None))
             .child(el().w(1.0).h(14.0).fill(c.rule))
-            .child(action(Menu::Effort, "bot-effort", "Effort", &format!("Effort · {}", choice.title(Menu::Effort)), None))))
+            .child(action(Menu::Effort, "bot-effort", "Effort", &format!("Effort · {}", choice.effort_title()), None))))
         .children(f.picker.filter(|field| *field != Menu::Provider).map(|field| options(s, field)))
 }

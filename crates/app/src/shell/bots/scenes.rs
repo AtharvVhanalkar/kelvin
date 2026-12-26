@@ -5,7 +5,7 @@ use kelvin_ax::bots::{Bot, Face, Mate, Model, Schedule};
 use kelvin_ax::crew::{Cause, Crew, Event, Launch, Message, Note, Party, Phase, Point, Pointer, Seat};
 
 use super::super::State;
-use super::super::agentbar::agents::Like;
+use kelvin_ax::programs::agents::Like;
 use super::{Account, Chat, Here, Offered, Side, Standing};
 
 fn model(account: &str, model: &str, effort: &str) -> Model {

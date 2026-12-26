@@ -1,6 +1,7 @@
 mod account;
 
-use super::super::{Menu, glyph, menus, models::Catalog, view::soft};
+use super::super::{Menu, glyph, menus, view::soft};
+use kelvin_ax::programs::models::Catalog;
 use kelvin_ax::access::Job;
 use kelvin_ax::bots::{Bot as Profile, Library, Schedule};
 use rune::{El, FileDialogOptions, FileDialogResult, Icon, TextEdit, Tx, auto_grow, col, edit_access, el, icon, row, spacer, text, text_input};

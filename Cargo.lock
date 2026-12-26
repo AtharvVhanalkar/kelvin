@@ -2702,15 +2702,18 @@ dependencies = [
 name = "kelvin-ax"
 version = "0.2.6"
 dependencies = [
+ "getrandom 0.3.4",
  "kelvin-api",
  "kelvin-engine",
  "kelvin-plugins",
  "kelvin-render",
+ "libc",
  "png 0.18.1",
  "regex",
  "serde",
  "serde_json",
  "toml_edit 0.20.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
