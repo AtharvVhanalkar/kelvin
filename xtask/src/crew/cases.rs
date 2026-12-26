@@ -344,6 +344,13 @@ fn repair(base: &Path) -> Outcome {
     Ok("6 incomplete plans stopped, approved board passed, mended after 3 failures, short after 8 returns, question without a project passed".to_owned())
 }
 
+fn blocked_edits(world: &World, reasons: &[&str]) -> Result<(), String> {
+    let calls = world.lines("calls.log");
+    let edits: Vec<_> = calls.iter().filter(|line| line.starts_with("lead do ")).collect();
+    let blocked = edits.len() == reasons.len() && edits.iter().zip(reasons).all(|(line, reason)| line.contains(reason) && (line.starts_with("lead do false ") || line.contains("persisted: false")));
+    require(blocked && !world.copy("lead").contains("EARLY"), &format!("early edits: {edits:?}"))
+}
+
 fn agree(base: &Path) -> Outcome {
     let plan = json!({"goal": "A lamp", "gets": ["A board"], "parts": [part("power", "layout"), part("light", "layout")]});
     let mut fact = plan.clone();
@@ -353,9 +360,9 @@ fn agree(base: &Path) -> Outcome {
     let refused = |name: &str, part: &str| json!({"refused": {"args": {"start": [{"name": name, "part": part}]}, "expect": "has not agreed"}});
     let list = scripts(vec![
         ("lead", json!([
-            {"crew": {"plan": plan}}, refused("p", "power"), {"turn": "Waiting."},
+            {"crew": {"plan": plan}}, refused("p", "power"), {"edit": "EARLY"}, {"turn": "Waiting."},
             {"crew": {"plan": fact}}, {"crew": {"start": [{"name": "p", "part": "power"}]}}, {"wait": ["p"]},
-            {"crew": {"plan": goal}}, refused("q", "light"), {"end": "Asked again."}
+            {"crew": {"plan": goal}}, refused("q", "light"), {"edit": "EARLY"}, {"end": "Asked again."}
         ])),
         ("p", json!([{"turn": "Drawn."}, {"edit": "POWER"}, {"end": "Drawn.~~~kelvin-checks\n[[1,true,\"Added the label\"]]\n~~~"}])),
     ]);
@@ -367,6 +374,7 @@ fn agree(base: &Path) -> Outcome {
     let log = world.lines("refused.log");
     let crew = world.crew()?.crew;
     let built = crew.member("p").is_some_and(|member| member.phase == Phase::Done && member.launch.as_ref().is_some_and(|launch| launch.attempt == 2));
+    blocked_edits(&world, &["has not agreed", "has not agreed"])?;
     require(log.len() == 2 && log.iter().all(|line| line.starts_with("true")) && built && crew.member("q").is_none(), &format!("{log:?}; p built {built}; {}", world.lines("errors.log").join(" / ")))?;
     Ok("refused until agreed, again after a new goal; a new fact keeps the agreement".to_owned())
 }
@@ -477,6 +485,10 @@ fn planned(base: &Path) -> Outcome {
         {"name": "power", "does": "Draw the power part.", "bot": "layout", "done": ["Drawn"], "needs": ["size"], "settles": ["rail"]},
         {"name": "light", "does": "Draw the light.", "bot": "layout", "done": ["Drawn"], "needs": ["rail"]}
     ]});
+    let mut empty = plan.clone();
+    empty["facts"] = json!([]);
+    let mut unknown = plan.clone();
+    unknown["facts"] = json!(["size", "stock"]);
     let mut round = plan.clone();
     round["parts"][0]["after"] = json!(["light"]);
     let refused = |args: Value, expect: &str| json!({"refused": {"args": args, "expect": expect}});
@@ -487,9 +499,16 @@ fn planned(base: &Path) -> Outcome {
             refused(json!({"start": [{"name": "p", "bot": "layout", "job": "Draw."}]}), "Plan first"),
             refused(json!({"say": [{"to": "person", "ask": true, "text": "Which size?"}]}), "full access"),
             refused(json!({"plan": plan}), "size must be settled first"),
+            {"crew": {"note": [{"key": "size", "text": "30 mm", "source": " "}], "plan": plan}},
+            {"edit": "EARLY"},
             size("30 mm"),
+            {"crew": {"plan": empty}},
+            refused(build("p", "power"), "source"),
+            {"crew": {"plan": unknown}},
+            {"edit": "EARLY"},
             refused(json!({"plan": round}), "would wait for you"),
             {"crew": {"plan": plan}},
+            {"edit": "EARLY"},
             refused(build("p", "power"), "reviewer"),
             {"crew": {"start": [{"name": "r", "bot": "reviewer", "job": "Find what would make this fail."}]}},
             {"wait": ["r"]},
@@ -516,7 +535,8 @@ fn planned(base: &Path) -> Outcome {
     all_done(&world)?;
     let log = world.lines("refused.log");
     let bad: Vec<&String> = log.iter().filter(|line| !line.starts_with("true")).collect();
-    require(log.len() == 7 && bad.is_empty(), &format!("{} refused; {bad:?}; {}", log.len(), world.lines("errors.log").join(" / ")))?;
+    blocked_edits(&world, &["source", "source", "reviewer"])?;
+    require(log.len() == 8 && bad.is_empty(), &format!("{} refused; {bad:?}; {}", log.len(), world.lines("errors.log").join(" / ")))?;
     let crew = world.crew()?.crew;
     let told = crew.messages().iter().any(|message| message.from == Party::Kelvin && message.to == Party::Bot("p".into()) && message.text.contains("35 mm"));
     require(told, "the part that uses the size was not told that it changed")?;
