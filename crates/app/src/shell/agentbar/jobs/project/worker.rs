@@ -10,9 +10,9 @@ use kelvin_ax::project_run::{self, Brief, Proposal};
 use kelvin_engine::parts::Fetcher;
 use serde_json::json;
 
-use super::super::super::agents::{Agent, Like};
-use super::super::super::models::Choice;
-use super::super::super::run::{Ended, Process, Said};
+use kelvin_ax::programs::agents::{Agent, Like};
+use kelvin_ax::programs::models::Choice;
+use kelvin_ax::programs::run::{Ended, Process, Said};
 use super::super::Source;
 use super::{Event, Folder, Home, Product, Review, object};
 
@@ -42,7 +42,7 @@ impl Work {
         if self.agent.like == Like::Claude {
             launch.args.extend(["--max-budget-usd".into(), "1".into()]);
         }
-        let mut process = Process::start(&launch, &folder, None).map_err(|e| e.to_string())?;
+        let mut process = Process::start(launch, &folder, None).map_err(|e| e.to_string())?;
         let start = Instant::now();
         let mut answer = String::new();
         let mut error = None;
@@ -58,7 +58,8 @@ impl Work {
                     answer = value;
                 }
                 Ok(Said::Failed(cause)) => error = Some(cause),
-                Ok(Said::Done | Said::Session(_)) | Err(RecvTimeoutError::Timeout) => {}
+                Ok(Said::Fault(fault)) => error = Some(fault.to_string()),
+                Ok(Said::Done | Said::Session(_) | Said::Offered(_) | Said::Used(_)) | Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => match process.ended() {
                     Ended::Running => std::thread::park_timeout(Duration::from_millis(20)),
                     Ended::Finished { ok, last_error } => {

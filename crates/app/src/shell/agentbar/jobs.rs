@@ -16,11 +16,12 @@ use kelvin_engine::core::task_merge::Capture;
 use kelvin_engine::threads::run_on_thread_or_here;
 use serde::{Deserialize, Serialize};
 
-use super::agents::{Agent, Ask, Target};
-use super::run::{Ended, Process, Said};
+use kelvin_ax::programs::agents::{Agent, Ask, Target};
+use kelvin_ax::programs::run::{Ended, Process, Said};
 use super::store::{Conversation, Outcome, Turn};
 use super::tasks::Bot;
-use super::{Bar, Home, State, accounts, models};
+use super::{Bar, Home, State};
+use kelvin_ax::programs::{accounts, models};
 use copy::{Folder, Source};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -164,7 +165,7 @@ impl Request {
         if cancelled.load(Ordering::Acquire) {
             return Err("Stopped before sending.".into());
         }
-        Process::start(&launch, &work, wake).map_err(|e| format!("Could not start {}. {e}", self.agent.name))
+        Process::start(launch, &work, wake).map_err(|e| format!("Could not start {}. {e}", self.agent.name))
     }
 }
 
@@ -309,7 +310,8 @@ impl Live {
                             }
                         }
                         Ok(Said::Failed(cause)) => self.failure = Some(cause),
-                        Ok(Said::Done | Said::Session(_)) => {}
+                        Ok(Said::Fault(fault)) => self.failure = Some(fault.to_string()),
+                        Ok(Said::Done | Said::Session(_) | Said::Offered(_) | Said::Used(_)) => {}
                         Err(TryRecvError::Empty) => break,
                         Err(TryRecvError::Disconnected) => {
                             self.reader_done = true;
@@ -320,7 +322,7 @@ impl Live {
                 if !self.reader_done { return Ok(None) }
                 let Ended::Finished { ok, last_error } = process.ended() else { return Ok(None) };
                 if let Some(failed) = self.failure.take() {
-                    return Err(super::run::logged_cause(failed, last_error.as_deref()));
+                    return Err(kelvin_ax::programs::run::logged_cause(failed, last_error.as_deref()));
                 }
                 if !ok {
                     return Err(last_error.unwrap_or_else(|| format!("{} stopped before completing this request.", turn.agent)));

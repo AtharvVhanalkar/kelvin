@@ -75,12 +75,12 @@ pub(super) fn provider(s: &State, width: f32) -> El {
         let entry = item(c, format!("agent-pick-{index}"), mark_icon(c, Some(agent.like), 16.0), &agent.name, detail.as_deref(), index == bar.chosen);
         menu = menu.child(if running && index != bar.chosen { super::super::chrome::disabled_with(entry, Some("Stop the run to switch agent")) } else { entry.on_press(move |s: &mut State| choose(s, index)) });
     }
-    if !running && super::line::of(s) == super::Line::Ask && bar.agent().is_some_and(|agent| agent.like != super::agents::Like::Droid) {
+    if !running && super::line::of(s) == super::Line::Ask && bar.agent().is_some_and(|agent| agent.like != kelvin_ax::programs::agents::Like::Droid) {
         menu = menu.child(rule(c));
         let choice = bar.choice();
-        let effort = bar.agent().is_some_and(|agent| agent.like != super::agents::Like::OpenCode || !bar.catalog().efforts(agent.like, &choice.model).is_empty());
+        let effort = bar.agent().is_some_and(|agent| agent.like != kelvin_ax::programs::agents::Like::OpenCode || !bar.catalog().efforts(agent.like, &choice.model).is_empty());
         for (field, key, title) in [(Menu::Model, "agent-menu-model", "Model"), (Menu::Effort, "agent-menu-effort", "Reasoning effort")].into_iter().take(if effort { 2 } else { 1 }) {
-            let value = choice.title(field);
+            let value = if field == Menu::Effort { choice.effort_title() } else { choice.model_title() };
             let entry = super::view::soft(c, key, format!("{title}. {value}")).px(space::ROW_PAD).gap(crate::theme::step::S1H).radius(radius::ROW)
                 .child(text(title).font(ty::LABEL_STRONG).color(c.ink))
                 .child(rune::spacer())
@@ -183,7 +183,7 @@ pub(super) fn options(s: &State, field: Menu, width: f32, room: f32) -> El {
     }
     if entries.is_empty() && field == Menu::Model {
         let why = match agent.like {
-            super::agents::Like::OpenCode => bar.model_list_problem().unwrap_or("Reading OpenCode's models\u{2026}"),
+            kelvin_ax::programs::agents::Like::OpenCode => bar.model_list_problem().unwrap_or("Reading OpenCode's models\u{2026}"),
             _ => "No local model list. Run Codex once and reopen this menu.",
         };
         menu = menu.child(note(c, why.to_owned()));

@@ -7,14 +7,18 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
-use rune::Waker;
 use serde_json::Value;
 
-use super::agents::{Launch, session_id_ok};
+use super::acp::{Client, Fault};
+use super::agents::{Launch, session_id_ok, user_line};
+use super::models::Catalog;
+
+pub type Waker = Arc<dyn Fn() + Send + Sync>;
 
 const KEPT_ERRORS: usize = 6;
 pub const WARM_FOR: Duration = Duration::from_secs(300);
 const WATCH_EVERY: Duration = Duration::from_secs(5);
+const CANCEL_FOR: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Said {
@@ -22,6 +26,9 @@ pub enum Said {
     Reply(String),
     Note(String),
     Failed(String),
+    Offered(Catalog),
+    Used(u64),
+    Fault(Fault),
     Done,
 }
 
@@ -130,6 +137,7 @@ pub struct Process {
     pub said: Receiver<Said>,
     errors: Arc<Mutex<VecDeque<String>>>,
     turns: Option<Arc<Turns>>,
+    acp: Option<Client>,
 }
 
 struct Turns {
@@ -182,6 +190,31 @@ impl Turns {
     }
 }
 
+fn plain(launch: &Launch, mut stdin: ChildStdin, stdout: std::process::ChildStdout, send: Sender<Said>, errors: Arc<Mutex<VecDeque<String>>>, waker: Option<Waker>) -> std::io::Result<Option<Arc<Turns>>> {
+    let turns = match launch.keep {
+        Some(idle) => {
+            let turns = Arc::new(Turns { stdin: Mutex::new(Some(stdin)), busy: AtomicBool::new(false), since: Mutex::new(Instant::now()) });
+            let watched = Arc::downgrade(&turns);
+            turns.write(launch.stdin.clone())?;
+            std::thread::Builder::new().name("kelvin-agent-idle".into()).spawn(move || {
+                while Turns::close_when_idle(&watched, idle) {
+                    std::thread::sleep(WATCH_EVERY.min(idle / 2));
+                }
+            })?;
+            Some(turns)
+        }
+        None => {
+            let prompt = launch.stdin.clone();
+            std::thread::Builder::new().name("kelvin-agent-prompt".into()).spawn(move || {
+                let _ = stdin.write_all(prompt.as_bytes());
+            })?;
+            None
+        }
+    };
+    spawn_reader(stdout, Some(send), errors, waker, turns.clone())?;
+    Ok(turns)
+}
+
 pub enum Ended {
     Running,
     Finished { ok: bool, last_error: Option<String> },
@@ -229,7 +262,7 @@ fn spawn_reader(stream: impl std::io::Read + Send + 'static, send: Option<Sender
 }
 
 impl Process {
-    pub fn start(launch: &Launch, work: &Path, waker: Option<Waker>) -> std::io::Result<Process> {
+    pub fn start(mut launch: Launch, work: &Path, waker: Option<Waker>) -> std::io::Result<Process> {
         std::fs::create_dir_all(work)?;
         for (file, text) in &launch.files {
             if let Some(dir) = file.parent() {
@@ -244,64 +277,53 @@ impl Process {
         let mut child = command.spawn()?;
         #[cfg(windows)]
         let job = Job::holding(&child);
-        let mut stdin = child.stdin.take().expect("stdin is piped");
-        let turns = launch.keep.map(|idle| (idle, Arc::new(Turns { stdin: Mutex::new(None), busy: AtomicBool::new(false), since: Mutex::new(Instant::now()) })));
-        let sent = match &turns {
-            Some((idle, turns)) => {
-                *turns.stdin.lock().unwrap_or_else(PoisonError::into_inner) = Some(stdin);
-                let watched = Arc::downgrade(turns);
-                turns.write(launch.stdin.clone()).and_then(|()| {
-                    let idle = *idle;
-                    std::thread::Builder::new().name("kelvin-agent-idle".into()).spawn(move || {
-                        while Turns::close_when_idle(&watched, idle) {
-                            std::thread::sleep(WATCH_EVERY.min(idle / 2));
-                        }
-                    })?;
-                    Ok(())
-                })
-            }
-            None => {
-                let prompt = launch.stdin.clone();
-                std::thread::Builder::new().name("kelvin-agent-prompt".into()).spawn(move || {
-                    let _ = stdin.write_all(prompt.as_bytes());
-                }).map(|_| ())
-            }
-        };
-        if let Err(error) = sent {
-            let _ = child.kill();
-            return Err(error);
-        }
+        let stdin = child.stdin.take().expect("stdin is piped");
+        let stdout = child.stdout.take().expect("stdout is piped");
+        let stderr = child.stderr.take().expect("stderr is piped");
         let (send, said) = channel();
         let errors = Arc::new(Mutex::new(VecDeque::new()));
-        if let Err(error) = spawn_reader(child.stdout.take().expect("stdout is piped"), Some(send), errors.clone(), waker.clone(), turns.as_ref().map(|(_, turns)| turns.clone())) {
-            let _ = child.kill();
-            return Err(error);
-        }
-        if let Err(error) = spawn_reader(child.stderr.take().expect("stderr is piped"), None, errors.clone(), waker, None) {
-            let _ = child.kill();
-            return Err(error);
-        }
+        let spoken = match launch.acp.take() {
+            Some(opening) => Client::start(opening, std::mem::take(&mut launch.stdin), stdin, stdout, send, waker.clone()).map(|client| (None, Some(client))),
+            None => plain(&launch, stdin, stdout, send, errors.clone(), waker.clone()).map(|turns| (turns, None)),
+        };
+        let started = spoken.and_then(|spoken| spawn_reader(stderr, None, errors.clone(), waker, None).map(|()| spoken));
+        let (turns, acp) = match started {
+            Ok(started) => started,
+            Err(error) => {
+                let _ = child.kill();
+                return Err(error);
+            }
+        };
         Ok(Process {
             child,
             #[cfg(windows)]
             job,
             said,
             errors,
-            turns: turns.map(|(_, turns)| turns),
+            turns,
+            acp,
         })
     }
 
     pub fn warm(&self) -> bool {
-        self.turns.is_some()
+        self.turns.is_some() || self.acp.is_some()
     }
 
-    pub fn send(&self, line: String) -> std::io::Result<()> {
+    pub fn send(&self, prompt: &str) -> std::io::Result<()> {
+        if let Some(client) = &self.acp {
+            while self.said.try_recv().is_ok() {}
+            return client.prompt(prompt);
+        }
         let turns = self.turns.as_ref().ok_or(std::io::ErrorKind::Unsupported)?;
         while self.said.try_recv().is_ok() {}
-        turns.write(line)
+        turns.write(user_line(prompt))
     }
 
     pub fn ended(&mut self) -> Ended {
+        if let Some(fault) = self.acp.as_ref().and_then(Client::broken) {
+            self.stop();
+            return Ended::Finished { ok: false, last_error: Some(fault.to_string()) };
+        }
         match self.child.try_wait() {
             Ok(None) => Ended::Running,
             Ok(Some(status)) => Ended::Finished { ok: status.success(), last_error: self.last_error() },
@@ -314,6 +336,14 @@ impl Process {
     }
 
     pub fn stop(&mut self) {
+        if let Some(client) = &self.acp
+            && client.cancel()
+        {
+            let asked = Instant::now();
+            while client.busy() && asked.elapsed() < CANCEL_FOR && matches!(self.child.try_wait(), Ok(None)) {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
         #[cfg(unix)]
         if let Ok(group) = libc::pid_t::try_from(self.child.id()) {
             unsafe { libc::killpg(group, libc::SIGKILL) };
@@ -377,10 +407,10 @@ mod tests {
 
     #[test]
     fn a_prompt_written_as_the_idle_watcher_closes_the_input_is_delivered_or_refused() {
-        let dir = crate::test_ref::scratch("idle-race");
+        let dir = crate::ax::tests::scratch("idle-race");
         let script = dir.join("agent.py");
         std::fs::write(&script, "import sys\nfor line in sys.stdin:\n    print('got:' + line.strip(), flush=True)\n").unwrap();
-        let mut child = Command::new(super::super::tests::python()).arg(&script).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let mut child = Command::new(if cfg!(windows) { "python" } else { "python3" }).arg(&script).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
         let turns = Arc::new(Turns { stdin: Mutex::new(child.stdin.take()), busy: AtomicBool::new(false), since: Mutex::new(Instant::now()) });
         let watcher = Arc::downgrade(&turns);
         AT_GAP.set(Some(Box::new(move || {

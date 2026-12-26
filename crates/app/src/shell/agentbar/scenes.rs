@@ -6,14 +6,14 @@ use serde_json::json;
 use super::super::model::AgentMode;
 use super::super::workspace::sync;
 use super::super::{State, View};
-use super::agents::{Agent, Launch, Like, passed_env};
-use super::run::Process;
+use kelvin_ax::programs::agents::{Agent, Launch, Like, passed_env};
+use kelvin_ax::programs::run::Process;
 use super::store::{Outcome, Turn};
 use super::{Home, Menu, Running, toggle};
 
 fn agent(like: Like, name: &str) -> Agent {
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
-    Agent { name: name.to_owned(), like, program: home.join(".local/bin").join(name.to_lowercase()), env: Vec::new(), configured: false }
+    Agent { name: name.to_owned(), like, program: home.join(".local/bin").join(name.to_lowercase()), args: Vec::new(), env: Vec::new(), configured: false }
 }
 
 fn opened(s: &mut State, agents: Vec<Agent>) {
@@ -35,7 +35,7 @@ pub fn empty(s: &mut State) {
 
 pub fn none(s: &mut State) {
     empty(s);
-    s.agent_bar.problem = Some(super::agents::CODEX_UNFENCED_ON_WINDOWS.to_owned());
+    s.agent_bar.problem = Some(kelvin_ax::programs::agents::CODEX_UNFENCED_ON_WINDOWS.to_owned());
 }
 
 pub fn first_use(s: &mut State) {
@@ -130,8 +130,8 @@ pub fn ghost(s: &mut State) {
 fn working_run(s: &mut State) -> bool {
     s.set_view(View::Board);
     opened(s, vec![agent(Like::Claude, "Claude"), agent(Like::Codex, "Codex")]);
-    let waiter = if cfg!(windows) { Launch { program: "powershell".into(), args: vec!["-NoProfile".into(), "-Command".into(), "Start-Sleep 600".into()], env: passed_env(Like::Claude, std::env::vars()), stdin: String::new(), files: Vec::new(), keep: None } } else { Launch { program: "sleep".into(), args: vec!["600".into()], env: passed_env(Like::Claude, std::env::vars()), stdin: String::new(), files: Vec::new(), keep: None } };
-    let Ok(process) = Process::start(&waiter, &std::env::temp_dir(), None) else {
+    let waiter = if cfg!(windows) { Launch { program: "powershell".into(), args: vec!["-NoProfile".into(), "-Command".into(), "Start-Sleep 600".into()], env: passed_env(Like::Claude, std::env::vars()), stdin: String::new(), files: Vec::new(), keep: None, acp: None } } else { Launch { program: "sleep".into(), args: vec!["600".into()], env: passed_env(Like::Claude, std::env::vars()), stdin: String::new(), files: Vec::new(), keep: None, acp: None } };
+    let Ok(process) = Process::start(waiter, &std::env::temp_dir(), None) else {
         eprintln!("kelvin: scene set-up agentbar-waiting: the waiter process did not start");
         return false;
     };
@@ -395,7 +395,7 @@ pub fn chat_top(s: &mut State) {
     chat(s);
     s.agent_bar.expanded_steps.clear();
     s.agent_bar.history.active.turns.truncate(1);
-    s.agent_bar.history.active.choices.insert("Claude".into(), super::models::Choice { model: "sonnet".into(), effort: "high".into() });
+    s.agent_bar.history.active.choices.insert("Claude".into(), kelvin_ax::programs::models::Choice { model: "sonnet".into(), effort: "high".into() });
     s.agent_bar.edit = rune::TextEdit::new("Add a 100 nF capacitor beside pin 14 of U2 and another beside pin 4 of U1, then check the clearances around both");
 }
 

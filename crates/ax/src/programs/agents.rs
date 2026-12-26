@@ -2,13 +2,13 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use kelvin_ax::attach::TOKEN_VAR;
-pub use kelvin_ax::ax::{find_program, search_dirs};
-use kelvin_ax::access::Level;
+use crate::access::Level;
+use crate::attach::TOKEN_VAR;
 use serde::Deserialize;
 use serde_json::json;
 
-pub use kelvin_ax::attach::BRIEF;
+pub use crate::attach::BRIEF;
+pub use crate::ax::{find_program, search_dirs};
 
 const SESSION_ID_MAX: usize = 128;
 pub(super) const PASSED_ENV: [&str; 19] = ["PATH", "HOME", "USER", "LOGNAME", "LANG", "TZ", "TMPDIR", "USERPROFILE", "USERNAME", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "SystemRoot", "SystemDrive", "TEMP", "TMP", "PATHEXT", "ComSpec"];
@@ -16,6 +16,7 @@ const PASSED_PREFIX: &str = "LC_";
 const CODEX_OFF: [&str; 12] = ["shell_tool", "apps", "browser_use", "browser_use_external", "computer_use", "hooks", "image_generation", "in_app_browser", "plugins", "remote_plugin", "view_image", "tool_suggest"];
 pub const CODEX_WITHOUT_CONFIG: &str = "Kelvin starts Codex without your config.toml, so its model and provider settings do not apply: sign in with `codex login`, or name your key in agents.json";
 const CODEX_TOOL_TIMEOUT_SEC: u32 = 86_400;
+const ACP_PROGRAMS: [(&str, &str, &[&str]); 2] = [("Gemini CLI", "gemini", &["--acp"]), ("Antigravity", "agy", &["acp"])];
 const SHARED_TEMP: [&str; 3] = ["/tmp", "/private/tmp", "/var/tmp"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -25,17 +26,19 @@ pub enum Like {
     Codex,
     Droid,
     OpenCode,
+    Acp,
 }
 
 impl Like {
     pub const ALL: [Like; 4] = [Like::Claude, Like::Codex, Like::Droid, Like::OpenCode];
 
-    pub(super) fn program(self) -> &'static str {
+    pub fn program(self) -> &'static str {
         match self {
             Like::Claude => "claude",
             Like::Codex => "codex",
             Like::Droid => "droid",
             Like::OpenCode => "opencode",
+            Like::Acp => "acp",
         }
     }
 
@@ -45,6 +48,7 @@ impl Like {
             Like::Codex => "Codex",
             Like::Droid => "Droid",
             Like::OpenCode => "OpenCode",
+            Like::Acp => "ACP",
         }
     }
 
@@ -52,7 +56,7 @@ impl Like {
         match self {
             Like::Claude => &["CLAUDE_CONFIG_DIR"],
             Like::Codex => &["CODEX_HOME"],
-            Like::Droid => &[],
+            Like::Droid | Like::Acp => &[],
             Like::OpenCode => &["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "OPENCODE_CONFIG"],
         }
     }
@@ -63,6 +67,7 @@ pub struct Agent {
     pub name: String,
     pub like: Like,
     pub program: PathBuf,
+    pub args: Vec<String>,
     pub env: Vec<(String, String)>,
     pub configured: bool,
 }
@@ -73,6 +78,8 @@ struct Configured {
     name: String,
     like: Like,
     program: String,
+    #[serde(default)]
+    args: Vec<String>,
     #[serde(default)]
     env: BTreeMap<String, String>,
 }
@@ -99,7 +106,7 @@ impl fmt::Display for ConfigError {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
             ConfigError::Unreadable { file, cause } => write!(f, "{}: {cause}", file.display()),
-            ConfigError::Malformed { file, cause } => write!(f, "{}: {cause}; each agent needs name, like (claude, codex, droid or opencode) and program", file.display()),
+            ConfigError::Malformed { file, cause } => write!(f, "{}: {cause}; each agent needs name, like (claude, codex, droid, opencode or acp) and program", file.display()),
             ConfigError::NoProgram { file, agent, program } => write!(f, "{}: agent {agent} names the program {program}, which is not on this computer", file.display()),
             ConfigError::UnsetVariable { file, agent, key, from } => write!(f, "{}: agent {agent} takes {key} from ${from}, which is not set; write $${from} for a literal $", file.display()),
             ConfigError::SameName { file, agent } => write!(f, "{}: two agents are named {agent}; give each its own name", file.display()),
@@ -110,7 +117,7 @@ impl fmt::Display for ConfigError {
 #[derive(Clone, Copy)]
 pub enum Target<'a> {
     Editor { port: u16, token: &'a str },
-    Copy { project: &'a Path, job: kelvin_ax::access::Job, level: Level },
+    Copy { project: &'a Path, job: crate::access::Job, level: Level },
 }
 
 pub struct Ask<'a> {
@@ -131,14 +138,17 @@ pub struct Launch {
     pub stdin: String,
     pub files: Vec<(PathBuf, String)>,
     pub keep: Option<std::time::Duration>,
+    pub acp: Option<super::acp::Opening>,
 }
 
-pub fn user_line(prompt: &str) -> String {
+pub(super) fn user_line(prompt: &str) -> String {
     format!("{}\n", json!({ "type": "user", "message": { "role": "user", "content": prompt } }))
 }
 
 pub fn detect(dirs: &[PathBuf]) -> Vec<Agent> {
-    Like::ALL.iter().filter_map(|&like| find_program(like.program(), dirs).map(|program| Agent { name: like.shown().to_owned(), like, program, env: Vec::new(), configured: false })).collect()
+    let own = Like::ALL.iter().map(|&like| (like.shown(), like, like.program(), &[][..]));
+    let spoken = ACP_PROGRAMS.iter().map(|&(name, program, args)| (name, Like::Acp, program, args));
+    own.chain(spoken).filter_map(|(name, like, program, args)| find_program(program, dirs).map(|program| Agent { name: name.to_owned(), like, program, args: words(args), env: Vec::new(), configured: false })).collect()
 }
 
 fn value_of(file: &Path, agent: &str, key: String, value: String, lookup: &impl Fn(&str) -> Option<String>) -> Result<(String, String), ConfigError> {
@@ -176,7 +186,7 @@ pub fn configured(file: &Path, dirs: &[PathBuf], lookup: impl Fn(&str) -> Option
         }
         let program = find_program(&agent.program, dirs).ok_or_else(|| ConfigError::NoProgram { file: file.to_path_buf(), agent: agent.name.clone(), program: agent.program })?;
         let env = agent.env.into_iter().map(|(key, value)| value_of(file, &agent.name, key, value, &lookup)).collect::<Result<_, _>>()?;
-        agents.push(Agent { name: agent.name, like: agent.like, program, env, configured: true });
+        agents.push(Agent { name: agent.name, like: agent.like, program, args: agent.args, env, configured: true });
     }
     Ok(agents)
 }
@@ -222,7 +232,7 @@ fn codex_head(work: &str) -> Vec<String> {
 }
 
 impl Agent {
-    pub(super) fn session_key(&self) -> String {
+    pub fn session_key(&self) -> String {
         if self.configured || super::accounts::profile_id(self).is_some() { self.key() } else { self.name.clone() }
     }
 
@@ -259,7 +269,7 @@ impl Agent {
     }
 
     fn opencode_launch(&self, kelvin: &Path, port: &str, search: bool, run: &str, rest: &[String]) -> (PathBuf, Vec<String>) {
-        let mut args = words(&[kelvin_ax::opencode::RUN, &self.program.to_string_lossy(), port, if search { "1" } else { "0" }, run, "--"]);
+        let mut args = words(&[crate::opencode::RUN, &self.program.to_string_lossy(), port, if search { "1" } else { "0" }, run, "--"]);
         args.extend_from_slice(rest);
         (kelvin.to_path_buf(), args)
     }
@@ -276,8 +286,8 @@ impl Agent {
 
     pub fn models_launch(&self, kelvin: &Path, vars: Vec<(String, String)>) -> Launch {
         let env = self.environment(vars);
-        let (program, args) = self.opencode_launch(kelvin, kelvin_ax::opencode::NO_TOOLS, false, "models", &words(&["models", "--verbose"]));
-        Launch { program, args, env, stdin: String::new(), files: Vec::new(), keep: None }
+        let (program, args) = self.opencode_launch(kelvin, crate::opencode::NO_TOOLS, false, "models", &words(&["models", "--verbose"]));
+        Launch { program, args, env, stdin: String::new(), files: Vec::new(), keep: None, acp: None }
     }
 
     pub fn launch_text(&self, prompt: &str, work: &Path, kelvin: Option<&Path>, vars: Vec<(String, String)>) -> Option<Launch> {
@@ -287,15 +297,15 @@ impl Agent {
         self.message(prompt, work, kelvin, &Default::default(), vars)
     }
 
-    pub(super) fn message(&self, prompt: &str, work: &Path, kelvin: Option<&Path>, choice: &super::models::Choice, vars: Vec<(String, String)>) -> Option<Launch> {
+    pub fn message(&self, prompt: &str, work: &Path, kelvin: Option<&Path>, choice: &super::models::Choice, vars: Vec<(String, String)>) -> Option<Launch> {
         let work = work.to_string_lossy().into_owned();
         let home = vars.iter().find(|(key, _)| key == "HOME" || key == "USERPROFILE").map(|(_, value)| PathBuf::from(value));
         let env = self.environment(vars);
         if self.like == Like::OpenCode {
             let mut rest = words(&["run", "--format", "json", "--title", "Kelvin report"]);
             choice.append(self.like, &mut rest);
-            let (program, args) = self.opencode_launch(kelvin?, kelvin_ax::opencode::NO_TOOLS, false, "report", &rest);
-            return Some(Launch { program, args, env, stdin: prompt.to_owned(), files: Vec::new(), keep: None });
+            let (program, args) = self.opencode_launch(kelvin?, crate::opencode::NO_TOOLS, false, "report", &rest);
+            return Some(Launch { program, args, env, stdin: prompt.to_owned(), files: Vec::new(), keep: None, acp: None });
         }
         let args = match self.like {
             Like::Claude => {
@@ -313,9 +323,9 @@ impl Agent {
                 args.push("-".to_owned());
                 args
             }
-            Like::Droid | Like::OpenCode => return None,
+            Like::Droid | Like::OpenCode | Like::Acp => return None,
         };
-        Some(Launch { program: self.program.clone(), args, env, stdin: prompt.to_owned(), files: Vec::new(), keep: None })
+        Some(Launch { program: self.program.clone(), args, env, stdin: prompt.to_owned(), files: Vec::new(), keep: None, acp: None })
     }
 
     pub fn launch(&self, ask: &Ask, vars: Vec<(String, String)>) -> Launch {
@@ -327,7 +337,7 @@ impl Agent {
             }
             Target::Copy { project, job, level } => {
                 let server = words(&["mcp", "--job", job.name(), "--level", level.name(), &project.to_string_lossy()]);
-                (json!(server).to_string(), server, None, kelvin_ax::attach::TASK)
+                (json!(server).to_string(), server, None, crate::attach::TASK)
             }
         };
         let work = ask.work.to_string_lossy().into_owned();
@@ -344,6 +354,7 @@ impl Agent {
         let mut files = Vec::new();
         let mut stdin = ask.prompt.to_owned();
         let mut program = self.program.clone();
+        let mut acp = None;
         let args = match self.like {
             Like::Claude => {
                 let mut args = if token.is_some() {
@@ -401,7 +412,22 @@ impl Agent {
                 program = kelvin;
                 args
             }
+            Like::Acp => {
+                if session.is_none() {
+                    stdin = format!("{instructions}\n\n{}", ask.prompt);
+                }
+                let mut server_env = vec![("KELVIN_AGENT_NAME", self.name.as_str()), ("KELVIN_AGENT_RUN", ask.run)];
+                server_env.extend(token.map(|token| (TOKEN_VAR, token)));
+                let server_env: Vec<_> = server_env.into_iter().map(|(name, value)| json!({ "name": name, "value": value })).collect();
+                acp = Some(super::acp::Opening {
+                    cwd: work,
+                    session: session.map(str::to_owned),
+                    servers: json!([{ "name": "kelvin", "command": kelvin, "args": server, "env": server_env }]),
+                    choice: ask.choice.clone(),
+                });
+                self.args.clone()
+            }
         };
-        Launch { program, args, env, stdin, files, keep: (token.is_some() && self.like == Like::Claude && !ask.search).then_some(super::run::WARM_FOR) }
+        Launch { program, args, env, stdin, files, keep: (token.is_some() && self.like == Like::Claude && !ask.search).then_some(super::run::WARM_FOR), acp }
     }
 }

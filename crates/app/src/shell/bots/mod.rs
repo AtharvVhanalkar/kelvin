@@ -72,7 +72,7 @@ pub struct Offered {
 pub struct Account {
     pub key: String,
     pub name: String,
-    pub like: Option<super::agentbar::agents::Like>,
+    pub like: Option<kelvin_ax::programs::agents::Like>,
     pub models: Vec<Offered>,
     pub standing: Standing,
 }

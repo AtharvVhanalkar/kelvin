@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::agents::session_id_ok;
+use kelvin_ax::programs::agents::session_id_ok;
 use super::super::model::AgentMode;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -49,7 +49,7 @@ pub struct Conversation {
     #[serde(default)]
     pub sessions: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub choices: BTreeMap<String, super::models::Choice>,
+    pub choices: BTreeMap<String, kelvin_ax::programs::models::Choice>,
     #[serde(default)]
     pub turns: Vec<Turn>,
     #[serde(default)]

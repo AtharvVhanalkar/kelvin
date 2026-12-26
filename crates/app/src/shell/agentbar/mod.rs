@@ -1,18 +1,14 @@
-pub(super) mod accounts;
-pub mod agents;
 mod answer;
 pub(crate) mod chat;
 pub(in crate::shell) mod glyph;
 mod jobs;
 mod line;
 mod menus;
-mod models;
 mod place;
 mod points;
 mod profiles;
 mod review;
 mod routines;
-pub mod run;
 mod save;
 pub mod scenes;
 pub mod store;
@@ -38,6 +34,7 @@ use kelvin_ax::access::Level;
 
 use super::{State, dock};
 use super::model::AgentMode;
+use kelvin_ax::programs::{accounts, agents, models, run};
 use agents::{Agent, Ask};
 use run::{Ended, Process, Said};
 use store::{History, Outcome, Turn};
@@ -214,7 +211,7 @@ impl Bar {
         self.listing = None;
         self.catalog = models::Catalog::default();
         self.problem = None;
-        let found = match accounts::list(home) {
+        let found = match accounts::list(&home.config, &home.dirs) {
             Ok(found) => found,
             Err(error) => {
                 self.problem = Some(format!("Could not read the account list. {error}"));
@@ -229,7 +226,8 @@ impl Bar {
             }
         };
         self.level = agents::level(&home.config).unwrap_or(Level::Read);
-        let (offered, withheld) = agents::offered(agents::listed(found, own));
+        let (mut offered, withheld) = agents::offered(agents::listed(found, own));
+        offered.retain(|agent| agent.like != agents::Like::Acp);
         self.agents = offered;
         if self.problem.is_none() {
             self.problem = withheld.map(str::to_owned);
@@ -668,7 +666,7 @@ pub(super) fn send(s: &mut State, prompt: &str, shown: &str, sending: Sending) -
         Some(running) => Ok(running),
         None => {
             let launch = agent.launch(&Ask { choice: &s.agent_bar.choice(), prompt, session: session.as_deref(), kelvin: &kelvin, target: agents::Target::Editor { port, token: token.text() }, run: &run, work: &work, search }, vars);
-            Process::start(&launch, &work, s.waker.clone()).map(|process| Running { process, run, started: now, sessions: Vec::new(), reader_done: false, fresh, key, failed: None })
+            Process::start(launch, &work, s.waker.clone()).map(|process| Running { process, run, started: now, sessions: Vec::new(), reader_done: false, fresh, key, failed: None })
         }
     };
     let bar = &mut s.agent_bar;
@@ -697,7 +695,7 @@ fn warmed(s: &mut State, key: &str, prompt: &str, now: f64) -> Option<Running> {
     let joined = warm.sessions.is_empty() || warm.sessions.iter().any(|id| s.agents.sessions.iter().any(|known| known.0 == *id));
     let mut process = warm.process;
     let same = warm.key == key && s.agent_bar.project.as_ref() == Some(&warm.project) && joined && matches!(process.ended(), Ended::Running);
-    (same && process.send(agents::user_line(prompt)).is_ok()).then_some(Running { process, run: warm.run, started: now, sessions: warm.sessions, reader_done: false, fresh: false, key: warm.key, failed: None })
+    (same && process.send(prompt).is_ok()).then_some(Running { process, run: warm.run, started: now, sessions: warm.sessions, reader_done: false, fresh: false, key: warm.key, failed: None })
 }
 
 fn dismiss(s: &mut State, run: &str, sessions: &[u64]) {
@@ -714,8 +712,8 @@ fn end_warm(s: &mut State) {
 
 #[cfg(test)]
 pub(super) fn rest_an_idle_chat(s: &mut State) {
-    let launch = agents::Launch { program: std::env::current_exe().unwrap(), args: vec!["--list".into()], env: std::env::vars().collect(), stdin: String::new(), files: Vec::new(), keep: None };
-    let process = Process::start(&launch, &std::env::temp_dir(), None).unwrap();
+    let launch = agents::Launch { program: std::env::current_exe().unwrap(), args: vec!["--list".into()], env: std::env::vars().collect(), stdin: String::new(), files: Vec::new(), keep: None, acp: None };
+    let process = Process::start(launch, &std::env::temp_dir(), None).unwrap();
     s.agent_bar.warm = Some(Warm { process, run: "idle".into(), sessions: Vec::new(), key: String::new(), project: PathBuf::new() });
 }
 
@@ -798,7 +796,12 @@ pub fn poll(s: &mut State) -> bool {
                     running.failed = Some(cause);
                 }
             }
-            Said::Done => {}
+            Said::Fault(fault) => {
+                if let Some(running) = bar.running.as_mut() {
+                    running.failed = Some(fault.to_string());
+                }
+            }
+            Said::Done | Said::Offered(_) | Said::Used(_) => {}
         }
     }
     if ended.is_some() || answered {

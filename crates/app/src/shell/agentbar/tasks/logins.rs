@@ -3,8 +3,8 @@ use std::sync::mpsc::{self, Receiver};
 
 use rune::{El, TextEdit, Tx, col, edit_access, row, spacer, text, text_input};
 
-use super::super::accounts::{self, Status};
-use super::super::agents::{Agent, Like};
+use kelvin_ax::programs::accounts::{self, Status};
+use kelvin_ax::programs::agents::{Agent, Like};
 use super::super::view::mark_icon;
 use super::{Pane, State, editing, show, shown, work};
 use crate::shell::chrome::{Cut, Weight, button, button_if, scrolled};
@@ -70,7 +70,7 @@ pub(in crate::shell::agentbar) fn poll(s: &mut State) -> bool {
 fn add(s: &mut State) {
     let panel = &work(s).accounts;
     let (Some(home), Some(like)) = (&s.agent_bar.home, panel.adding) else { return };
-    match accounts::add(home, like, panel.name.text.trim()) {
+    match accounts::add(&home.config, &home.dirs, like, panel.name.text.trim()) {
         Ok(_) => refresh(s),
         Err(error) => {
             let problem = match error.kind() {

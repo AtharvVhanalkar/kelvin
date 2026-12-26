@@ -1,7 +1,7 @@
 use rune::{El, col, el, row, spacer, text};
 
 use super::{Product, Project, State, audit, build, current, editor, open};
-use crate::shell::agentbar::agents::Like;
+use kelvin_ax::programs::agents::Like;
 use crate::shell::chrome::{Weight, button};
 use crate::theme::{radius, step, text as ty};
 
