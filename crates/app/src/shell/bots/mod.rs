@@ -29,6 +29,7 @@ use super::frame::{BAR_H, Frame};
 use super::{stage, titlebar, toasts};
 use crate::theme::{space, step};
 
+pub(crate) use composer::{Asker, card};
 pub(super) use design::design_left;
 
 const COLUMN: f32 = 760.0;
@@ -155,6 +156,7 @@ impl Desk {
     pub fn name<'a>(&'a self, id: &'a str) -> &'a str {
         self.bots.get(id).map(|bot| bot.name.as_str())
             .or_else(|| self.chats.iter().find(|chat| chat.bot == id && !chat.name.is_empty()).map(|chat| chat.name.as_str()))
+            .or_else(|| self.chats.iter().flat_map(|chat| chat.crew.made()).find(|bot| bot.id == id).map(|bot| bot.name.as_str()))
             .unwrap_or(id)
     }
 
@@ -264,13 +266,13 @@ fn stays(action: Action) -> bool {
 }
 
 pub(super) fn poll(s: &mut State) -> bool {
-    if s.bots.shown && !crate::ai_switch::on(s) {
+    if s.bots.shown && !crate::ai_switch::agent_mode(s) {
         leave(s);
         return true;
     }
-    if !crate::ai_switch::on(s) {
+    if !crate::ai_switch::agent_mode(s) {
         s.bots.feed = None;
-    } else if s.bots.shown {
+    } else {
         running::start(&mut s.bots, s.waker.clone());
     }
     let heard = programs::poll(&mut s.bots) | running::poll(s);

@@ -73,6 +73,8 @@ impl Bot {
             helpers: Vec::new(),
             face: None,
             crew_trigger: String::new(), full: false,
+            makes: false,
+            made_by: None,
         })
     }
 }

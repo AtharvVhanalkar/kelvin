@@ -4,7 +4,7 @@ use rune_kit::{Markdown, MarkdownStyle, glyphs};
 
 use super::super::super::chrome::{Cut, Weight, button, disclosure};
 use super::super::{Here, Side, State, act, faces, first_sentence, picker};
-use super::{listed, faces_of, who};
+use super::{listed, faces_of, made, who};
 use crate::theme::{radius, space, step, stroke, text as ty};
 
 const FACE: f32 = 20.0;
@@ -21,9 +21,13 @@ enum Voice {
     Trace,
 }
 
-struct Block {
+pub(super) struct Block {
     voice: Voice,
     el: El,
+}
+
+pub(super) fn trace_block(el: El) -> Block {
+    Block { voice: Voice::Trace, el }
 }
 
 fn name_of(s: &State, party: &Party) -> String {
@@ -168,7 +172,7 @@ fn did(s: &State, member: &Member, first: usize, steps: &[&str], live: bool) -> 
     let newest = steps.last().copied().unwrap_or_default();
     let earlier = steps.len().saturating_sub(1);
     let more = (earlier > 0).then(|| format!("and {earlier} more step{}", if earlier == 1 { "" } else { "s" }));
-    let line = row().key(format!("bots-did-{first}")).gap(step::S2).items_center().min_h(space::ICON_BUTTON).px(step::S1H).mx(-step::S1H).min_w(0.0)
+    let line = row().key(format!("bots-did-{first}")).gap(step::S2).items_center().min_h(space::ICON_BUTTON).px(step::S1H).mx(-step::S1H).shrink().min_w(0.0)
         .children(live.then(|| faces::alive(s, &member.seat.bot, MARK)))
         .child(Cut::Tail.text(if open { format!("{} steps", steps.len()) } else { newest.to_owned() }).font(ty::LABEL).color(if live { c.ink } else { c.ink_muted }).max_lines(1).shrink().min_w(0.0))
         .children(more.clone().filter(|_| !open).map(|more| text(more).font(ty::LABEL).color(c.ink_muted).max_lines(1)))
@@ -188,7 +192,7 @@ fn did(s: &State, member: &Member, first: usize, steps: &[&str], live: bool) -> 
     Block { voice: Voice::Trace, el: col().min_w(0.0).child(row().min_w(0.0).child(line)).children(trace) }
 }
 
-fn link_line(s: &State, key: String, label: String) -> El {
+pub(super) fn link_line(s: &State, key: String, label: String) -> El {
     let c = &s.theme.c;
     row().key(key).gap(step::S2).items_center().min_h(space::ICON_BUTTON).px(step::S1H).mx(-step::S1H).shrink().min_w(0.0)
         .radius(radius::ROW).cursor(Cursor::Pointer).hover(c.hover).press(c.pressed).focusable(true).role("button").label(label)
@@ -330,6 +334,14 @@ pub(super) fn view(s: &State, member: &Member, column: f32, working: bool, style
                 index += names.len();
                 Some(started(s, first, &names))
             }
+            Entry::Made(_) => {
+                let ids: Vec<&str> = entries[index..].iter().map_while(|(_, entry)| match entry {
+                    Entry::Made(id) => Some(id.as_str()),
+                    _ => None,
+                }).collect();
+                index += ids.len();
+                Some(made::line(s, first, &ids))
+            }
             other => {
                 index += 1;
                 match other {
@@ -341,7 +353,8 @@ pub(super) fn view(s: &State, member: &Member, column: f32, working: bool, style
                         Some(Block { voice: Voice::Trace, el: text(words).font(ty::LABEL).color(s.theme.c.ink_muted).wrap_anywhere() })
                     }
                     Entry::Ended { phase, text } => ended(s, member, first, phase, text, latest_end == Some(first), style),
-                    Entry::Did(_) | Entry::Started(_) => None,
+                    Entry::Taught(lesson) => made::lesson(s, member, *lesson),
+                    Entry::Did(_) | Entry::Started(_) | Entry::Made(_) => None,
                 }
             }
         };

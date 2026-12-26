@@ -3,7 +3,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use kelvin_ax::access::Job;
-use kelvin_ax::bots::{Bot, Library, Model};
+use kelvin_ax::bots::{Bot, Library, Model, Standing, Taught, Version};
 use kelvin_ax::crew::{Cause, Crew, Event, Journal, Message, Party, Phase, Seat};
 use kelvin_engine::atomic_file;
 use serde::{Deserialize, Serialize};
@@ -25,6 +25,7 @@ pub(super) struct Layout {
     pub(super) drafts: BTreeMap<String, String>,
     pub(super) allowed: BTreeSet<String>,
     pub(super) imported: bool,
+    pub(super) fresh: BTreeSet<String>,
 }
 
 #[derive(Default)]
@@ -41,6 +42,8 @@ pub struct Own {
     left: BTreeSet<String>,
     failing: BTreeMap<String, String>,
     said: Option<String>,
+    pub(super) versions: BTreeMap<String, Vec<Version>>,
+    pub(super) arrived: BTreeSet<String>,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -99,7 +102,7 @@ fn journal(home: &Home, id: &str, events: &[(u64, Event)]) -> Result<(), String>
     let Some(((at, Event::Opened { seat }), rest)) = events.split_first() else { return Err("It does not start with a bot.".into()) };
     let mut seat = seat.clone();
     if seat.tokens == 0 {
-        let budget = Bot::stock().next().map(|bot| Seat::lead(&bot, &BTreeMap::new(), seat.access, seat.model.clone(), None));
+        let budget = Bot::stock().next().map(|bot| Seat::lead(&bot, &BTreeMap::new(), seat.access, seat.model.clone(), None, Vec::new()));
         (seat.tokens, seat.seconds) = budget.map_or((0, 0), |lead| (lead.tokens, lead.seconds));
     }
     let half = home.work.join(format!("import-{id}"));
@@ -204,7 +207,7 @@ pub(super) fn load(desk: &mut Desk, home: Home) {
     desk.store.written = desk.store.layout.clone();
     let mut order: Vec<String> = desk.store.layout.order.iter().filter(|id| desk.bots.contains_key(*id)).cloned().collect();
     let stock = Bot::stock().map(|bot| bot.id);
-    for id in desk.bots.keys().filter(|id| id.starts_with("custom-")).cloned().chain(stock) {
+    for id in std::iter::once("projects".to_owned()).chain(desk.bots.keys().filter(|id| id.starts_with("custom-")).cloned()).chain(stock) {
         if !order.contains(&id) {
             order.push(id);
         }
@@ -218,6 +221,15 @@ pub(super) fn load(desk: &mut Desk, home: Home) {
             }
             Ok(_) => {}
             Err(error) => problem = Some(format!("Cannot read a bot's memory. {error}")),
+        }
+    }
+    for id in desk.bots.keys() {
+        match library.versions(id) {
+            Ok(versions) if !versions.is_empty() => {
+                desk.store.versions.insert(id.clone(), versions);
+            }
+            Ok(_) => {}
+            Err(error) => problem = Some(format!("Cannot read a bot's earlier instructions. {error}")),
         }
     }
     desk.problem = problem;
@@ -344,6 +356,74 @@ fn save_memory(desk: &mut Desk, library: &Library) {
     }
 }
 
+fn reread(desk: &mut Desk, library: &Library, id: &str) -> io::Result<()> {
+    if let Some(bot) = library.find(id)? {
+        desk.bots.insert(id.to_owned(), bot.clone());
+        desk.store.stored.insert(id.to_owned(), bot);
+        if !desk.order.iter().any(|known| known == id) {
+            desk.order.push(id.to_owned());
+        }
+    }
+    let versions = library.versions(id)?;
+    if !versions.is_empty() {
+        desk.store.versions.insert(id.to_owned(), versions);
+    }
+    if desk.page.bound == id {
+        desk.page.bound.clear();
+    }
+    Ok(())
+}
+
+pub(super) fn learn(desk: &mut Desk, chat: &str) {
+    let Some(library) = desk.store.home.as_ref().map(Home::library) else { return };
+    let library = &library;
+    let Some(known) = desk.chats.iter().find(|known| known.id == chat) else { return };
+    let made = known.crew.made().to_vec();
+    let lessons = known.crew.lessons().to_vec();
+    let key = format!("learn:{chat}");
+    let done = (|| -> io::Result<()> {
+        for bot in made {
+            let Some(maker) = bot.made_by.clone() else { continue };
+            if library.admit(&bot, &maker)? {
+                desk.store.layout.fresh.insert(bot.id.clone());
+                desk.store.arrived.insert(bot.id.clone());
+                reread(desk, library, &bot.id)?;
+                reread(desk, library, &maker)?;
+            }
+        }
+        for (index, lesson) in lessons.iter().enumerate() {
+            let by = desk.chats.iter().find(|known| known.id == chat).and_then(|known| known.crew.member(&lesson.by)).map_or_else(String::new, |member| member.seat.bot.clone());
+            let name = format!("{chat}:{index}");
+            let taught = Taught { key: &name, by: &by, instructions: &lesson.instructions, because: &lesson.because, began: lesson.began, at: lesson.at };
+            if library.teach(&lesson.bot, &taught)? {
+                reread(desk, library, &lesson.bot)?;
+            }
+        }
+        Ok(())
+    })();
+    match done {
+        Ok(()) => desk.store.failing.remove(&key),
+        Err(error) => desk.store.failing.insert(key, format!("Not saved. {error}")),
+    };
+}
+
+pub(super) fn settle(desk: &mut Desk, bot: &str, key: &str, standing: Standing, instructions: String) {
+    if let Some(known) = desk.bots.get_mut(bot) {
+        known.instructions = instructions;
+    }
+    desk.page.bound.clear();
+    for version in desk.store.versions.entry(bot.to_owned()).or_default().iter_mut().filter(|version| !key.is_empty() && version.key == key) {
+        version.standing = standing;
+    }
+    sync(desk);
+    let Some(home) = desk.store.home.clone() else { return };
+    let library = home.library();
+    let marked = if key.is_empty() { Ok(()) } else { library.mark(bot, key, standing) };
+    if let Err(error) = marked.and_then(|()| reread(desk, &library, bot)) {
+        desk.problem = Some(format!("Not saved. {error}"));
+    }
+}
+
 fn save_chats(desk: &mut Desk, chats: &Chats) {
     for chat in &desk.chats {
         let now = desk.store.stamp(chat);
@@ -410,11 +490,13 @@ pub(super) fn unsaved(desk: &Desk) -> Option<String> {
 }
 
 pub(super) fn retry(desk: &mut Desk) {
-    for key in desk.store.failing.keys() {
+    for key in desk.store.failing.keys().cloned().collect::<Vec<_>>() {
         if let Some(id) = key.strip_prefix("bot:") {
             desk.store.tried.remove(id);
         } else if let Some(id) = key.strip_prefix("memory:") {
             desk.store.tried_memory.remove(id);
+        } else if let Some(id) = key.strip_prefix("learn:") {
+            learn(desk, id);
         } else if let Some(id) = key.strip_prefix("chat:") {
             desk.store.chats.remove(id);
         } else {
@@ -454,7 +536,7 @@ pub(super) fn reopen(desk: &mut Desk, id: &str) {
 }
 
 fn imported(at: u64, conversation: &Conversation, bot: &str) -> Option<Vec<(u64, Event)>> {
-    let seat = Seat { name: "lead".into(), bot: bot.into(), run: String::new(), job: String::new(), done: Vec::new(), checks: Vec::new(), access: Job::Read, model: Model::default(), project: None, tokens: 0, seconds: 0, helpers: Vec::new(), team: Vec::new(), give: Vec::new(), part: None, full: false };
+    let seat = Seat { name: "lead".into(), bot: bot.into(), run: String::new(), job: String::new(), done: Vec::new(), checks: Vec::new(), access: Job::Read, model: Model::default(), project: None, tokens: 0, seconds: 0, helpers: Vec::new(), team: Vec::new(), give: Vec::new(), part: None, full: false, makes: false, projects: Vec::new() };
     let mut events = vec![Event::Opened { seat }];
     let mut number = 0;
     let lead = || Party::Bot("lead".into());

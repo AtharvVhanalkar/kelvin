@@ -317,12 +317,17 @@ fn hear_chat(s: &mut State, id: String, crew: Crew, held: bool, kept: Option<sto
     let seen = showing(s, &id);
     if let Some(chat) = s.bots.chats.iter_mut().find(|chat| chat.id == id) {
         chat.unread |= !seen && news_for_person(&chat.crew, &crew);
+        let learned = crew.made().len() > chat.crew.made().len() || crew.lessons().len() > chat.crew.lessons().len();
         chat.crew = crew;
         chat.held = held;
+        if learned {
+            store::learn(&mut s.bots, &id);
+        }
         return;
     }
     let Some(lead) = crew.lead() else { return };
     let kept = kept.unwrap_or_default();
+    let learned = !crew.made().is_empty() || !crew.lessons().is_empty();
     let chat = Chat {
         bot: if kept.bot.is_empty() { lead.seat.bot.clone() } else { kept.bot },
         name: kept.name,
@@ -337,7 +342,11 @@ fn hear_chat(s: &mut State, id: String, crew: Crew, held: bool, kept: Option<sto
     s.bots.store.delivered.insert(chat.id.clone(), kept.put);
     s.bots.store.keep(&chat);
     let at = s.bots.chats.partition_point(|known| (opened(known), &known.id) <= (opened(&chat), &chat.id));
+    let id = chat.id.clone();
     s.bots.chats.insert(at, chat);
+    if learned {
+        store::learn(&mut s.bots, &id);
+    }
 }
 
 pub(super) fn poll(s: &mut State) -> bool {

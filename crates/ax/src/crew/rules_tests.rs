@@ -25,7 +25,7 @@ impl Dice {
 
 fn seat(name: &str) -> Seat {
     let model = Model { account: "a".into(), model: "m".into(), effort: "low".into() };
-    Seat { name: name.into(), bot: "bot".into(), run: String::new(), job: "work".into(), done: Vec::new(), checks: Vec::new(), access: Job::Design, model, project: None, tokens: 1000, seconds: 1000, helpers: Vec::new(), team: Vec::new(), give: Vec::new(), part: None, full: false }
+    Seat { name: name.into(), bot: "bot".into(), run: String::new(), job: "work".into(), done: Vec::new(), checks: Vec::new(), access: Job::Design, model, project: None, tokens: 1000, seconds: 1000, helpers: Vec::new(), team: Vec::new(), give: Vec::new(), part: None, full: false, makes: false, projects: Vec::new() }
 }
 
 fn names(crew: &Crew, keep: impl Fn(&super::Member) -> bool) -> Vec<String> {

@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use kelvin_ax::access::Job;
-use kelvin_ax::bots::{Bot, Mate, Model, Schedule};
+use kelvin_ax::bots::{Bot, Mate, Model, Schedule, Standing};
 use kelvin_ax::crew::{self, Crew, Event, Journal, Message, Party, Phase, Seat};
 use rune::{TextEdit, Tx};
 
@@ -40,7 +40,7 @@ pub(super) fn add_bot(s: &mut State, name: String, project: PathBuf) -> String {
     s.bots.bots.insert(id.clone(), Bot {
         id: id.clone(), instructions: format!("Look after {name}. Split larger changes between the specialists and check their work together."), name,
         requested: Job::Whole, grant: Some(Job::Whole), account: None, model: String::new(), effort: String::new(), schedule: Schedule::Manual, project: Some(project),
-        team: vec![mate("schematic", 1), mate("parts", 3), mate("layout", 1), mate("reviewer", 1)], helpers: Vec::new(), face: None, crew_trigger: String::new(), full: false,
+        team: vec![mate("schematic", 1), mate("parts", 3), mate("layout", 1), mate("reviewer", 1)], helpers: Vec::new(), face: None, crew_trigger: String::new(), full: false, makes: false, made_by: None,
     });
     s.bots.order.insert(0, id.clone());
     id
@@ -57,6 +57,13 @@ pub(super) fn arrive(s: &mut State, here: Here) {
     s.bots.picking = None;
     s.bots.problem = store::unsaved(&s.bots);
     s.bots.drawer = false;
+    let opened = match &s.bots.here {
+        Here::New { bot, .. } | Here::Page(bot) => Some(bot.clone()),
+        _ => s.bots.chat().map(|chat| chat.bot.clone()),
+    };
+    if let Some(bot) = opened {
+        s.bots.store.layout.fresh.remove(&bot);
+    }
     let draft = chat(s).map(|chat| {
         chat.unread = false;
         chat.draft.clone()
@@ -148,7 +155,8 @@ fn start(s: &mut State, bot: &str, project: Option<PathBuf>, text: String) {
         s.bots.problem = Some(format!("{} has no permission yet. Set it on the bot's page.", s.bots.name(bot)));
         return;
     };
-    let seat = Seat::lead(known, &s.bots.bots, access, s.bots.model.clone(), project.clone());
+    let projects = projects(s);
+    let seat = Seat::lead(known, &s.bots.bots, access, s.bots.model.clone(), project.clone(), projects);
     let work = s.bots.store.home.as_ref().map(|home| home.work.clone());
     let made = match &work {
         Some(work) => crew::start(work, seat, &text).and_then(|id| Journal::open(&crew::crews(work).join(&id)).map(|journal| (id, journal.crew().clone())).map_err(|error| error.to_string())),
@@ -180,6 +188,34 @@ fn scene_crew(seat: Seat, text: &str) -> Result<(String, Crew), String> {
     Ok((format!("chat-{}", kelvin_engine::kiid::Kiid::random()), crew))
 }
 
+fn projects(s: &State) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = super::page::open_project(s).into_iter()
+        .chain(s.bots.bots.values().filter_map(|bot| bot.project.clone()))
+        .chain(s.manager.recent.iter().filter(|recent| recent.exists).map(|recent| recent.file.clone()))
+        .collect();
+    found.sort();
+    found.dedup();
+    found
+}
+
+pub(super) fn drop_bot(s: &mut State, id: &str) {
+    s.bots.bots.remove(id);
+    s.bots.order.retain(|known| known != id);
+    for bot in s.bots.bots.values_mut() {
+        bot.team.retain(|mate| mate.bot != id);
+    }
+    s.bots.page.memory.remove(id);
+}
+
+pub(super) fn take_back(s: &mut State, bot: &str, key: &str) {
+    let Some(before) = s.bots.store.versions.get(bot).and_then(|versions| versions.iter().find(|version| version.key == key)).map(|version| version.before.clone()) else { return };
+    store::settle(&mut s.bots, bot, key, Standing::Undone, before);
+}
+
+pub(super) fn use_version(s: &mut State, bot: &str, key: &str, instructions: String) {
+    store::settle(&mut s.bots, bot, key, Standing::Used, instructions);
+}
+
 pub(super) fn retry(s: &mut State, name: &str) {
     say(s, Party::Bot(name.to_owned()), "Try again".into(), None);
 }
@@ -208,6 +244,11 @@ pub(super) fn question(s: &State) -> Option<u64> {
 pub(super) fn answer(s: &mut State, number: u64, text: &str) {
     let Some(asked) = s.bots.chat().and_then(|chat| chat.crew.message(number)).map(|asked| asked.from.clone()) else { return };
     say(s, asked, text.to_owned(), Some(number));
+}
+
+pub(super) fn explain(s: &mut State, number: u64, words: &str) {
+    let Some(asked) = s.bots.chat().and_then(|chat| chat.crew.message(number)).map(|asked| asked.from.clone()) else { return };
+    say(s, asked, words.to_owned(), None);
 }
 
 pub(super) fn stop(s: &mut State, name: &str) {
