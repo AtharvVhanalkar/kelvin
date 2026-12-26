@@ -107,13 +107,18 @@ impl fmt::Display for ConfigError {
     }
 }
 
+#[derive(Clone, Copy)]
+pub enum Target<'a> {
+    Editor { port: u16, token: &'a str },
+    Copy { project: &'a Path, job: kelvin_ax::access::Job, level: Level },
+}
+
 pub struct Ask<'a> {
     pub choice: &'a super::models::Choice,
     pub prompt: &'a str,
     pub session: Option<&'a str>,
     pub kelvin: &'a Path,
-    pub port: u16,
-    pub token: &'a str,
+    pub target: Target<'a>,
     pub run: &'a str,
     pub work: &'a Path,
     pub search: bool,
@@ -278,17 +283,28 @@ impl Agent {
         if self.configured {
             return None;
         }
+        self.message(prompt, work, kelvin, &Default::default(), vars)
+    }
+
+    pub(super) fn message(&self, prompt: &str, work: &Path, kelvin: Option<&Path>, choice: &super::models::Choice, vars: Vec<(String, String)>) -> Option<Launch> {
         let work = work.to_string_lossy().into_owned();
         let home = vars.iter().find(|(key, _)| key == "HOME" || key == "USERPROFILE").map(|(_, value)| PathBuf::from(value));
         let env = self.environment(vars);
         if self.like == Like::OpenCode {
-            let (program, args) = self.opencode_launch(kelvin?, kelvin_ax::opencode::NO_TOOLS, false, "report", &words(&["run", "--format", "json", "--title", "Kelvin report"]));
+            let mut rest = words(&["run", "--format", "json", "--title", "Kelvin report"]);
+            choice.append(self.like, &mut rest);
+            let (program, args) = self.opencode_launch(kelvin?, kelvin_ax::opencode::NO_TOOLS, false, "report", &rest);
             return Some(Launch { program, args, env, stdin: prompt.to_owned(), files: Vec::new(), keep: None });
         }
         let args = match self.like {
-            Like::Claude => words(&["-p", "--output-format", "stream-json", "--verbose", "--setting-sources", "", "--settings", "{\"disableAllHooks\":true}", "--strict-mcp-config", "--tools", "", "--no-session-persistence"]),
+            Like::Claude => {
+                let mut args = words(&["-p", "--output-format", "stream-json", "--verbose", "--setting-sources", "", "--settings", r#"{"disableAllHooks":true}"#, "--strict-mcp-config", "--tools", "", "--no-session-persistence"]);
+                choice.append(self.like, &mut args);
+                args
+            }
             Like::Codex => {
                 let mut args = codex_head(&work);
+                choice.append(self.like, &mut args);
                 args.push("--ephemeral".to_owned());
                 for setting in self.codex_settings(&work, home.as_ref(), false) {
                     args.extend(["-c".to_owned(), setting]);
@@ -303,23 +319,40 @@ impl Agent {
 
     pub fn launch(&self, ask: &Ask, vars: Vec<(String, String)>) -> Launch {
         let kelvin = ask.kelvin.to_string_lossy().into_owned();
-        let port = ask.port.to_string();
+        let (endpoint, server, token, instructions) = match ask.target {
+            Target::Editor { port, token } => {
+                let port = port.to_string();
+                (port.clone(), words(&["mcp", "--attach", &port]), Some(token), BRIEF)
+            }
+            Target::Copy { project, job, level } => {
+                let server = words(&["mcp", "--job", job.name(), "--level", level.name(), &project.to_string_lossy()]);
+                (json!(server).to_string(), server, None, kelvin_ax::attach::TASK)
+            }
+        };
         let work = ask.work.to_string_lossy().into_owned();
         let session = ask.session.filter(|id| session_id_ok(id));
         let home = vars.iter().find(|(key, _)| key == "HOME" || key == "USERPROFILE").map(|(_, value)| PathBuf::from(value));
         let mut env = self.environment(vars);
         env.push(("KELVIN_AGENT_NAME".to_owned(), self.name.clone()));
         env.push(("KELVIN_AGENT_RUN".to_owned(), ask.run.to_owned()));
-        env.push((TOKEN_VAR.to_owned(), ask.token.to_owned()));
+        if let Some(token) = token {
+            env.push((TOKEN_VAR.to_owned(), token.to_owned()));
+        }
         let server_env: serde_json::Map<String, serde_json::Value> = [("KELVIN_AGENT_NAME", self.name.as_str()), ("KELVIN_AGENT_RUN", ask.run)].iter().map(|(key, value)| ((*key).to_owned(), json!(value))).collect();
-        let mcp_config = json!({ "mcpServers": { "kelvin": { "type": "stdio", "command": kelvin, "args": ["mcp", "--attach", port], "env": server_env } } }).to_string();
+        let mcp_config = json!({ "mcpServers": { "kelvin": { "type": "stdio", "command": kelvin, "args": server, "env": server_env } } }).to_string();
         let mut files = Vec::new();
         let mut stdin = ask.prompt.to_owned();
         let mut program = self.program.clone();
         let args = match self.like {
             Like::Claude => {
-                stdin = user_line(ask.prompt);
-                let mut args = words(&["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--setting-sources", "user", "--mcp-config", &mcp_config, "--strict-mcp-config", "--tools", if ask.search { "WebSearch" } else { "" }, "--allowedTools", if ask.search { "mcp__kelvin,WebSearch" } else { "mcp__kelvin" }, "--append-system-prompt", BRIEF]);
+                let mut args = words(&["-p", "--output-format", "stream-json", "--verbose"]);
+                if token.is_some() {
+                    stdin = user_line(ask.prompt);
+                    args.extend(words(&["--input-format", "stream-json", "--setting-sources", "user"]));
+                } else {
+                    args.extend(words(&["--setting-sources", "", "--settings", r#"{"disableAllHooks":true}"#]));
+                }
+                args.extend(words(&["--mcp-config", &mcp_config, "--strict-mcp-config", "--tools", if ask.search { "WebSearch" } else { "" }, "--allowedTools", if ask.search { "mcp__kelvin,WebSearch" } else { "mcp__kelvin" }, "--append-system-prompt", instructions]));
                 ask.choice.append(self.like, &mut args);
                 if let Some(session) = session {
                     args.extend(words(&["--resume", session]));
@@ -332,25 +365,27 @@ impl Agent {
                 let mut settings = self.codex_settings(&work, home.as_ref(), ask.search);
                 settings.extend([
                     format!("mcp_servers.kelvin.command={}", toml_string(&kelvin)),
-                    format!("mcp_servers.kelvin.args=[\"mcp\",\"--attach\",\"{port}\"]"),
+                    format!("mcp_servers.kelvin.args={}", json!(server)),
                     format!("mcp_servers.kelvin.env={{KELVIN_AGENT_NAME={},KELVIN_AGENT_RUN={}}}", toml_string(&self.name), toml_string(ask.run)),
-                    format!("mcp_servers.kelvin.env_vars=[\"{TOKEN_VAR}\"]"),
                     format!("mcp_servers.kelvin.tool_timeout_sec={CODEX_TOOL_TIMEOUT_SEC}"),
                 ]);
+                if token.is_some() {
+                    settings.push(format!("mcp_servers.kelvin.env_vars=[\"{TOKEN_VAR}\"]"));
+                }
                 for setting in settings {
                     args.extend(["-c".to_owned(), setting]);
                 }
                 if let Some(session) = session {
                     args.extend(words(&["resume", session]));
                 } else {
-                    stdin = format!("{BRIEF}\n\n{}", ask.prompt);
+                    stdin = format!("{instructions}\n\n{}", ask.prompt);
                 }
                 args.push("-".to_owned());
                 args
             }
             Like::Droid => {
                 files.push((ask.work.join(".factory").join("mcp.json"), mcp_config));
-                let mut args = words(&["exec", "-o", "stream-json", "--cwd", &work, "--only-tools", if ask.search { "MCP:kelvin,WebSearch" } else { "MCP:kelvin" }, "--auto", "high", "--append-system-prompt", BRIEF]);
+                let mut args = words(&["exec", "-o", "stream-json", "--cwd", &work, "--only-tools", if ask.search { "MCP:kelvin,WebSearch" } else { "MCP:kelvin" }, "--auto", "high", "--append-system-prompt", instructions]);
                 if let Some(session) = session {
                     args.extend(words(&["-s", session]));
                 }
@@ -362,11 +397,11 @@ impl Agent {
                 if let Some(session) = session {
                     rest.extend(words(&["-s", session]));
                 }
-                let (kelvin, args) = self.opencode_launch(ask.kelvin, &port, ask.search, ask.run, &rest);
+                let (kelvin, args) = self.opencode_launch(ask.kelvin, &endpoint, ask.search, ask.run, &rest);
                 program = kelvin;
                 args
             }
         };
-        Launch { program, args, env, stdin, files, keep: (self.like == Like::Claude && !ask.search).then_some(super::run::WARM_FOR) }
+        Launch { program, args, env, stdin, files, keep: (token.is_some() && self.like == Like::Claude && !ask.search).then_some(super::run::WARM_FOR) }
     }
 }

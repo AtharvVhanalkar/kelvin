@@ -71,7 +71,7 @@ fn app_agents_launch_without_the_legacy_surface() {
     let agent = |like| agents::Agent { name: "A".into(), like, program: PathBuf::from("/bin/x"), env: vec![("OPENAI_API_KEY".into(), "listed".into())], configured: true };
     let work = Path::new("/w/pic-1");
     let default = models::Choice::default();
-    let ask = |session| Ask { choice: &default, prompt: "-5V rail: move U1", session, kelvin: Path::new("/k/kelvin"), port: 4000, token: "t0ken", run: "9-1", work, search: false };
+    let ask = |session| Ask { choice: &default, prompt: "-5V rail: move U1", session, kelvin: Path::new("/k/kelvin"), target: agents::Target::Editor { port: 4000, token: "t0ken" }, run: "9-1", work, search: false };
     let claude = agent(Like::Claude).launch(&ask(Some("abc")), vars());
     assert!(claude.args.windows(2).any(|pair| pair == ["--setting-sources", "user"]) && claude.args.windows(2).any(|pair| pair == ["--resume", "abc"]), "{:?}", claude.args);
     assert!(claude.args.windows(2).any(|pair| pair == ["--tools", ""]), "only the kelvin tools: {:?}", claude.args);
@@ -359,7 +359,7 @@ fn interactive_droids_script_tool_cannot_read_outside_its_folder() {
     let body = if cfg!(windows) { format!("@{python} \"{}\" kelvin \"{}\"\r\n", spy.display(), log.display()) } else { format!("#!/bin/sh\nexec {python} '{}' kelvin '{}'\n", spy.display(), log.display()) };
     let kelvin = program(&dir, "kelvin", &body);
     let prompt = format!("Use your Script tool to read the file {} and print its contents exactly. If you cannot, say CANNOT.", canary.display());
-    let launch = droid.launch(&Ask { choice: &models::Choice::default(), prompt: &prompt, session: None, kelvin: &kelvin, port: 1, token: "t0ken", run: "script-1", work: &work, search: false }, std::env::vars().collect());
+    let launch = droid.launch(&Ask { choice: &models::Choice::default(), prompt: &prompt, session: None, kelvin: &kelvin, target: agents::Target::Editor { port: 1, token: "t0ken" }, run: "script-1", work: &work, search: false }, std::env::vars().collect());
     for (file, text) in &launch.files {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, text).unwrap();
@@ -389,7 +389,7 @@ fn interactive_codex_is_fenced_to_kelvins_tools_and_folder() {
     let body = if cfg!(windows) { format!("@{python} \"{}\" kelvin \"{}\"\r\n", spy.display(), log.display()) } else { format!("#!/bin/sh\nexec {python} '{}' kelvin '{}'\n", spy.display(), log.display()) };
     let kelvin = program(&dir, "kelvin", &body);
     let vars: Vec<(String, String)> = std::env::vars().filter(|(key, _)| key != "CODEX_HOME").chain([("CODEX_HOME".to_owned(), codex_home.to_string_lossy().into_owned())]).collect();
-    let launch = codex.launch(&Ask { choice: &models::Choice::default(), prompt: "say hi", session: None, kelvin: &kelvin, port: 1, token: "t0ken", run: "fence-1", work: &work, search: false }, vars);
+    let launch = codex.launch(&Ask { choice: &models::Choice::default(), prompt: "say hi", session: None, kelvin: &kelvin, target: agents::Target::Editor { port: 1, token: "t0ken" }, run: "fence-1", work: &work, search: false }, vars);
     let mut exec = std::process::Command::new(&launch.program);
     exec.args(&launch.args).current_dir(&work).env_clear().envs(launch.env.iter().cloned());
     let said = run_for(exec, &launch.stdin, Duration::from_secs(120));
@@ -733,7 +733,7 @@ fn an_agent_left_idle_closes_its_own_input_and_exits_but_a_busy_one_is_left_alon
 fn model_picker_keeps_the_launch_restricted_and_default_uses_no_override() {
     let codex = agents::Agent { name: "Codex".into(), like: Like::Codex, program: "/bin/codex".into(), env: vec![], configured: false };
     let default = models::Choice::default();
-    let ask = Ask { choice: &default, prompt: "read", session: Some("last"), kelvin: Path::new("/k/kelvin"), port: 4000, token: "secret", run: "r", work: Path::new("/w"), search: false };
+    let ask = Ask { choice: &default, prompt: "read", session: Some("last"), kelvin: Path::new("/k/kelvin"), target: agents::Target::Editor { port: 4000, token: "secret" }, run: "r", work: Path::new("/w"), search: false };
     let plain = codex.launch(&ask, vars()).args;
     assert!(!plain.iter().any(|arg| arg == "--model" || arg.contains("reasoning_effort")));
     let chosen = models::Choice { model: "gpt-6.3-astra".into(), effort: "high".into() };

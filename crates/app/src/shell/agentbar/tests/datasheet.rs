@@ -51,7 +51,7 @@ fn the_datasheet_check_sends_its_instructions_to_the_agent_and_shows_the_finding
 fn the_chat_bar_keeps_its_arguments_and_only_a_check_with_consent_gets_web_search() {
     let agent = |like| agents::Agent { name: "A".into(), like, program: PathBuf::from("/bin/x"), env: Vec::new(), configured: false };
     let default = models::Choice::default();
-    let ask = |search| Ask { choice: &default, prompt: "p", session: None, kelvin: Path::new("/k/kelvin"), port: 4000, token: "t", run: "r", work: Path::new("/w"), search };
+    let ask = |search| Ask { choice: &default, prompt: "p", session: None, kelvin: Path::new("/k/kelvin"), target: agents::Target::Editor { port: 4000, token: "t" }, run: "r", work: Path::new("/w"), search };
     let mcp = json!({ "mcpServers": { "kelvin": { "type": "stdio", "command": "/k/kelvin", "args": ["mcp", "--attach", "4000"], "env": { "KELVIN_AGENT_NAME": "A", "KELVIN_AGENT_RUN": "r" } } } }).to_string();
     let chat = agent(Like::Claude).launch(&ask(false), vars()).args;
     assert_eq!(chat, ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--setting-sources", "user", "--mcp-config", &mcp, "--strict-mcp-config", "--tools", "", "--allowedTools", "mcp__kelvin", "--append-system-prompt", agents::BRIEF]);
