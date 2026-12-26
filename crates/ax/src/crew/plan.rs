@@ -102,7 +102,23 @@ impl Crew {
     }
 
     pub(super) fn may_change(&self) -> Result<(), Fault> {
-        if self.full() && self.plan.is_none() { Err(Fault::Plan(FIRST)) } else { Ok(()) }
+        let Some(planned) = &self.plan else {
+            return if self.full() { Err(Fault::Plan(FIRST)) } else { Ok(()) };
+        };
+        if !self.full() {
+            return if planned.agreed { Ok(()) } else { Err(Fault::Plan(WAITS)) };
+        }
+        if planned.plan.parts.len() == 1 {
+            return Ok(());
+        }
+        let facts = &planned.plan.facts;
+        let sourced = |key: &String| self.notes().iter().any(|note| note.key == *key && !note.text.trim().is_empty() && !note.source.trim().is_empty());
+        if facts.is_empty() || !facts.iter().all(sourced) {
+            return Err(Fault::Plan("List the facts behind the plan. Each fact needs a note with its source."));
+        }
+        let reads = self.lead().is_some_and(|lead| lead.seat.team.iter().any(|mate| mate.bot == REVIEWER));
+        let read = self.members().any(|member| member.seat.bot == REVIEWER && member.phase == Phase::Done && member.result > planned.since);
+        if reads && !read { Err(Fault::Plan(SECOND)) } else { Ok(()) }
     }
 
     fn reached(&self, part: &str) -> bool {
@@ -125,20 +141,14 @@ impl Crew {
                 return Err(Fault::Before(name.clone(), missing));
             }
         }
-        if !builds(seat.access) || self.member(parent).is_some_and(|parent| parent.parent.is_some()) {
+        if !builds(seat.access) {
             return Ok(());
         }
         self.may_change()?;
-        let Some(planned) = &self.plan else { return Ok(()) };
-        if !self.full() {
-            return if planned.agreed { Ok(()) } else { Err(Fault::Plan(WAITS)) };
-        }
-        if seat.part.is_none() {
+        if self.full() && seat.part.is_none() && self.lead().is_some_and(|lead| lead.seat.name == parent) {
             return Err(Fault::Plan(BY_PART));
         }
-        let reads = self.lead().is_some_and(|lead| lead.seat.team.iter().any(|mate| mate.bot == REVIEWER));
-        let read = self.members().any(|member| member.seat.bot == REVIEWER && member.phase == Phase::Done && member.result > planned.since);
-        if reads && !read && planned.plan.parts.len() > 1 { Err(Fault::Plan(SECOND)) } else { Ok(()) }
+        Ok(())
     }
 
     pub(super) fn planned(&mut self, at: u64, plan: Plan) -> Result<(), Fault> {
