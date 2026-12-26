@@ -2,6 +2,7 @@ mod both;
 mod chips;
 mod classes;
 mod command;
+mod direct;
 mod ends;
 mod even;
 mod far;

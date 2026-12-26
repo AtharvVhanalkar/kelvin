@@ -17,6 +17,7 @@ const TWINS: f64 = 3_000_000.0;
 #[derive(Clone, Copy)]
 struct Point {
     at: V2,
+    half_pad: Option<V2>,
     lead: f64,
     layers: u32,
     group: usize,
@@ -45,7 +46,8 @@ impl Points {
             let exit = exits.at.get(&(footprint, index)).map(|leave| (leave.at, leave.lead, mask(layers, |layer| leave.layer.is_none_or(|on| on == layer))));
             let tail = exit.or_else(|| tail(board, pad.net, pad.pos, layers));
             let (at, lead, layers) = tail.unwrap_or((pad.pos, 0.0, mask(layers, |layer| copper.contains(layer))));
-            by_net.entry(pad.net).or_default().push(Point { at, lead, layers, group, footprint });
+            let half_pad = if tail.is_none() { super::direct::half_pad(pad, &copper.cu_stack()) } else { None };
+            by_net.entry(pad.net).or_default().push(Point { at, half_pad, lead, layers, group, footprint });
         }
         Points { by_net }
     }
@@ -71,7 +73,7 @@ impl Points {
         }
         let mut ways: Vec<(f64, usize, usize)> = (0..ends.len()).flat_map(|a| (0..a).map(move |b| (a, b))).map(|(a, b)| (apart(middle(&ends[a]), middle(&ends[b])), a, b)).collect();
         ways.sort_by(|a, b| a.0.total_cmp(&b.0).then((a.1, a.2).cmp(&(b.1, b.2))));
-        let end = |index: usize| End { at: [ends[index].0.at, ends[index].1.at], lead: [ends[index].0.lead, ends[index].1.lead], layers: ends[index].0.layers & ends[index].1.layers };
+        let end = |index: usize| End { half_pad: [ends[index].0.half_pad, ends[index].1.half_pad], at: [ends[index].0.at, ends[index].1.at], lead: [ends[index].0.lead, ends[index].1.lead], layers: ends[index].0.layers & ends[index].1.layers };
         let mut links = Vec::new();
         for (length, a, b) in ways {
             if joined[a] != joined[b] {
