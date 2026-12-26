@@ -20,7 +20,7 @@ pub(in crate::shell) mod tasks;
 pub(crate) use tasks::after_setup;
 #[cfg(test)]
 mod tests;
-mod view;
+pub(in crate::shell) mod view;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

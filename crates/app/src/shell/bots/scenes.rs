@@ -312,6 +312,16 @@ pub fn accounts(s: &mut State) {
     s.bots.here = Here::Accounts;
 }
 
+pub fn models(s: &mut State) {
+    one(s);
+    s.bots.picking = Some(super::picker::Picking::Chat);
+}
+
+pub fn none_accounts(s: &mut State) {
+    none(s);
+    s.bots.here = Here::Accounts;
+}
+
 pub fn history(s: &mut State) {
     list(s);
     s.bots.here = Here::History;
