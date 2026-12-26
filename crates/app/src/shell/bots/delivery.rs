@@ -27,10 +27,10 @@ fn folder(s: &State) -> Option<PathBuf> {
         .or_else(|| kelvin_engine::project::platform::documents_dir().map(|dir| dir.join("Kelvin")))
 }
 
-fn save(s: &mut State, id: &str, result: u64, folder: PathBuf) {
+fn save(s: &mut State, id: &str, result: u64, folder: PathBuf, intent: crew::SaveIntent) {
     let Some(feed) = &s.bots.feed else { return };
     if s.bots.delivery.saving.insert(id.into()) {
-        feed.save(id, result, folder);
+        feed.save(id, result, folder, intent);
     }
 }
 
@@ -43,17 +43,18 @@ pub(super) fn poll(s: &mut State) -> bool {
     });
     let Some((id, result)) = next else { return false };
     let Some(folder) = folder(s) else { return false };
-    save(s, &id, result, folder);
+    save(s, &id, result, folder, crew::SaveIntent::Automatic);
     true
 }
 
-pub(super) fn saved(s: &mut State, id: String, saved: Result<PathBuf, String>) {
+pub(super) fn saved(s: &mut State, id: String, saved: Result<(PathBuf, u64), String>) {
     s.bots.delivery.saving.remove(&id);
     let Some(chat) = s.bots.chats.iter_mut().find(|chat| chat.id == id) else { return };
     match saved {
-        Ok(path) => {
+        Ok((path, result)) => {
             s.bots.delivery.failed.remove(&id);
             chat.project = Some(path);
+            s.bots.store.delivered.insert(id, result);
         }
         Err(problem) => {
             if let Some(result) = ready(chat) { s.bots.delivery.failed.insert(id, result); }
@@ -74,14 +75,14 @@ pub(super) fn action(s: &State, chat: &Chat) -> Option<El> {
     let save_here = default.as_ref().map(|path| {
         let (id, path) = (id.clone(), path.clone());
         button(&s.theme.kit, "bots-save-project", "Save as a project", Weight::Primary)
-            .on_press(move |s: &mut State| save(s, &id, result, path.clone()))
+            .on_press(move |s: &mut State| save(s, &id, result, path.clone(), crew::SaveIntent::Manual))
     });
     let choose = button(&s.theme.kit, "bots-save-elsewhere", "Choose folder", Weight::Secondary)
         .on_press_tx(move |s: &mut State, tx| {
             let id = id.clone();
             let options = FileDialogOptions { title: "Save project in".into(), directory: folder(s), ..Default::default() };
             tx.open_folder(options, move |s: &mut State, answer: FileDialogResult, _: &mut Tx| match answer {
-                Ok(Some(path)) => save(s, &id, result, path),
+                Ok(Some(path)) => save(s, &id, result, path, crew::SaveIntent::Manual),
                 Ok(None) => {}
                 Err(problem) => s.bots.problem = Some(problem.to_string()),
             });

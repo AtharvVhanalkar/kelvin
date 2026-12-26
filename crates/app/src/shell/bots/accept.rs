@@ -61,7 +61,8 @@ pub struct Put {
 fn finished(chat: &Chat) -> Option<(u64, &Path)> {
     let lead = chat.crew.lead()?;
     (lead.phase == Phase::Done).then_some(())?;
-    Some((lead.since, lead.seat.project.as_deref()?))
+    let project = lead.seat.project.as_deref().or_else(|| chat.project.as_deref().filter(|_| !lead.seat.run.is_empty()))?;
+    Some((lead.result, project))
 }
 
 pub(super) fn heard(s: &mut State, chat: String, at: u64, changes: Result<Changes, String>) {

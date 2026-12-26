@@ -13,7 +13,7 @@ mod state;
 mod tool;
 
 pub use alive::Alive;
-pub use copy::{Changes, deliver, make, proposal, save_project, take, working_project};
+pub use copy::{Changes, SaveIntent, deliver, make, proposal, save_project, save_with_intent, saved_project, take, working_project};
 pub use plan::{Part, Plan, Planned, Risk, builds};
 pub use runner::{Held, Listed, MOST_PROCESSES, Runner, Setup, agree, answer, choose, full, crews, agent_folder, at_rest, leave, list, mention, remove, running, say, start, stop};
 pub use journal::{Error, Guard, Journal};

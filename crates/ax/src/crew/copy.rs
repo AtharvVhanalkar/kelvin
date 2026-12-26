@@ -135,55 +135,8 @@ fn clear(task: &Path, design: &Path) -> Result<(), String> {
     Ok(())
 }
 
-pub fn deliver(crew_dir: &Path, to: &Path) -> Result<PathBuf, String> {
-    let journal = Journal::open(crew_dir).map_err(|error| error.to_string())?;
-    deliver_copy(&journal, to)
-}
-
-pub fn save_project(crew_dir: &Path, result: u64, to: &Path) -> Result<PathBuf, String> {
-    let mut journal = Journal::open(crew_dir).map_err(|error| error.to_string())?;
-    let _guard = journal.locked().map_err(|error| error.to_string())?;
-    if let Some(why) = journal.broken() { return Err(why.to_owned()); }
-    let crew = journal.crew();
-    let lead = crew.lead().ok_or("This crew has no lead.")?;
-    if lead.phase != Phase::Done || lead.result != result || lead.seat.project.is_some() || !super::at_rest(crew)
-        || !crew.plan().is_some_and(|plan| plan.agreed || crew.full()) || !crew.open_parts().is_empty()
-    {
-        return Err("The design changed. Check the latest result before saving.".into());
-    }
-    let receipt = crew_dir.join("project.json");
-    if let Some(file) = load::<PathBuf>(&receipt)? { return Ok(file); }
-    let (task, file) = copy_of(&tasks(&journal)?, lead)?;
-    let base = basis(&task)?;
-    let (_, docs, _) = opened(&file)?;
-    allowed(lead.seat.access, &base.docs, &docs)?;
-    if base.docs == docs { return Err("The crew has not drawn anything yet.".into()); }
-    let saved = deliver_copy(&journal, to)?;
-    store(&receipt, &saved).map_err(|error| format!("Saved {}. {error}", saved.display()))?;
-    Ok(saved)
-}
-
-fn deliver_copy(journal: &Journal, to: &Path) -> Result<PathBuf, String> {
-    let lead = journal.crew().lead().ok_or("This crew has no lead.")?;
-    let (task, file) = copy_of(&tasks(journal)?, lead)?;
-    let design = task.join("design");
-    let base = basis(&task)?;
-    if !fs::canonicalize(&design).is_ok_and(|design| base.from.starts_with(design)) {
-        return Err("This project is already in your own folder.".to_owned());
-    }
-    let name = file.file_stem().and_then(|name| name.to_str()).ok_or("The project has no name.")?;
-    fs::create_dir_all(to).map_err(|error| words("make", to, error))?;
-    let mut folder = to.join(name);
-    for number in 2.. {
-        match fs::create_dir(&folder) {
-            Ok(()) => break,
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => folder = to.join(format!("{name}-{number}")),
-            Err(error) => return Err(words("make", &folder, error)),
-        }
-    }
-    copy_folder(&design, &folder)?;
-    Ok(folder.join(base.entry).with_extension("kicad_pro"))
-}
+mod delivery;
+pub use delivery::{SaveIntent, deliver, save_project, save_with_intent, saved_project};
 
 fn copy_folder(from: &Path, to: &Path) -> Result<(), String> {
     for entry in fs::read_dir(from).map_err(|error| words("read", from, error))? {
@@ -252,13 +205,17 @@ fn project_of(tasks: &Path, run: &str) -> Result<(PathBuf, PathBuf), String> {
 }
 
 pub fn proposal(crew_dir: &Path) -> Result<Changes, String> {
-    let journal = Journal::open(crew_dir).map_err(|error| error.to_string())?;
+    let mut journal = Journal::open(crew_dir).map_err(|error| error.to_string())?;
+    let _guard = journal.locked().map_err(|error| error.to_string())?;
     let lead = journal.crew().lead().ok_or("This crew has no lead.")?;
     let (task, file) = copy_of(&tasks(&journal)?, lead)?;
-    let base = basis(&task)?;
+    let original = match delivery::receipt(&journal, false)? {
+        Some(saved) => saved.docs,
+        None => basis(&task)?.docs,
+    };
     let (_, proposed, _) = opened(&file)?;
-    allowed(lead.seat.access, &base.docs, &proposed)?;
-    Ok(Changes { original: base.docs, proposed })
+    allowed(lead.seat.access, &original, &proposed)?;
+    Ok(Changes { original, proposed })
 }
 
 fn allowed(access: Job, before: &Snapshot, after: &Snapshot) -> Result<(), String> {
