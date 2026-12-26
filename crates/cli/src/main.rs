@@ -2,6 +2,7 @@
 mod allocator;
 #[cfg(test)]
 mod board_only_tests;
+mod crew;
 mod delivery;
 mod help;
 mod jobs;
@@ -156,6 +157,9 @@ fn main() {
             eprintln!("Full MCP lists 32 tools per page. Follow nextCursor or pass a prefix in _meta[\"{}\"] to tools/list.", mcp::PAGE_KEY);
         }
         leave(session::serve(project, full_tools, level.unwrap_or_default(), &source, job, member));
+    }
+    if command == "crew" {
+        leave(crew::run(&argv[2..]));
     }
     if command == "ax" {
         leave(kelvin_ax::ax::shell::run(&argv[2..]));

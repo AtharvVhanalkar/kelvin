@@ -144,6 +144,10 @@ pub struct Launch {
     pub attempt: u32,
     pub pid: u32,
     pub born: u64,
+    #[serde(default)]
+    pub run: String,
+    #[serde(default)]
+    pub retry: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -152,6 +156,8 @@ pub enum Event {
     Opened { seat: Seat },
     Started { by: String, seat: Seat },
     Launched { name: String, launch: Launch },
+    Spawned { name: String, pid: u32, born: u64 },
+    Session { name: String, account: String, session: String },
     Doing { name: String, words: String },
     Said(Message),
     Read { name: String, upto: u64 },
@@ -186,6 +192,7 @@ pub struct Member {
     pub any: bool,
     pub until: Option<u64>,
     pub launch: Option<Launch>,
+    pub session: Option<(String, String)>,
     pub read: u64,
     pub seen: u64,
     pub result: u64,
@@ -440,7 +447,7 @@ impl Crew {
         self.order.push(seat.name.clone());
         self.members.insert(seat.name.clone(), Member {
             seat, parent, depth, phase: Phase::Ready, doing: String::new(), on: Vec::new(), any: false, until: None,
-            launch: None, read: 0, seen: 0, result: 0, results_read: 0, results_seen: 0,
+            launch: None, session: None, read: 0, seen: 0, result: 0, results_read: 0, results_seen: 0,
             budget, held: (0, 0), returned: (0, 0), unreported: false, unknown: false,
             points, spent: (0, 0), since: at, entries: Vec::new(),
         });
@@ -492,6 +499,9 @@ impl Crew {
                 self.going(&name)?;
                 let (seen, results) = (self.messages.len() as u64, self.results);
                 let member = self.at(&name)?;
+                if member.seat.run.is_empty() {
+                    member.seat.run.clone_from(&launch.run);
+                }
                 member.launch = Some(launch);
                 member.phase = Phase::Working;
                 (member.seen, member.results_seen) = (seen, results);
@@ -501,6 +511,12 @@ impl Crew {
                 member.until = None;
                 member.since = at;
             }
+            Event::Spawned { name, pid, born } => {
+                if let Some(launch) = &mut self.at(&name)?.launch {
+                    (launch.pid, launch.born) = (pid, born);
+                }
+            }
+            Event::Session { name, account, session } => self.at(&name)?.session = Some((account, session)),
             Event::Doing { name, words } => {
                 self.going(&name)?;
                 let member = self.at(&name)?;

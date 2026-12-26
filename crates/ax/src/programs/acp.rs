@@ -313,7 +313,7 @@ impl Client {
         let client = Client(Arc::new(Mutex::new(talk)));
         let reader = client.clone();
         std::thread::Builder::new().name("kelvin-agent-output".into()).spawn(move || {
-            reader.read(BufReader::new(stdout), &send);
+            reader.read(BufReader::new(stdout), &send, waker.as_ref());
             reader.talk().out = None;
             drop(send);
             if let Some(wake) = &waker {
@@ -323,7 +323,7 @@ impl Client {
         Ok(client)
     }
 
-    fn read(&self, mut stream: impl BufRead, send: &Sender<Said>) {
+    fn read(&self, mut stream: impl BufRead, send: &Sender<Said>, waker: Option<&Waker>) {
         loop {
             let mut said = Vec::new();
             let heard = match next_message(&mut stream) {
@@ -340,6 +340,9 @@ impl Client {
                 if send.send(said).is_err() {
                     return;
                 }
+            }
+            if let Some(wake) = waker {
+                wake();
             }
             if broke {
                 return;

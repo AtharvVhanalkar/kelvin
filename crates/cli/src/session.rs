@@ -2,6 +2,7 @@ use std::io::BufReader;
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use kelvin_ax::access::{Access, Level};
 use kelvin_ax::attach::{DEFAULT_PORT, TOKEN_VAR, token_file, tool_name};
@@ -49,6 +50,8 @@ pub struct Session {
 pub(crate) struct InCrew {
     journal: Journal,
     caller: Caller,
+    dir: PathBuf,
+    told: Option<Instant>,
 }
 
 pub struct Extension {
@@ -165,7 +168,8 @@ pub fn serve(project: Option<&str>, full_tools: bool, level: Level, source: &str
 }
 
 fn serve_project(project: Option<&str>, full_tools: bool, level: Level, source: &str, task: Option<kelvin_ax::access::Job>, member: Option<(PathBuf, Caller)>) -> Result<(), String> {
-    let member = member.map(|(dir, caller)| Journal::open(&dir).map(|journal| InCrew { journal, caller }).map_err(|error| error.to_string())).transpose()?;
+    let member = member.map(|(dir, caller)| Journal::open(&dir).map(|journal| InCrew { journal, caller, dir, told: None }).map_err(|error| error.to_string())).transpose()?;
+    let _runner = member.as_ref().filter(|member| member.caller.attempt.is_none()).and_then(external_runner);
     let level = if let Some(job) = task {
         let file = Path::new(project.unwrap_or_default());
         let root = std::env::current_dir().and_then(std::fs::canonicalize).map_err(|error| error.to_string())?;
@@ -210,6 +214,46 @@ fn serve_project(project: Option<&str>, full_tools: bool, level: Level, source: 
         }
     }
     recovery::converse(&mut session, &tools, &instructions, BufReader::new(stdin), std::io::stdout().lock()).map_err(|error| error.to_string())
+}
+
+fn external_runner(member: &InCrew) -> Option<crew::Runner> {
+    let work = member.dir.parent()?.parent()?.to_path_buf();
+    let kelvin = std::env::current_exe().ok()?;
+    let setup = crew::Setup::of_this_computer(&work.with_file_name("agents.json"), kelvin, Arc::new(|| {})).ok()?;
+    crew::Runner::start(work, setup).ok()
+}
+
+const TOLD_EVERY: Duration = Duration::from_secs(1);
+
+fn deed(tool: &str, args: &Value) -> String {
+    if let Some(why) = args["why"].as_str().filter(|why| !why.trim().is_empty()) {
+        return why.trim().chars().take(kelvin_ax::do_tool::WHY_MAX).collect();
+    }
+    match tool {
+        "do" if args["save"] == true => "Saved the design",
+        "do" => "Worked on the design",
+        "render" => "Looked at the design",
+        "search" => "Looked something up",
+        "open" => "Opened the design",
+        _ => "Used Kelvin",
+    }
+    .to_owned()
+}
+
+impl InCrew {
+    fn report(&mut self, words: String) {
+        if self.told.is_some_and(|told| told.elapsed() < TOLD_EVERY) {
+            return;
+        }
+        let (name, attempt) = (self.caller.name.clone(), self.caller.attempt);
+        let written = self.journal.write(|crew| {
+            let working = crew.member(&name).is_some_and(|member| member.phase == crew::Phase::Working && member.on.is_empty() && member.launch.as_ref().map(|launch| launch.attempt) == attempt);
+            Ok(if working { vec![crew::Event::Doing { name: name.clone(), words }] } else { Vec::new() })
+        });
+        if written.is_ok() {
+            self.told = Some(Instant::now());
+        }
+    }
 }
 
 fn crew_tool() -> Tool<Session> {
@@ -320,6 +364,18 @@ impl mcp::Recover for Session {
 
     fn take_late_note(&mut self) -> Option<String> {
         self.late_note.take()
+    }
+
+    fn entered(&mut self, tool: &str, args: &Value) -> Option<mcp::Inside> {
+        let member = self.crew.as_ref()?;
+        let alive = crew::Alive::during_a_call(member.dir.join("calls").join(&member.caller.name));
+        Some(mcp::Inside { _alive: alive, words: (tool != "crew").then(|| deed(tool, args)) })
+    }
+
+    fn left(&mut self, inside: mcp::Inside, ok: bool) {
+        if let (Some(member), Some(words), true) = (self.crew.as_mut(), inside.words, ok) {
+            member.report(words);
+        }
     }
 
     fn news(&mut self) -> Option<String> {

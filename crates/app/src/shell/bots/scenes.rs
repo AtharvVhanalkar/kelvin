@@ -116,7 +116,7 @@ impl Tale {
     }
 
     fn launch(&mut self, name: &str) {
-        self.add(Event::Launched { name: name.into(), launch: Launch { attempt: 1, pid: 1, born: 1 } });
+        self.add(Event::Launched { name: name.into(), launch: Launch { attempt: 1, pid: 1, born: 1, run: String::new(), retry: false } });
     }
 
     fn does(&mut self, name: &str, words: &str) {

@@ -118,6 +118,7 @@ impl fmt::Display for ConfigError {
 pub enum Target<'a> {
     Editor { port: u16, token: &'a str },
     Copy { project: &'a Path, job: crate::access::Job, level: Level },
+    Member { project: Option<&'a Path>, job: crate::access::Job, level: Level, crew: &'a Path, name: &'a str, attempt: u32 },
 }
 
 pub struct Ask<'a> {
@@ -339,7 +340,18 @@ impl Agent {
                 let server = words(&["mcp", "--job", job.name(), "--level", level.name(), &project.to_string_lossy()]);
                 (json!(server).to_string(), server, None, crate::attach::TASK)
             }
+            Target::Member { project, job, level, crew, name, attempt } => {
+                let mut server = words(&["mcp"]);
+                match project {
+                    Some(project) => server.extend(words(&["--job", job.name(), "--level", level.name(), &project.to_string_lossy()])),
+                    None => server.extend(words(&["--level", Level::Read.name()])),
+                }
+                server.extend(words(&["--crew", &crew.to_string_lossy(), "--as", name, "--attempt", &attempt.to_string()]));
+                let instructions = if project.is_some() { crate::attach::TASK } else { crate::attach::UNPLACED };
+                (json!(server).to_string(), server, None, instructions)
+            }
         };
+        let member = matches!(ask.target, Target::Member { .. });
         let work = ask.work.to_string_lossy().into_owned();
         let session = ask.session.filter(|id| session_id_ok(id));
         let home = vars.iter().find(|(key, _)| key == "HOME" || key == "USERPROFILE").map(|(_, value)| PathBuf::from(value));
@@ -361,7 +373,12 @@ impl Agent {
                     stdin = user_line(ask.prompt);
                     words(&["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--setting-sources", "user"])
                 } else {
-                    words(&["-p", "--output-format", "stream-json", "--verbose", "--setting-sources", "", "--settings", r#"{"disableAllHooks":true}"#])
+                    let mut args = words(&["-p", "--output-format", "stream-json", "--verbose", "--setting-sources", "", "--settings", r#"{"disableAllHooks":true}"#]);
+                    if member {
+                        stdin = user_line(ask.prompt);
+                        args.extend(words(&["--input-format", "stream-json"]));
+                    }
+                    args
                 };
                 args.extend(words(&["--mcp-config", &mcp_config, "--strict-mcp-config", "--tools", if ask.search { "WebSearch" } else { "" }, "--allowedTools", if ask.search { "mcp__kelvin,WebSearch" } else { "mcp__kelvin" }, "--append-system-prompt", instructions]));
                 ask.choice.append(self.like, &mut args);
@@ -428,6 +445,7 @@ impl Agent {
                 self.args.clone()
             }
         };
-        Launch { program, args, env, stdin, files, keep: (token.is_some() && self.like == Like::Claude && !ask.search).then_some(super::run::WARM_FOR), acp }
+        let keep = if member { Some(super::run::STEERED_FOR) } else { (token.is_some() && !ask.search).then_some(super::run::WARM_FOR) };
+        Launch { program, args, env, stdin, files, keep: keep.filter(|_| self.like == Like::Claude), acp }
     }
 }
