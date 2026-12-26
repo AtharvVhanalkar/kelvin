@@ -1,8 +1,10 @@
-use kelvin_ax::crew::{Entry, Member, Message, Party, Phase};
+use kelvin_ax::crew::{Entry, Member, Message, Party, Phase, builds};
 use rune::{Cursor, El, col, el, row, spacer, text};
 
-use super::super::super::chrome::{Cut, Weight, button};
+use super::super::super::chrome::{Cut, Weight, button, icon_button};
+use super::super::super::icons;
 use super::super::{Chat, Here, Side, State, act, busy, faces, member_name, thread};
+use thread::plan;
 use crate::theme::{radius, space, step, text as ty};
 
 const FACE: f32 = 24.0;
@@ -83,8 +85,23 @@ fn last_did(member: &Member) -> Option<(u64, &str)> {
     })
 }
 
+fn looked_up(s: &State, chat: &Chat, others: &[&Member]) -> Option<String> {
+    if chat.crew.plan().is_some() || others.iter().any(|member| member.parent.is_none() || builds(member.seat.access)) { return None; }
+    let mut names: Vec<String> = Vec::new();
+    for name in others.iter().map(|member| s.bots.name(&member.seat.bot).to_owned()) {
+        if !names.contains(&name) { names.push(name); }
+    }
+    let subjects: Vec<String> = others.iter().map(|member| {
+        let job = member.seat.job.lines().next().unwrap_or_default().trim_end_matches('.');
+        job.strip_prefix("Look up ").or_else(|| job.strip_prefix("Find ")).unwrap_or(job).to_owned()
+    }).collect();
+    let verb = if names.len() == 1 { "looks" } else { "look" };
+    Some(format!("{} {verb} up {}", thread::listed(&names), thread::listed(&subjects)))
+}
+
 fn matters(s: &State, chat: &Chat, others: &[&Member]) -> String {
     let crew = &chat.crew;
+    if let Some(words) = looked_up(s, chat, others) { return words; }
     let waits = crew.open_questions().find_map(|message| {
         let (Party::Bot(from), Party::Bot(to)) = (&message.from, &message.to) else { return None };
         others.iter().any(|member| member.seat.name == *from).then(|| Some((crew.member(from)?, crew.member(to)?)))?
@@ -106,17 +123,23 @@ fn crew_line(s: &State, chat: &Chat, member: &Member) -> Option<El> {
     } else {
         chat.crew.members().filter(|other| other.seat.name != member.seat.name).collect()
     }.into_iter().filter(|other| busy(&other.phase)).collect();
-    if others.is_empty() || s.bots.side == Some(Side::Crew) { return None; }
+    let full = chat.crew.full() && busy(&member.phase);
+    let others = if others.is_empty() && full { vec![member] } else { others };
+    if others.is_empty() || s.bots.side == Some(Side::Crew) && !full { return None; }
     let bots: Vec<&str> = others.iter().take(MOST_FACES).map(|other| other.seat.bot.as_str()).collect();
     let words = matters(s, chat, &others);
     let working = others.iter().filter(|other| other.phase == Phase::Working).count();
     let count = if working == 0 { "Waiting".to_owned() } else { format!("{working} working") };
-    Some(row().key("bots-crew-line").h(space::PRIMARY_H).gap(step::S2).px(step::S2H).items_center().min_w(0.0).radius(radius::CONTROL)
+    let line = row().key("bots-crew-line").h(space::PRIMARY_H).grow(1.0).gap(step::S2).px(step::S2H).items_center().min_w(0.0).radius(radius::CONTROL)
         .cursor(Cursor::Pointer).hover(c.hover).press(c.pressed).focusable(true).role("button").label(format!("{words}, {count}. Show the crew"))
         .child(thread::faces_of(s, &bots, SMALL_FACE))
         .child(Cut::Tail.text(words).font(ty::LABEL).color(c.ink).max_lines(1).grow(1.0).min_w(0.0))
         .child(text(count).font(ty::LABEL).color(c.ink_muted))
-        .on_press(|s: &mut State| act::side(s, Side::Crew)))
+        .on_press(|s: &mut State| act::side(s, Side::Crew));
+    let name = member.seat.name.clone();
+    let stop = full.then(|| icon_button(c, "bots-crew-stop".into(), &icons::STOP, space::PRIMARY_H, false)
+        .role("button").label("Stop").help("Stop").on_press(move |s: &mut State| act::stop(s, &name)));
+    Some(row().min_w(0.0).items_center().gap(step::S1).child(line).children(stop))
 }
 
 pub(super) fn view(s: &State) -> Option<(El, bool)> {
@@ -128,5 +151,9 @@ pub(super) fn view(s: &State) -> Option<(El, bool)> {
         return Some((held(s, chat), true));
     }
     let Here::Chat { .. } = s.bots.here else { return None };
-    crew_line(s, chat, s.bots.member()?).map(|line| (line, false))
+    let member = s.bots.member()?;
+    if let Some(row) = plan::ready(s, chat, member) {
+        return Some((row, true));
+    }
+    crew_line(s, chat, member).map(|line| (line, false))
 }

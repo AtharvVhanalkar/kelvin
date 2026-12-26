@@ -4,7 +4,7 @@ use rune_kit::{Markdown, MarkdownStyle, glyphs};
 
 use super::super::super::chrome::{Cut, Weight, button, disclosure};
 use super::super::{Here, Side, State, act, faces, first_sentence, picker};
-use super::{listed, faces_of, who};
+use super::{finished, listed, faces_of, plan, who};
 use crate::theme::{radius, space, step, stroke, text as ty};
 
 const FACE: f32 = 20.0;
@@ -19,6 +19,7 @@ enum Voice {
     Person,
     Bot(String),
     Trace,
+    Document,
 }
 
 struct Block {
@@ -292,7 +293,7 @@ fn ended(s: &State, member: &Member, index: usize, phase: &Phase, words: &str, l
         Phase::Failed(cause) if latest => failed(s, member, cause, words),
         Phase::Failed(_) => text(words).key(format!("bots-failure-{index}")).font(ty::LABEL).color(c.ink_muted).wrap_anywhere(),
         _ => {
-            let points = (latest && !member.points.is_empty()).then(|| col().gap(step::S2H).min_w(0.0)
+            let points = (latest && !member.points.is_empty() && !finished::applies(s, member)).then(|| col().gap(step::S2H).min_w(0.0)
                 .children(member.points.iter().enumerate().map(|(at, item)| point(s, at, item))));
             if words.is_empty() && points.is_none() { return None; }
             col().key(format!("bots-ended-{index}")).gap(step::S3).min_w(0.0)
@@ -310,8 +311,13 @@ pub(super) fn view(s: &State, member: &Member, column: f32, working: bool, style
     if !member.seat.job.is_empty() {
         blocks.push(brief(s, member, column));
     }
+    let mut documents = plan::placed(s, member, column).into_iter().peekable();
+    let place = |blocks: &mut Vec<Block>, placed: plan::Placed| blocks.push(Block { voice: if placed.document { Voice::Document } else { Voice::Trace }, el: placed.el });
     let mut index = 0;
     while index < entries.len() {
+        while let Some(placed) = documents.next_if(|placed| placed.at < entries[index].0) {
+            place(&mut blocks, placed);
+        }
         let first = index;
         let block = match &entries[index].1 {
             Entry::Did(_) => {
@@ -346,11 +352,18 @@ pub(super) fn view(s: &State, member: &Member, column: f32, working: bool, style
             }
         };
         blocks.extend(block);
+        if latest_end == Some(first) && finished::applies(s, member) {
+            blocks.extend(finished::view(s, member, column).map(|el| Block { voice: Voice::Document, el }));
+        }
+    }
+    for placed in documents {
+        place(&mut blocks, placed);
     }
     let mut previous: Option<Voice> = None;
     blocks.into_iter().map(|block| {
         let gap = match &previous {
             None => 0.0,
+            Some(before) if *before == Voice::Document || block.voice == Voice::Document => step::S6 + step::S3,
             Some(before) if *before == block.voice || *before == Voice::Trace && matches!(block.voice, Voice::Bot(_)) || block.voice == Voice::Trace && matches!(before, Voice::Bot(_)) => step::S2H,
             Some(_) => step::S6,
         };

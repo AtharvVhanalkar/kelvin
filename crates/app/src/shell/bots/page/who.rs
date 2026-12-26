@@ -2,7 +2,7 @@ use kelvin_ax::bots::{Bot, Face};
 use kelvin_engine::kiid::Kiid;
 use rune::{Align, Color, Cursor, El, FileDialogOptions, FileDialogResult, Side, TextEdit, Tx, col, edit_access, el, icon, row, spacer, text, text_input};
 
-use super::super::{Here, State, act, faces};
+use super::super::{Here, State, act, composer, faces};
 use super::pieces::{Open, quiet, toggle};
 use super::{bind, change, past};
 use crate::shell::chrome::{Cut, Weight, button, disabled_with, pressable, surface};
@@ -112,6 +112,24 @@ pub(super) fn chooser(s: &State, bot: &Bot) -> El {
         .child(outlines)
         .children(marks)
         .child(colors)
+}
+
+pub(super) fn when(s: &State, bot: &Bot) -> El {
+    let c = &s.theme.c;
+    let choices = composer::ACCESS.iter().map(|&(on, name, words)| {
+        let chosen = bot.full == on;
+        pressable(col().key(format!("page-when-{on}")), c).grow(1.0).w(0.0).min_w(0.0).padding(step::S3).gap(step::S1).radius(radius::CONTROL)
+            .fill(Color::TRANSPARENT).border(if chosen { stroke::RING } else { 0.5 }, if chosen { c.ink } else { c.edge })
+            .cursor(Cursor::Pointer).focusable(true).focus_ring(stroke::RING, 2.0, c.focus_ring).role("radio").label(format!("{name}. {words}")).checked(chosen)
+            .child(row().gap(step::S2).items_center()
+                .child(text(name).font(ty::BODY_MEDIUM).color(c.ink).grow(1.0).min_w(0.0))
+                .children(chosen.then(|| icon(&rune_kit::glyphs::CHECK_SMALL, 14.0).color(c.ink).a11y_hidden())))
+            .child(text(words).font(ty::LABEL).color(c.ink_muted).wrap())
+            .on_press(move |s: &mut State| change(s, |bot| bot.full = on))
+    });
+    col().gap(step::S3).min_w(0.0)
+        .child(text("When it works").font(ty::BODY_MEDIUM).color(c.ink))
+        .child(row().gap(step::S2).items_stretch().min_w(0.0).focus_group().children(choices))
 }
 
 fn fresh() -> String {

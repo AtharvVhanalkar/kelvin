@@ -13,7 +13,7 @@ fn chat(s: &mut State) -> Option<&mut Chat> {
     s.bots.chats.iter_mut().find(|known| known.id == id)
 }
 
-fn record(s: &mut State, event: Event) {
+pub(super) fn record(s: &mut State, event: Event) {
     let at = now();
     let Some(chat) = chat(s) else { return };
     if let Err(fault) = chat.apply(at, event) {
@@ -90,14 +90,14 @@ pub(super) fn open_member(s: &mut State, name: &str) {
     go(s, here);
 }
 
-fn say(s: &mut State, to: Party, text: String, answers: Option<u64>, on_behalf: Option<String>) {
+pub(super) fn say(s: &mut State, to: Party, text: String, answers: Option<u64>, on_behalf: Option<String>) {
     let Some(number) = chat(s).map(|chat| chat.crew.messages().len() as u64 + 1) else { return };
     record(s, Event::Said(Message { number, from: Party::Person, to, text, ask: false, answers, about: Vec::new(), choices: Vec::new(), why: String::new(), on_behalf, passed: None }));
 }
 
 pub(super) fn send(s: &mut State) {
     let text = s.bots.edit.text.trim().to_owned();
-    if text.is_empty() { return; }
+    if text.is_empty() { return super::thread::plan::build_if_waiting(s); }
     let model = s.bots.member().map_or_else(|| s.bots.model.clone(), |member| member.seat.model.clone());
     if let Some(problem) = held_back(s, &model) {
         s.bots.problem = Some(problem);
@@ -126,7 +126,7 @@ fn start(s: &mut State, bot: &str, project: Option<PathBuf>, text: String) {
         return;
     };
     let at = now();
-    let seat = Seat::lead(known, &s.bots.bots, access, s.bots.model.clone(), project.clone());
+    let seat = Seat { full: super::composer::full_for(s, known), ..Seat::lead(known, &s.bots.bots, access, s.bots.model.clone(), project.clone()) };
     let id = format!("chat-{}", kelvin_engine::kiid::Kiid::random());
     let title = text.lines().next().unwrap_or_default().to_owned();
     let mut chat = Chat { id: id.clone(), bot: bot.to_owned(), name: s.bots.name(bot).to_owned(), project, title, crew: Crew::default(), draft: String::new(), unread: false, held: false, log: Vec::new() };

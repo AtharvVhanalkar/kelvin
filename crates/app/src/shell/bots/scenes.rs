@@ -2,16 +2,18 @@ use std::path::PathBuf;
 
 use kelvin_ax::access::Job;
 use kelvin_ax::bots::{Bot, Face, Mate, Model, Schedule};
-use kelvin_ax::crew::{Choice, Cause, Crew, Event, Launch, Message, Note, Party, Phase, Point, Pointer, Seat};
+use kelvin_ax::crew::{Choice, Cause, Crew, Event, Launch, Message, Note, Part, Party, Phase, Plan, Point, Pointer, Risk, Seat, Teammate};
+use kelvin_engine::jobs::{PcbRender, RenderSide};
 
 use super::super::State;
 use kelvin_ax::programs::agents::Like;
+use super::thread::finished::{Finished, Made};
 use super::{Account, Chat, Here, Offered, Side, Standing};
 
 type Row = (&'static str, fn(&mut State));
 
 pub(in crate::shell) const TABLE: &[Row] = &[
-    ("desk-first", first), ("desk-none", none), ("desk-list", list), ("desk-crew", crew), ("desk-crew-chat", crew_chat), ("desk-member", member), ("desk-question", question), ("desk-stopped", stopped), ("desk-held", held), ("desk-limit", limit), ("desk-done", done), ("desk-one", one), ("desk-page", page), ("desk-new-bot", new_bot), ("desk-accounts", accounts), ("desk-history", history), ("desk-design", design), ("desk-large", large), ("desk-page-stock", stock_page), ("desk-faces", faces), ("desk-models", models), ("desk-none-accounts", none_accounts),
+    ("desk-first", first), ("desk-none", none), ("desk-list", list), ("desk-crew", crew), ("desk-crew-chat", crew_chat), ("desk-member", member), ("desk-question", question), ("desk-stopped", stopped), ("desk-held", held), ("desk-limit", limit), ("desk-done", done), ("desk-one", one), ("desk-page", page), ("desk-new-bot", new_bot), ("desk-accounts", accounts), ("desk-history", history), ("desk-design", design), ("desk-large", large), ("desk-page-stock", stock_page), ("desk-faces", faces), ("desk-models", models), ("desk-none-accounts", none_accounts), ("desk-research", research), ("desk-plan", plan), ("desk-plan-working", plan_working), ("desk-plan-changed", plan_changed), ("desk-plan-done", plan_done), ("desk-finished-short", finished_short), ("desk-full", full), ("desk-full-working", full_working), ("desk-page-full", page_full),
 ];
 
 pub(in crate::shell) const fn joined<const N: usize>(own: &[Row]) -> [Row; N] {
@@ -95,17 +97,19 @@ fn desk(s: &mut State) {
 struct Tale {
     crew: Crew,
     at: u64,
+    log: Vec<(u64, Event)>,
 }
 
 impl Tale {
     fn new(bot: &str, name: &str, job: Job) -> Self {
-        let mut tale = Tale { crew: Crew::default(), at: 1_798_272_000 };
+        let mut tale = Tale { crew: Crew::default(), at: 1_798_272_000, log: Vec::new() };
         tale.add(Event::Opened { seat: seat(name, bot, "", &[], job, opus()) });
         tale
     }
 
     fn add(&mut self, event: Event) {
         self.at += 17;
+        self.log.push((self.at, event.clone()));
         self.crew.apply(self.at, event).expect("the scene's crew is valid");
     }
 
@@ -179,7 +183,7 @@ fn place(s: &mut State, tale: Tale, title: &str, member: &str) {
     let desk = &mut s.bots;
     let (id, bot) = ("now".to_owned(), tale.crew.lead().expect("a lead").seat.bot.clone());
     let project = desk.bots.get(&bot).and_then(|bot| bot.project.clone());
-    desk.chats.push(Chat { id: id.clone(), bot, name: String::new(), project, title: title.into(), crew: tale.crew, draft: String::new(), unread: false, held: false, log: Vec::new() });
+    desk.chats.push(Chat { id: id.clone(), bot, name: String::new(), project, title: title.into(), crew: tale.crew, draft: String::new(), unread: false, held: false, log: tale.log });
     desk.here = Here::Chat { chat: id, member: member.into() };
 }
 
@@ -417,4 +421,235 @@ fn large(s: &mut State) {
     tale.add(Event::Noted(Note { key: "vpp".into(), text: "13 V at 50 mA, only while a chip is written".into(), source: "PIC16F84A datasheet, page 63".into(), means: String::new(), instead: String::new(), by: bot("lead") }));
     place(s, tale, ASKED, "lead");
     s.bots.side = Some(Side::Crew);
+}
+
+const CHARGER: &str = "custom-00000000-0000-4000-8000-000000000005";
+const CHARGE_ASKED: &str = "A small USB-C charger for one lithium cell that tells me how full it is, with a case.";
+
+fn charger(s: &mut State, full: bool) {
+    desk(s);
+    let mut bot = own(5, "Pocket charger", "Look after the charger board, its case and its firmware.", Job::Whole);
+    bot.project = s.engine.as_ref().map(|engine| engine.design().dir.join("pic_programmer.kicad_pro"));
+    bot.team = ["schematic", "parts", "layout", "reviewer", "case", "firmware"].map(|id| mate(id, None, 2)).to_vec();
+    bot.full = full;
+    s.bots.bots.insert(bot.id.clone(), bot);
+    s.bots.order.insert(0, CHARGER.into());
+}
+
+fn begun(full: bool) -> Tale {
+    let team = ["schematic", "parts", "layout", "reviewer", "case", "firmware"].map(|id| Teammate { bot: id.into(), access: Job::Whole, model: None, most: 2, project: None, helpers: vec![astra(), opus()], team: Vec::new() }).to_vec();
+    let mut tale = Tale { crew: Crew::default(), at: 1_798_272_000, log: Vec::new() };
+    tale.add(Event::Opened { seat: Seat { team, full, ..seat("lead", CHARGER, "", &[], Job::Whole, opus()) } });
+    tale.says(Party::Person, bot("lead"), CHARGE_ASKED, false, None, &[], &[]);
+    tale.launch("lead");
+    tale.does("lead", "Read the charger and gauge datasheets");
+    tale
+}
+
+fn note(tale: &mut Tale, key: &str, text: &str, source: &str, means: &str, instead: &str) {
+    tale.add(Event::Noted(Note { key: key.into(), text: text.into(), source: source.into(), means: means.into(), instead: instead.into(), by: bot("lead") }));
+}
+
+fn facts(tale: &mut Tale) {
+    note(tale, "cell", "One lithium cell, 3.7 V, full at 4.20 V", "You said", "", "");
+    note(tale, "current", "500 mA charge current, set by a 2.0 kΩ resistor", "MCP73831 datasheet, page 16", "Fills a 1,000 mAh cell in about two and a half hours", "");
+    note(tale, "usb-c", "5.1 kΩ on CC1 and CC2", "USB Type-C specification, table 4-25", "Any USB-C charger will power it", "");
+    note(tale, "size", "38 × 22 mm, two copper layers, parts on one side", "You said", "", "");
+    note(tale, "charger", "MCP73831 charger", "In stock, 18,000 at LCSC", "", "Not the TP4056: it needs more copper to shed its heat");
+    note(tale, "gauge", "MAX17048 fuel gauge on I²C", "MAX17048 datasheet, page 8", "", "Not a resistor divider: it reads wrong under load");
+    note(tale, "connector", "USB-C on a short edge, battery on a JST PH socket", "Drawn to fit 38 × 22 mm", "", "Not micro USB: its plug wears out sooner");
+    note(tale, "mcu", "ATtiny412 reads the gauge and blinks the level", "ATtiny412 datasheet, page 14", "", "Not an ESP32: nothing here needs a radio");
+}
+
+fn part(name: &str, does: &str, bot_id: &str, done: &[&str], needs: &[&str], after: &[&str]) -> Part {
+    let words = |list: &[&str]| list.iter().map(|&word| word.to_owned()).collect();
+    Part { name: name.into(), does: does.into(), bot: bot_id.into(), done: words(done), needs: words(needs), settles: Vec::new(), after: words(after) }
+}
+
+fn charger_plan() -> Plan {
+    let words = |list: &[&str]| list.iter().map(|&word| word.to_owned()).collect::<Vec<_>>();
+    let risk = |what: &str, check: &str| Risk { what: what.into(), check: check.into() };
+    Plan {
+        goal: "A USB-C charger for one lithium cell that tells you how full it is".into(),
+        gets: words(&["A 38 × 22 mm board that charges at 500 mA from any USB-C port", "A printed case with openings for the plug and the battery lead", "Firmware that blinks the charge level when you press the button"]),
+        facts: words(&["cell", "current", "usb-c", "size"]),
+        parts: vec![
+            part("Power", "Charger and its status light", "schematic", &["The cell stops at 4.20 V in the simulation", "No electrical rule errors"], &["cell", "current"], &[]),
+            part("USB", "USB-C socket and the two CC resistors", "schematic", &["5 V on VBUS with 5.1 kΩ on CC1 and CC2"], &["usb-c"], &[]),
+            part("Gauge", "Fuel gauge and its two data lines", "parts", &["The gauge answers at address 0x36", "Pull-ups on SDA and SCL"], &[], &["Power"]),
+            part("Case", "A shell with openings for the plug and lead", "case", &["The plug seats with the lid closed", "1.5 mm walls"], &["size"], &["USB"]),
+            part("Layout", "Place and route on 38 × 22 mm", "layout", &["All nets routed", "No rule violations at 0.15 mm"], &["size"], &["Power", "USB", "Gauge"]),
+            part("Firmware", "Read the gauge and blink the level", "firmware", &["Builds for the ATtiny412", "Four blinks when full"], &[], &["Gauge"]),
+        ],
+        risks: vec![
+            risk("The charger runs warm with an empty cell", "A thermal simulation at 500 mA, with copper under its ground pin"),
+            risk("The USB-C pads are only 0.3 mm wide", "Design rules at 0.15 mm clearance, and the maker's footprint"),
+        ],
+        unchecked: words(&["How warm the case feels in a pocket", "Whether your cell has its own protection board"]),
+    }
+}
+
+fn planned(full: bool) -> Tale {
+    let mut tale = begun(full);
+    for (name, job) in [("parts-1", "Look up the charger"), ("parts-2", "Look up the connector")] {
+        tale.start("lead", seat(name, "parts", job, &[], Job::Read, astra()));
+    }
+    facts(&mut tale);
+    for name in ["parts-1", "parts-2"] {
+        tale.ends(name, Phase::Done, "Found, with stock and datasheet.", Vec::new());
+    }
+    tale.add(Event::Planned(charger_plan()));
+    tale
+}
+
+fn start_part(tale: &mut Tale, name: &str, part: &str, bot_id: &str, access: Job) {
+    let done: Vec<String> = charger_plan().part(part).map(|part| part.done.clone()).unwrap_or_default();
+    let done: Vec<&str> = done.iter().map(String::as_str).collect();
+    let mut chosen = seat(name, bot_id, "", &done, access, opus());
+    chosen.part = Some(part.into());
+    chosen.full = false;
+    tale.start("lead", chosen);
+}
+
+fn building(full: bool) -> Tale {
+    let mut tale = planned(full);
+    if full {
+        tale.start("lead", seat("reviewer", "reviewer", "Find what would make this plan fail", &[], Job::Read, astra()));
+        tale.ends("reviewer", Phase::Done, "The plan stands. Add copper under the charger.", Vec::new());
+    } else {
+        tale.ends("lead", Phase::Done, "That is how I would build it.", Vec::new());
+        tale.add(Event::Agreed);
+        tale.says(Party::Person, bot("lead"), "Build it", false, None, &[], &[]);
+        tale.launch("lead");
+    }
+    start_part(&mut tale, "power", "Power", "schematic", Job::Schematic);
+    start_part(&mut tale, "usb", "USB", "schematic", Job::Schematic);
+    tale.ends("power", Phase::Done, "The cell stops at 4.20 V. No rule errors.", Vec::new());
+    tale.ends("usb", Phase::Done, "5 V on VBUS, both CC resistors in.", Vec::new());
+    start_part(&mut tale, "gauge", "Gauge", "parts", Job::Schematic);
+    start_part(&mut tale, "case", "Case", "case", Job::Case);
+    tale.does("gauge", "Drawing the gauge and its pull-ups");
+    tale.does("case", "Cutting the opening for the plug");
+    tale.add(Event::Parked { name: "lead".into(), on: ["gauge", "case"].map(String::from).to_vec() });
+    tale
+}
+
+fn show(s: &mut State, tale: Tale) {
+    place(s, tale, CHARGE_ASKED, "lead");
+}
+
+fn research(s: &mut State) {
+    charger(s, false);
+    let mut tale = begun(false);
+    for (name, bot_id, job) in [("parts-1", "parts", "Look up the charger"), ("parts-2", "parts", "Look up the connector"), ("reviewer-1", "reviewer", "Look up the size")] {
+        tale.start("lead", seat(name, bot_id, job, &[], Job::Read, astra()));
+    }
+    tale.add(Event::Parked { name: "lead".into(), on: ["parts-1", "parts-2", "reviewer-1"].map(String::from).to_vec() });
+    show(s, tale);
+}
+
+fn plan(s: &mut State) {
+    charger(s, false);
+    let mut tale = planned(false);
+    tale.ends("lead", Phase::Done, "That is how I would build it. Tell me what to change, or let it start.", Vec::new());
+    show(s, tale);
+}
+
+fn plan_working(s: &mut State) {
+    charger(s, false);
+    show(s, building(false));
+}
+
+fn plan_changed(s: &mut State) {
+    charger(s, false);
+    let mut tale = building(false);
+    tale.at = super::now();
+    note(&mut tale, "light", "A 2 mm window in the lid over the light", "You said", "", "");
+    let mut next = charger_plan();
+    next.facts.push("light".into());
+    if let Some(case) = next.parts.iter_mut().find(|part| part.name == "Case") {
+        case.does = "A shell with a window over the light".into();
+    }
+    tale.add(Event::Planned(next));
+    show(s, tale);
+}
+
+fn picture() -> Option<(rune::Pixels, [f64; 2], usize)> {
+    let path = PathBuf::from(std::env::var_os("KELVIN_REF")?).join("kicad/demos/stickhub/StickHub.kicad_pcb");
+    let board = kelvin_engine::pcb::parse_board(&std::fs::read_to_string(&path).ok()?).ok()?;
+    let parts = board.footprints.len();
+    let bounds = kelvin_render::pcb::paint::board_outline_loops(&board, board.design.max_error).into_iter().flatten();
+    let (mut low, mut high) = ([i32::MAX; 2], [i32::MIN; 2]);
+    for point in bounds {
+        low = [low[0].min(point.x), low[1].min(point.y)];
+        high = [high[0].max(point.x), high[1].max(point.y)];
+    }
+    let size = [0, 1].map(|axis| f64::from(high[axis] - low[axis]) / 1.0e6);
+    let job = PcbRender { side: RenderSide::Top, perspective: true, rotation_x: -38.0, rotation_z: 24.0, zoom: 1.15, width: 1400, height: 760, ..PcbRender::default() };
+    let file = kelvin_engine::pcb::export::BoardFile::new(&path);
+    let traced = kelvin_ax::cli::pcb_render::trace_picture_owned(&job, board, &file, &mut Default::default())?;
+    let pixels = rune::Pixels::new();
+    pixels.set(traced.size[0], traced.size[1], traced.top_down_rgba());
+    Some((pixels, size, parts))
+}
+
+fn made(s: &mut State) {
+    let drawn = picture();
+    let dir = s.engine.as_ref().map(|engine| engine.design().dir.clone()).unwrap_or_default();
+    let finished = Finished {
+        size_mm: drawn.as_ref().map(|drawn| drawn.1),
+        parts: drawn.as_ref().map(|drawn| drawn.2),
+        picture: drawn.map(|drawn| drawn.0),
+        price: Some("$6.80 each at 10".into()),
+        open_checks: Some(0),
+        files: [(Made::Gerbers, "gerbers"), (Made::Parts, "parts.csv"), (Made::Case, "case.stl"), (Made::Firmware, "firmware")].map(|(kind, name)| (kind, dir.join(name))).to_vec(),
+        saved_version: Some("9f8a17b".into()),
+    };
+    s.bots.thread.finished.made.insert("now".into(), finished);
+}
+
+fn finishing(last: Phase) -> Tale {
+    let mut tale = building(false);
+    tale.ends("gauge", Phase::Done, "The gauge is drawn.", Vec::new());
+    tale.ends("case", Phase::Done, "The case fits.", Vec::new());
+    start_part(&mut tale, "layout", "Layout", "layout", Job::Layout);
+    start_part(&mut tale, "firmware", "Firmware", "firmware", Job::Firmware);
+    tale.ends("layout", Phase::Done, "Routed with no violations.", Vec::new());
+    tale.ends("firmware", last, "The firmware builds.", Vec::new());
+    tale.launch("lead");
+    tale
+}
+
+fn plan_done(s: &mut State) {
+    charger(s, false);
+    let mut tale = finishing(Phase::Done);
+    tale.ends("lead", Phase::Done, "The charger is in your project. It charges at 500 mA, and a press of the button blinks the level.", Vec::new());
+    show(s, tale);
+    made(s);
+}
+
+fn finished_short(s: &mut State) {
+    charger(s, false);
+    let mut tale = finishing(Phase::Short);
+    tale.ends("lead", Phase::Short, "The board and case are done. The firmware does not yet blink the level.", vec![
+        Point { want: "Firmware that blinks the charge level".into(), claim: Some((true, "It builds".into())), found: Some((false, "It builds, but no blink happens in the simulation".into())) },
+        Point { want: "A 38 × 22 mm board".into(), claim: Some((true, "38 × 22 mm".into())), found: Some((true, "38.0 × 22.0 mm".into())) },
+    ]);
+    show(s, tale);
+    made(s);
+}
+
+fn full_working(s: &mut State) {
+    charger(s, true);
+    show(s, building(true));
+}
+
+fn full(s: &mut State) {
+    full_working(s);
+    s.bots.thread.access.open = true;
+}
+
+fn page_full(s: &mut State) {
+    charger(s, true);
+    s.bots.here = Here::Page(CHARGER.into());
 }
