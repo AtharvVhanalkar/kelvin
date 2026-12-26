@@ -103,7 +103,10 @@ pub(super) fn run_measured(_: &mut Command, _: Option<Duration>) -> Result<Ended
 }
 
 fn nets_asked_about(log: &str) -> Vec<&str> {
-    log.split_once("possible high-voltage nets: ").map_or(Vec::new(), |(_, nets)| nets.lines().next().unwrap_or_default().trim_end_matches('.').split(", ").collect())
+    let Some((_, rest)) = log.split_once("possible high-voltage nets: ") else { return Vec::new() };
+    let line = rest.lines().next().unwrap_or_default();
+    let names = line.split_once("; confirm_hv: ").map_or_else(|| line.trim_end_matches('.'), |(names, _)| names);
+    names.split(", ").filter(|name| !name.is_empty()).collect()
 }
 
 fn kelvin(program: &Program, prepared: &Prepared, dir: &Path, not_high_voltage: &[&str]) -> Result<Routed, String> {

@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-Kelvin can put rows of grounded holes beside a trace and keep them there when it moves. At the only gap wider than requested, the preview named the crossing wire that left no room. All 100 edits in each file format matched a fresh placement, and all 400 copies passed KiCad's check.
+A stricter spacing check cut the missing connections on vme-wren to 306 from 621. Both counts agree and KiCad found no new error, though it warned about five narrow places. All 12 boards that finished in the earlier open set finished again.
 
 ## Starting point
 
@@ -49,6 +49,8 @@ The first two speed changes with no counters, in `bin/reuse`, reproduced all thr
 | vme base | 621 | 0 | 0 | 7 / 42 | 2.19% | 1201.8 / 1493.5 | 9ed266bc5a |
 | vme fixed exits | 473 | 0 | 0 | 7 / 42 | 1.32% | 1197.9 / 1785.1 | 3d51f2508e |
 | vme local via rules, experiment | 358 | 0 | 0 | 7 / 42 | 2.19% | 1209.4 / 1855.2 | 7de7e89744 |
+| vme local via rules, production | 358 | 0 | 0 | 7 / 42 | 2.19% | 1205.1 / 1715.7 | 7de7e89744 |
+| vme board-wide spacing between new tracks, experiment | 306 | 0 | 0 | 7 / 42 | 2.19% | 1202.3 / 1755.2 | 2bd3ffadc0 |
 | vme local vias and pair planning | 356 | 0 | 0 | 21 / 42 | 36.51% | 1216.9 / 1711.7 | ced030bb5c |
 | vme pairs checked before search | 307 | 0 | 0 | 19 / 42 | 31.96% | 1232.2 / 1754.3 | fc78903ceb |
 | thor pairs checked before search | 9 | 0 | 0 | 142 / 144 | 66.08% | 1191.3 / 1825.4 | 357eebeeb7 |
@@ -66,6 +68,14 @@ Keep the legal hole sizes as part of a routing style. Read the board-wide rule a
 On c-1, `runs/guard-pairs` tested checking proposed pairs before the search, discarding those that broke existing copper and blaming a nearby pair for a split with no known cause. The check dropped 8 of 48 pieces on vme and 5 of 192 on thor. Of the 307 missing on vme, 119 have length rules, 42 are on pairs, 40 share a name with a skipped pour and 106 are ordinary. The 19 new warnings are 17 width and two dangling vias. Thor has three new width warnings. These are experiments. The precheck alone does not explain either result.
 
 The first separate search on the 59 unpaired memory nets under length rules found a path on every request in 19.2 seconds. It left 78 lengths short and four long. Adjusting lengths and checking the whole board took the total to 441.6 seconds. Kelvin accepted 38 nets with 62 connections. A second experiment with stricter track gaps and local obstacle checks kept 41 nets with 65 connections in 243.4 seconds. These counts come from the guard in memory. Neither is an official saved-board score.
+
+The first complete draft in `runs/area-faults` had 386 clearance findings. Of those, 362 involved two members of the largest style using the 0.1 mm gap allowed beneath the chip. The board requires 0.125 mm elsewhere. Keeping the original grid pitch and using at least the board-wide clearance between new tracks gave zero such findings in the first whole draft in `runs/global`. The saved board has 3,268 vias against 2,966 with local via rules alone. Of the 306 gaps, 119 have length rules, 68 are on pairs and 52 are on names with skipped pours. The input count is 4,651 on the second count. The first counts at least 3,745. Both give 306 left. Repeating the memory trial without clipping geometry kept the same 41 nets and 65 connections in 498.3 seconds.
+
+## Repeating the arena
+
+On c-2, `runs/area-core` used `bin/area` (SHA-256 starts ebb1e5b803), four cores, 1,200 seconds, and the old judge. 18 finished cleanly before the thor result. qa8909 never ran. Kelvin asked for a voltage decision and the arena added the text after the net name to its answer. Only the test runner needs the fix. It still gives the same project-rules answer as before. The app and CLI still require the user's decision. The new `bin/judge2` (520d2b89ed) on the same machine and same prepared input 47a698317 brought all 296 opens to zero in 101.2 seconds. No warnings, errors, broken groups or locked copper lost. The c-1 preparation 94b4011dd differed in 814 UUID lines only. Removing UUIDs for comparison gave the same bytes, SHA-256 prefix 3f60a6e4bacc. Both runs gave the same copper f4b052d51f. The 1-core pic and stickhub copies also matched their 4-core hashes. Ten source checks passed.
+
+On c-2, `runs/area-open` finished all 12 controls on two cores with a 900 second limit. No new errors, broken groups or lost locked copper. See [historical controls](040-finish-comparison.md), [54 earlier open connections](040-finish-open.md) and [pair geometry](040-finish-pair-bound.md). The other eight are in `runs/area-rare`. Sisu has 26 opens, compared with 18 in one earlier run. Check the base binary before attributing a regression.
 
 ## Hand routing
 
@@ -85,6 +95,8 @@ The [pin checks](040-finish-pins.md) cover a stock STM32 symbol, a valid two-fil
 
 I inspected the Linux app at 1220 by 760 in light and dark modes on c-2. See `~/finish/snaps/{arc-view,arc-proposal,arc-accept,arc-undo,accepted,rejected,undo2}.png` with their input scripts and accessibility trees. The app used Show all, Run, then Accept, Reject or Accept and Undo, then Save. The last three files saved 26, 0 and 0 vias and 1, 0 and 0 recipes, with zero KiCad 10 errors or opens in all three. I fixed the missing obstruction name in the preview and result, and a stale count and overlay after undo. A further replay in `undo3.png` also retired the stale Undo notice. Its saved board matched undo2 byte for byte and again had zero errors and opens. All ten source checks passed. The earlier preview cropped the board until Show all. Manual regeneration inside KiCad's GUI and full custom rule parity remain unverified.
 
+The integrated stitching filter passed seven engine and two AX tests. The release test of via sizes on the three copied demos also passed. The app binary passed all 14 plugin tests including previews on old revisions. Logs on c-2 in `~/finish/logs/{tests-stitch,test-size040,tests-panel-real}`.
+
 ## Placement
 
 [Placement evidence](040-finish-place.md) includes twelve app images on c-3. I inspected cut-dark-800x560, after-cut-1280x820 and probe040-dark-800x560. The readout showed 15 mm and the report fit in the smaller window. I found a separate problem in combined clearance. On c-3 two tracks 0.65 mm apart got 0.6 mm test contacts at the same distance along each one. Adding both to a scratch board gave one new clearance error. Keeping earlier choices in the trial board moved the second contact from x = 70 to x = 45 mm. Repeating the same case on c-1 removed that error and kept two existing track-width errors. With 0.2 mm tracks the board had zero errors and opens before and after adding both contacts. Reproduce with `~/finish/points.py` and `points2.py`, passing `~/target/debug/kelvin` as the sole argument. My rerun of `~/finish/place/mcp040.py` on the integrated debug binary passed the shuffled 24-part order on all three patterns, with 0 / 0 KiCad errors and opens before and after each, schematic placement and stretch. The arc, group and overflow cases made no edit. All five read-only probe cases left the files alone. The integrated app and CLI built again after splitting palette code. File lengths fell from 1,539 to 1,534 and from 1,291 to 1,287, and both previous limits fell with them. All ten source checks passed. No new permanent tests.
@@ -103,4 +115,4 @@ I inspected the Linux app at 1220 by 760 in light and dark modes on c-2. See `~/
 
 ## Next
 
-Compare the production local rules to the measured experiment. Trace the remaining opens through the refill and guard, improve pair exits and route the timed memory connections. Fix the arena's parsing of the qa8909 voltage decision. The hand-routing, placement, fence and pin changes are on the lead branch. No new permanent tests or allowance increases.
+Check the production spacing change. Trace the remaining opens through the refill and guard, improve pair exits and route the timed memory connections. Verify the same-layer fill change on the full Neo board. The hand-routing, placement, fence and pin changes are on the lead branch. No new permanent tests or allowance increases.
