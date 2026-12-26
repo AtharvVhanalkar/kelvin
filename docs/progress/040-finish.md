@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-Apple, Koppar and Radian now finish with the same tracks on one, four and sixteen cores. The 30-minute VME experiment left 143 gaps and no new errors, but several paired tracks still had a loose end. On Zynq, the board's own rules block at least 27 connections, and the router still misses hundreds of others.
+Routing memory signals first left 150 gaps on VME after 30 minutes, down from 188. At 20 minutes the same change left 468 gaps, more than twice the previous 226. KiCad found no new errors, but the shorter run still rules out shipping that change.
 
 ## Starting point
 
@@ -100,6 +100,19 @@ The first run had seven new width warnings. The second had ten, two dangling tra
 Using the new [short folds](040-finish-tune.md) on all 59 unpaired memory signals kept 51 signals with 85 requested connections after 147.4 seconds. This measures a separate search before the other signals, in `logs/tstage`. The earlier trial in `runs/mixed` used a smaller area for tuning and then a full board check. It kept 65 length connections. The arena caught the two errors in the table. [Repeating the length checks](040-finish-length-oracle.md) showed that KiCad can choose different paths through the same copper, even with byte-identical saved boards. Any new length plan needs to account for those alternatives.
 
 On thor, `runs/gauge` records the distance the judge uses for each pair. Changing no score, I measured the proposed copper before the full search. The original proposal covered 137 pairs and scored 69.92% together by sampling every 0.1 mm or less. Charging more on the layers where the rules spread the halves farther apart gave 141 pairs and 73.98%. This estimate gives unplanned pairs zero. Kept proposals still fall short. See `pairStats.py` and `logs/{pair-plain,tight}` on c-1.
+
+### Recovered runs, 26 December
+
+The c-1 source snapshot `73d368f0bb` matches the eight pending engine files after `20797398bd`. `bin/timed` built and all ten source checks passed. Run `python3 classV.py time-applied time-first rails-vme reweave-vme` from `~/finish`. Both counters agree on every result, with no new errors, broken groups or lost locked copper. The second count starts at 4,651. The first stops counting at 3,745 or more.
+
+| VME run | Seconds allowed | Gaps | Length rule | Pair | Shares a name with skipped fill | Other | Pairs closed | Together |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| time-applied | 1,200 | 468 | 46 | 67 | 171 | 184 | 7 | 1.20% |
+| time-first | 1,800 | 150 | 46 | 69 | 27 | 8 | 7 | 1.20% |
+| rails-vme | 1,200 | 168 | 85 | 35 | 15 | 33 | 20 | 42.79% |
+| reweave-vme | 1,800 | 165 | 46 | 41 | 42 | 36 | 19 | 39.39% |
+
+The first two had one dangling track each and three and five width warnings respectively. The third had four dangling vias, one dangling track and six width warnings. The last had one dangling track and six width warnings. `logs/build-braid` ends in a successful build of `bin/braid` from `pairTrial.py`. The script and its switches belong only to the experiment. On c-2 both interrupted OpenRX commands returned complete results. Neither machine had a surviving build or router. A shell watcher on c-1 (PID 536534) started on 25 December at 00:21, before the branch's starting commit at 23:21 UTC. It is not this lane's process. Leave it alone.
 
 ## Narrow gaps and free contacts
 
@@ -229,6 +242,8 @@ The integrated stitching filter passed seven engine and two AX tests. The releas
 | Search all the unpaired memory tracks with the ordinary ones on vme | c-1 `runs/joint` and `runs/joint-pairs` left 297 and 278 gaps with no new errors at 1,200 s. |
 | Allow every narrow turn on signals without filled areas | c-2 `runs/w-only` reached five gaps on OpenRX and two on Ocellus. CM5 in `runs/w-ctrl` reopened one and dropped to 31.73% paired. Stickhub fell to 57.18%. |
 | Take the first short path into the stacked pads on Zynq | U12 L2 and NT2045.3 share a centre but differ in signal. All five trial lengths triggered a solder mask bridge. See the bound above. |
+| Tighten the entire OpenRX grid to fit two tracks through a 0.45 mm channel | c-2 `bin/corridor`, EXACT=1 WALLS=1, 2 cores. CELL=30000 (`tight-step`) left 12 gaps in 261 s. CELL=36000 (`tight-narrow`) left 11 in 233 s. Both had zero new errors. The branch left six. |
+| Fix all accepted memory tracks before searching the rest, without pairs | c-1 `time-applied` and `safe-vme` left 468 and 459 gaps at 1,200 s. Both left 46 on length rules. The other signals lost too much time or space. |
 
 ## Next
 
