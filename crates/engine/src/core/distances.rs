@@ -11,6 +11,8 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+mod storage;
+pub(super) use storage::{load, save};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -90,11 +92,9 @@ fn anchor(design: &Design, id: Kiid) -> Result<V2, CommandError> {
         Some(BoardRef::Drawing(Drawing::Shape(s))) if s.base.shape == ShapeType::Segment => {
             Ok(s.base.shape_center(design.pcb().design.max_error))
         }
-        Some(
-            BoardRef::Footprint(_)
-            | BoardRef::Track(crate::pcb::track::BoardTrack::Via(_))
-            | BoardRef::Drawing(Drawing::Shape(_)),
-        ) => super::pcb_swap::position(design, id),
+        Some(BoardRef::Footprint(_) | BoardRef::Track(crate::pcb::track::BoardTrack::Via(_))) => {
+            super::pcb_swap::position(design, id)
+        }
         None if super::pcb_item::pad_owner(design, id).is_some() => {
             super::pcb_position_relative::selection_anchor(design, &[id])
         }

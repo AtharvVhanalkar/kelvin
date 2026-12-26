@@ -234,19 +234,16 @@ impl Engine {
                 continue;
             }
             let path = self.design.file(doc).to_path_buf();
-            if doc == DocId::Board && let Some(file) = super::distances::path(&self.design)
-                && (!self.design.distances.is_empty() || file.exists()) {
-                let text = serde_json::to_string_pretty(&self.design.distances).expect("serializable distances");
-                let failure = |error| SaveError { path: file.clone(), error };
-                super::distances::check_path(&file).map_err(failure)?;
-                std::fs::create_dir_all(file.parent().unwrap()).map_err(failure)?;
-                written.push(file.clone());
+            if doc == DocId::Board && let Some((file, locks)) = self.design.distance_file() {
                 if board_now {
-                    crate::atomic_file::write_text(&file, &text).map_err(failure)?;
-                    self.disk.note([file.as_path()]);
+                    super::distances::save(&path, &self.design.render(doc), &file, &locks, &self.disk)?;
                 } else {
-                    later.push_text(TextKind::Local, file, text);
+                    later.distances = Some((file.clone(), locks));
+                    later.writes.push((doc, path.clone(), LaterWrite::Board(self.design.board_snapshot().unwrap())));
                 }
+                written.extend([path, file]);
+                self.modified.remove(&doc);
+                continue;
             }
             if !board_now && !path.as_os_str().is_empty() {
                 let write = match doc {
@@ -394,6 +391,7 @@ pub enum TextKind {
 
 #[derive(Default)]
 pub struct LaterWrites {
+    distances: Option<(PathBuf, String)>,
     writes: Vec<(DocId, PathBuf, LaterWrite)>,
     texts: Vec<(TextKind, PathBuf, String)>,
     stamps: DiskStamps,
@@ -412,8 +410,14 @@ impl LaterWrites {
         self.texts.iter().map(|(kind, path, _)| (*kind, path.clone())).collect()
     }
 
+    pub fn distance_pair(&self) -> Option<(&Path, &Path)> {
+        let (sidecar, _) = self.distances.as_ref()?;
+        let (_, board, _) = self.writes.iter().find(|(doc, _, _)| *doc == DocId::Board)?;
+        Some((board, sidecar))
+    }
+
     pub fn all_files(&self) -> impl Iterator<Item = &std::path::Path> {
-        self.files().chain(self.texts.iter().map(|(_, path, _)| path.as_path()))
+        self.files().chain(self.distances.iter().map(|(file, _)| file.as_path())).chain(self.texts.iter().map(|(_, path, _)| path.as_path()))
     }
 
     pub fn drop_text(&mut self, path: &std::path::Path) {
@@ -438,6 +442,12 @@ impl LaterWrites {
                 LaterWrite::Board(board) => crate::pcb::write_board(board),
                 LaterWrite::Screen(screen, context) => sch::write_screen(screen, context),
             };
+            if matches!(write, LaterWrite::Board(_)) && let Some((file, locks)) = &self.distances {
+                note(file, locks);
+                note(path, &text);
+                super::distances::save(path, &text, file, locks, &self.stamps)?;
+                continue;
+            }
             note(path, &text);
             crate::atomic_file::write_text(path, &text).map_err(|error| SaveError { path: path.clone(), error })?;
             self.stamps.note([path.as_path()]);
