@@ -3,6 +3,7 @@ pub mod attach;
 pub mod autoroute;
 pub mod ax;
 mod board_command;
+pub mod bots;
 pub mod check;
 pub mod claim;
 pub mod cli;
