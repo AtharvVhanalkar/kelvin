@@ -1,3 +1,5 @@
+mod configuration;
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Component, Path};
@@ -106,6 +108,7 @@ pub fn build(
         return Err(format!("Board build failed: {report}"));
     }
     engine.save().map_err(|e| e.to_string())?;
+    configuration::write(project, root, &engine)?;
     drop(engine);
     let reopened = Engine::open(project).map_err(|e| e.to_string())?;
     plan.verify(evidence, &reopened, outline.holes)
