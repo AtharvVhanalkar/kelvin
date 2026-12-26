@@ -105,7 +105,6 @@ fn result(s: &State, project: &Project, product: &Product) -> El {
     let show = if super::tasks::inspecting(s) { "Close design" } else { "View design" };
     let mut panel = col().gap(step::S3)
         .child(text(facts).font(ty::BODY).color(c.ink).wrap())
-        .children(note.map(|why| text(why).font(ty::BODY_MEDIUM).color(c.error).wrap_anywhere()))
         .child(row().gap(step::S2).items_center().flex_wrap()
             .child(button(kit, "project-open", show, Weight::Primary).on_press(|s: &mut State| open(s, None)))
             .child(button(kit, "project-files", "Board and parts list", Weight::Secondary).on_press(|s: &mut State| folder(s, false))))
@@ -143,6 +142,9 @@ fn result(s: &State, project: &Project, product: &Product) -> El {
         panel = panel.child(row().child(button(kit, "project-evidence", &label, Weight::Secondary).on_press(|s: &mut State| {
             if let Some(audit) = &mut s.agent_bar.jobs.audit { audit.expanded = !audit.expanded; }
         })));
+    }
+    if let Some(note) = note {
+        panel = panel.child(text(note).font(ty::BODY_MEDIUM).color(if status.is_none() { c.ink_muted } else { c.error }).wrap_anywhere());
     }
     if let Some(summary) = &product.package && board.passes() && status.is_some_and(Result::is_ok) {
         panel = panel.child(text(summary).font(ty::BODY).color(c.ink).wrap())

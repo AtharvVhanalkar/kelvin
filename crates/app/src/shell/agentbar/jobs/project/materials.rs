@@ -68,7 +68,7 @@ fn item(s: &State, index: usize, part: &Material) -> El {
     let label = if selected { "Hide pins" } else { "Pins" };
     let count = format!("{} needed · {} each · {}", part.needed, price(part.unit_usd_micros), part.code);
     let heading = format!("{}   {}", part.references.join(", "), part.mpn);
-    col().gap(step::S2).min_w(0.0)
+    col().key(format!("part-row-{index}")).gap(step::S2).min_w(0.0)
         .child(el().h(1.0).fill(c.rule))
         .child(row().items_center().gap(step::S2)
             .child(col().grow(1.0).min_w(0.0).gap(step::HALF)
@@ -76,8 +76,9 @@ fn item(s: &State, index: usize, part: &Material) -> El {
                 .child(text(count).font(ty::LABEL).color(c.ink_muted).wrap_anywhere().selectable(true)))
             .child(button(&s.theme.kit, format!("part-pins-{index}"), label, Weight::Secondary)
                 .label(format!("{label} for {}", part.mpn))
-                .on_press(move |s: &mut State| {
+                .on_press_tx(move |s: &mut State, tx| {
                     if let Some(audit) = &mut s.agent_bar.jobs.audit { audit.selected = (!selected).then_some(index); }
+                    tx.scroll_into_view(format!("part-row-{index}"));
                 })))
         .children(selected.then(|| detail(s, index, part)))
 }
@@ -93,8 +94,9 @@ pub(super) fn list(s: &State, parts: Option<&[Material]>, board: &Built, quantit
         .child(text(status).font(ty::BODY_MEDIUM).color(c.ink))
         .child(spacer())
         .children(parts.map(|_| button(&s.theme.kit, "project-parts", caption, Weight::Secondary)
-            .on_press(|s: &mut State| {
+            .on_press_tx(|s: &mut State, tx| {
                 if let Some(audit) = &mut s.agent_bar.jobs.audit { audit.parts = !audit.parts; }
+                tx.keep_on_screen("project-parts");
             })));
     let mut panel = col().gap(step::S2).min_w(0.0).child(heading);
     if !board.current_quotes() {
