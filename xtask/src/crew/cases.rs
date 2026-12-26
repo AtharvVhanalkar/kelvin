@@ -347,7 +347,7 @@ fn repair(base: &Path) -> Outcome {
 fn blocked_edits(world: &World, reasons: &[&str]) -> Result<(), String> {
     let calls = world.lines("calls.log");
     let edits: Vec<_> = calls.iter().filter(|line| line.starts_with("lead do ")).collect();
-    let blocked = edits.len() == reasons.len() && edits.iter().zip(reasons).all(|(line, reason)| line.contains(reason) && (line.starts_with("lead do false ") || line.contains("persisted: false")));
+    let blocked = edits.len() == reasons.len() && edits.iter().zip(reasons).all(|(line, reason)| line.contains(reason) && line.starts_with("lead do false "));
     require(blocked && !world.copy("lead").contains("EARLY"), &format!("early edits: {edits:?}"))
 }
 

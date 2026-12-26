@@ -411,6 +411,9 @@ fn do_local(session: &mut Session, _: &str, mut args: Value) -> Result<ToolOutpu
         if args["save"] == true && (job.folder().is_some() || session.access.level() < kelvin_ax::access::Level::Design) {
             return Err(format!("{} job cannot save the design at this level", job.name()));
         }
+        if args["save"] == true {
+            drop(session.hold_crew()?);
+        }
     }
     let (replace_missing, deprecated) = do_tool::renamed_flag(&args, "replace_missing", "discard")?;
     if args["create"] == true {

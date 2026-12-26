@@ -103,6 +103,7 @@ impl Session {
 
     pub(crate) fn admit(&mut self, tool: &str, args: &mut Value) -> Result<(), String> {
         if tool == "save" || matches!(tool, "edit" | "undo" | "redo") && args["preview"] != true {
+            drop(self.hold_crew()?);
             self.recovery.before_write()?;
         }
         if tool == "save" {
