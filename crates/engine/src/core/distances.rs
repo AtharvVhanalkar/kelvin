@@ -106,7 +106,70 @@ fn anchor(design: &Design, id: Kiid) -> Result<V2, CommandError> {
     }
 }
 
+impl Design {
+    pub fn distance_anchor_at(&self, point: V2) -> Result<(Kiid, String), String> {
+        let (_, board) = self.board.as_ref().ok_or("Open a board first.")?;
+        let mut found = None;
+        let ambiguous = "Several distance anchors share this point.";
+        for (_, item) in self.board_items() {
+            let hit = match item {
+                BoardRef::Footprint(fp) => {
+                    let mut pads = fp.pads.iter().filter(|pad| pad.pos == point);
+                    if let Some(pad) = pads.next() {
+                        if pads.next().is_some() {
+                            return Err(ambiguous.into());
+                        }
+                        let name = format!("{} pad {}", fp.reference(), pad.number);
+                        (pad.uuid, name.trim().to_owned())
+                    } else if fp.pos == point {
+                        let name = match fp.reference() {
+                            "" => "Footprint",
+                            reference => reference,
+                        };
+                        (fp.uuid, name.to_owned())
+                    } else {
+                        continue;
+                    }
+                }
+                BoardRef::Track(crate::pcb::track::BoardTrack::Via(via)) if via.pos == point => {
+                    (item.uuid(), "Via".into())
+                }
+                BoardRef::Drawing(Drawing::Shape(s))
+                    if s.base.shape == ShapeType::Segment
+                        && s.base.shape_center(board.design.max_error) == point =>
+                {
+                    (item.uuid(), "Line midpoint".into())
+                }
+                _ => continue,
+            };
+            if found.replace(hit).is_some() {
+                return Err(ambiguous.into());
+            }
+        }
+        found.ok_or_else(|| "No distance anchor at this point.".into())
+    }
+
+    pub fn held_distance(&self, first: Kiid, second: Kiid, axis: &str) -> Option<i32> {
+        let axis = match axis {
+            "x" => Axis::X,
+            "y" => Axis::Y,
+            "direct" => Axis::Direct,
+            _ => return None,
+        };
+        self.distances
+            .iter()
+            .find(|d| d.matches(first, second, axis))
+            .map(|d| d.distance)
+    }
+}
+
 impl Distance {
+    fn matches(&self, first: Kiid, second: Kiid, axis: Axis) -> bool {
+        self.axis == axis
+            && ((self.first == first && self.second == second)
+                || (self.first == second && self.second == first))
+    }
+
     fn delta(&self, design: &Design) -> Result<(i64, i64), CommandError> {
         let a = anchor(design, self.first)?;
         let b = anchor(design, self.second)?;
@@ -131,11 +194,7 @@ fn edit(commit: &mut Commit, args: &Args, distance: Option<i32>) -> Result<(), C
     };
     let mut locks = commit.design().distances.clone();
     let count = locks.len();
-    locks.retain(|d| {
-        d.axis != axis
-            || !((d.first == first && d.second == second)
-                || (d.first == second && d.second == first))
-    });
+    locks.retain(|d| !d.matches(first, second, axis));
     if let Some(distance) = distance {
         if distance < 0 || first == second {
             return Err(CommandError::Refused(
