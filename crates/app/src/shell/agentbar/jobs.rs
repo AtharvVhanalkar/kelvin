@@ -98,7 +98,7 @@ impl Bar {
 
     pub(super) fn followed_copy(&self) -> Option<std::path::PathBuf> {
         let live = self.jobs.live.get(&self.history.active.id)?;
-        (live.design && matches!(live.job, Job::Design | Job::Layout | Job::Schematic)).then(|| live.folder.design())
+        (live.design && matches!(live.job, Job::Whole | Job::Design | Job::Layout | Job::Schematic)).then(|| live.folder.design())
     }
 
     pub(in crate::shell) fn reviewing(&self) -> bool {

@@ -26,7 +26,7 @@ pub(super) fn add_bot(s: &mut State, name: String, project: PathBuf) -> String {
     let mate = |bot: &str, most| Mate { bot: bot.into(), model: None, most };
     s.bots.bots.insert(id.clone(), Bot {
         id: id.clone(), instructions: format!("Look after {name}. Split larger changes between the specialists and check their work together."), name,
-        requested: Job::Design, grant: Some(Job::Design), account: None, model: String::new(), effort: String::new(), schedule: Schedule::Manual, project: Some(project),
+        requested: Job::Whole, grant: Some(Job::Whole), account: None, model: String::new(), effort: String::new(), schedule: Schedule::Manual, project: Some(project),
         team: vec![mate("schematic", 1), mate("parts", 3), mate("layout", 1), mate("reviewer", 1)], helpers: Vec::new(), face: None, crew_trigger: String::new(),
     });
     s.bots.order.insert(0, id.clone());
@@ -92,7 +92,7 @@ pub(super) fn open_member(s: &mut State, name: &str) {
 
 fn say(s: &mut State, to: Party, text: String, answers: Option<u64>, on_behalf: Option<String>) {
     let Some(number) = chat(s).map(|chat| chat.crew.messages().len() as u64 + 1) else { return };
-    record(s, Event::Said(Message { number, from: Party::Person, to, text, ask: false, answers, about: Vec::new(), choices: Vec::new(), on_behalf, passed: None }));
+    record(s, Event::Said(Message { number, from: Party::Person, to, text, ask: false, answers, about: Vec::new(), choices: Vec::new(), why: String::new(), on_behalf, passed: None }));
 }
 
 pub(super) fn send(s: &mut State) {

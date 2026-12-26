@@ -298,6 +298,7 @@ fn access_name(job: Job) -> &'static str {
     match job {
         Job::Read => "Read only",
         Job::Design => "Schematic and board",
+        Job::Whole => "Whole project",
         Job::Brief => "Project brief",
         Job::Layout => "Board",
         Job::Schematic => "Schematic",

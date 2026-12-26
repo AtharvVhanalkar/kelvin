@@ -5,6 +5,7 @@ pub mod ax;
 pub mod board_checks;
 mod board_command;
 pub mod bots;
+pub mod talk;
 pub mod check;
 pub mod claim;
 pub mod cli;

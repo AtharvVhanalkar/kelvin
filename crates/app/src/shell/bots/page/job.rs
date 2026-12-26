@@ -29,6 +29,7 @@ fn effect(job: Option<Job>) -> &'static str {
         Some(Job::Read) => "Reads the design. Every change waits for you.",
         Some(Job::Schematic) => "Draws the schematic. The board stays yours.",
         Some(Job::Layout) => "Places and routes. The schematic stays yours.",
+        Some(Job::Whole) => "Changes the whole project, and may pass any part of it to its team.",
         Some(Job::Design) => "Changes the schematic and the board.",
         Some(Job::Case) => "Designs the case around the board.",
         Some(Job::Firmware) => "Writes code for the board.",

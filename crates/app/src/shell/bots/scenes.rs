@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use kelvin_ax::access::Job;
 use kelvin_ax::bots::{Bot, Face, Mate, Model, Schedule};
-use kelvin_ax::crew::{Cause, Crew, Event, Launch, Message, Note, Party, Phase, Point, Pointer, Seat};
+use kelvin_ax::crew::{Choice, Cause, Crew, Event, Launch, Message, Note, Party, Phase, Point, Pointer, Seat};
 
 use super::super::State;
 use kelvin_ax::programs::agents::Like;
@@ -126,7 +126,7 @@ impl Tale {
     fn says(&mut self, from: Party, to: Party, text: &str, ask: bool, answers: Option<u64>, about: &[&str], choices: &[&str]) -> u64 {
         let number = self.crew.messages().len() as u64 + 1;
         let about = about.iter().map(|label| Pointer::Item { document: "board".into(), id: String::new(), label: (*label).into() }).collect();
-        self.add(Event::Said(Message { number, from, to, text: text.into(), ask, answers, about, choices: choices.iter().map(|&words| words.into()).collect(), on_behalf: None, passed: None }));
+        self.add(Event::Said(Message { number, from, to, text: text.into(), ask, answers, about, choices: choices.iter().map(|&words| Choice { label: words.into(), effect: String::new(), advised: false }).collect(), why: String::new(), on_behalf: None, passed: None }));
         number
     }
 
@@ -160,8 +160,8 @@ fn working() -> Tale {
     tale.does("schematic", "Drew the boost stage around U7");
     tale.does("parts-2", "Compared nine inductors");
     tale.ends("parts-3", Phase::Done, "TYPE-C-31-M-17 has 41,200 in stock at $0.11 and takes power only.", vec![Point { want: "In stock, 500 or more".into(), claim: Some((true, "41,200 at LCSC".into())), found: Some((true, "41,200".into())) }]);
-    tale.add(Event::Noted(Note { key: "vpp".into(), text: "13 V at 50 mA, only while a chip is written".into(), source: "PIC16F84A datasheet, page 63".into(), by: bot("lead") }));
-    tale.add(Event::Noted(Note { key: "usb".into(), text: "USB-C socket TYPE-C-31-M-17, power only".into(), source: "LCSC C283540".into(), by: bot("parts-3") }));
+    tale.add(Event::Noted(Note { key: "vpp".into(), text: "13 V at 50 mA, only while a chip is written".into(), source: "PIC16F84A datasheet, page 63".into(), means: String::new(), by: bot("lead") }));
+    tale.add(Event::Noted(Note { key: "usb".into(), text: "USB-C socket TYPE-C-31-M-17, power only".into(), source: "LCSC C283540".into(), means: String::new(), by: bot("parts-3") }));
     tale.does("parts-1", "Reading the MT3608 datasheet");
     tale.does("layout", "Cleared the old supply from the left edge");
     tale.add(Event::Parked { name: "lead".into(), on: ["schematic", "parts-1", "parts-2", "layout"].map(String::from).to_vec() });
@@ -414,7 +414,7 @@ fn large(s: &mut State) {
         tale.add(Event::Parked { name: from.into(), on: vec![format!("m{number}")] });
     }
     tale.add(Event::Parked { name: "lead".into(), on: ["schematic", "layout", "reviewer"].map(String::from).to_vec() });
-    tale.add(Event::Noted(Note { key: "vpp".into(), text: "13 V at 50 mA, only while a chip is written".into(), source: "PIC16F84A datasheet, page 63".into(), by: bot("lead") }));
+    tale.add(Event::Noted(Note { key: "vpp".into(), text: "13 V at 50 mA, only while a chip is written".into(), source: "PIC16F84A datasheet, page 63".into(), means: String::new(), by: bot("lead") }));
     place(s, tale, ASKED, "lead");
     s.bots.side = Some(Side::Crew);
 }

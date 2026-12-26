@@ -145,7 +145,7 @@ impl Folder {
         for (file, text) in docs.iter().chain(&extra) {
             write(&design, file, text)?;
         }
-        if matches!(job, Job::Design | Job::Layout | Job::Schematic) {
+        if matches!(job, Job::Whole | Job::Design | Job::Layout | Job::Schematic) {
             write(&design, Path::new(kelvin_ax::attach::activity::MARK), "")?;
         }
         let basis = Basis { entry, docs, extra, job, writable: level >= Level::Design };
@@ -168,8 +168,8 @@ impl Folder {
         for (path, before) in &basis.docs {
             let text = read(&self.design(), path)?;
             let allowed = match path.extension().and_then(|ext| ext.to_str()) {
-                Some("kicad_pcb") => matches!(job, Job::Layout | Job::Design),
-                Some("kicad_sch") => matches!(job, Job::Schematic | Job::Design),
+                Some("kicad_pcb") => matches!(job, Job::Layout | Job::Design | Job::Whole),
+                Some("kicad_sch") => matches!(job, Job::Schematic | Job::Design | Job::Whole),
                 _ => false,
             };
             if &text != before && !(basis.writable && allowed) {

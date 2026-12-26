@@ -75,6 +75,15 @@ pub struct Point {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Choice {
+    pub label: String,
+    #[serde(default)]
+    pub effect: String,
+    #[serde(default)]
+    pub advised: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Message {
     pub number: u64,
     pub from: Party,
@@ -87,7 +96,9 @@ pub struct Message {
     #[serde(default)]
     pub about: Vec<Pointer>,
     #[serde(default)]
-    pub choices: Vec<String>,
+    pub choices: Vec<Choice>,
+    #[serde(default)]
+    pub why: String,
     #[serde(default)]
     pub on_behalf: Option<String>,
     #[serde(default)]
@@ -99,6 +110,8 @@ pub struct Note {
     pub key: String,
     pub text: String,
     pub source: String,
+    #[serde(default)]
+    pub means: String,
     pub by: Party,
 }
 
@@ -576,7 +589,7 @@ impl Crew {
         if note.key.is_empty() || note.text.is_empty() {
             return Err(Fault::Empty);
         }
-        if [&note.key, &note.text, &note.source].iter().any(|text| text.chars().count() > MAX_TEXT) {
+        if [&note.key, &note.text, &note.source, &note.means].iter().any(|text| text.chars().count() > MAX_TEXT) {
             return Err(Fault::TooLong);
         }
         match self.notes.iter().position(|old| old.key == note.key) {
@@ -696,10 +709,10 @@ impl Crew {
         for question in open.iter().filter(|question| is_gone(&question.to)) {
             let Party::Bot(name) = &question.to else { continue };
             let text = format!("{name} {how} without an answer.");
-            self.push(at, Message { number: 0, from: Party::Kelvin, to: question.from.clone(), text, ask: false, answers: Some(question.number), about: Vec::new(), choices: Vec::new(), on_behalf: None, passed: None });
+            self.push(at, Message { number: 0, from: Party::Kelvin, to: question.from.clone(), text, ask: false, answers: Some(question.number), about: Vec::new(), choices: Vec::new(), why: String::new(), on_behalf: None, passed: None });
         }
         for question in open.iter().filter(|question| is_gone(&question.from) && !is_gone(&question.to)) {
-            self.push(at, Message { number: 0, from: Party::Kelvin, to: Party::Kelvin, text: String::new(), ask: false, answers: Some(question.number), about: Vec::new(), choices: Vec::new(), on_behalf: None, passed: None });
+            self.push(at, Message { number: 0, from: Party::Kelvin, to: Party::Kelvin, text: String::new(), ask: false, answers: Some(question.number), about: Vec::new(), choices: Vec::new(), why: String::new(), on_behalf: None, passed: None });
         }
     }
 
@@ -784,7 +797,7 @@ impl Crew {
     }
 
     fn said(&mut self, at: u64, mut message: Message) -> Result<(), Fault> {
-        if message.text.chars().count() > MAX_TEXT || message.choices.iter().map(|words| words.chars().count()).sum::<usize>() > MAX_TEXT || message.about.len() > 64 {
+        if message.text.chars().count() > MAX_TEXT || message.why.chars().count() + message.choices.iter().map(|choice| choice.label.chars().count() + choice.effect.chars().count()).sum::<usize>() > MAX_TEXT || message.about.len() > 64 {
             return Err(Fault::TooLong);
         }
         if message.text.is_empty() {

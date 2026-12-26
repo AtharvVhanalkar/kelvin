@@ -18,7 +18,7 @@ fn asked(s: &State) -> Option<&Message> {
 pub(super) fn choose(s: &mut State) -> bool {
     let Some(message) = asked(s) else { return false };
     let Some(choice) = s.bots.edit.text.trim().parse::<usize>().ok().and_then(|number| message.choices.get(number.checked_sub(1)?)) else { return false };
-    let (number, choice) = (message.number, choice.clone());
+    let (number, choice) = (message.number, choice.label.clone());
     s.bots.edit = rune::TextEdit::default();
     act::answer(s, number, &choice);
     true
@@ -42,10 +42,10 @@ fn question(s: &State, chat: &Chat, message: &Message) -> El {
         .children((waiting > 0).then(|| text(format!("{waiting} more")).font(ty::LABEL).color(c.ink)));
     let number = message.number;
     let choices = message.choices.iter().enumerate().map(|(index, choice)| {
-        let answer = choice.clone();
+        let answer = choice.label.clone();
         row().key(format!("bots-choice-{}", index + 1)).min_h(CHOICE_H).gap(step::S3).px(step::S3).items_center().radius(radius::CONTROL).fill(c.hover)
-            .cursor(Cursor::Pointer).hover(c.active).press(c.pressed).focusable(true).role("button").label(choice.clone())
-            .child(text(choice).font(ty::BODY_MEDIUM).color(c.ink).wrap().grow(1.0).min_w(0.0))
+            .cursor(Cursor::Pointer).hover(c.active).press(c.pressed).focusable(true).role("button").label(choice.label.clone())
+            .child(text(&choice.label).font(ty::BODY_MEDIUM).color(c.ink).wrap().grow(1.0).min_w(0.0))
             .child(el().min_w(20.0).h(20.0).center().radius(radius::KEYCAP).fill(c.raised).border(0.5, c.edge).a11y_hidden()
                 .child(text(format!("{}", index + 1)).font(ty::MICRO).color(c.keycap_ink)))
             .on_press(move |s: &mut State| act::answer(s, number, &answer))

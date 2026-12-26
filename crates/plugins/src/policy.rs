@@ -122,6 +122,7 @@ pub enum Job {
     Case,
     Firmware,
     Design,
+    Whole,
 }
 
 impl Job {
@@ -135,6 +136,7 @@ impl Job {
             Self::Case => "case",
             Self::Firmware => "firmware",
             Self::Design => "design",
+            Self::Whole => "whole",
         }
     }
 
@@ -144,6 +146,8 @@ impl Job {
 
     pub fn narrow(self, helper: Self) -> Self {
         match (self, helper) {
+            (Self::Whole, _) => helper,
+            (_, Self::Whole) => self,
             (Self::Design, Self::Schematic | Self::Layout) => helper,
             (Self::Schematic | Self::Layout, Self::Design) => self,
             _ if self == helper => self,
@@ -154,7 +158,7 @@ impl Job {
     pub fn folder(self) -> Option<&'static str> {
         match self {
             Self::Parts => Some(".kelvin/parts"),
-            Self::Brief => Some(".kelvin/brief"),
+            Self::Brief | Self::Whole => Some(".kelvin/brief"),
             Self::Case => Some("case"),
             Self::Firmware => Some("firmware"),
             _ => None,
@@ -164,8 +168,8 @@ impl Job {
     pub fn allows_document(self, doc: kelvin_engine::core::DocId) -> bool {
         use kelvin_engine::core::DocId;
         match doc {
-            DocId::Board => matches!(self, Self::Layout | Self::Design),
-            DocId::Screen(_) => matches!(self, Self::Schematic | Self::Design),
+            DocId::Board => matches!(self, Self::Layout | Self::Design | Self::Whole),
+            DocId::Screen(_) => matches!(self, Self::Schematic | Self::Design | Self::Whole),
             _ => false,
         }
     }
@@ -173,7 +177,7 @@ impl Job {
     pub fn ceiling(self) -> Level {
         match self {
             Self::Read => Level::Read,
-            Self::Layout | Self::Schematic | Self::Design => Level::Design,
+            Self::Layout | Self::Schematic | Self::Design | Self::Whole => Level::Design,
             _ => Level::Project,
         }
     }
@@ -204,8 +208,8 @@ impl Caller {
                 permissions.task = Some(job);
                 permissions.task_output = job.folder();
                 permissions.list.retain(|permission| match permission {
-                    Permission::BoardWrite => matches!(job, Job::Layout | Job::Design),
-                    Permission::SchematicWrite => matches!(job, Job::Schematic | Job::Design),
+                    Permission::BoardWrite => matches!(job, Job::Layout | Job::Design | Job::Whole),
+                    Permission::SchematicWrite => matches!(job, Job::Schematic | Job::Design | Job::Whole),
                     Permission::ProjectWrite | Permission::FilesWrite => false,
                     _ => true,
                 });

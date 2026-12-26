@@ -55,7 +55,7 @@ fn step(crew: &Crew, dice: &mut Dice) -> Vec<Event> {
     let choice = if working.is_empty() && !matches!(choice, 4 | 9) { 0 } else { choice };
     let message = |from: Party, to: Party, ask: bool, answers: Option<u64>| {
         let number = crew.messages().len() as u64 + 1;
-        Event::Said(Message { number, from, to, text: format!("t{number}"), ask, answers, about: Vec::new(), choices: Vec::new(), on_behalf: None, passed: None })
+        Event::Said(Message { number, from, to, text: format!("t{number}"), ask, answers, about: Vec::new(), choices: Vec::new(), why: String::new(), on_behalf: None, passed: None })
     };
     match choice {
         0 => dice.pick(&names(crew, |member| wakeable(crew, &member.seat.name))).into_iter()

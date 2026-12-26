@@ -130,6 +130,17 @@ The rules for waiting, reading, launching and stopping are checked by a model, `
 
 A fresh reader attacked the first version and found twelve faults with a failing sequence each. The largest: waiting jobs could fill all six slots; a child could not ask a lead that waits for it; a message could count as read before the model saw it; long waits exceed the tool limits of some providers; `take` could be overwritten by the engine that still held the old design; nothing noticed a hung provider. The rules above contain the fixes.
 
+## The person's own way
+
+Owner, 26 December: "i might just start out with 1 chief bot, and the chief bot handles everything for creation", "sometimes i wanna talk to my individual project bots", ask at the start "do you want agents mode at all? if not hide it", and whether the person knows hardware, so that a question such as "13 V at 50 mA" explains "the impact and why and what its asking me".
+
+1. **One Chief to start with.** The first bot in the list is Chief (the stock bot that was called Projects). It plans, makes bots, gives them work and reports. Nobody has to use it: every other bot can be written to directly at any time, and it is the same bot with the same memory, whoever gave it the work.
+2. **Bots can make bots.** `make` in the crew tool creates a lasting bot in the person's list: name, job, what it may change, project, model, team. A bot may do so only when the person allows it on its page ("May make bots", on for Chief, off for every other). A made bot never gets more than its maker has, joins its maker's team, says who made it, and can be opened or undone where it was made. A bot cannot remove or change a bot of the person.
+3. **What it may pass on.** A job with access to the whole project (`Job::Whole`) can give any part of it to a helper: before, a bot for schematic and board could give a Parts, Case or Firmware helper only reading.
+4. **How much AI.** The first run asks: Agent mode, AI in the editor only, or no AI. What is off is not shown anywhere, and Preferences changes it.
+5. **How bots talk.** The first run asks how much the person knows about electronics: new to it, built a few boards, designs electronics. The middle one is the default. Beside the choices the same real question is shown as that person would get it. The level changes words and what is asked, never the design or the checks, and bots follow the person's own words when these show something else. Preferences changes it, and so does telling a bot.
+6. **A question explains itself.** What is asked, why it matters, each choice with what it changes, and the advised one marked. Under it "Explain more" and "You decide". An agreed fact can carry its meaning in everyday words beside the exact value.
+
 ## The interface, complete
 
 The owner's order of 26 December: the whole agent mode, plain, pleasant and arranged as the person wishes. The bots' results get better as they come.

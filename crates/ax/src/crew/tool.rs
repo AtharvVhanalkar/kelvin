@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use super::journal::{Guard, Journal, now};
-use super::{copy, point, Cause, Crew, Entry, Event, Fault, Member, Message, Note, Party, Phase, Pointer, Seat};
+use super::{copy, point, Cause, Choice, Crew, Entry, Event, Fault, Member, Message, Note, Party, Phase, Pointer, Seat};
 use crate::bots::Model;
 
 const WAIT: Duration = Duration::from_secs(45);
@@ -21,9 +21,9 @@ pub fn schema() -> Value {
     let list = |properties: Value, required: &[&str]| json!({"type": "array", "items": {"type": "object", "properties": properties, "required": required}});
     let text = json!({"type": "string"});
     json!({"type": "object", "properties": {
-        "note": list(json!({"key": text, "text": text, "source": text}), &["key", "text", "source"]),
+        "note": list(json!({"key": text, "text": text, "source": text, "means": {"type": "string", "description": "the same in everyday words"}}), &["key", "text", "source"]),
         "start": list(json!({"name": text, "bot": text, "model": {"type": "string", "description": "account/model/effort"}, "job": text, "give": strings, "done": strings, "checks": strings, "share": {"type": "number", "description": "of your tokens and time"}, "project": text}), &["name", "job"]),
-        "say": list(json!({"to": {"type": "string", "description": "a job or person"}, "text": text, "ask": {"type": "boolean"}, "about": strings, "choices": strings, "pass": {"type": "integer", "description": "pass up question number"}}), &["to"]),
+        "say": list(json!({"to": {"type": "string", "description": "a job or person"}, "text": text, "ask": {"type": "boolean"}, "about": strings, "why": {"type": "string", "description": "why it matters to the reader"}, "choices": list(json!({"label": text, "effect": {"type": "string", "description": "what it changes"}, "advised": {"type": "boolean"}}), &["label", "effect"]), "pass": {"type": "integer", "description": "pass up question number, in your own words if you give text"}}), &["to"]),
         "answer": list(json!({"to": {"type": "integer"}, "text": text}), &["to", "text"]),
         "take": {"type": "string", "description": "a finished helper, or lead for your starter's present design"}, "choose": {"type": "object", "description": "clash name to mine or theirs"}, "stop": text,
         "wait": {"type": "array", "items": {"type": ["string", "integer"]}, "description": "job names or m<number>"},
@@ -63,6 +63,8 @@ struct NewNote {
     key: String,
     text: String,
     source: String,
+    #[serde(default)]
+    means: String,
 }
 
 #[derive(Deserialize)]
@@ -93,7 +95,9 @@ struct Say {
     #[serde(default)]
     about: Vec<String>,
     #[serde(default)]
-    choices: Vec<String>,
+    choices: Vec<Choice>,
+    #[serde(default)]
+    why: String,
     pass: Option<u64>,
 }
 
@@ -173,6 +177,9 @@ fn said(message: &Message) -> Value {
     }
     if !message.choices.is_empty() {
         out["choices"] = json!(message.choices);
+    }
+    if !message.why.is_empty() {
+        out["why"] = json!(message.why);
     }
     if let Some(question) = message.answers {
         out["answers"] = json!(question);
@@ -313,7 +320,7 @@ fn stop(draft: &mut Draft, me: &str, name: &str) -> Result<(), Fault> {
 
 fn write(draft: &mut Draft, before: &Crew, me: &str, args: &Args, about: &[Pointer], reply: &mut Map<String, Value>) -> Result<(), Fault> {
     for note in &args.note {
-        let note = Note { key: note.key.clone(), text: note.text.clone(), source: note.source.clone(), by: Party::Bot(me.to_owned()) };
+        let note = Note { key: note.key.clone(), text: note.text.clone(), source: note.source.clone(), means: note.means.clone(), by: Party::Bot(me.to_owned()) };
         if !draft.crew.notes().contains(&note) {
             draft.push(Event::Noted(note))?;
         }
@@ -329,18 +336,24 @@ fn write(draft: &mut Draft, before: &Crew, me: &str, args: &Args, about: &[Point
         let mut message = Message {
             number: 0, from: Party::Bot(me.to_owned()), to, text: say.text.clone(), ask: say.ask, answers: None,
             about: about.by_ref().take(say.about.len()).cloned().collect(),
-            choices: say.choices.clone(), on_behalf: None, passed: None,
+            choices: say.choices.clone(), why: say.why.clone(), on_behalf: None, passed: None,
         };
         if let Some(number) = say.pass {
             let asked = draft.crew.message(number).ok_or(Fault::NoQuestion(number))?;
-            (message.text, message.about, message.choices, message.ask, message.passed) = (asked.text.clone(), asked.about.clone(), asked.choices.clone(), true, Some(number));
+            (message.ask, message.passed) = (true, Some(number));
+            if message.about.is_empty() {
+                message.about.clone_from(&asked.about);
+            }
+            if message.text.is_empty() {
+                (message.text, message.why, message.choices) = (asked.text.clone(), asked.why.clone(), asked.choices.clone());
+            }
         }
         messages.push(message);
     }
     for answer in &args.answer {
         messages.push(Message {
             number: 0, from: Party::Bot(me.to_owned()), to: Party::Person, text: answer.text.clone(), ask: false, answers: Some(answer.to),
-            about: Vec::new(), choices: Vec::new(), on_behalf: None, passed: None,
+            about: Vec::new(), choices: Vec::new(), why: String::new(), on_behalf: None, passed: None,
         });
     }
     let mut sent = Vec::new();
