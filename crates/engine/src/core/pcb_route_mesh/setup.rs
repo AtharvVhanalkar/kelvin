@@ -15,7 +15,7 @@ use super::super::pcb_route_auto::Plan;
 use super::super::pcb_route_spec::Spec;
 use super::crew::Crew;
 use super::lattice::{self, Lattice, SIDE, TILE_NODES};
-use super::negotiate::{Mesh, THREADS};
+use super::negotiate::{BATCH, Mesh};
 use super::nets::Net;
 use super::style::{self, Gaps, Style};
 use super::walls::{Mason, Ties};
@@ -86,7 +86,7 @@ impl Survey<'_> {
         let nodes = |pitch: i32| area.width() / i64::from(pitch) * (area.height() / i64::from(pitch)) * layers.len() as i64;
         let pitch = Some(pitch_at(self.recipe.cells)).filter(|&pitch| nodes(pitch) < MOST_NODES).unwrap_or(pitch_at(FEW_CELLS));
         let lattice = Lattice::over(&area, pitch, lattice::phase(self.base, pitch, unit), layers);
-        let held = styles.all.len() * STYLE_BYTES + SHARED_BYTES + THREADS * SEARCH_BYTES;
+        let held = styles.all.len() * STYLE_BYTES + SHARED_BYTES + BATCH * SEARCH_BYTES;
         let poured = self.base.zones.iter().filter(|zone| self.starts.contains_key(&zone.net)).flat_map(|zone| zone.fills.values());
         let covers: usize = poured.map(|fill| {
             let spots = || fill.outlines.iter().flat_map(|edge| &edge.points).map(|&point| lattice.nearest(point));

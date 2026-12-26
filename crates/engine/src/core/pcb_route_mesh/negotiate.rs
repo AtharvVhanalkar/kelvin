@@ -24,8 +24,7 @@ const NEAR_WINDOW: i32 = 60;
 const ROUNDS: usize = 60;
 const STALE: usize = 8;
 const SOFT_TURN: u32 = 60;
-const BATCH: usize = 8;
-pub(super) const THREADS: usize = 16;
+pub(super) const BATCH: usize = 8;
 const APART: i32 = 12;
 const LOOKAHEAD: usize = 64;
 const VIA_KEEPS: u32 = 95;
@@ -71,7 +70,7 @@ impl<'a> Mesh<'a> {
             })
         })).collect();
         let reaches = styles.iter().map(|owner| grades.iter().map(|seen_by| Reach::between(seen_by, owner, gaps, lattice.pitch)).collect()).collect();
-        let threads = std::thread::available_parallelism().map_or(1, |cores| cores.get()).min(THREADS);
+        let threads = std::thread::available_parallelism().map_or(1, |cores| cores.get()).min(BATCH);
         let workers = rayon::ThreadPoolBuilder::new().num_threads(threads).build().expect("the search threads start");
         Mesh {
             crowds: grades.iter().map(|_| Crowd::empty(lattice)).collect(),

@@ -100,6 +100,16 @@ struct Cell {
 
 const FRESH: Cell = Cell { cost: u32::MAX, from: START, mark: 0 };
 
+impl Cell {
+    fn improve(&mut self, heap: &mut RadixHeap, node: u32, cost: u32, from: u8, left: impl FnOnce() -> u32) {
+        if cost < self.cost {
+            (self.cost, self.from) = (cost, from);
+            self.mark &= !SETTLED;
+            heap.push(cost.saturating_add(left()), node);
+        }
+    }
+}
+
 struct TooLong;
 
 struct Cells {
@@ -128,8 +138,9 @@ impl Cells {
             self.used += 1;
             if self.cells.len() < start + TILE_NODES {
                 self.cells.resize(start + TILE_NODES, FRESH);
+            } else {
+                self.cells[start..start + TILE_NODES].fill(FRESH);
             }
-            self.cells[start..start + TILE_NODES].fill(FRESH);
         }
         &mut self.cells[page.1 as usize * TILE_NODES + at]
     }
@@ -146,19 +157,6 @@ pub(super) struct Scratch {
 impl Scratch {
     pub(super) fn new(lattice: &Lattice) -> Scratch {
         Scratch { front: Cells::over(lattice), back: Cells::over(lattice), heap: RadixHeap::new(), distance: Distance::unset(), expanded: 0 }
-    }
-
-    fn cell(&mut self, node: u32) -> &mut Cell {
-        self.front.at(node)
-    }
-
-    fn improve(&mut self, node: u32, cost: u32, from: u8, left: u32) {
-        let cell = self.cell(node);
-        if cost < cell.cost {
-            (cell.cost, cell.from) = (cost, from);
-            cell.mark &= !SETTLED;
-            self.heap.push(cost.saturating_add(left), node);
-        }
     }
 
     pub(super) fn find(&mut self, terrain: &Terrain<'_>, errand: &Errand<'_>) -> Option<Vec<u32>> {
@@ -195,14 +193,14 @@ impl Scratch {
             window.holds(x, y).then(|| (node, left(layer, x, y)))
         };
         for (goal, _) in errand.goals.iter().copied().filter_map(inside) {
-            self.cell(goal).mark |= GOAL;
+            self.front.at(goal).mark |= GOAL;
         }
         for (door, _) in errand.doors.keys().copied().filter_map(inside) {
-            self.cell(door).mark |= DOOR;
+            self.front.at(door).mark |= DOOR;
         }
         for &(source, cost) in errand.sources {
             if let Some((source, left)) = inside(source) {
-                self.improve(source, cost, START, left);
+                self.front.at(source).improve(&mut self.heap, source, cost, START, || left);
             }
         }
         while let Some((_, node)) = self.heap.pop() {
@@ -210,7 +208,7 @@ impl Scratch {
                 return Ok(Some(self.trace(lattice, node ^ THROUGH)));
             }
             let (layer, x, y) = lattice.split(node);
-            let cell = self.cell(node);
+            let cell = self.front.at(node);
             let Cell { cost, from, mark } = *cell;
             if mark & SETTLED != 0 {
                 continue;
@@ -249,12 +247,17 @@ impl Scratch {
                     let next = lattice.node(layer, tx, ty);
                     let base = if direction % 2 == 0 { STEP } else { DIAGONAL };
                     let reached = cost.saturating_add(base * terrain.layer_cost[layer] / STEP + turn);
-                    if self.cell(next).cost <= reached {
+                    let cell = self.front.at(next);
+                    if cell.cost <= reached {
                         continue;
                     }
                     let Some(ground) = terrain.ground(next) else { continue };
-                    let alone = if alone(lattice, terrain.crowd[0], next, usize::from(direction)) { base * terrain.lone / STEP } else { 0 };
-                    self.improve(next, reached.saturating_add(ground + alone), direction, left(layer, tx, ty));
+                    let reached = reached.saturating_add(ground);
+                    if cell.cost <= reached {
+                        continue;
+                    }
+                    let alone = if terrain.lone != 0 && alone(lattice, terrain.crowd[0], next, usize::from(direction)) { base * terrain.lone / STEP } else { 0 };
+                    cell.improve(&mut self.heap, next, reached.saturating_add(alone), direction, || left(layer, tx, ty));
                 }
             }
             if from < 8 || from == START {
@@ -337,12 +340,13 @@ impl Scratch {
         let cost = cost.saturating_add(terrain.via_cost + hole);
         for other in (0..lattice.layers.len()).filter(|&other| other != layer) {
             let node = lattice.node(other, x, y);
-            if self.cell(node).cost <= cost {
+            let cell = self.front.at(node);
+            if cell.cost <= cost {
                 continue;
             }
-            let goal = self.cell(node).mark & (GOAL | DOOR) != 0 || (errand.lands)(node);
+            let goal = cell.mark & (GOAL | DOOR) != 0 || (errand.lands)(node);
             if goal || (terrain.allowed >> other & 1 == 1 && terrain.ground(node).is_some()) {
-                self.improve(node, cost, 8 + layer as u8, distance.left(other, x, y));
+                cell.improve(&mut self.heap, node, cost, 8 + layer as u8, || distance.left(other, x, y));
             }
         }
     }
@@ -352,7 +356,7 @@ impl Scratch {
         loop {
             let node = path[path.len() - 1];
             let (layer, x, y) = lattice.split(node);
-            path.push(match self.cell(node).from {
+            path.push(match self.front.at(node).from {
                 START => break,
                 from @ 0..8 => lattice.node(layer, x - DX[from as usize], y - DY[from as usize]),
                 from => lattice.node(usize::from(from - 8), x, y),
@@ -400,6 +404,9 @@ impl Terrain<'_> {
     pub(super) fn hole(&self, spot: usize) -> Option<(u32, bool)> {
         let at = self.lattice.nodes() + spot;
         let wide = self.passes(self.walls.via[spot]).then(|| (self.pressure(self.crowd[0], at), false));
+        if wide.is_some_and(|(price, _)| price <= SMALL) {
+            return wide;
+        }
         let small = self.walls.small.as_ref().filter(|small| self.passes(small[spot])).map(|_| (SMALL + self.pressure(self.crowd[1], at), true));
         wide.into_iter().chain(small).min()
     }
