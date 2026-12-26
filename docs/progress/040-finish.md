@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-Kelvin finished Apple, Koppar and Radian and brought Sisu down from 26 missing connections to eight. On VME, a 30-minute trial left 143 gaps against 188 in the same time without the new plan. KiCad found no new errors, but several tracks and holes still had a loose end and too many paired signals ran apart.
+Apple, Koppar and Radian now finish with the same tracks on one, four and sixteen cores. The 30-minute VME experiment left 143 gaps and no new errors, but several paired tracks still had a loose end. On Zynq, the board's own rules block at least 27 connections, and the router still misses hundreds of others.
 
 ## Starting point
 
@@ -113,6 +113,8 @@ The [OpenRX trace](040-finish-slots.md) at 501d0e5e16 shows the exact turn throu
 
 ### What a local repair can still do
 
+On c-3, `/var/tmp/kelvin-040-rx-repair/{report,repairs.txt,copper,finish}` gives a manual OpenRX route with all 136 connections and zero KiCad errors after refill. All 97 drills avoided 491 pad shapes. It kept the 86 footprints and the project rules. The last MISO repair needed a change to TXEN24, VR_PA, RFO_HP_LF and CTRL2. Two 0.09 mm tracks run between OSC1.4 and U6.1 at x = 110.035 and 110.215 mm. The 0.45 mm opening just fits both tracks and three 0.09 mm spaces. This proves a route exists. It does not establish radio performance or manufacturing margins.
+
 On c-3, `/var/tmp/kelvin-040-duo/REPORT.md` reproduces two manual repairs. KiCad 10.0.8 refilled the copper and reported zero errors and zero gaps on both. Neo started with one gap. Eight 1 mm tracks from an existing VBUS via to a new 0.46/0.20 mm via at (173.8, 149) mm reached the back fill through In3. Ocellus started with two gaps. Moving the 1V0_ETH via, sharing space between the X1 and X2 exits and diverting 3V3 to In3 made room for both. The narrow 0.10 mm ETH_5V section still needs a current check. Neither board needed a hole through a surface pad. The scripts show that those gaps are solvable. The automatic router still needs to find them.
 
 On c-3, `/var/tmp/kelvin-040-sisu/REPORT`, `micro.py`, `out2.py`, `cut.py` and `j.rpt` cover Sisu. Short holes between nearby layers and a change to the U7.66 exit let RF and I2S connect. A separate route closed MODEM_USB_N with nine extra holes. KiCad found zero errors and five remaining gaps on this edited copy. Three USB pairs have no path with fixed copper, outer layers and through holes inside the rectangle x = 15 to 75, y = 60 to 105 mm. Paths outside that region remain possible. One gap has a stronger bound. The LS1.1 front contact is a solid 1.00 mm radius disc inside the LS1.2 ring of inner radius 1.20 mm. Without drilling into LS1.1, even a 0.10 mm hole needs its centre at least 1.05 mm away. The 0.20 mm clearance to the ring requires at most 0.95 mm. A larger hole needs more room. No front track can cross the ring.
@@ -120,6 +122,16 @@ On c-3, `/var/tmp/kelvin-040-sisu/REPORT`, `micro.py`, `out2.py`, `cut.py` and `
 ### Integrated retry at a5a8bc2dc0
 
 On c-2, `bin/spine` retries signals whose contacts had no path. It lets the outer copper of a via reach the same signal's pad. The drill still stays outside. A connection to a filled area may be open because the area changed, so this retry excludes those signals. No new errors, split groups or lost locked copper on any of the twelve boards. In `runs/spine-rare` Koppar went from 168/171 to 171/171, Radian from 493/496 to 496/496, Apple stayed at 200/200 and Falera at 235/235. OpenRX kept 130/136 and Ocellus 658/661. In `runs/spine-mid` Sisu rose from 370/396 to 388/396 and Neo retained 398/400. Sisu had four width warnings and twelve tracks off the centres of holes. The other seven had no new warnings. In `runs/spine-core` CM5, Stickhub, Pic and qa25101 closed 208, 128, 86 and 89, with 77.14% and 71.17% together on the two with pairs. CM5, Stickhub and Pic reproduced the starting copper. Wall times were 235, 32, 7 and 2 s with concurrent checks. Recheck speed in isolation.
+
+On the same box, `runs/spine-cores` ran Apple, Koppar and Radian at 1, 4 and 16 cores. The nine results had zero errors added, gaps or lost locked copper. Each board gave identical copper at all three counts. The SHA-256 prefixes are cea120d82, da4cae612 and d5816e7c6 respectively.
+
+### A limit on Zynq
+
+Zynq has eight layers, 1,243 connections to make, no retained tracks or vias, and an uncapped second count of 1,243. On c-4 run `TRY=1 python3 zcuts.py cross-mild settle-default` in `~/finish`. The script reads the stripped router input and the recorded gaps. It finds 40 round front-only contacts at 31 sites on 27 distinct signals. Each sits under a chip pad of a different signal, with the centres coincident. The chip pad has radius 0.17 mm and a 0.05 mm expansion of the opening in the insulating coating. Its 0.22 mm opening covers the entire 0.17 or 0.20 mm target. No existing filled area serves those signals. Each signal has a gap on both checked layouts.
+
+New copper touching even the rim of any target must enter the other signal's opening. The design allows the two pins of the connecting part to meet. That permission does not extend to a new track and the chip above it. The project also excludes individual old findings, which do not transfer to new copper. No project rules, exclusions or identifiers were changed. On a copy I placed 40 separate tracks ending 0.004 mm inside the rim. KiCad reported 40 new solder mask bridges, one for each new track identifier. See `z-tie/covered/{covered.json,b.kicad_pcb,report.json}`. On NT2045, moving the start of a 0.1493 mm track from the centre out to 0.240, 0.255, 0.263 and 0.271 mm gave the same error every time. See `rim.py` and `logs/rim`.
+
+At least 27 connections stay open with fixed contacts, ordinary new routing copper and no new errors. At most 1,216 of 1,243, or 97.83%, can close. The 98% target permits 24 gaps. This accounts for only 27 of the 446 left in the zero-new-error experiment `runs/stack-base`. That run took 915 s and had no split groups. Assigning the overlapping chip pad to the other signal cut the number of unreachable groups from 54 to 34 but produced 15 solder mask findings on the first draft in `runs/stack-map`.
 
 ## Time and memory
 
@@ -215,6 +227,8 @@ The integrated stitching filter passed seven engine and two AX tests. The releas
 | Enforce board-wide minimum widths alone on Zynq and route all signals with count and delay limits | c-4 `runs/minima-all` removed 28 width findings on the first draft and left 586 gaps at 900 s. The same cache without adding those signals gave 474 in `runs/cached-base`. |
 | Offer turns through narrow gaps even where an ordinary exit exists | c-2 `runs/spare-controls` closed CM5 with 49.92% of paired tracks together. Restricting the turn to trapped pads restored the earlier copper 78bef153c9 and 77.14%. OpenRX then had six gaps in `runs/trapped-rx`. Restricting the turn by gap width alone left seven in `runs/thin-rx`. |
 | Search all the unpaired memory tracks with the ordinary ones on vme | c-1 `runs/joint` and `runs/joint-pairs` left 297 and 278 gaps with no new errors at 1,200 s. |
+| Allow every narrow turn on signals without filled areas | c-2 `runs/w-only` reached five gaps on OpenRX and two on Ocellus. CM5 in `runs/w-ctrl` reopened one and dropped to 31.73% paired. Stickhub fell to 57.18%. |
+| Take the first short path into the stacked pads on Zynq | U12 L2 and NT2045.3 share a centre but differ in signal. All five trial lengths triggered a solder mask bridge. See the bound above. |
 
 ## Next
 
