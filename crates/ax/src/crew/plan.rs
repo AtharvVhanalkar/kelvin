@@ -51,8 +51,15 @@ pub struct Planned {
     pub latest_entry: usize,
     pub previous: Option<Plan>,
     pub agreed: bool,
+    pub(super) built_under_full: bool,
     pub at: u64,
     since: u64,
+}
+
+impl Planned {
+    pub fn can_deliver(&self) -> bool {
+        self.agreed || self.built_under_full
+    }
 }
 
 pub fn builds(access: Job) -> bool {
@@ -201,7 +208,7 @@ impl Crew {
         let latest_entry = lead.entries.len();
         let first_entry = self.plan.as_ref().map_or(latest_entry, |old| old.first_entry);
         let previous = self.plan.take().map(|old| old.plan);
-        self.plan = Some(Planned { plan, first_entry, latest_entry, previous, agreed, at, since });
+        self.plan = Some(Planned { plan, first_entry, latest_entry, previous, agreed, built_under_full: false, at, since });
         self.tell(at, told);
         Ok(())
     }

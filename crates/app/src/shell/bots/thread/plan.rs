@@ -297,7 +297,7 @@ fn work(s: &State, chat: &Chat, planned: &Planned, column: f32, change: Option<&
     let lanes = traces.iter().map(|trace| trace.lane + 1).max().unwrap_or(0);
     let gutter = if lanes == 0 { 0.0 } else { LANE * lanes as f32 + step::S2H };
     let draw = Draw { plan, order, traces, gutter };
-    let running = planned.agreed || chat.crew.full();
+    let running = planned.can_deliver() || chat.crew.full();
     let fresh = change.filter(|change| super::super::now().saturating_sub(change.at) < FRESH);
     let rows = (0..draw.order.len()).map(|index| {
         let marked = fresh.is_some_and(|change| change.parts.contains(&draw.order[index].1.name));
@@ -385,7 +385,7 @@ pub(super) fn placed(s: &State, member: &Member, column: f32) -> Vec<Placed> {
 
 pub(in super::super) fn awaited(chat: &Chat) -> bool {
     let lead_done = chat.crew.lead().is_some_and(|lead| lead.phase != Phase::Working);
-    chat.crew.plan().is_some_and(|planned| !planned.agreed) && !chat.crew.full() && !chat.held && lead_done
+    chat.crew.plan().is_some_and(|planned| !planned.can_deliver()) && !chat.crew.full() && !chat.held && lead_done
 }
 
 pub(in super::super) fn agree(s: &mut State) {

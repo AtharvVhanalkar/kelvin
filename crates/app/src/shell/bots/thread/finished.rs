@@ -49,7 +49,7 @@ pub struct Own {
 }
 
 pub(super) fn applies(s: &State, member: &Member) -> bool {
-    member.parent.is_none() && matches!(member.phase, Phase::Done | Phase::Short) && s.bots.chat().is_some_and(|chat| chat.crew.plan().is_some_and(|planned| planned.agreed || chat.crew.full()))
+    member.parent.is_none() && matches!(member.phase, Phase::Done | Phase::Short) && s.bots.chat().is_some_and(|chat| chat.crew.plan().is_some_and(|planned| planned.can_deliver() || chat.crew.full()))
 }
 
 fn board_in_3d(s: &mut State) {

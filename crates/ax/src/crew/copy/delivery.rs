@@ -1,10 +1,23 @@
 use super::*;
-use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+use std::sync::{Arc, atomic::{AtomicU8, Ordering}};
+
+const PUBLISHING: u8 = 1;
+const CANCELLED: u8 = 2;
+const REVOKED: &str = "Full access is off. Save the project manually.";
 
 #[derive(Clone)]
-pub enum SaveIntent {
-    Manual,
-    Automatic(Arc<AtomicBool>),
+pub struct SaveIntent(Option<Arc<AtomicU8>>);
+
+impl SaveIntent {
+    pub const MANUAL: Self = Self(None);
+
+    pub fn automatic() -> Self {
+        Self(Some(Arc::default()))
+    }
+
+    pub fn cancel_before_publish(&self) -> bool {
+        self.0.as_ref().is_none_or(|state| state.fetch_or(CANCELLED, Ordering::AcqRel) & PUBLISHING == 0)
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -62,7 +75,12 @@ pub(super) fn receipt(journal: &Journal, resave: bool) -> Result<Option<Saved>, 
         if kelvin_engine::kiid::Kiid::parse(id).is_none() { return Err("Invalid project save receipt.".into()); }
         let folder = saved.path.parent().ok_or("The project has no folder.")?;
         let flag = marker(folder, id);
-        if !flag.try_exists().map_err(|error| words("find", &flag, error))? {
+        let published = match folder.symlink_metadata() {
+            Ok(meta) => meta.is_dir() && flag.try_exists().map_err(|error| words("find", &flag, error))?,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+            Err(error) => return Err(words("find", folder, error)),
+        };
+        if !published {
             let stage = marker(folder.parent().ok_or("The project has no parent folder.")?, id);
             if stage.symlink_metadata().is_ok_and(|meta| meta.is_dir()) && marker(&stage, id).is_file() {
                 fs::remove_dir_all(&stage).map_err(|error| words("clear", &stage, error))?;
@@ -86,15 +104,15 @@ pub fn save_with_intent(crew_dir: &Path, result: u64, to: &Path, intent: SaveInt
     if let Some(why) = journal.broken() { return Err(why.to_owned()); }
     let crew = journal.crew();
     let lead = crew.lead().ok_or("This crew has no lead.")?;
-    if matches!(&intent, SaveIntent::Automatic(cancelled) if !crew.full_at_finish() || cancelled.load(Ordering::Acquire)) {
-        return Err("Full access is off. Save the project manually.".into());
+    if let Some(state) = &intent.0 && (!crew.full_at_finish() || state.load(Ordering::Acquire) != 0) {
+        return Err(REVOKED.into());
     }
     if lead.phase != Phase::Done || lead.result != result || lead.seat.project.is_some() || !super::super::at_rest(crew)
-        || !crew.plan().is_some_and(|plan| plan.agreed || crew.full()) || !crew.open_parts().is_empty()
+        || !crew.plan().is_some_and(|plan| plan.can_deliver()) || !crew.open_parts().is_empty()
     {
         return Err("The design changed. Check the latest result before saving.".into());
     }
-    if let Some(saved) = receipt(&journal, matches!(intent, SaveIntent::Manual))? { return Ok((saved.path, saved.result)); }
+    if let Some(saved) = receipt(&journal, intent.0.is_none())? { return Ok((saved.path, saved.result)); }
     let path = deliver_copy(&journal, to, Some(result), intent)?;
     Ok((path, result))
 }
@@ -102,14 +120,21 @@ pub fn save_with_intent(crew_dir: &Path, result: u64, to: &Path, intent: SaveInt
 pub fn deliver(crew_dir: &Path, to: &Path) -> Result<PathBuf, String> {
     let mut journal = Journal::open(crew_dir).map_err(|error| error.to_string())?;
     let _guard = journal.locked().map_err(|error| error.to_string())?;
-    deliver_copy(&journal, to, None, SaveIntent::Manual)
+    deliver_copy(&journal, to, None, SaveIntent::MANUAL)
 }
 
-fn publish(stage: &Path, folder: &Path) -> io::Result<()> {
+fn publish(stage: &Path, folder: &Path, intent: &SaveIntent) -> io::Result<()> {
+    if let Some(state) = &intent.0 {
+        state.compare_exchange(0, PUBLISHING, Ordering::AcqRel, Ordering::Acquire).map_err(|_| io::Error::other(REVOKED))?;
+    }
     #[cfg(windows)]
-    return fs::rename(stage, folder);
+    let result = fs::rename(stage, folder);
     #[cfg(not(windows))]
-    kelvin_engine::fs_retry::rename_new(stage, folder)
+    let result = kelvin_engine::fs_retry::rename_new(stage, folder);
+    if let Some(state) = &intent.0 {
+        state.fetch_and(!PUBLISHING, Ordering::Release);
+    }
+    result
 }
 
 fn deliver_copy(journal: &Journal, to: &Path, result: Option<u64>, intent: SaveIntent) -> Result<PathBuf, String> {
@@ -159,10 +184,7 @@ fn deliver_copy(journal: &Journal, to: &Path, result: Option<u64>, intent: SaveI
                 saved.path.clone_from(&path);
                 store(&receipt, saved)?;
             }
-            if matches!(&intent, SaveIntent::Automatic(cancelled) if cancelled.load(Ordering::Acquire)) {
-                return Err("Full access is off. Save the project manually.".into());
-            }
-            match publish(&stage, &folder) {
+            match publish(&stage, &folder, &intent) {
                 Ok(()) => return Ok((path, record)),
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
                 Err(error) => return Err(words("save", &folder, error)),

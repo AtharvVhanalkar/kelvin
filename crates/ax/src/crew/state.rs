@@ -815,6 +815,7 @@ impl Crew {
         member.result = results;
         if member.parent.is_none() {
             self.full_at_finish = member.phase == Phase::Done && member.seat.full;
+            if let Some(plan) = &mut self.plan { plan.built_under_full = self.full_at_finish; }
         }
         let back = if member.unknown || member.unreported { (0, 0) } else { left };
         member.returned = back;

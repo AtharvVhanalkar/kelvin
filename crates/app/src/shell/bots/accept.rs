@@ -149,7 +149,7 @@ fn summary(changes: &Changes) -> Option<String> {
     }
     let documents: Vec<&str> = documents.into_iter().collect();
     if documents.is_empty() { return None; }
-    let counted: Vec<String> = [(parts, "part"), (tracks, "track"), (vias, "via"), (texts, "text"), (others, "other item")].into_iter()
+    let counted: Vec<String> = [(parts, "part"), (tracks, "track"), (vias, "via"), (texts, "text item"), (others, "other item")].into_iter()
         .filter(|(count, _)| *count > 0)
         .map(|(count, word)| format!("{count} {word}{}", if count == 1 { "" } else { "s" }))
         .collect();

@@ -119,8 +119,8 @@ pub(super) fn agree(s: &mut State) {
 }
 
 pub(super) fn full(s: &mut State, on: bool) {
-    if !on { super::delivery::revoke(s); }
-    if !perform(s, Op::Full(on)) || !on { record(s, Event::Full { on }); }
+    let immediate = !on && super::delivery::revoke(s);
+    if !perform(s, Op::Full(on)) || immediate { record(s, Event::Full { on }); }
 }
 
 fn say(s: &mut State, to: Party, text: String, answers: Option<u64>) {

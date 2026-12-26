@@ -88,7 +88,7 @@ pub fn agree(work: &Path, id: &str) -> Result<(), String> {
 pub fn full(work: &Path, id: &str, on: bool) -> Result<(), String> {
     open(work, id)?.write(|crew| {
         let mut events = vec![Event::Full { on }];
-        if on && !crew.full() && crew.for_person().is_none() && crew.plan().is_some_and(|plan| !plan.agreed)
+        if on && !crew.full() && crew.for_person().is_none() && crew.plan().is_some_and(|plan| !plan.can_deliver())
             && let Some(lead) = crew.lead().filter(|lead| lead.phase == Phase::Done)
         {
             events.push(Event::Said(message(crew, Party::Bot(lead.seat.name.clone()), "Build it with full access.", None)));

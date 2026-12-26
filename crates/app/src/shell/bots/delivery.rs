@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::sync::atomic::Ordering;
 use std::path::{Path, PathBuf};
 
 use kelvin_ax::crew::{self, Phase};
@@ -18,7 +17,7 @@ pub(super) struct Delivery {
 fn ready(chat: &Chat) -> Option<u64> {
     let lead = chat.crew.lead()?;
     (chat.project.is_none() && lead.seat.project.is_none() && lead.phase == Phase::Done
-        && chat.crew.plan().is_some_and(|plan| plan.agreed || chat.crew.full())
+        && chat.crew.plan().is_some_and(|plan| plan.can_deliver())
         && crew::at_rest(&chat.crew)).then_some(lead.result)
 }
 
@@ -36,11 +35,10 @@ fn save(s: &mut State, id: &str, result: u64, folder: PathBuf, intent: crew::Sav
     }
 }
 
-pub(super) fn revoke(s: &mut State) {
-    let Some(chat) = s.bots.chat() else { return };
-    if let Some(crew::SaveIntent::Automatic(cancelled)) = s.bots.delivery.saving.get(&chat.id) {
-        cancelled.store(true, Ordering::Release);
-    }
+pub(super) fn revoke(s: &State) -> bool {
+    let Some(chat) = s.bots.chat() else { return true };
+    let Some(intent) = s.bots.delivery.saving.get(&chat.id) else { return true };
+    intent.cancel_before_publish()
 }
 
 pub(super) fn poll(s: &mut State) -> bool {
@@ -52,7 +50,7 @@ pub(super) fn poll(s: &mut State) -> bool {
     });
     let Some((id, result)) = next else { return false };
     let Some(folder) = folder(s) else { return false };
-    save(s, &id, result, folder, crew::SaveIntent::Automatic(Default::default()));
+    save(s, &id, result, folder, crew::SaveIntent::automatic());
     true
 }
 
@@ -84,14 +82,14 @@ pub(super) fn action(s: &State, chat: &Chat) -> Option<El> {
     let save_here = default.as_ref().map(|path| {
         let (id, path) = (id.clone(), path.clone());
         button(&s.theme.kit, "bots-save-project", "Save as a project", Weight::Primary)
-            .on_press(move |s: &mut State| save(s, &id, result, path.clone(), crew::SaveIntent::Manual))
+            .on_press(move |s: &mut State| save(s, &id, result, path.clone(), crew::SaveIntent::MANUAL))
     });
     let choose = button(&s.theme.kit, "bots-save-elsewhere", "Choose folder", Weight::Secondary)
         .on_press_tx(move |s: &mut State, tx| {
             let id = id.clone();
             let options = FileDialogOptions { title: "Save project in".into(), directory: folder(s), ..Default::default() };
             tx.open_folder(options, move |s: &mut State, answer: FileDialogResult, _: &mut Tx| match answer {
-                Ok(Some(path)) => save(s, &id, result, path, crew::SaveIntent::Manual),
+                Ok(Some(path)) => save(s, &id, result, path, crew::SaveIntent::MANUAL),
                 Ok(None) => {}
                 Err(problem) => s.bots.problem = Some(problem.to_string()),
             });
