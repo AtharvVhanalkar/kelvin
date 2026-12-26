@@ -2,21 +2,44 @@ use std::path::Path;
 
 use kelvin_engine::core::DocId;
 
+use super::Point;
 use crate::access::Job;
 use crate::cli::execute;
 
-pub fn run(project: &Path, checks: &[String], scratch: &Path) -> Vec<(String, Option<(bool, String)>)> {
-    checks.iter().map(|check| (check.clone(), found(project, check, scratch))).collect()
-}
-
-pub fn owed(project: &Path, named: &[String], access: Job) -> Vec<String> {
+pub fn run(project: &Path, named: &[String], design: Option<Job>, scratch: &Path) -> Vec<Point> {
     let mut checks = named.to_vec();
-    for (check, extension, document) in [("erc", "kicad_sch", DocId::Screen(0)), ("drc", "kicad_pcb", DocId::Board)] {
-        if access.allows_document(document) && project.with_extension(extension).is_file() && !named.iter().any(|name| name.eq_ignore_ascii_case(check)) {
-            checks.push(check.to_owned());
+    if let Some(access) = design {
+        for (check, document) in [("erc", DocId::Screen(0)), ("drc", DocId::Board)] {
+            let required = document == DocId::Board || access == Job::Schematic || project.with_extension("kicad_sch").is_file();
+            if required && access.allows_document(document) && !named.iter().any(|name| name.eq_ignore_ascii_case(check)) {
+                checks.push(check.to_owned());
+            }
         }
     }
-    checks
+    let mut points = Vec::new();
+    for want in checks {
+        let mut result = found(project, &want, scratch);
+        if design.is_some() && result.as_ref().is_some_and(|result| result.0) && !populated(project, &want) {
+            result = Some((false, "The design is missing or empty".to_owned()));
+        }
+        points.push(Point { want, found: result, claim: None });
+    }
+    if design.is_some() && !project.is_file() {
+        points.push(Point { want: "Design".to_owned(), found: Some((false, "The design is missing or empty".to_owned())), claim: None });
+    }
+    points
+}
+
+fn populated(project: &Path, check: &str) -> bool {
+    let board = check.eq_ignore_ascii_case("drc");
+    let extension = if board { "kicad_pcb" } else { "kicad_sch" };
+    let Ok(source) = std::fs::read_to_string(project.with_extension(extension)) else { return false };
+    let Ok(root) = kelvin_engine::sexpr::parse(&source) else { return false };
+    root.children().any(|item| if board {
+        matches!(item.name(), "footprint" | "segment" | "arc" | "via" | "zone")
+    } else {
+        matches!(item.name(), "symbol" | "sheet")
+    })
 }
 
 fn found(project: &Path, check: &str, scratch: &Path) -> Option<(bool, String)> {

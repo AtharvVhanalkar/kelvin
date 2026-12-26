@@ -1,8 +1,9 @@
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
-use super::super::{Cause, Event, MAX_TEXT, Message, Party, Phase, Point, checks, prompt};
+use super::super::{Cause, Event, MAX_TEXT, Message, Party, Phase, checks, prompt};
 use super::{Engine, record, Key, busy, crews};
+use crate::access::Job;
 use crate::programs::accounts;
 use crate::programs::acp::Fault;
 use crate::programs::run::{Ended, Process, Said};
@@ -200,15 +201,33 @@ impl Engine {
         let (text, mut points) = prompt::claimed(member, &live.reply);
         let crew = journal.crew();
         let settling = !crew.targets(&name, &member.on).is_empty() || crew.children(&name).any(|child| !child.phase.ended());
-        let found = match self.copy_of(crew, &name) {
-            Ok(Some(copy)) if !settling => {
-                let owed = if crew.full() && crew.plan().is_some() && member.parent.is_none() { checks::owed(&copy, &member.seat.checks, member.seat.access) } else { member.seat.checks.clone() };
-                checks::run(&copy, &owed, &self.work.join("tasks").join(&member.seat.run))
+        let plan = crew.plan().filter(|plan| !settling && member.parent.is_none() && (crew.full() || plan.agreed));
+        let access = member.seat.access;
+        let planned = plan.is_some();
+        let design = (planned && matches!(access, Job::Design | Job::Whole | Job::Layout | Job::Schematic)).then_some(access);
+        let mut failed = Vec::new();
+        if !settling {
+            failed.extend(points.iter().filter(|point| !point.claim.as_ref().is_some_and(|(met, evidence)| *met && !evidence.trim().is_empty())).map(|point| format!("{}: missing evidence", point.want)));
+            if plan.is_some_and(|plan| plan.plan.gets.is_empty() || plan.plan.gets.iter().any(|item| item.trim().is_empty())) {
+                failed.push("No deliverable specified".to_owned());
             }
-            _ => Vec::new(),
-        };
-        let failed: Vec<String> = found.iter().filter_map(|(check, result)| result.as_ref().filter(|result| !result.0).map(|result| format!("{check}: {}", result.1))).collect();
-        points.extend(found.into_iter().map(|(want, found)| Point { want, claim: None, found }));
+            if design.is_some() || !member.seat.checks.is_empty() {
+                let scratch = self.work.join("tasks").join(&member.seat.run);
+                match self.copy_of(crew, &name) {
+                    Ok(Some(copy)) => {
+                        let checked = checks::run(&copy, &member.seat.checks, design, &scratch);
+                        failed.extend(checked.iter().filter_map(|point| match &point.found {
+                            Some((true, _)) => None,
+                            Some((false, why)) => Some(format!("{}: {why}", point.want)),
+                            None => Some(format!("{}: check did not run", point.want)),
+                        }));
+                        points.extend(checked);
+                    }
+                    Ok(None) => failed.push("No design to check".to_owned()),
+                    Err(why) => failed.push(why),
+                }
+            }
+        }
         let Some(journal) = self.journals.get_mut(&key.0) else { return };
         let attempt = live.attempt;
         record(journal, |crew| {
@@ -217,7 +236,7 @@ impl Engine {
                 return Ok(events);
             }
             let (mut phase, mut text) = (Phase::Done, text);
-            let open = if crew.full() && !settling && crew.lead().is_some_and(|lead| lead.seat.name == name) { crew.open_parts() } else { Vec::new() };
+            let open = if planned { crew.open_parts() } else { Vec::new() };
             let warnings = |start: &str| {
                 let to_me = crew.messages().iter().rev().filter(|message| message.to == Party::Bot(name.clone()));
                 let since = to_me.take_while(|message| if crew.full() { message.from != Party::Person } else { message.from == Party::Kelvin });
