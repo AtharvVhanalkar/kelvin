@@ -105,6 +105,10 @@ A bot finishes by ending its turn. Its last message is the result. Kelvin runs t
 - A change that is accepted or taken and touches an item that another working bot changed or was asked about is told to that bot.
 - An agent outside Kelvin (Claude Code in a terminal with `kelvin mcp`) can lead a crew too. It has no launch, so it only waits and is never parked, and its `kelvin mcp` starts a runner when none holds the lock.
 
+- A bot that ends its turn while helpers still work is parked on them; its last words are not a result yet. If that closes a circle, the bots in it that owe an answer are woken. A finished job below a stopped one cannot be written to.
+
+The rules for waiting, reading, launching and stopping are checked by a model, `docs/formal/crew`: three bots, two launches each, a death, up to three messages, every order of events. It found the last two rules of this list: the first version could put three bots to sleep for ever. Seven deliberate breaks of the rules each fail the property that they should.
+
 ### Taken and set aside
 
 - From Erlang: a parent hears about every end of a child and its reason. Set aside: automatic restarts beyond one. A model that failed twice at a job spends the third share too.
