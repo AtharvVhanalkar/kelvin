@@ -144,7 +144,7 @@ pub fn write(engine: &Engine, path: &Path) -> Result<(), String> {
     let layers: Vec<_> = stack
         .items
         .iter()
-        .filter(|l| matches!(l.item_type, StackupItemType::Copper | StackupItemType::Dielectric))
+        .filter(|l| l.is_thickness_editable())
         .collect();
     let count = rows.len().max(layers.len());
     let extra = count.saturating_sub(16) as f64 * 4.1;
@@ -259,10 +259,10 @@ pub fn write(engine: &Engine, path: &Path) -> Result<(), String> {
     }
     for (i, l) in layers.iter().enumerate() {
         let y = 212. + i as f64 * step;
-        let name = if l.item_type == StackupItemType::Copper {
-            l.layer.name()
-        } else {
+        let name = if l.item_type == StackupItemType::Dielectric {
             format!("Dielectric {}", l.dielectric_layer_id)
+        } else {
+            l.layer.name()
         };
         let material = l
             .sublayers
