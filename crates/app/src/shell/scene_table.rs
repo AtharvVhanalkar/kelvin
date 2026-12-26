@@ -5,7 +5,7 @@ mod stage;
 mod steps;
 pub(super) use steps::*;
 use stage::{bounding_boxes, close_up_3d, footprint_models, turned_3d};
-pub const SCENES: &[(&str, fn(&mut State))] = &[
+pub const SCENES: &[(&str, fn(&mut State))] = &bots::scenes::joined::<{ OWN.len() + bots::scenes::TABLE.len() }>(OWN); const OWN: &[(&str, fn(&mut State))] = &[
     ("default", |_| {}), ("tour-review", tour::scenes::review), ("tour-drawing", tour::scenes::drawing), ("tour-board", tour::scenes::board), ("tour-from-tabs", tour::scenes::from_tabs), ("tour-origin", tour::scenes::origin), ("tour-restore", tour::scenes::restore), ("tour-invite", tour::scenes::invite), ("tour-prepare", tour::scenes::prepare), ("tour-failed", tour::scenes::failed),
     ("window-focus", |s| s.ui.panels = false),
     ("console-open", console::scene),
@@ -454,7 +454,6 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("agent-bar-mode-menu", agentbar::scenes::mode_menu),
     ("agent-bar-mode-menu-read-only", agentbar::scenes::mode_menu_read_only),
     ("agent-bar-history", agentbar::scenes::history), ("agent-bar-save-command", agentbar::scenes::save_command), ("agent-bar-save-command-name", agentbar::scenes::save_command_name), ("agent-bar-save-command-done", agentbar::scenes::save_command_done),
-    ("desk-first", bots::scenes::first), ("desk-none", bots::scenes::none), ("desk-list", bots::scenes::list), ("desk-crew", bots::scenes::crew), ("desk-crew-chat", bots::scenes::crew_chat), ("desk-member", bots::scenes::member), ("desk-question", bots::scenes::question), ("desk-stopped", bots::scenes::stopped), ("desk-held", bots::scenes::held), ("desk-limit", bots::scenes::limit), ("desk-done", bots::scenes::done), ("desk-one", bots::scenes::one), ("desk-page", bots::scenes::page), ("desk-new-bot", bots::scenes::new_bot), ("desk-accounts", bots::scenes::accounts), ("desk-history", bots::scenes::history), ("desk-design", bots::scenes::design), ("desk-large", bots::scenes::large), ("desk-page-stock", bots::scenes::stock_page), ("desk-faces", bots::scenes::faces), ("desk-models", bots::scenes::models), ("desk-none-accounts", bots::scenes::none_accounts),
     ("bots-idea", agentbar::scenes::tasks_idea), ("bots-brief", agentbar::scenes::tasks_brief), ("bots-report", agentbar::scenes::tasks_report), ("bots-firmware", agentbar::scenes::tasks_firmware), ("bots-case", agentbar::scenes::tasks_case), ("bots-case-files", agentbar::scenes::tasks_case_files), ("bots-disconnected", agentbar::scenes::tasks_disconnected), ("bots-contacts", agentbar::scenes::tasks_contacts), ("bots-journal", agentbar::scenes::tasks_journal), ("bots-focus", agentbar::scenes::tasks_focus),
     ("agent-bar", agentbar::scenes::bar), ("agent-chat", agentbar::scenes::chat), ("agent-chat-top", agentbar::scenes::chat_top), ("agent-chat-narrow", agentbar::scenes::chat_narrow), ("agent-chat-empty", agentbar::scenes::chat_empty), ("agent-chat-working", agentbar::scenes::chat_working), ("agent-chat-review", agentbar::scenes::chat_review), ("agent-chat-review-narrow", agentbar::scenes::chat_review_narrow), ("agent-chat-review-details", agentbar::scenes::chat_review_details), ("agent-chat-menu", agentbar::scenes::chat_menu), ("agent-chat-mode-menu", agentbar::scenes::chat_mode_menu), ("agent-chat-failed", agentbar::scenes::chat_failed), ("agent-chat-none", agentbar::scenes::chat_none), ("agent-chat-dark", agentbar::scenes::chat_dark),
     ("agent-bar-empty", agentbar::scenes::empty),
@@ -815,7 +814,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("compare-symbol", stage::compare_symbol),
     ("compare-footprint", stage::compare_footprint),
     ("compare-footprint-blend", |s| {
-        SCENES.iter().find(|(name, _)| *name == "compare-footprint").map(|(_, build)| build(s));
+        OWN.iter().find(|(name, _)| *name == "compare-footprint").map(|(_, build)| build(s));
         s.set_visual_blend(25);
     }),
     ("bare", |s| s.ui.panels = false),

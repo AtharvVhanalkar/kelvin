@@ -11,12 +11,12 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use kelvin_ax::bots::Bot;
-use rune::{Align, El, Side, TextEdit, col, row};
+use rune::{Align, El, Side, TextEdit, col, row, text};
 
 use super::picker::{self, Picking};
 use super::{Here, State};
 use crate::shell::chrome::scrolled;
-use crate::theme::step;
+use crate::theme::{step, text as ty};
 
 pub(super) use pieces::Open;
 
@@ -91,6 +91,7 @@ pub(super) fn view(s: &State, width: f32) -> El {
     };
     let inner = width.min(WIDTH) - 2.0 * step::S6;
     let body = col().w(inner + 2.0 * step::S6).min_w(0.0).px(step::S6).pt(TOP).pb(TOP).gap(BETWEEN)
+        .children(s.bots.problem.as_ref().map(|words| text(words).key("bot-problem").font(ty::LABEL).color(s.theme.c.error).wrap().role("alert")))
         .child(who::view(s, bot))
         .child(job::instructions(s, bot))
         .child(job::access(s, bot))

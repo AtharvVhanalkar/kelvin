@@ -1,11 +1,10 @@
-use std::collections::BTreeMap;
 use std::path::Path;
 
 use kelvin_ax::crew::Phase;
 use rune::{Cursor, El, TextEdit, Tx, col, edit_access, el, icon, row, spacer, text, text_input};
 use rune_kit::glyphs;
 
-use super::{Account, Chat, Here, Side, Standing, State, act, busy, faces};
+use super::{Account, Chat, Here, Side, Standing, State, act, busy, faces, last_at, member_name, programs};
 use kelvin_ax::programs::accounts;
 use kelvin_ax::programs::agents::Like;
 use crate::shell::agentbar::view::mark_icon;
@@ -20,6 +19,7 @@ const TOP: f32 = 40.0;
 const ACCOUNT_ROW: f32 = 56.0;
 const CHAT_ROW: f32 = 48.0;
 const DAY: u64 = 86_400;
+const LIMITS: &str = "Kelvin cannot limit what this program does outside Kelvin.";
 
 #[derive(Default)]
 pub struct Own {
@@ -28,7 +28,6 @@ pub struct Own {
     adding: Option<Adding>,
     name: TextEdit,
     command: TextEdit,
-    commands: BTreeMap<String, String>,
     problem: Option<String>,
 }
 
@@ -58,13 +57,8 @@ fn bot_button(s: &State, bot: &str) -> El {
         .on_press(move |s: &mut State| act::go(s, Here::Page(page.clone())))
 }
 
-fn member_name(s: &State, chat: &Chat, member: &str) -> String {
-    let Some(known) = chat.crew.member(member) else { return member.to_owned() };
-    let bot = s.bots.name(&known.seat.bot);
-    match member.rsplit_once('-') {
-        Some((_, number)) if number.parse::<u32>().is_ok() => format!("{bot} {number}"),
-        _ => bot.to_owned(),
-    }
+fn named(s: &State, chat: &Chat, member: &str) -> String {
+    chat.crew.member(member).map_or_else(|| member.to_owned(), |known| member_name(s, known))
 }
 
 fn path(s: &State, chat: &Chat, member: &str) -> Vec<El> {
@@ -78,12 +72,12 @@ fn path(s: &State, chat: &Chat, member: &str) -> Vec<El> {
     let slash = || text("/").font(ty::BODY).color(c.ink_muted).a11y_hidden();
     let mut parts = Vec::new();
     for name in above.into_iter().rev() {
-        let words = if parts.is_empty() { s.bots.name(&chat.bot).to_owned() } else { member_name(s, chat, &name) };
+        let words = if parts.is_empty() { s.bots.name(&chat.bot).to_owned() } else { named(s, chat, &name) };
         parts.push(word_button(s, format!("bots-head-up-{name}"), &words, ty::BODY, true)
             .on_press(move |s: &mut State| act::open_member(s, &name)));
         parts.push(slash());
     }
-    parts.push(title(s, &member_name(s, chat, member)));
+    parts.push(title(s, &named(s, chat, member)));
     parts
 }
 
@@ -181,9 +175,9 @@ fn open_page(s: &mut State, tx: &mut Tx, like: Like) {
 fn sign_in(s: &mut State, tx: &mut Tx, key: &str) {
     let Some(account) = s.bots.account(key) else { return };
     let (name, like) = (account.name.clone(), account.like);
-    let agents = &s.agent_bar.agents;
+    let agents = &s.bots.found.agents;
     let agent = agents.iter().find(|agent| agent.key() == key).or_else(|| agents.iter().find(|agent| Some(agent.like) == like));
-    match s.bots.places.commands.get(key).cloned().or_else(|| agent.and_then(accounts::sign_in)) {
+    match agent.and_then(accounts::sign_in) {
         Some(command) => {
             tx.copy(command);
             s.say(Kind::Info, format!("Command copied for {name}"), "Paste it in a terminal and finish signing in.");
@@ -207,6 +201,14 @@ fn account_row(s: &State, account: &Account) -> El {
     let names: Vec<&str> = account.models.iter().map(|model| model.name.as_str()).collect();
     let word = |words: &str, color| text(words).font(ty::LABEL).color(color);
     let state = match account.standing {
+        _ if !account.allowed => {
+            let key = account.key.clone();
+            button(&s.theme.kit, format!("bots-allow-{key}"), "Allow", Weight::Secondary)
+                .label(format!("Allow {}", account.name))
+                .on_press(move |s: &mut State| programs::allow(&mut s.bots, &key))
+        }
+        Standing::Unchecked if s.bots.found.checking => word("Checking…", c.ink_muted),
+        Standing::Unchecked => el(),
         Standing::Ready => word("Ready", c.ink_muted),
         Standing::Limit => word("Limit reached", c.warning),
         Standing::SignedOut => {
@@ -217,7 +219,9 @@ fn account_row(s: &State, account: &Account) -> El {
         }
         Standing::Missing => row().gap(step::S3).items_center().child(word("Not installed", c.ink_muted)).children(account.like.map(|like| get_it(s, like))),
     };
-    entry_row(s, format!("bots-account-{}", account.key), mark_icon(c, account.like, 24.0), &account.name, Some(and_list(&names)), Some(state))
+    let line = entry_row(s, format!("bots-account-{}", account.key), mark_icon(c, account.like, 24.0), &account.name, Some(and_list(&names)), Some(state));
+    if account.allowed { return line; }
+    col().child(line).child(text(LIMITS).font(ty::LABEL).color(c.ink_muted).wrap().py(step::S2))
 }
 
 fn choose(s: &mut State, tx: &mut Tx, like: Like) {
@@ -238,15 +242,13 @@ fn choose(s: &mut State, tx: &mut Tx, like: Like) {
 fn add_named(s: &mut State, like: Like) {
     let name = s.bots.places.name.text.trim().to_owned();
     if name.is_empty() { return; }
-    let Some(home) = &s.agent_bar.home else {
+    let Some(home) = &s.bots.store.home else {
         s.bots.places.problem = Some("Kelvin has no folder for accounts here.".to_owned());
         return;
     };
     match accounts::add(&home.config, &home.dirs, like, &name) {
-        Ok(agent) => {
-            let models = s.bots.accounts.iter().find(|account| account.like == Some(like)).map(|account| account.models.clone()).unwrap_or_default();
-            s.bots.accounts.push(Account { key: agent.key(), name: agent.name.clone(), like: Some(like), models, standing: Standing::SignedOut });
-            s.agent_bar.scan();
+        Ok(_) => {
+            programs::scan(s);
             s.bots.places.adding = None;
         }
         Err(error) => {
@@ -263,14 +265,13 @@ fn add_other(s: &mut State) {
     let own = &s.bots.places;
     let (name, command) = (own.name.text.trim().to_owned(), own.command.text.trim().to_owned());
     if name.is_empty() || command.is_empty() { return; }
-    let key = format!("custom|{name}");
-    if s.bots.accounts.iter().any(|account| account.key == key || account.name == name) {
-        s.bots.places.problem = Some("Choose a different name for this account.".to_owned());
-        return;
+    match programs::add_other(&s.bots, &name, &command) {
+        Ok(()) => {
+            programs::scan(s);
+            s.bots.places.adding = None;
+        }
+        Err(problem) => s.bots.places.problem = Some(problem),
     }
-    s.bots.places.commands.insert(key.clone(), command);
-    s.bots.accounts.push(Account { key, name, like: None, models: Vec::new(), standing: Standing::SignedOut });
-    s.bots.places.adding = None;
 }
 
 fn field(s: &State, key: &'static str, label: &str, hint: &str, value: &TextEdit, access: fn(&mut State) -> &mut TextEdit) -> El {
@@ -321,7 +322,8 @@ fn adding(s: &State) -> El {
                     .child(field(s, "bots-account-name", "Name", "Name", &own.name, |s| &mut s.bots.places.name))
                     .child(field(s, "bots-account-command", "Command", "gemini --acp", &own.command, |s| &mut s.bots.places.command))
                     .child(button_if(kit, "bots-account-create", "Add", Weight::Primary, ready).on_press(add_other)))
-                .child(text("Any program that speaks the Agent Client Protocol works.").font(ty::LABEL).color(c.ink_muted).wrap()))
+                .child(text("Any program that speaks the Agent Client Protocol works.").font(ty::LABEL).color(c.ink_muted).wrap())
+                .child(text(LIMITS).font(ty::LABEL).color(c.ink_muted).wrap()))
         }
         _ => None,
     };
@@ -342,10 +344,6 @@ pub(super) fn accounts(s: &State, width: f32) -> El {
     }
     children.push(adding(s));
     column("bots-accounts", width, children)
-}
-
-fn last_at(chat: &Chat) -> u64 {
-    chat.crew.members().map(|member| member.entries.last().map_or(member.since, |entry| entry.0.max(member.since))).max().unwrap_or_default()
 }
 
 fn day(now: u64, at: u64) -> &'static str {
@@ -426,7 +424,7 @@ pub(super) fn history(s: &State, width: f32) -> El {
         return column("bots-history", width, vec![text("Chats will be kept here.").font(ty::BODY).color(c.ink_muted).wrap()]);
     }
     let query = own.query.text.trim().to_lowercase();
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+    let now = super::now();
     let mut chats: Vec<&Chat> = s.bots.chats.iter().filter(|chat| matches(chat, &query)).collect();
     chats.sort_by_key(|chat| std::cmp::Reverse(last_at(chat)));
     let edge = if own.query.focused { c.ink_muted } else { c.edge };

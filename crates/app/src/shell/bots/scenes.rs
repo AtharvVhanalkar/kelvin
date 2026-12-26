@@ -8,6 +8,22 @@ use super::super::State;
 use kelvin_ax::programs::agents::Like;
 use super::{Account, Chat, Here, Offered, Side, Standing};
 
+type Row = (&'static str, fn(&mut State));
+
+pub(in crate::shell) const TABLE: &[Row] = &[
+    ("desk-first", first), ("desk-none", none), ("desk-list", list), ("desk-crew", crew), ("desk-crew-chat", crew_chat), ("desk-member", member), ("desk-question", question), ("desk-stopped", stopped), ("desk-held", held), ("desk-limit", limit), ("desk-done", done), ("desk-one", one), ("desk-page", page), ("desk-new-bot", new_bot), ("desk-accounts", accounts), ("desk-history", history), ("desk-design", design), ("desk-large", large), ("desk-page-stock", stock_page), ("desk-faces", faces), ("desk-models", models), ("desk-none-accounts", none_accounts),
+];
+
+pub(in crate::shell) const fn joined<const N: usize>(own: &[Row]) -> [Row; N] {
+    let mut all: [Row; N] = [own[0]; N];
+    let mut at = 0;
+    while at < N {
+        all[at] = if at < own.len() { own[at] } else { TABLE[at - own.len()] };
+        at += 1;
+    }
+    all
+}
+
 fn model(account: &str, model: &str, effort: &str) -> Model {
     Model { account: account.into(), model: model.into(), effort: effort.into() }
 }
@@ -17,7 +33,7 @@ fn astra() -> Model { model("codex", "gpt-6.3-astra", "high") }
 
 fn account(key: &str, name: &str, like: Option<Like>, models: &[(&str, &str)], standing: Standing) -> Account {
     let efforts = || ["low", "medium", "high"].map(String::from).to_vec();
-    Account { key: key.into(), name: name.into(), like, standing, models: models.iter().map(|(id, name)| Offered { id: (*id).into(), name: (*name).into(), efforts: efforts() }).collect() }
+    Account { key: key.into(), name: name.into(), like, standing, allowed: true, models: models.iter().map(|(id, name)| Offered { id: (*id).into(), name: (*name).into(), efforts: efforts() }).collect() }
 }
 
 fn accounts_here() -> Vec<Account> {
@@ -163,7 +179,7 @@ fn place(s: &mut State, tale: Tale, title: &str, member: &str) {
     let desk = &mut s.bots;
     let (id, bot) = ("now".to_owned(), tale.crew.lead().expect("a lead").seat.bot.clone());
     let project = desk.bots.get(&bot).and_then(|bot| bot.project.clone());
-    desk.chats.push(Chat { id: id.clone(), bot, project, title: title.into(), crew: tale.crew, draft: String::new(), unread: false, held: false });
+    desk.chats.push(Chat { id: id.clone(), bot, name: String::new(), project, title: title.into(), crew: tale.crew, draft: String::new(), unread: false, held: false, log: Vec::new() });
     desk.here = Here::Chat { chat: id, member: member.into() };
 }
 
@@ -173,7 +189,7 @@ fn other(s: &mut State, id: &str, bot_id: &str, asked: &str, finish: impl FnOnce
     tale.launch("lead");
     finish(&mut tale);
     let project: Option<PathBuf> = s.bots.bots.get(bot_id).and_then(|bot| bot.project.clone());
-    s.bots.chats.push(Chat { id: id.into(), bot: bot_id.into(), project, title: asked.into(), crew: tale.crew, draft: String::new(), unread: false, held: false });
+    s.bots.chats.push(Chat { id: id.into(), bot: bot_id.into(), name: String::new(), project, title: asked.into(), crew: tale.crew, draft: String::new(), unread: false, held: false, log: Vec::new() });
 }
 
 fn others(s: &mut State) {
@@ -193,42 +209,42 @@ fn others(s: &mut State) {
     if let Some(chat) = s.bots.chats.iter_mut().find(|chat| chat.id == "b") { chat.unread = true; }
 }
 
-pub fn first(s: &mut State) {
+fn first(s: &mut State) {
     desk(s);
     let desk = &mut s.bots;
     desk.bots.retain(|id, _| !id.starts_with("custom-"));
     desk.order.retain(|id| !id.starts_with("custom-"));
 }
 
-pub fn none(s: &mut State) {
+fn none(s: &mut State) {
     first(s);
     s.bots.accounts.clear();
     s.bots.edit = rune::TextEdit::new("A rechargeable rear light for my bike");
 }
 
-pub fn list(s: &mut State) {
+fn list(s: &mut State) {
     desk(s);
     others(s);
     s.bots.here = Here::New { bot: PROGRAMMER.into(), project: s.bots.bots[PROGRAMMER].project.clone() };
 }
 
-pub fn crew_chat(s: &mut State) {
+fn crew_chat(s: &mut State) {
     desk(s);
     others(s);
     place(s, asking(), ASKED, "lead");
 }
 
-pub fn crew(s: &mut State) {
+fn crew(s: &mut State) {
     crew_chat(s);
     s.bots.side = Some(Side::Crew);
 }
 
-pub fn member(s: &mut State) {
+fn member(s: &mut State) {
     crew(s);
     s.bots.here = Here::Chat { chat: "now".into(), member: "layout".into() };
 }
 
-pub fn question(s: &mut State) {
+fn question(s: &mut State) {
     desk(s);
     others(s);
     let mut tale = working();
@@ -241,7 +257,7 @@ pub fn question(s: &mut State) {
     s.bots.side = Some(Side::Crew);
 }
 
-pub fn stopped(s: &mut State) {
+fn stopped(s: &mut State) {
     desk(s);
     others(s);
     let mut tale = working();
@@ -252,13 +268,13 @@ pub fn stopped(s: &mut State) {
     s.bots.side = Some(Side::Crew);
 }
 
-pub fn held(s: &mut State) {
+fn held(s: &mut State) {
     crew_chat(s);
     if let Some(chat) = s.bots.chats.last_mut() { chat.held = true; }
     s.bots.side = Some(Side::Crew);
 }
 
-pub fn limit(s: &mut State) {
+fn limit(s: &mut State) {
     desk(s);
     others(s);
     let mut tale = working();
@@ -268,7 +284,7 @@ pub fn limit(s: &mut State) {
     s.bots.side = Some(Side::Crew);
 }
 
-pub fn done(s: &mut State) {
+fn done(s: &mut State) {
     desk(s);
     others(s);
     let mut tale = working();
@@ -286,7 +302,7 @@ pub fn done(s: &mut State) {
     s.bots.side = Some(Side::Crew);
 }
 
-pub fn one(s: &mut State) {
+fn one(s: &mut State) {
     desk(s);
     others(s);
     let mut tale = Tale::new("layout", "lead", Job::Layout);
@@ -301,7 +317,7 @@ pub fn one(s: &mut State) {
     place(s, tale, "Is there room for a 100 nF capacitor beside pin 14 of U2?", "lead");
 }
 
-pub fn page(s: &mut State) {
+fn page(s: &mut State) {
     list(s);
     s.bots.page.memory.insert(PROGRAMMER.into(), "Uses 0805 passives so they can be soldered by hand.\nKeeps the board at 95 × 80 mm.\nOrders from LCSC first, then Mouser.".into());
     other(s, "e", PROGRAMMER, "Is the reset line safe without a pull-up?", |tale| {
@@ -313,43 +329,43 @@ pub fn page(s: &mut State) {
     s.bots.here = Here::Page(PROGRAMMER.into());
 }
 
-pub fn stock_page(s: &mut State) {
+fn stock_page(s: &mut State) {
     list(s);
     s.bots.here = Here::Page("layout".into());
 }
 
-pub fn faces(s: &mut State) {
+fn faces(s: &mut State) {
     list(s);
     s.bots.page.sheet = true;
     s.bots.here = Here::Page(String::new());
 }
 
-pub fn new_bot(s: &mut State) {
+fn new_bot(s: &mut State) {
     list(s);
     s.bots.here = Here::Page(String::new());
 }
 
-pub fn accounts(s: &mut State) {
+fn accounts(s: &mut State) {
     list(s);
     s.bots.here = Here::Accounts;
 }
 
-pub fn models(s: &mut State) {
+fn models(s: &mut State) {
     one(s);
     s.bots.picking = Some(super::picker::Picking::Chat);
 }
 
-pub fn none_accounts(s: &mut State) {
+fn none_accounts(s: &mut State) {
     none(s);
     s.bots.here = Here::Accounts;
 }
 
-pub fn history(s: &mut State) {
+fn history(s: &mut State) {
     list(s);
     s.bots.here = Here::History;
 }
 
-pub fn design(s: &mut State) {
+fn design(s: &mut State) {
     desk(s);
     others(s);
     place(s, working(), ASKED, "lead");
@@ -364,7 +380,7 @@ pub fn design(s: &mut State) {
     }
 }
 
-pub fn large(s: &mut State) {
+fn large(s: &mut State) {
     desk(s);
     others(s);
     let mut tale = Tale::new(PROGRAMMER, "lead", Job::Design);

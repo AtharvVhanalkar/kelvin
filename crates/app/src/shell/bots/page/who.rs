@@ -25,7 +25,7 @@ fn last_worked(s: &State, bot: &Bot) -> (String, Color) {
         let doing = if lead.doing.is_empty() { "Working".into() } else { lead.doing.clone() };
         return (doing, c.ink_muted);
     }
-    let at = chats().filter_map(past::worked).max();
+    let at = chats().map(super::super::last_at).max();
     (at.map_or_else(|| "Has not worked yet".into(), |at| format!("Last worked {}", past::ago(at).to_lowercase())), c.ink_muted)
 }
 

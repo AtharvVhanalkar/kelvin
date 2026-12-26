@@ -5,11 +5,7 @@ use kelvin_ax::bots::{Bot, Mate, Model, Schedule};
 use kelvin_ax::crew::{Crew, Event, Message, Party, Phase, Seat};
 use rune::{TextEdit, Tx};
 
-use super::{Chat, Here, Side, State};
-
-fn now() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs()
-}
+use super::{Chat, Here, Side, State, now, programs, store};
 
 fn chat(s: &mut State) -> Option<&mut Chat> {
     let Here::Chat { chat, .. } = &s.bots.here else { return None };
@@ -20,15 +16,8 @@ fn chat(s: &mut State) -> Option<&mut Chat> {
 fn record(s: &mut State, event: Event) {
     let at = now();
     let Some(chat) = chat(s) else { return };
-    if let Err(fault) = chat.crew.apply(at, event) {
+    if let Err(fault) = chat.apply(at, event) {
         s.bots.problem = Some(format!("Kelvin could not do that. {fault:?}"));
-    }
-}
-
-fn keep_draft(s: &mut State) {
-    let text = std::mem::take(&mut s.bots.edit.text);
-    if let Some(chat) = chat(s) {
-        chat.draft = text;
     }
 }
 
@@ -45,16 +34,37 @@ pub(super) fn add_bot(s: &mut State, name: String, project: PathBuf) -> String {
 }
 
 pub(super) fn go(s: &mut State, here: Here) {
-    keep_draft(s);
+    store::keep_draft(&mut s.bots);
+    store::sync(&mut s.bots);
+    arrive(s, here);
+}
+
+pub(super) fn arrive(s: &mut State, here: Here) {
     s.bots.here = here;
     s.bots.picking = None;
-    s.bots.problem = None;
+    s.bots.problem = store::unsaved(&s.bots);
     s.bots.drawer = false;
     let draft = chat(s).map(|chat| {
         chat.unread = false;
         chat.draft.clone()
     });
+    let draft = match &s.bots.here {
+        Here::New { bot, .. } => s.bots.store.layout.drafts.get(bot).cloned(),
+        _ => draft,
+    };
     s.bots.edit = TextEdit::new(draft.as_deref().unwrap_or_default());
+    match s.bots.here.clone() {
+        Here::New { bot, .. } if s.bots.store.home.is_some() => {
+            let own = s.bots.bot(&bot).and_then(|bot| Some(Model { account: bot.account.clone()?, model: bot.model.clone(), effort: bot.effort.clone() }));
+            s.bots.model = own.unwrap_or_else(|| programs::default_model(&s.bots));
+        }
+        Here::Page(bot) => store::reopen(&mut s.bots, &bot),
+        _ => {}
+    }
+}
+
+fn held_back(s: &State, model: &Model) -> Option<String> {
+    s.bots.account(&model.account).filter(|account| !account.allowed).map(|account| format!("Allow {} in Accounts first.", account.name))
 }
 
 pub(super) fn open_bot(s: &mut State, bot: &str, project: Option<PathBuf>) {
@@ -88,6 +98,11 @@ fn say(s: &mut State, to: Party, text: String, answers: Option<u64>, on_behalf: 
 pub(super) fn send(s: &mut State) {
     let text = s.bots.edit.text.trim().to_owned();
     if text.is_empty() { return; }
+    let model = s.bots.member().map_or_else(|| s.bots.model.clone(), |member| member.seat.model.clone());
+    if let Some(problem) = held_back(s, &model) {
+        s.bots.problem = Some(problem);
+        return;
+    }
     let member = match &s.bots.here {
         Here::Chat { member, .. } => member.clone(),
         Here::New { bot, project } => {
@@ -112,15 +127,15 @@ fn start(s: &mut State, bot: &str, project: Option<PathBuf>, text: String) {
     };
     let at = now();
     let seat = Seat { name: "lead".into(), bot: bot.to_owned(), run: String::new(), job: String::new(), done: Vec::new(), checks: Vec::new(), access, model: s.bots.model.clone(), project: project.clone(), tokens: 0, seconds: 0 };
-    let mut crew = Crew::default();
-    if let Err(fault) = crew.apply(at, Event::Opened { seat }) {
+    let id = format!("chat-{}", kelvin_engine::kiid::Kiid::random());
+    let title = text.lines().next().unwrap_or_default().to_owned();
+    let mut chat = Chat { id: id.clone(), bot: bot.to_owned(), name: s.bots.name(bot).to_owned(), project, title, crew: Crew::default(), draft: String::new(), unread: false, held: false, log: Vec::new() };
+    if let Err(fault) = chat.apply(at, Event::Opened { seat }) {
         s.bots.problem = Some(format!("Kelvin could not do that. {fault:?}"));
         return;
     }
-    let id = format!("chat-{at}-{}", s.bots.chats.len());
-    let title = text.lines().next().unwrap_or_default().to_owned();
     s.bots.edit = TextEdit::default();
-    s.bots.chats.push(Chat { id: id.clone(), bot: bot.to_owned(), project, title, crew, draft: String::new(), unread: false, held: false });
+    s.bots.chats.push(chat);
     go(s, Here::Chat { chat: id, member: "lead".into() });
     say(s, Party::Bot("lead".into()), text, None, None);
 }
@@ -186,9 +201,7 @@ pub(super) fn leave(s: &mut State) {
 
 pub(super) fn choose_model(s: &mut State, model: Model) {
     match &s.bots.here {
-        Here::Chat { chat, .. } => {
-            s.bots.picker.chosen.insert(chat.clone(), model);
-        }
+        Here::Chat { member, .. } => record(s, Event::Chose { name: member.clone(), model }),
         _ => s.bots.model = model,
     }
 }

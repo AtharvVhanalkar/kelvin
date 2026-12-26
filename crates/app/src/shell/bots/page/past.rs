@@ -6,10 +6,6 @@ use super::pieces::{heading, quiet, words};
 use crate::shell::chrome::{Cut, icon_button};
 use crate::theme::{space, step, text as ty};
 
-pub(super) fn worked(chat: &Chat) -> Option<u64> {
-    chat.crew.members().map(|member| member.entries.last().map_or(member.since, |entry| entry.0.max(member.since))).max()
-}
-
 pub(super) fn ago(at: u64) -> String {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
     crate::project_manager::welcome::ago(now.saturating_sub(at))
@@ -48,7 +44,7 @@ pub(super) fn chats(s: &State, bot: &Bot) -> El {
     let mine: Vec<&Chat> = s.bots.chats.iter().rev().filter(|chat| chat.bot == bot.id).take(5).collect();
     let rows = mine.iter().map(|chat| {
         let id = chat.id.clone();
-        let when = worked(chat).map(ago).unwrap_or_default();
+        let when = ago(super::super::last_at(chat));
         quiet(s, format!("page-chat-{id}"), format!("{}. {when}", chat.title)).h(space::CONTROL).gap(step::S4)
             .child(Cut::Tail.text(chat.title.clone()).font(ty::BODY).color(c.ink).max_lines(1).grow(1.0).min_w(0.0))
             .child(text(when).font(ty::LABEL).color(c.ink_muted))
