@@ -141,6 +141,14 @@ Owner, 26 December: "i might just start out with 1 chief bot, and the chief bot 
 5. **How bots talk.** The first run asks how much the person knows about electronics: new to it, built a few boards, designs electronics. The middle one is the default. Beside the choices the same real question is shown as that person would get it. The level changes words and what is asked, never the design or the checks, and bots follow the person's own words when these show something else. Preferences changes it, and so does telling a bot.
 6. **A question explains itself.** What is asked, why it matters, each choice with what it changes, and the advised one marked. Under it "Explain more" and "You decide". An agreed fact can carry its meaning in everyday words beside the exact value.
 
+7. **A bot improves its own instructions.** Owner, 26 December: "the system prompts the bot should be able to edit themselves". A bot can rewrite its own instructions, and a bot that made another can rewrite that one's until the person has edited them. Each version is kept. The chat says "Changed its instructions" with "Show" and "Undo", and the page lists the versions. Instructions never carry rights: access, model, project, team size, spending and the switches are outside the text and stay the person's.
+8. **Full access.** Owner: "it doesnt ask me anything, does what is best for the end result, and gives me the final stuff built". A choice beside the model in every chat, and a default on the bot's page: **Asks you** or **Full access**. With full access:
+   - no question reaches the person: Kelvin refuses it and tells the bot to choose what is best for the result and write down why. The same holds for every helper it starts;
+   - changes go into the open project by themselves, as one undo step for each accepted piece, with a saved version before the first one;
+   - it goes on until every check that Kelvin can run passes and the package is complete, or until its time or tokens are used. A failed check starts another repair, a repair that fails twice starts another approach with a fresh helper, and Reviewer reads the result before it is delivered;
+   - it ends with the finished thing: the board in 3D, the files, the price, and two short lists: what it decided for you, and what nobody could check. Each decision can be opened and changed, which starts only the work that depends on it.
+   Full access is about the person's projects in Kelvin. It places no order, spends no money outside the agent account, flashes no hardware, changes no account and touches no file outside the project. A bot cannot switch it on for itself or for another bot.
+
 ## The interface, complete
 
 The owner's order of 26 December: the whole agent mode, plain, pleasant and arranged as the person wishes. The bots' results get better as they come.
