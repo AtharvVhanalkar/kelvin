@@ -1,0 +1,68 @@
+use super::{BTreeMap, BTreeSet, BoardTrack, Report, Track, V2, ground};
+use crate::pcb::crosstalk::{Drive, between};
+use crate::pcb::layer::{B_CU, F_CU};
+
+const MAX_GAP: f64 = 2e6;
+const MIN_RUN: f64 = 5e6;
+
+fn parallel(a: &Track, b: &Track) -> f64 {
+    let len = a.start.distance(a.end);
+    if len == 0.0 { return 0.0 }
+    let dx = (f64::from(a.end.x)-f64::from(a.start.x))/len;
+    let dy = (f64::from(a.end.y)-f64::from(a.start.y))/len;
+    let project = |p: V2| {
+        let x = f64::from(p.x)-f64::from(a.start.x);
+        let y = f64::from(p.y)-f64::from(a.start.y);
+        (dx*x+dy*y, dx*y-dy*x)
+    };
+    let (u,h) = project(b.start);
+    let (v,k) = project(b.end);
+    let half = (f64::from(a.width)+f64::from(b.width))/2.0;
+    if (h-k).abs() > 0.01*b.start.distance(b.end) || h.abs().min(k.abs()) > half+MAX_GAP {
+        return 0.0;
+    }
+    (u.max(v).min(len)-u.min(v).max(0.0)).max(0.0)
+}
+
+pub(super) fn inspect(nets: &BTreeSet<i32>, report: &mut Report) {
+    let board = report.board;
+    let mut tracks: Vec<_> = board.tracks.iter().filter_map(|item| match item {
+        BoardTrack::Track(t) if t.net > 0 && t.mid.is_none() && matches!(t.layer, F_CU | B_CU)
+            && !ground(board.net_name(t.net)) => Some(t),
+        _ => None,
+    }).collect();
+    let left = |t: &Track| f64::from(t.start.x.min(t.end.x))-f64::from(t.width)/2.0;
+    tracks.sort_by(|a,b| left(a).total_cmp(&left(b)));
+    let mut pairs = BTreeMap::new();
+    for (i,&a) in tracks.iter().enumerate() {
+        let right = f64::from(a.start.x.max(a.end.x))+f64::from(a.width)/2.0+MAX_GAP;
+        for &b in &tracks[i+1..] {
+            if left(b) > right { break }
+            if a.layer != b.layer || a.net == b.net || !(nets.contains(&a.net) || nets.contains(&b.net)) { continue }
+            let overlap = parallel(a,b);
+            if overlap > 0.0 {
+                let pair = if nets.contains(&a.net) && (!nets.contains(&b.net) || a.net < b.net) { (a.net,b.net) } else { (b.net,a.net) };
+                *pairs.entry(pair).or_insert(0.0) += overlap;
+            }
+        }
+    }
+    let drive = Drive::default();
+    report.notes.insert("Crosstalk checks straight outer traces over a shared plane, within 2 mm for at least 5 mm. Warnings start at 3% of a 3.3 V step with a 1 ns rise.".into());
+    for ((a,b),length) in pairs {
+        if length < MIN_RUN { continue }
+        let Ok(found) = between(board,a,b) else {
+            report.notes.insert("Some parallel traces have no shared reference plane or have intervening copper.".into());
+            continue
+        };
+        let Ok(noise) = found.noise(&drive) else {
+            report.notes.insert("The noise estimate could not resolve every coupled section.".into());
+            continue
+        };
+        if noise.volts < 0.03*drive.volts { continue }
+        if let Some(section) = found.sections.iter().max_by(|a,b| a.length_nm.total_cmp(&b.length_nm)) {
+            let [p,q] = section.aggressor;
+            let at = V2::new(p.x.midpoint(q.x),p.y.midpoint(q.y));
+            report.warn("crosstalk",&[a,b],at,section.layer,format!("Estimated pickup is {:.0} mV over {:.1} mm of parallel traces.",noise.volts*1000.0,found.totals().length_mm));
+        }
+    }
+}

@@ -159,6 +159,7 @@ mod pcb_sync_selection;
 mod pcb_search;
 mod pcb_find;
 mod pcb_crosstalk;
+mod pcb_signals;
 mod pcb_net_query;
 mod pcb_net_colors;
 mod pcb_net_inspector;

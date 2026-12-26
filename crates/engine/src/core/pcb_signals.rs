@@ -1,0 +1,175 @@
+mod coupling;
+mod planes;
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde_json::{Value, json};
+
+use crate::geom::{V2, seg::Seg, shape_arc::ShapeArc};
+use crate::pcb::board::Board;
+use crate::pcb::layer::{PcbLayerId, copper_stack};
+use crate::pcb::net_settings::NetSettings;
+use crate::pcb::track::{BoardTrack, Track, Via};
+
+use super::args::{ArgDef, ArgKind, Args};
+use super::pcb_net_query::{missing_net, named_net};
+use super::queries::QueryDef;
+use super::{CommandError, Engine, ReadScope};
+
+pub(super) const CHECK_SIGNALS: QueryDef = QueryDef {
+    name: "board.check_signals",
+    effects: &[],
+    scope: ReadScope::Board,
+    title: "Check fast signals",
+    description: "Finds fast nets by name and project class. Marks gaps in ground, distant return vias, unused via barrels, coupled traces, forks and impedance changes. Positions are in millimetres.",
+    args: &[ArgDef::new("nets", ArgKind::Texts, "Replace automatic selection with these net names. An empty list checks none.")],
+    run: check,
+};
+
+fn fast(name: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
+    let compact: String = upper.chars().filter(char::is_ascii_alphanumeric).collect();
+    ["HIGHSPEED", "FASTSIGNAL", "DIFFPAIR", "CONTROLLEDIMPEDANCE", "50OHM", "90OHM", "100OHM"]
+        .iter().any(|word| compact.contains(word))
+        || upper.split(|c: char| !c.is_ascii_alphanumeric()).any(|word| {
+            let stem = word.trim_end_matches(|c: char| c.is_ascii_digit());
+            stem.ends_with("CLK") || stem.ends_with("CLOCK")
+                || matches!(stem, "FAST" | "HS" | "SCK" | "SCLK" | "DQ" | "DQS" | "MOSI" | "MISO" | "RGMII" | "RMII" | "MII" | "SDIO" | "SDMMC" | "SERDES" | "MDI" | "SATA" | "TMDS" | "LVDS" | "MIPI" | "HDMI" | "SPI" | "QSPI" | "OSPI" | "ETH" | "PCIE" | "USB" | "DDR" | "LPDDR")
+                || ["DDR", "LPDDR", "USB", "PCIE", "HDMI", "LVDS", "MIPI", "RGMII", "RMII"].iter().any(|prefix| word.starts_with(prefix))
+        })
+}
+
+fn ground(name: &str) -> bool {
+    name.to_ascii_uppercase().split(|c: char| !c.is_ascii_alphanumeric()).any(|word| {
+        matches!(word.trim_end_matches(|c: char| c.is_ascii_digit()), "GND" | "AGND" | "DGND" | "PGND" | "VSS" | "GROUND" | "0V")
+    })
+}
+
+struct Report<'a> {
+    board: &'a Board,
+    warnings: Vec<Value>,
+    notes: BTreeSet<String>,
+}
+
+impl Report<'_> {
+    fn warn(&mut self, kind: &str, nets: &[i32], at: V2, layer: PcbLayerId, message: String) {
+        let names: Vec<_> = nets.iter().map(|&net| self.board.net_name(net)).collect();
+        self.warnings.push(json!({"kind":kind, "nets":names, "x":mm(at.x), "y":mm(at.y),
+            "layer":self.board.layer_name(layer), "message":message}));
+    }
+}
+
+fn mm(nm: i32) -> f64 {
+    f64::from(nm) / 1e6
+}
+
+fn check(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
+    let board = engine.design().open_board()?;
+    let mut nets = BTreeSet::new();
+    if args.gives("nets") {
+        for name in args.texts("nets") {
+            nets.insert(named_net(board, name).ok_or_else(|| missing_net(board, "nets", name))?);
+        }
+    } else {
+        let settings = NetSettings::load(engine.project.as_ref().map(|project| &project.file), &board.legacy);
+        for (id, name) in board.nets.iter().enumerate().skip(1) {
+            if !name.is_empty() && !ground(name) && (fast(name) || fast(&settings.effective_net_class(name).name())) {
+                nets.insert(id as i32);
+            }
+        }
+    }
+    let mut report = Report { board, warnings: Vec::new(), notes: BTreeSet::new() };
+    if !nets.is_empty() {
+        let mut routes = BTreeMap::<i32, Route>::new();
+        let mut returns = Vec::new();
+        for item in &board.tracks {
+            match item {
+                BoardTrack::Via(via) if ground(board.net_name(via.net)) => returns.push(via),
+                BoardTrack::Via(via) if nets.contains(&via.net) => routes.entry(via.net).or_default().vias.push(via),
+                BoardTrack::Track(track) if nets.contains(&track.net) => routes.entry(track.net).or_default().tracks.push(track),
+                _ => {}
+            }
+        }
+        let planes = planes::Planes::new(board, &mut report);
+        for (net, route) in routes {
+            route.inspect(net, &planes, &returns, &mut report);
+        }
+        coupling::inspect(&nets, &mut report);
+    }
+    let names: Vec<_> = nets.iter().map(|&id| board.net_name(id)).collect();
+    Ok(json!({"nets":names, "warnings":report.warnings, "notes":report.notes, "rules":[]}))
+}
+
+#[derive(Default)]
+struct Route<'a> {
+    tracks: Vec<&'a Track>,
+    vias: Vec<&'a Via>,
+}
+
+fn interior(track: &Track, point: V2) -> bool {
+    point != track.start && point != track.end && match track.mid {
+        Some(mid) => ShapeArc::new(track.start, mid, track.end, 0).nearest_point(point).distance(point) <= 1.0,
+        None => Seg::new(track.start, track.end).contains(point),
+    }
+}
+
+impl Route<'_> {
+    fn inspect(&self, net: i32, planes: &planes::Planes, returns: &[&Via], report: &mut Report) {
+        let mut nodes = BTreeMap::<(V2, PcbLayerId), Vec<i32>>::new();
+        for t in &self.tracks {
+            for at in [t.start, t.end] {
+                nodes.entry((at, t.layer)).or_default().push(t.width);
+            }
+            planes.inspect(t, report);
+        }
+        let stack = copper_stack(report.board.copper_layer_count);
+        for via in &self.vias {
+            let span = via.layer_set(report.board.copper_layer_count, false, false);
+            for &layer in &stack {
+                if span.contains(layer) {
+                    nodes.entry((via.pos, layer)).or_default();
+                }
+            }
+        }
+        for (&(at, layer), widths) in &mut nodes {
+            for t in self.tracks.iter().filter(|t| t.layer == layer && interior(t, at)) {
+                widths.extend([t.width; 2]);
+            }
+            if widths.is_empty() { continue }
+            if widths.len() >= 3 {
+                report.warn("branch", &[net], at, layer, format!("{} trace arms meet here.", widths.len()));
+            }
+            widths.sort_unstable();
+            if widths.first() != widths.last() {
+                report.warn("impedance", &[net], at, layer, format!("Trace width changes from {:.3} to {:.3} mm.", mm(widths[0]), mm(widths[widths.len()-1])));
+            }
+        }
+        for via in &self.vias {
+            let at = via.pos;
+            let used: Vec<_> = stack.iter().copied().filter(|&layer| nodes.get(&(at, layer)).is_some_and(|w| !w.is_empty())
+                && via.layer_set(report.board.copper_layer_count, false, false).contains(layer)).collect();
+            let Some(&first) = used.first() else { continue };
+            let last = used[used.len()-1];
+            let (top, bottom) = via.layer_pair();
+            if top != first || bottom != last {
+                report.warn("stub", &[net], at, first, "Part of the via extends beyond the routed layers.".into());
+            }
+            if first == last { continue }
+            if !returns.iter().any(|v| {
+                let layers = v.layer_set(report.board.copper_layer_count, false, false);
+                at.distance(v.pos) <= 2e6 && layers.contains(first) && layers.contains(last)
+            }) {
+                report.warn("return_via", &[net], at, first, "No ground via spans this layer change within 2 mm.".into());
+            }
+            let arms: usize = used.iter().map(|&layer| nodes[&(at, layer)].len()).sum();
+            if arms > 2 && used.iter().all(|&layer| nodes[&(at, layer)].len() < 3) {
+                report.warn("branch", &[net], at, first, format!("{arms} trace arms meet at this via."));
+            }
+            let a = nodes[&(at, first)][0];
+            let b = nodes[&(at, last)][0];
+            if a != b || planes.height(first) != planes.height(last) {
+                report.warn("impedance", &[net], at, first, "Trace width or distance to ground changes at this via.".into());
+            }
+        }
+    }
+}
