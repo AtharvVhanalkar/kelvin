@@ -25,7 +25,7 @@ use crate::libeval::vm::{Context, EnvFamily, Resolver};
 
 use super::board::Board;
 use super::component_class::ComponentClass;
-use super::connectivity::from_to_cache::FromToCache;
+use super::connectivity::from_to_cache::{FromToCache, FtPath};
 use super::connectivity::ConnectivityData;
 use super::design_settings::BoardDesignSettings;
 use super::drc::geometry::Courtyard;
@@ -290,6 +290,10 @@ impl<'a> ExprBoard<'a> {
         let mut cache = FromToCache::default();
         cache.rebuild(self.board);
         *self.from_to.lock().expect("the lock is not poisoned") = Some(cache);
+    }
+
+    pub(crate) fn cached_paths(&mut self, net: i32) -> impl Iterator<Item = &mut FtPath> {
+        self.from_to.get_mut().expect("the lock is not poisoned").iter_mut().flat_map(move |cache| cache.paths_mut(net))
     }
 
     pub fn plan_from_to_paths(&self) {
