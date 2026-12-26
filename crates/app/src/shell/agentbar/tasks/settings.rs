@@ -93,6 +93,9 @@ fn begin(s: &mut State, origin: Origin, shared: Option<Profile>) -> Result<(), S
             effort: String::new(),
             schedule: Schedule::Manual,
             project: None,
+            team: Vec::new(),
+            helpers: Vec::new(),
+            face: None,
             crew_trigger: String::new(),
         },
     };

@@ -1,6 +1,6 @@
 # Agent mode and bots
 
-The bot form now shows the job, access and account together. Open a part on a narrow screen and its name stays with the pins. The two actions that crashed the Linux preview ran 15 times without another crash.
+Bots can now be thought of as people you arrange: one for each project with its own specialists, a main bot that starts helpers on other models, or one that leads several projects. The design is written, a fresh reader attacked it, and the fixes are in. The new screens and the engine under them are being built; nothing below about crews works in the app yet.
 
 ## One trip through Kelvin
 
@@ -24,43 +24,43 @@ Tomorrow I find my unsent sentence in the same task. The conversation, last chec
 
 ## The crew: how bots work together
 
+Owner, 26 December: the person arranges bots however they wish. A main bot on Gemini starts three Astra helpers to look for parts. Every project has its own bot with its own specialists. One bot leads the bots of several projects. None of these may be a feature with code of its own; all are the same three ideas.
+
 ### Three ideas
 
-- **Job.** One bot, one piece of work, one private copy of the design. A job can start jobs. The person's conversation is the job at the top, so a chat with one bot is a crew of one.
+- **Job.** One bot, one piece of work, one private copy of one project. A job can start jobs, also in another project. The person's chat is the job at the top, so a chat with one bot is a crew of one.
 - **Message.** One bot or the person tells or asks another. It can point at parts, nets, sheets and places.
 - **Note.** Something the crew decided or checked, with its source.
 
-A crew is a list of what happened to these three, in one file. Everything on screen, every answer a bot gets and every recovery comes from reading that list. The current @ call, schedule, second opinion and Projects build each become a job at the top or one below it.
+A crew is a list of what happened to these three, in one file. Every screen, every answer that a bot gets and every recovery reads that list. The @ call, the schedule, the second opinion and the Projects build become jobs.
+
+A **bot** is a saved job description: name, face, instructions, memory, what it may change, the model it thinks with, the models its helpers may think with, its **team**, and its home (one project, or anywhere). A team is a list of bots that it can start by name, each with its own model and a highest count. A team member can have a team.
+
+**Any agent program** can be behind a bot. Claude, Codex, Droid and OpenCode (with it every local model) have their own launch. Every other program that speaks the open Agent Client Protocol is added with its command line. All get the same Kelvin tools through MCP, so none of the crew's abilities depend on the provider.
 
 ### What an agent sees
 
-One more tool beside `open`, `do`, `render` and `search`. All fields are optional and run in the order shown. One call either happens completely or not at all.
+One more tool beside `open`, `do`, `render` and `search`. The first four fields write and go together, completely or not at all. `take`, `stop`, `wait` and `see` each stand alone.
 
 ```json
-{"tool": "crew", "arguments": {
-  "note":  [{"key": "rail", "text": "3.3 V from an AP2112K, 600 mA", "source": "C51118 datasheet p.5"}],
-  "start": [{"name": "layout", "bot": "layout", "job": "Place and route the sensor board",
-             "done": ["All nets routed", "U1 at least 8 mm from U2"], "checks": ["drc", "opens"], "share": 0.4}],
-  "say":   [{"to": "schematic", "ask": true, "text": "May I swap U1 pins 3 and 4?", "about": ["U1.3", "U1.4"]},
-            {"answers": 12, "text": "Yes, both are open drain."}],
-  "take":  "layout",
-  "stop":  "case",
-  "wait":  {"for": ["layout", "m13"], "any": true, "minutes": 10},
-  "see":   "crew"
-}}
+{"note":  [{"key": "rail", "text": "3.3 V from an AP2112K, 600 mA", "source": "C51118 datasheet p.5"}],
+ "start": [{"name": "parts-1", "bot": "parts", "model": "codex/gpt-6.3-astra/high", "job": "Find a 3.3 V buck under $0.40",
+            "give": ["m4", "rail"], "done": ["In stock at LCSC, 500 or more"], "checks": [], "share": 0.2}],
+ "say":   [{"to": "schematic", "ask": true, "text": "May I swap U1 pins 3 and 4?", "about": ["U1.3", "U1.4"], "choices": []}],
+ "answer": [{"to": 12, "text": "Yes, both are open drain."}]}
+{"take": "layout", "choose": {"c1": "theirs"}}
+{"wait": ["parts-1", "parts-2", "m13"], "any": true}
+{"stop": "case"}
+{"see": "crew"}
 ```
 
-- `start` names are unique in the crew. Starting the same name with the same job again returns the running one, so a repeated call never makes two.
-- `say` returns the message number. `m13` in `wait` means the answer to message 13.
-- `take` merges that bot's finished copy into mine. A clash returns both versions and the ways to choose. `take: "lead"` brings the lead's present design into my copy.
-- `wait` holds the tool call, without using tokens, until the thing arrives or the time is up. A wait that would close a circle is refused with the names in the circle.
-- `see` is `crew`, `notes`, a job's name or a message number.
+- `see: "crew"` also lists the team, the models that helpers may use, the time and the tokens left. Another project is `"project"` in `start`, and only a project where the person put one of the team's bots.
+- A repeated `start` with the same name and job, or the same `say` before its number was seen, returns the first one.
+- `wait` returns within 45 seconds, below every provider's limit for a tool call. Then the bot ends its turn, and Kelvin wakes it when the thing arrives, a minute or a day later. A question from another bot also ends a wait.
+- `take` merges a finished helper's copy into mine, and loads the result. A clash returns both versions, each with a name to choose. `take: "lead"` brings the lead's present design.
+- Any reply of any Kelvin tool ends with new messages and results. So the person can steer a bot in the middle of its work, on every provider.
 
-Every reply ends with what is new: messages, finished jobs, and time and tokens left. New messages also arrive with the reply to any other Kelvin tool, so the person can steer a bot in the middle of its work, on any provider.
-
-A bot finishes by ending its turn. Its last message is the result. Kelvin runs the checks that the starter named on the copy itself, and the result shows each `done` line with what the bot claimed and what Kelvin found. One failed check wakes the bot once to repair it. The next failure goes to the starter as **short**, with the gap named.
-
-A bot that ends its turn while it still waits for something is parked. No process runs. Kelvin resumes its session when the answer arrives, a minute or a day later.
+A bot finishes by ending its turn. Its last message is the result. Kelvin runs the named checks on the copy itself, and the result shows for each `done` line what the bot claimed and what Kelvin found. One failed check wakes the bot once to repair it. The next failure goes to the starter as **short**, with the gap named.
 
 ### States
 
@@ -68,59 +68,70 @@ A bot that ends its turn while it still waits for something is parked. No proces
 | --- | --- | --- |
 | ready | started, waiting for a free slot | launch, stop |
 | working | its process runs | turn ends, stop, failure |
-| waiting | its process runs inside `wait` | the thing arrives, time up, stop |
-| parked | no process, an answer or a job is outstanding | the thing arrives, stop |
-| done | every check that Kelvin could run passed | a message from its starter or the person opens it again |
+| waiting | its process runs inside `wait` | the thing or a question arrives, 45 s |
+| parked | no process, an answer or a job is outstanding | the thing or a question arrives, stop |
+| done | every check that Kelvin could run passed | its starter or the person writes to it |
 | short | finished with a named gap | as done |
-| stopped | the starter or the person stopped it | the person continues it |
-| failed | died, hung, limit reached, or account lost | the person or its starter continues it |
+| stopped | the starter or the person stopped it | its starter or the person continues it |
+| failed | died, hung, limit reached, or account lost | its starter or the person continues it |
 
 ### What is on disk
 
-`work/crews/<crew>/journal` holds one JSON line per call, with its number and a checksum of itself and the line before. A writer takes the operating system's lock on the file, reads what is new, checks the rules, writes one line and syncs. `work/tasks/<run>/` holds the private copy, as now. Evidence larger than 4 kB goes into `evidence/<sha256>` before the line that names it. The program that launches bots holds `runner.lock`; there is one at a time, the app or `kelvin crew`.
+`work/crews/<crew>/journal` holds one JSON line per call, with its number and a checksum over itself and the line before. A writer takes the operating system's lock on the file, reads what is new, checks the rules, writes one line and syncs. `work/tasks/<run>/` holds the private copy. The program that launches bots holds `runner.lock`, one at a time: the app, or `kelvin crew`.
 
 | Killed | What the next start finds |
 | --- | --- |
-| before the line is complete | the last line has a wrong checksum: it is cut off, the call never happened, the bot sees an error and repeats it |
+| before the line is complete | the last line has a wrong checksum: it is cut off, the call never happened |
 | after the line, before the reply | the call happened; repeating it returns the same names and numbers |
-| the bot's process | the runner sees the exit, or finds the process gone at start, writes `failed: died` and resumes once; unread messages are shown again under the same numbers |
-| the runner | the copies and the list stay; the next runner takes the lock, ends processes left from the old one by their recorded start time, and offers to continue |
-| during `take` | the merged files are written beside the copy and swapped in after the line; a line without its swap is finished at the next start |
-| damage in the middle of the list | nothing is guessed: the crew opens read-only and says which line is damaged |
+| after a reply, before the bot read it | a message counts as read when the same launch makes its next call or ends well; until then it is shown again under its number |
+| between writing `launched` and the process | no process with that launch exists: the launch is marked died and tried once more |
+| the bot's process | the runner writes `failed: died` and resumes the session once |
+| the runner | the next one takes the lock, ends processes of the old one by group and start time, and offers to continue |
+| during `take` | the merged files stand beside the copy; the next open or save finishes the swap first, under the lock |
+| damage in the middle of the list | nothing is guessed: the crew opens read-only and names the damaged line |
 
 ### Rules that Kelvin holds, not the prompt
 
-- A job's access is what its starter has, cut to what that bot is allowed. Accounts come only from the ones that the person chose for this crew.
-- Shares are reserved from the starter's limit when a job starts and the rest returns when it ends. At most three levels, 24 jobs and six processes at one time.
-- Each launch has a number. Kelvin refuses a call and a save from an older launch.
-- Kelvin writes who sent a message. The text is quoted as data, at most 4,000 characters, and no text can start a job, widen access or speak as the person.
-- 20 unread messages from one bot to another is the limit; then the sender is told to wait.
-- Only the top bot asks the person. A member's question for the person goes to its starter, which may pass it up unchanged, with its author's name on it.
+- A job's access is what its starter has, cut to what that bot is allowed. Models come only from the ones the person allowed for that bot's helpers.
+- Shares are reserved from what the starter has left, also when a job continues. What a job did not use returns when it ends. A killed job whose use is unknown is charged in full. At most four levels, 24 jobs and six processes; a parked or ready job holds no process.
+- Every launch has a number. Kelvin refuses a call and a save from another launch, and holds the crew's lock from that check to the end of the save.
+- A turn cannot close over unread messages: Kelvin wakes the bot with them. A job that ends closes its open questions with "no answer, <name> finished". A question to a finished job wakes it.
+- The circle of waiting is looked for at every wait and every park. The bot that closes it is told the names and must decide or ask up.
+- Silence of three minutes from a process that is not inside a Kelvin call is `failed: hung`.
+- Kelvin writes who sent a message, whose question is passed on, and who wrote a note. All text is quoted as data, at most 4,000 characters. A note can be replaced only by its author or a job above it, and the old one stays readable.
+- 20 unread messages from one sender to one bot is the limit.
+- The top bot asks the person. A member asks its starter, which may pass the question up unchanged with its author's name on it. The person may answer any open question for any bot; the answer says so.
 - Stopping a job stops all below it, before any of them can write again.
-- When an accepted or taken change touches an item that another working bot has changed or been asked about, Kelvin tells that bot what changed.
+- A change that is accepted or taken and touches an item that another working bot changed or was asked about is told to that bot.
+- An agent outside Kelvin (Claude Code in a terminal with `kelvin mcp`) can lead a crew too. It has no launch, so it only waits and is never parked, and its `kelvin mcp` starts a runner when none holds the lock.
 
 ### Taken and set aside
 
-- From Erlang: a parent hears about every end of a child and its reason. Set aside: automatic restarts. A model that failed twice at a job will spend the third share too.
+- From Erlang: a parent hears about every end of a child and its reason. Set aside: automatic restarts beyond one. A model that failed twice at a job spends the third share too.
 - From durable workflow engines: one log, state only from replay, names as the key for repeats. Set aside: replaying the program. A model's turn is not repeatable; its session and copy are kept.
 - From T3 Code: a parent does not poll and gets woken. From Capy: one wake for several results. From Claude Code: a separate copy for each worker.
-- Set aside, a shared task board where bots pick work: two bots then race for an item and nobody owns the result. A mailbox file for each agent: a message and a result cannot be written together. Free chat between everybody: it costs tokens for all, and the person cannot follow it.
-- Set aside, one tool for each verb: ten descriptions in every run. One tool with optional fields costs about a third.
+- Set aside, a board of cards that bots and people move: someone has to keep it true, two bots race for a card, and nobody owns the result. The jobs already know their own state.
+- Set aside, a mailbox file for each agent: a message and a result cannot be written together. Set aside, free chat between everybody: it costs tokens for all, and the person cannot follow it.
+- Set aside, one tool for each verb: ten descriptions in every run.
+
+A fresh reader attacked the first version and found twelve faults with a failing sequence each. The largest: waiting jobs could fill all six slots; a child could not ask a lead that waits for it; a message could count as read before the model saw it; long waits exceed the tool limits of some providers; `take` could be overwritten by the engine that still held the old design; nothing noticed a hung provider. The rules above contain the fixes.
 
 ## The interface, complete
 
-The owner's order of 26 December: build the whole agent-mode interface first; the bots' results get better as they come.
+The owner's order of 26 December: the whole agent mode, plain, pleasant and arranged as the person wishes. The bots' results get better as they come.
 
-**One conversation is the whole surface.** The reader follows Projects, and other bots enter that conversation when they matter.
-
-1. **Crew line.** While others work, one line stands above the input: their faces, then the one thing that matters most ("Layout is routing, Parts waits for Schematic"). A crew of one shows nothing. Choosing the line opens the crew.
-2. **Crew view**, in the pane beside the chat that also shows Board, Schematic and 3D. The crew is drawn like a small circuit: each bot is a part with its face, name and what it does now. Copper runs from a bot to those it started. A question that waits for an answer is an airwire, the thin dashed line that a board shows for a connection still to be made; the answer turns it into a trace. A stopped branch is a cut trace. Under it are the notes the crew agreed, each with its source.
-3. **Joining.** Choosing a bot opens its conversation in the same chat, with "Projects / Layout" at the top. The person writes to it as to any bot. A message from another bot carries that bot's face and name; its parts and nets are links that show them on the drawing.
-4. **One question to the person.** It sits above the input with the face of the bot that asks, the affected items, the choices as buttons and the input for another answer. The bot's row in the list says "Needs your answer".
-5. **Coming back.** After a restart the conversation says how many were working and keeps their work: **Continue** or **Leave stopped**.
-6. **Cursors.** On a drawing each working bot has its own pointer in its colour, with its face and name. It moves to the item that it edited, and the item is lit for a moment. Only real edits move it.
-7. **The bot's own page** replaces Details and Settings: its face, name and job as text to edit in place, what it may change shown as the parts of a project, account, when it runs, what it remembers, what it did.
-8. **Making a bot** starts from one sentence about the job. A face from board outlines and silkscreen marks can be chosen.
+1. **The list of bots is the person's own.** A project is a heading with its bots; other bots stand under "Anywhere". A bot opens to show its team and, while they run, its helpers. An open project without a bot offers one in the list, in one click: it carries the project's name, its face is the outline of the project's board, and it brings the specialists.
+2. **Many at once.** Chats run on projects that are not open. The list says what each bot does now, and what needs the person comes with a dot and the words.
+3. **One conversation is the whole surface.** Other bots enter it when they matter. A message from another bot carries its face and name; its parts and nets are links that show them on the drawing.
+4. **Crew line.** While others work, one line stands above the input: their faces, then the one thing that matters most ("Layout is routing, Parts waits for Schematic"). A crew of one shows nothing.
+5. **Crew view**, in the pane beside the chat that also shows Board, Schematic and 3D. The crew is drawn like a small circuit: each bot is a part, copper runs from a bot to those it started, and a question that waits for its answer is an airwire, the thin line that a board shows for a connection still to be made. A stopped branch is a cut trace. Under it stand the crew's notes with their sources.
+6. **Joining.** Choosing a bot in the crew opens its conversation in the same chat. The person writes to it as to any bot, answers for it, or stops it.
+7. **One question to the person** sits above the input with the face of the bot that asks, the affected items, the choices as buttons, and the input for another answer.
+8. **Coming back.** After a restart the conversation says how many were working and keeps their work: **Continue** or **Leave stopped**.
+9. **Models.** One picker for account, model and effort, in the chat, on a bot's page and on each team member. A second row in the same picker is for helpers.
+10. **The bot's own page** replaces Details and Settings: face, name and job as text to edit in place, what it may change shown as the parts of a project, model, team, when it runs, what it remembers, what it did.
+11. **Making a bot** starts from one sentence about the job. A face from board outlines and silkscreen marks can be chosen.
+12. **Cursors.** On a drawing each working bot has its own pointer in its colour, with its face and name. It moves to the item that it edited, and the item is lit for a moment. Only real edits move it.
 
 ## States to exercise
 

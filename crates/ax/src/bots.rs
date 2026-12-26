@@ -18,6 +18,31 @@ pub enum Schedule {
     AfterCommit,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Model {
+    pub account: String,
+    pub model: String,
+    pub effort: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Mate {
+    pub bot: String,
+    #[serde(default)]
+    pub model: Option<Model>,
+    pub most: u8,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Face {
+    pub outline: u8,
+    pub mark: u8,
+    pub color: u8,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Bot {
@@ -32,6 +57,12 @@ pub struct Bot {
     pub schedule: Schedule,
     #[serde(default)]
     pub project: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub team: Vec<Mate>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub helpers: Vec<Model>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub face: Option<Face>,
     pub crew_trigger: String,
 }
 
@@ -42,6 +73,8 @@ struct Shared {
     name: String,
     instructions: String,
     requested: Job,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    face: Option<Face>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -54,6 +87,16 @@ struct Runs {
     weekly: Option<u64>,
     commit: Option<String>,
 }
+
+pub const STOCK: [(&str, &str, &str, Job, &str); 7] = [
+    ("projects", "Projects", "Plan a board from an idea", Job::Brief, "Turn an idea into a buildable brief. When a decision changes the circuit, ask one short question. Offer a default and explain its practical effect where the board will run. Stop there until the person answers. Once the purpose, power and connections are clear, state the assumptions, size, quantity, part budget and case. Give each promised behavior a check the owner can understand."),
+    ("schematic", "Schematic", "Draw and connect the circuit", Job::Schematic, "Trace each requested function from its supply through the numbered pins to its return. Compare the symbol with the source pin table before making a connection. Check polarity, power pins and intentional no-connects. After an edit, run the electrical checks. Report the affected pins, what passed and the next unresolved connection."),
+    ("parts", "Parts", "Find parts, prices and stock", Job::Parts, "For each part, match the exact manufacturer number, package and numbered pins to its source. Multiply uses per board by the board count before comparing live stock and the applicable price break. Cite the supplier code and the datasheet page and line. Show the shortfall and cost per board. Keep substitutes separate until their pinout and fit are proved."),
+    ("layout", "Layout", "Place parts and route the board", Job::Layout, "Use the board outline, locked dimensions and mechanical clearances as constraints. Locate affected parts and compare the proposed position with the nearest obstacles before moving anything. Compute the allowed range in millimetres and name the limiting part on each side. After routing, check connections, new rule violations and case openings. If a move fails, give a smaller workable alternative or the one decision you need."),
+    ("reviewer", "Reviewer", "Get a second opinion", Job::Read, "Read the request before the proposed design. Check each promise against the actual pins, geometry and saved reports. For each point, give a short verdict with the precise reference and measurement. Call a missing test unverified. Give a specific fix for each failed check and the evidence needed to close it. Start with the issue most likely to make the board unusable."),
+    ("case", "Case", "Design a case around the board", Job::Case, "Start from the measured board, mounting holes, component heights and connector positions. Measure each opening from the same edge and origin as its connector. Calculate the available gap on each side of the plug and the lid before allowing for manufacturing tolerances. Identify missing models and any assumption that needs a physical measurement. Check the final board against the case before recommending a print."),
+    ("firmware", "Firmware", "Write the first hardware test", Job::Firmware, "Build the first hardware check from the verified target and pin plan. Match each signal name to the target's pin, including the sensor bus. Report any mismatch before building. Describe what the owner will see on a working board and how to distinguish a sensor fault from a power fault. Report a successful compile separately from a test on hardware."),
+];
 
 pub struct Library(PathBuf);
 
@@ -123,6 +166,18 @@ fn valid_id(id: &str) -> io::Result<()> {
 }
 
 impl Bot {
+    pub fn stock() -> impl Iterator<Item = Bot> {
+        STOCK.iter().map(|&(id, name, _, job, instructions)| Bot {
+            id: id.into(), name: name.into(), instructions: instructions.into(), requested: job, grant: Some(job),
+            account: None, model: String::new(), effort: String::new(), schedule: Schedule::Manual, project: None,
+            team: Vec::new(), helpers: Vec::new(), face: None, crew_trigger: String::new(),
+        })
+    }
+
+    pub fn line(&self) -> &str {
+        STOCK.iter().find(|stock| stock.0 == self.id && stock.4 == self.instructions).map_or_else(|| self.instructions.lines().next().unwrap_or_default(), |stock| stock.2)
+    }
+
     pub fn effective_job(&self) -> Option<Job> {
         self.grant.map(|grant| self.requested.narrow(grant))
     }
@@ -142,6 +197,12 @@ impl Bot {
             !self.name.trim().is_empty() && self.instructions.len() <= 65536 && !self.instructions.contains('\0'),
             "invalid bot name or instructions",
         )?;
+        require(self.team.len() <= 32 && self.helpers.len() <= 32 && self.team.iter().all(|mate| valid_id(&mate.bot).is_ok() && mate.bot != self.id && (1..=16).contains(&mate.most)), "invalid team")?;
+        for model in self.team.iter().filter_map(|mate| mate.model.as_ref()).chain(&self.helpers) {
+            for (value, limit) in [(&model.account, 512), (&model.model, 256), (&model.effort, 64)] {
+                require(value.len() <= limit && !value.chars().any(char::is_control), "invalid model setting")?;
+            }
+        }
         require(self.grant == self.effective_job(), "grant exceeds requested job")
     }
 }
@@ -303,6 +364,7 @@ impl Library {
             account: None,
             schedule: Schedule::Manual,
             project: None,
+            helpers: Vec::new(),
             crew_trigger: String::new(),
             ..bot.clone()
         })
@@ -318,6 +380,7 @@ impl Library {
             name: bot.name.clone(),
             instructions: bot.instructions.clone(),
             requested: bot.requested,
+            face: bot.face,
         };
         let temp = path.with_file_name(format!(".kelvin-{}.tmp", Kiid::random()));
         require(!check_path(&temp)?, "temporary bot file already exists")?;
@@ -343,6 +406,9 @@ impl Library {
             effort: String::new(),
             schedule: Schedule::Manual,
             project: None,
+            team: Vec::new(),
+            helpers: Vec::new(),
+            face: shared.face,
             crew_trigger: String::new(),
         };
         bot.validate()?;

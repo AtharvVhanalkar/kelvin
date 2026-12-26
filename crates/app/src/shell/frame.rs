@@ -24,7 +24,7 @@ pub struct Frame {
 
 impl Frame {
     pub fn of(s: &State, window: [f32; 2]) -> Frame {
-        if let Some(sidebar) = super::agentbar::tasks::drawing_left(s, window[0]) {
+        if let Some(sidebar) = super::bots::design_left(s, window[0]).or_else(|| super::agentbar::tasks::drawing_left(s, window[0])) {
             return Frame { window, sidebar, inspector: 0.0, dock: 0.0, rail: 0.0, tabs: 0.0, entry: 0.0 };
         }
         let rail = super::dock::rail_of(s);

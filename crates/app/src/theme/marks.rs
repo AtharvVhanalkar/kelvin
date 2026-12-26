@@ -34,3 +34,7 @@ pub fn bot(index: usize) -> Color {
 pub fn silkscreen() -> Color {
     Color::WHITE
 }
+
+pub fn copper() -> Color {
+    oklch(0.64, 0.12, 50.0)
+}

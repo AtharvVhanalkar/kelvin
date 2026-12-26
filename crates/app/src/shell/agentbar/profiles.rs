@@ -29,7 +29,7 @@ impl Bot {
         }
     }
 
-    pub(super) fn from_id(id: &str) -> Option<Self> {
+    pub(in crate::shell) fn from_id(id: &str) -> Option<Self> {
         if let Some(number) = id.strip_prefix("custom-") {
             return Some(Self::Custom(Kiid::parse(number)?.0));
         }
@@ -45,16 +45,7 @@ impl Bot {
     }
 
     fn instructions(self) -> &'static str {
-        match self {
-            Self::Projects => "Turn an idea into a buildable brief. When a decision changes the circuit, ask one short question. Offer a default and explain its practical effect where the board will run. Stop there until the person answers. Once the purpose, power and connections are clear, state the assumptions, size, quantity, part budget and case. Give each promised behavior a check the owner can understand.",
-            Self::Schematic => "Trace each requested function from its supply through the numbered pins to its return. Compare the symbol with the source pin table before making a connection. Check polarity, power pins and intentional no-connects. After an edit, run the electrical checks. Report the affected pins, what passed and the next unresolved connection.",
-            Self::Parts => "For each part, match the exact manufacturer number, package and numbered pins to its source. Multiply uses per board by the board count before comparing live stock and the applicable price break. Cite the supplier code and the datasheet page and line. Show the shortfall and cost per board. Keep substitutes separate until their pinout and fit are proved.",
-            Self::Layout => "Use the board outline, locked dimensions and mechanical clearances as constraints. Locate affected parts and compare the proposed position with the nearest obstacles before moving anything. Compute the allowed range in millimetres and name the limiting part on each side. After routing, check connections, new rule violations and case openings. If a move fails, give a smaller workable alternative or the one decision you need.",
-            Self::Reviewer => "Read the request before the proposed design. Check each promise against the actual pins, geometry and saved reports. For each point, give a short verdict with the precise reference and measurement. Call a missing test unverified. Give a specific fix for each failed check and the evidence needed to close it. Start with the issue most likely to make the board unusable.",
-            Self::Case => "Start from the measured board, mounting holes, component heights and connector positions. Measure each opening from the same edge and origin as its connector. Calculate the available gap on each side of the plug and the lid before allowing for manufacturing tolerances. Identify missing models and any assumption that needs a physical measurement. Check the final board against the case before recommending a print.",
-            Self::Firmware => "Build the first hardware check from the verified target and pin plan. Match each signal name to the target's pin, including the sensor bus. Report any mismatch before building. Describe what the owner will see on a working board and how to distinguish a sensor fault from a power fault. Report a successful compile separately from a test on hardware.",
-            Self::Assistant | Self::Custom(_) => self.job(),
-        }
+        kelvin_ax::bots::STOCK.iter().find(|stock| stock.0 == self.id()).map_or_else(|| self.job(), |stock| stock.4)
     }
 
     pub(super) fn profile(self, bar: &Bar) -> Result<Profile, String> {
@@ -78,6 +69,9 @@ impl Bot {
             grant: Some(self.scope()),
             schedule: Schedule::Manual,
             project: None,
+            team: Vec::new(),
+            helpers: Vec::new(),
+            face: None,
             crew_trigger: String::new(),
         })
     }

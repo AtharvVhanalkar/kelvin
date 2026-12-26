@@ -84,7 +84,7 @@ impl Bot {
         }
     }
 
-    pub(in crate::shell::agentbar) fn face(self, size: f32) -> El {
+    pub(in crate::shell) fn face(self, size: f32) -> El {
         let (mark, index) = match self {
             Self::Projects | Self::Assistant => (&PROJECTS, 0),
             Self::Schematic => (&SCHEMATIC, 1),

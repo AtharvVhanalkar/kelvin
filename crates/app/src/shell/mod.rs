@@ -42,6 +42,7 @@ mod find_bar;
 mod zone_fill;
 pub mod ghost_diff;
 pub mod agentbar;
+pub mod bots;
 mod number_step;
 mod states_scene;
 mod scene_table;
@@ -568,7 +569,7 @@ pub struct State {
     Tab pub vcs: Box<crate::vcs::Vcs>,
     Tab pub autosave: crate::autosave::Autosave,
     Tab pub find_bar: Option<Box<find_bar::FindBar>>,
-    Tab pub agent_bar: Box<agentbar::Bar>,
+    Tab pub agent_bar: Box<agentbar::Bar>, Carried pub bots: Box<bots::Desk>,
     Tab pub console: Option<Box<console::Console>>,
     Tab pub auto_repeat: Box<auto_repeat::AutoRepeat>,
     Tab pub local_origins: [V2; 5],
@@ -889,7 +890,7 @@ impl State {
             leaving: Default::default(),
             native_menu: Default::default(),
             find_bar: None,
-            agent_bar: Box::default(),
+            agent_bar: Box::default(), bots: Box::default(),
             console: None,
             auto_repeat: Default::default(),
             local_origins: [V2::ZERO; 5],
@@ -1400,6 +1401,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.first_run.is_some() {
         return crate::first_run::on_key(s, ev, tx);
     }
+    if s.bots.shown && !modal_open(s) && !s.confirm.is_open() { return bots::on_key(s, ev, tx); }
     if agentbar::tasks::shown(s) && !modal_open(s) && !s.confirm.is_open() { return agentbar::tasks::on_key(s, ev, tx); }
     if s.ui.feedback.history_open && ev.key == rune::Key::Escape {
         history::close(s);
@@ -1577,6 +1579,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     let (width, height) = cx.viewport();
     let frame = frame::Frame::of(s, [width, height]);
+    if s.bots.shown && !modal_open(s) {
+        return bots::root(s, cx, &frame);
+    }
     if agentbar::tasks::shown(s) && !modal_open(s) {
         return agentbar::tasks::root(s, cx, &frame);
     }

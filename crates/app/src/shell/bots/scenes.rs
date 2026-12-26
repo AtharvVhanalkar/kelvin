@@ -1,0 +1,324 @@
+use std::path::PathBuf;
+
+use kelvin_ax::access::Job;
+use kelvin_ax::bots::{Bot, Face, Mate, Model, Schedule};
+use kelvin_ax::crew::{Cause, Crew, Event, Launch, Message, Note, Party, Phase, Point, Pointer, Seat};
+
+use super::super::State;
+use super::super::agentbar::agents::Like;
+use super::{Account, Chat, Here, Offered, Side, Standing};
+
+fn model(account: &str, model: &str, effort: &str) -> Model {
+    Model { account: account.into(), model: model.into(), effort: effort.into() }
+}
+
+fn opus() -> Model { model("claude", "opus", "high") }
+fn astra() -> Model { model("codex", "gpt-6.3-astra", "high") }
+
+fn account(key: &str, name: &str, like: Option<Like>, models: &[(&str, &str)], standing: Standing) -> Account {
+    let efforts = || ["low", "medium", "high"].map(String::from).to_vec();
+    Account { key: key.into(), name: name.into(), like, standing, models: models.iter().map(|(id, name)| Offered { id: (*id).into(), name: (*name).into(), efforts: efforts() }).collect() }
+}
+
+fn accounts_here() -> Vec<Account> {
+    vec![
+        account("claude", "Claude", Some(Like::Claude), &[("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")], Standing::Ready),
+        account("codex", "Codex", Some(Like::Codex), &[("gpt-6.3-astra", "GPT-6.3 Astra"), ("gpt-6.2-sol", "GPT-6.2 Sol")], Standing::Ready),
+        account("codex-work", "Codex · Work", Some(Like::Codex), &[("gpt-6.3-astra", "GPT-6.3 Astra")], Standing::Limit),
+        account("opencode", "OpenCode", Some(Like::OpenCode), &[("ollama/qwen3-coder", "qwen3-coder")], Standing::Ready),
+        account("gemini", "Gemini", None, &[("gemini-4-neon", "Gemini 4 Neon")], Standing::SignedOut),
+    ]
+}
+
+fn mate(bot: &str, model: Option<Model>, most: u8) -> Mate {
+    Mate { bot: bot.into(), model, most }
+}
+
+fn own(number: u8, name: &str, instructions: &str, job: Job) -> Bot {
+    Bot {
+        id: format!("custom-00000000-0000-4000-8000-{number:012}"), name: name.into(), instructions: instructions.into(), requested: job, grant: Some(job),
+        account: Some("claude".into()), model: "opus".into(), effort: "high".into(), schedule: Schedule::Manual, project: None,
+        team: Vec::new(), helpers: Vec::new(), face: None, crew_trigger: String::new(),
+    }
+}
+
+const LEAD: &str = "custom-00000000-0000-4000-8000-000000000001";
+const PROGRAMMER: &str = "custom-00000000-0000-4000-8000-000000000002";
+const SHORTAGES: &str = "custom-00000000-0000-4000-8000-000000000003";
+const LAMP: &str = "custom-00000000-0000-4000-8000-000000000004";
+
+fn desk(s: &mut State) {
+    let here = s.engine.as_ref().map(|engine| engine.design().dir.join("pic_programmer.kicad_pro"));
+    let lamp = here.as_ref().and_then(|path| Some(path.parent()?.parent()?.join("desk-lamp/desk-lamp.kicad_pro")));
+    let desk = &mut s.bots;
+    desk.shown = true;
+    desk.bots = Bot::stock().map(|bot| (bot.id.clone(), bot)).collect();
+    let mut programmer = own(2, "PIC programmer", "Look after this board. Split larger changes between the specialists and check their work together before you show it.", Job::Design);
+    programmer.project.clone_from(&here);
+    programmer.team = vec![mate("schematic", None, 1), mate("layout", None, 1), mate("parts", Some(astra()), 3), mate("reviewer", Some(astra()), 1)];
+    programmer.helpers = vec![astra()];
+    let mut lamp_bot = own(4, "Desk lamp", "Look after the lamp board and its case.", Job::Design);
+    lamp_bot.project = lamp;
+    lamp_bot.team = vec![mate("layout", None, 1), mate("case", None, 1), mate("firmware", None, 1)];
+    let mut lead = own(1, "Workbench", "Keep my boards moving. Give each project's work to its own bot and tell me only what needs a decision.", Job::Design);
+    lead.team = vec![mate(PROGRAMMER, None, 1), mate(LAMP, None, 1)];
+    lead.face = Some(Face { outline: 3, mark: 2, color: 5 });
+    let mut shortages = own(3, "Shortages", "Check stock for 25 boards. Suggest a replacement with the same footprint for every part that runs short.", Job::Read);
+    shortages.schedule = Schedule::Weekly;
+    shortages.project.clone_from(&here);
+    shortages.face = Some(Face { outline: 1, mark: 5, color: 2 });
+    for bot in [lead, programmer, lamp_bot, shortages] {
+        desk.bots.insert(bot.id.clone(), bot);
+    }
+    desk.order = [LEAD, PROGRAMMER, SHORTAGES, LAMP, "projects", "schematic", "parts", "layout", "reviewer", "case", "firmware"].map(String::from).to_vec();
+    desk.accounts = accounts_here();
+    desk.model = opus();
+    desk.helpers = vec![astra()];
+}
+
+struct Tale {
+    crew: Crew,
+    at: u64,
+}
+
+impl Tale {
+    fn new(bot: &str, name: &str, job: Job) -> Self {
+        let mut tale = Tale { crew: Crew::default(), at: 1_798_272_000 };
+        tale.add(Event::Opened { seat: seat(name, bot, "", &[], job, opus()) });
+        tale
+    }
+
+    fn add(&mut self, event: Event) {
+        self.at += 17;
+        self.crew.apply(self.at, event).expect("the scene's crew is valid");
+    }
+
+    fn start(&mut self, by: &str, seat: Seat) {
+        let name = seat.name.clone();
+        self.add(Event::Started { by: by.into(), seat });
+        self.launch(&name);
+    }
+
+    fn launch(&mut self, name: &str) {
+        self.add(Event::Launched { name: name.into(), launch: Launch { attempt: 1, pid: 1, born: 1 } });
+    }
+
+    fn does(&mut self, name: &str, words: &str) {
+        self.add(Event::Doing { name: name.into(), words: words.into() });
+    }
+
+    fn says(&mut self, from: Party, to: Party, text: &str, ask: bool, answers: Option<u64>, about: &[&str], choices: &[&str]) -> u64 {
+        let number = self.crew.messages().len() as u64 + 1;
+        let about = about.iter().map(|label| Pointer::Item { document: "board".into(), id: String::new(), label: (*label).into() }).collect();
+        self.add(Event::Said(Message { number, from, to, text: text.into(), ask, answers, about, choices: choices.iter().map(|&words| words.into()).collect(), on_behalf: None, passed: None }));
+        number
+    }
+
+    fn ends(&mut self, name: &str, phase: Phase, text: &str, points: Vec<Point>) {
+        self.add(Event::Ended { name: name.into(), phase, text: text.into(), points });
+    }
+}
+
+fn seat(name: &str, bot: &str, job: &str, done: &[&str], access: Job, model: Model) -> Seat {
+    Seat { name: name.into(), bot: bot.into(), run: String::new(), job: job.into(), done: done.iter().map(|&want| want.into()).collect(), checks: Vec::new(), access, model, project: None, tokens: 200_000, seconds: 1800 }
+}
+
+fn bot(name: &str) -> Party {
+    Party::Bot(name.into())
+}
+
+const ASKED: &str = "Swap the 13 V boost circuit for one that runs from USB, and keep the board the same size.";
+
+fn working() -> Tale {
+    let mut tale = Tale::new(PROGRAMMER, "lead", Job::Design);
+    tale.says(Party::Person, bot("lead"), ASKED, false, None, &[], &[]);
+    tale.launch("lead");
+    tale.does("lead", "Read the board and the supply sheet");
+    tale.does("lead", "Traced VPP from the boost circuit to the sockets");
+    tale.says(bot("lead"), Party::Person, "The programmer needs 13 V only while it writes a chip, so a small boost from 5 V is enough. Schematic draws it, three helpers look for the converter, and Layout keeps the outline.", false, None, &[], &[]);
+    tale.start("lead", seat("schematic", "schematic", "Replace the 13 V supply with a boost from USB 5 V", &["VPP reaches 12.5 to 13.5 V", "No electrical rule errors"], Job::Schematic, opus()));
+    for (name, job) in [("parts-1", "Find a boost converter for 13 V from 5 V, in a package I can solder by hand"), ("parts-2", "Find an inductor and a diode for a 13 V boost at 50 mA"), ("parts-3", "Find a USB-C socket for power only")] {
+        tale.start("lead", seat(name, "parts", job, &["In stock, 500 or more", "Datasheet on file"], Job::Read, astra()));
+    }
+    tale.start("lead", seat("layout", "layout", "Place and route the new supply inside the present outline", &["All nets routed", "The outline stays 95 × 80 mm"], Job::Layout, opus()));
+    tale.does("schematic", "Drew the boost stage around U7");
+    tale.does("parts-2", "Compared nine inductors");
+    tale.ends("parts-3", Phase::Done, "TYPE-C-31-M-17 has 41,200 in stock at $0.11 and takes power only.", vec![Point { want: "In stock, 500 or more".into(), claim: Some((true, "41,200 at LCSC".into())), found: Some((true, "41,200".into())) }]);
+    tale.add(Event::Noted(Note { key: "vpp".into(), text: "13 V at 50 mA, only while a chip is written".into(), source: "PIC16F84A datasheet, page 63".into(), by: bot("lead") }));
+    tale.add(Event::Noted(Note { key: "usb".into(), text: "USB-C socket TYPE-C-31-M-17, power only".into(), source: "LCSC C283540".into(), by: bot("parts-3") }));
+    tale.does("parts-1", "Reading the MT3608 datasheet");
+    tale.does("layout", "Cleared the old supply from the left edge");
+    tale.add(Event::Parked { name: "lead".into(), on: ["schematic", "parts-1", "parts-2", "layout"].map(String::from).to_vec() });
+    tale
+}
+
+fn asking() -> Tale {
+    let mut tale = working();
+    let number = tale.says(bot("layout"), bot("schematic"), "Can the enable pin of U7 come from the other side of J1? Its present net crosses the socket rows.", true, None, &["U7", "J1"], &[]);
+    tale.add(Event::Parked { name: "layout".into(), on: vec![format!("m{number}")] });
+    tale
+}
+
+fn place(s: &mut State, tale: Tale, title: &str, member: &str) {
+    let desk = &mut s.bots;
+    let (id, bot) = ("now".to_owned(), tale.crew.lead().expect("a lead").seat.bot.clone());
+    let project = desk.bots.get(&bot).and_then(|bot| bot.project.clone());
+    desk.chats.push(Chat { id: id.clone(), bot, project, title: title.into(), crew: tale.crew, draft: String::new(), unread: false, held: false });
+    desk.here = Here::Chat { chat: id, member: member.into() };
+}
+
+fn other(s: &mut State, id: &str, bot_id: &str, asked: &str, finish: impl FnOnce(&mut Tale)) {
+    let mut tale = Tale::new(bot_id, "lead", Job::Design);
+    tale.says(Party::Person, bot("lead"), asked, false, None, &[], &[]);
+    tale.launch("lead");
+    finish(&mut tale);
+    let project: Option<PathBuf> = s.bots.bots.get(bot_id).and_then(|bot| bot.project.clone());
+    s.bots.chats.push(Chat { id: id.into(), bot: bot_id.into(), project, title: asked.into(), crew: tale.crew, draft: String::new(), unread: false, held: false });
+}
+
+fn others(s: &mut State) {
+    other(s, "a", LAMP, "Fit the touch strip along the front edge", |tale| {
+        tale.does("lead", "Moving the touch strip to the front edge");
+    });
+    other(s, "b", SHORTAGES, "Weekly check, 21 December", |tale| {
+        tale.ends("lead", Phase::Done, "Two parts run short for 25 boards: the 74HC125 and the 220 µF capacitor. Both have a replacement with the same footprint.", Vec::new());
+    });
+    other(s, "c", "case", "Is there room for a USB plug beside the lid screw?", |tale| {
+        tale.says(bot("lead"), Party::Person, "How thick is the sleeve of your plug?", true, None, &[], &["Up to 11 mm", "Up to 13 mm"]);
+        tale.add(Event::Parked { name: "lead".into(), on: vec!["m2".into()] });
+    });
+    other(s, "d", LEAD, "What is left before I can order both boards?", |tale| {
+        tale.ends("lead", Phase::Done, "The lamp is ready. The programmer waits for its new 13 V supply.", Vec::new());
+    });
+    if let Some(chat) = s.bots.chats.iter_mut().find(|chat| chat.id == "b") { chat.unread = true; }
+}
+
+pub fn first(s: &mut State) {
+    desk(s);
+    let desk = &mut s.bots;
+    desk.bots.retain(|id, _| !id.starts_with("custom-"));
+    desk.order.retain(|id| !id.starts_with("custom-"));
+}
+
+pub fn none(s: &mut State) {
+    first(s);
+    s.bots.accounts.clear();
+    s.bots.edit = rune::TextEdit::new("A rechargeable rear light for my bike");
+}
+
+pub fn list(s: &mut State) {
+    desk(s);
+    others(s);
+    s.bots.here = Here::New { bot: PROGRAMMER.into(), project: s.bots.bots[PROGRAMMER].project.clone() };
+}
+
+pub fn crew_chat(s: &mut State) {
+    desk(s);
+    others(s);
+    place(s, asking(), ASKED, "lead");
+}
+
+pub fn crew(s: &mut State) {
+    crew_chat(s);
+    s.bots.side = Some(Side::Crew);
+}
+
+pub fn member(s: &mut State) {
+    crew(s);
+    s.bots.here = Here::Chat { chat: "now".into(), member: "layout".into() };
+}
+
+pub fn question(s: &mut State) {
+    desk(s);
+    others(s);
+    let mut tale = working();
+    let asked = tale.says(bot("layout"), bot("lead"), "The boost inductor and the mounting hole H2 want the same corner. Which one moves?", true, None, &["L3", "H2"], &["Move the inductor", "Move the hole"]);
+    tale.add(Event::Parked { name: "layout".into(), on: vec![format!("m{asked}")] });
+    let number = tale.crew.messages().len() as u64 + 1;
+    let message = tale.crew.message(asked).cloned().expect("just asked");
+    tale.add(Event::Said(Message { number, from: bot("lead"), to: Party::Person, on_behalf: Some("layout".into()), passed: Some(asked), ..message }));
+    place(s, tale, ASKED, "lead");
+}
+
+pub fn stopped(s: &mut State) {
+    desk(s);
+    others(s);
+    let mut tale = working();
+    tale.start("layout", seat("layout-check", "reviewer", "Check the return path under L3", &[], Job::Read, astra()));
+    tale.ends("layout", Phase::Stopped, "", Vec::new());
+    tale.ends("layout-check", Phase::Stopped, "", Vec::new());
+    place(s, tale, ASKED, "lead");
+    s.bots.side = Some(Side::Crew);
+}
+
+pub fn held(s: &mut State) {
+    crew_chat(s);
+    if let Some(chat) = s.bots.chats.last_mut() { chat.held = true; }
+}
+
+pub fn limit(s: &mut State) {
+    desk(s);
+    others(s);
+    let mut tale = working();
+    tale.ends("parts-1", Phase::Failed(Cause::Limit), "Codex reached its usage limit. It resets at 18:00.", Vec::new());
+    tale.ends("lead", Phase::Failed(Cause::Limit), "Claude reached its usage limit. It resets at 18:00.", Vec::new());
+    place(s, tale, ASKED, "lead");
+}
+
+pub fn done(s: &mut State) {
+    desk(s);
+    others(s);
+    let mut tale = working();
+    for name in ["schematic", "parts-1", "parts-2", "layout"] {
+        tale.ends(name, Phase::Done, "Finished.", Vec::new());
+    }
+    tale.launch("lead");
+    tale.does("lead", "Merged the circuit and the layout");
+    tale.ends("lead", Phase::Short, "The new supply runs from USB and fits the old outline. It gives **13.1 V at 50 mA** in the simulation. I could not confirm how hot `L3` gets, because its maker gives no thermal figure.", vec![
+        Point { want: "Swap the 13 V boost circuit for one that runs from USB".into(), claim: Some((true, "13.1 V at 50 mA from 5 V".into())), found: Some((true, "Simulation: 13.1 V".into())) },
+        Point { want: "Keep the board the same size".into(), claim: Some((true, "The outline did not change".into())), found: Some((true, "95.0 × 80.0 mm".into())) },
+        Point { want: "No new rule violations".into(), claim: Some((true, "None".into())), found: Some((false, "One: L3 stands 0.12 mm from H2, 0.20 mm needed".into())) },
+    ]);
+    place(s, tale, ASKED, "lead");
+}
+
+pub fn one(s: &mut State) {
+    desk(s);
+    others(s);
+    let mut tale = Tale::new("layout", "lead", Job::Layout);
+    tale.says(Party::Person, bot("lead"), "Is there room for a 100 nF capacitor beside pin 14 of U2?", false, None, &[], &[]);
+    tale.launch("lead");
+    tale.does("lead", "Measured the free space around U2");
+    tale.ends("lead", Phase::Done, "Yes. An 0805 fits 2.1 mm from **pin 14**, on the side of `R12`. The nearest copper is 0.42 mm away.", Vec::new());
+    tale.says(Party::Person, bot("lead"), "Put it there and connect it.", false, None, &[], &[]);
+    tale.launch("lead");
+    tale.does("lead", "Placed C9 beside U2");
+    tale.does("lead", "Routing C9 to VCC");
+    place(s, tale, "Is there room for a 100 nF capacitor beside pin 14 of U2?", "lead");
+}
+
+pub fn page(s: &mut State) {
+    list(s);
+    s.bots.here = Here::Page(PROGRAMMER.into());
+}
+
+pub fn new_bot(s: &mut State) {
+    list(s);
+    s.bots.here = Here::Page(String::new());
+}
+
+pub fn accounts(s: &mut State) {
+    list(s);
+    s.bots.here = Here::Accounts;
+}
+
+pub fn history(s: &mut State) {
+    list(s);
+    s.bots.here = Here::History;
+}
+
+pub fn design(s: &mut State) {
+    crew_chat(s);
+    s.set_view(super::super::View::Board);
+    s.bots.side = Some(Side::Design);
+}
