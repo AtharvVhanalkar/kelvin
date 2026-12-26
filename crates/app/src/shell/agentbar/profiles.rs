@@ -16,7 +16,7 @@ pub(super) struct Profiles {
 }
 
 impl Home {
-    pub(super) fn library(&self) -> Library {
+    pub(in crate::shell) fn library(&self) -> Library {
         Library::new(self.config.with_file_name("bots"))
     }
 }
