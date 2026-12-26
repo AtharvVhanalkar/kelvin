@@ -434,13 +434,14 @@ fn toggle_menu(s: &mut State, menu: Menu) {
     bar.menu = if bar.menu == Some(menu) { None } else { Some(menu) };
     bar.edit_at = 0;
     if matches!(menu, Menu::Provider | Menu::Model | Menu::Effort) {
-        list_models(s);
+        list_models(s, s.agent_bar.chosen);
     }
 }
 
-fn list_models(s: &mut State) {
+fn list_models(s: &mut State, index: usize) {
+    if kelvin_engine::offline::network_is_forbidden() { return; }
     let bar = &mut s.agent_bar;
-    let Some(agent) = bar.agent().filter(|agent| agent.like == agents::Like::OpenCode) else { return };
+    let Some(agent) = bar.agents.get(index).filter(|agent| agent.like == agents::Like::OpenCode) else { return };
     let key = agent.key();
     if bar.listed.contains_key(&key) || bar.listing.as_ref().is_some_and(|(listing, _)| *listing == key) {
         return;
@@ -520,7 +521,7 @@ pub(super) fn choose(s: &mut State, index: usize) {
     bar.chosen = index;
     bar.select_account();
     bar.save();
-    list_models(s);
+    list_models(s, index);
 }
 
 pub(super) fn retry(s: &mut State) {

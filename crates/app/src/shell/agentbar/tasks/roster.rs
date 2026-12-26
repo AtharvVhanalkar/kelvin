@@ -12,8 +12,9 @@ fn summary(s: &State, chat: &Conversation) -> String {
     if chat.task.as_ref().is_some_and(|task| task.stage == super::super::jobs::Stage::Review) {
         return "Review a proposed change".into();
     }
-    if !chat.draft.is_empty() {
-        return format!("Draft · {}", chat.draft.trim());
+    let draft = if s.agent_bar.history.active.id == chat.id { &s.agent_bar.edit.text } else { &chat.draft };
+    if !draft.is_empty() {
+        return format!("Draft · {}", draft.trim());
     }
     let Some(last) = chat.turns.last() else { return chat.bot.summary(&s.agent_bar).to_owned() };
     match &last.outcome {
@@ -84,10 +85,16 @@ fn matches(s: &State, chat: &Conversation, query: &str) -> bool {
 }
 
 pub(super) fn history(s: &State, query: &str) -> El {
-    let mut chats: Vec<_> = s.agent_bar.history.chats().filter(|c| matches(s, c, query)).collect();
+    conversations(s, query, None)
+}
+
+pub(super) fn conversations(s: &State, query: &str, bot: Option<Bot>) -> El {
+    let mut chats: Vec<_> = s.agent_bar.history.chats()
+        .filter(|c| !c.turns.is_empty() || if c.id == s.agent_bar.history.active.id { !s.agent_bar.edit.text.is_empty() } else { !c.draft.is_empty() })
+        .filter(|c| bot.is_none_or(|bot| c.bot == bot) && matches(s, c, query)).collect();
     chats.sort_unstable_by_key(|c| std::cmp::Reverse(c.id));
     let status = if query.is_empty() { "No conversations yet" } else { "No matching conversations" };
-    scrolled(col().key("bot-history").min_w(0.0).min_h(0.0).grow(1.0).gap(step::HALF))
+    scrolled(col().key(if bot.is_some() { "bot-thread-list" } else { "bot-history" }).w_full().min_w(0.0).min_h(0.0).grow(1.0).gap(step::HALF))
         .children(chats.is_empty().then(|| text(status).font(ty::BODY).color(s.theme.c.ink_muted).padding(step::S3).wrap()))
         .children(chats.into_iter().map(|chat| card(s, chat.bot, Some(chat), false, false)))
 }
@@ -133,7 +140,14 @@ pub(super) fn sidebar(s: &State, width: f32, leading: f32) -> El {
         head.child(text(if journal { "Conversations" } else { "Bots" }).font(ty::HEADING).color(c.ink)).child(spacer()).child(toggle).child(add)
     };
     let contents = if journal || !query.is_empty() {
-        history(s, query.trim())
+        if query.is_empty() {
+            history(s, "")
+        } else {
+            let matched = s.agent_bar.bots().filter(|bot| bot.title(&s.agent_bar).to_lowercase().contains(query.trim()));
+            col().grow(1.0).min_h(0.0).gap(step::S2)
+                .children(matched.take(3).map(|bot| card(s, bot, latest(s, bot), true, false)))
+                .child(history(s, query.trim()))
+        }
     } else {
         bots(s, small)
     };

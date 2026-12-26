@@ -1,3 +1,6 @@
+mod account;
+
+use super::super::{Menu, models::Catalog};
 use kelvin_ax::access::Job;
 use kelvin_ax::bots::{Bot as Profile, Library, Schedule};
 use rune::{El, FileDialogOptions, FileDialogResult, TextEdit, Tx, auto_grow, col, edit_access, row, spacer, text, text_input};
@@ -33,6 +36,8 @@ pub(super) struct Form {
     original_memory: String,
     original_log: String,
     access: bool,
+    picker: Option<Menu>,
+    catalog: Catalog,
     remove: bool,
     problem: Option<String>,
 }
@@ -96,7 +101,7 @@ fn begin(s: &mut State, origin: Origin, shared: Option<Profile>) -> Result<(), S
     let memory = library.memory(&item.id).map_err(|e| e.to_string())?;
     let log = library.log(&item.id).map_err(|e| e.to_string())?;
     let state = Form {
-        origin, page: Page::Job, access: false, remove: false, problem: None,
+        origin, page: Page::Job, access: false, remove: false, problem: None, picker: None, catalog: Catalog::default(),
         name: TextEdit::new(&item.name),
         instructions: TextEdit::new(&item.instructions),
         memory: TextEdit::new(&memory),
@@ -290,25 +295,12 @@ fn job(s: &State) -> El {
     let c = &s.theme.c;
     let kit = &s.theme.kit;
     let f = form(s);
-    let account = f.item.account.as_ref().and_then(|key| s.agent_bar.agents.iter().find(|agent| agent.key() == *key));
-    let account_name = account.map(|agent| agent.name.as_str()).unwrap_or(if f.item.account.is_some() { "Unavailable" } else { "Choose in chat" });
-    let model = if f.item.model.is_empty() { String::new() } else { format!(" · {}", f.item.model) };
-    let same = f.item.account == s.agent_bar.agent().map(|agent| agent.key()) && s.agent_bar.choice().model == f.item.model && s.agent_bar.choice().effort == f.item.effort;
     let run = [(Schedule::Manual, "Manual"), (Schedule::Weekly, "Weekly"), (Schedule::AfterCommit, "After each commit")];
     col().min_w(0.0).gap(step::S5)
         .children(f.item.id.starts_with("custom-").then(|| input(s, Field::Name)))
         .child(input(s, Field::Instructions))
         .child(access(s))
-        .child(row().gap(step::S2).items_center().flex_wrap()
-            .child(text("Default account").font(ty::BODY_MEDIUM).color(c.ink))
-            .child(spacer())
-            .child(text(format!("{account_name}{model}")).font(ty::BODY).color(c.ink).wrap_anywhere().shrink().min_w(0.0))
-            .children((!same && s.agent_bar.agent().is_some()).then(|| button(kit, "bot-use-current", "Use this chat’s settings", Weight::Secondary)
-                .on_press(|s: &mut State| {
-                    let mut item = form(s).item.clone();
-                    use_current(s, &mut item);
-                    draft(s).item = item;
-                }))))
+        .child(account::view(s))
         .child(col().gap(step::S2)
             .child(text("Run").font(ty::BODY_MEDIUM).color(c.ink))
             .child(row().gap(step::S2).flex_wrap().children(run.into_iter().enumerate().map(|(index, (schedule, title))| {

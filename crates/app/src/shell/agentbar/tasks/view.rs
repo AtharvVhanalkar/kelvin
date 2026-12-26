@@ -84,7 +84,9 @@ fn details(s: &State) -> El {
         .child(button(&s.theme.kit, "bot-write", "New conversation", Weight::Secondary)
             .on_press(move |s: &mut State| open(s, None, bot)))
         .child(super::settings::actions(s))
-        .child(roster::history(s, &bot.title(&s.agent_bar).to_lowercase()))
+        .child(col().w_full().max_w(560.0).min_h(0.0).grow(1.0).pt(step::S5).gap(step::S2)
+            .child(text("Conversations").font(ty::BODY_MEDIUM).color(c.ink))
+            .child(roster::conversations(s, "", Some(bot))))
 }
 
 fn conversation(s: &State, width: f32, height: f32) -> El {
