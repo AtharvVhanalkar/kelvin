@@ -1,12 +1,12 @@
 use std::collections::BTreeSet;
 
 use kelvin_ax::crew::{Event, Member, Note, Part, Party, Phase, Plan, Planned};
-use rune::{Cursor, El, col, el, row, text};
+use rune::{Beat, Cursor, El, Sequence, col, el, row, text};
 
 use super::super::super::chrome::{Cut, disclosure, pressable};
 use super::super::{Chat, Here, State, act, faces, works};
 use super::listed;
-use crate::theme::{marks, motion, radius, space, step, stroke, text as ty};
+use crate::theme::{marks, radius, space, step, stroke, text as ty};
 
 const FACE: f32 = 20.0;
 const ROW_H: f32 = 32.0;
@@ -19,6 +19,8 @@ const NARROW_NAME_W: f32 = 80.0;
 const NARROW: f32 = 520.0;
 const MOST_FACTS: usize = 5;
 const FRESH: u64 = 30;
+const MARK: &[Beat] = &[Beat::new(0.0).opacity(1.0), Beat::new(1.4).opacity(1.0), Beat::new(2.0).opacity(GONE)];
+const GONE: f32 = 0.0;
 
 #[derive(Default)]
 pub struct Own {
@@ -220,14 +222,9 @@ fn part_row(s: &State, chat: &Chat, draw: &Draw, index: usize, column: f32, mark
         .child(Cut::Tail.text(part.name.clone()).font(ty::BODY_MEDIUM).color(c.ink).max_lines(1).w(if narrow { NARROW_NAME_W } else { NAME_W }))
         .child(Cut::Tail.text(part.does.clone()).font(ty::LABEL).color(c.ink_muted).max_lines(1).grow(1.0).min_w(0.0))
         .child(text(state).font(ty::LABEL).color(ink).max_lines(1));
-    let changed = marked.then(|| {
-        let revision = chat.log.len();
-        el().key(format!("bots-changed-{}-{revision}", part.name)).pin(Some(draw.gutter), Some(above), Some(0.0), None).h(ROW_H).a11y_hidden()
-            .child(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius::ROW).fill(c.selected_wash))
-            .child(el().key(format!("bots-faded-{}-{revision}", part.name)).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius::ROW).fill(c.raised)
-                .transition(motion::enter_only(if motion::reduced() { motion::AT_ONCE } else { motion::CHANGED })))
-    });
-    let changed = changed.filter(|_| !motion::reduced());
+    let changed = marked.then(|| el().key(format!("bots-changed-{}-{}", part.name, chat.log.len()))
+        .pin(Some(draw.gutter), Some(above), Some(0.0), None).h(ROW_H).radius(radius::ROW).fill(c.selected_wash)
+        .sequence(Sequence::new(MARK)).a11y_hidden());
     el().w(column).min_w(0.0)
         .children(changed)
         .children(wiring(s, chat, draw, index, above + ROW_H / 2.0))
