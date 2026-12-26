@@ -17,6 +17,9 @@ fn summary(s: &State, chat: &Conversation) -> String {
         return format!("Draft · {}", draft.trim());
     }
     let Some(last) = chat.turns.last() else { return chat.bot.summary(&s.agent_bar).to_owned() };
+    if let Some(point) = super::super::points::outstanding(last) {
+        return format!("Still open · {point}");
+    }
     match &last.outcome {
         Outcome::Running => last.steps.last().cloned().unwrap_or_else(|| "Working…".into()),
         Outcome::Failed(reason) => reason.clone(),

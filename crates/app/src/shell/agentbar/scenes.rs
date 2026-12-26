@@ -25,7 +25,7 @@ fn opened(s: &mut State, agents: Vec<Agent>) {
 }
 
 fn turn(prompt: &str, steps: &[&str], reply: &str, outcome: Outcome) -> Turn {
-    Turn { agent: "Claude".into(), prompt: prompt.into(), steps: steps.iter().map(|step| (*step).to_owned()).collect(), reply: reply.into(), outcome, scripts: Vec::new() }
+    Turn { agent: "Claude".into(), prompt: prompt.into(), steps: steps.iter().map(|step| (*step).to_owned()).collect(), reply: reply.into(), outcome, scripts: Vec::new(), points: Vec::new() }
 }
 
 pub fn empty(s: &mut State) {
@@ -517,6 +517,25 @@ pub fn tasks_focus(s: &mut State) {
 pub fn tasks_idea(s: &mut State) {
     opened(s, vec![agent(Like::Claude, "Claude"), agent(Like::Codex, "Codex"), agent(Like::Codex, "Codex · Work"), agent(Like::OpenCode, "OpenCode")]);
     super::tasks::enter(s, super::tasks::Direction::Contacts);
+}
+
+pub fn tasks_report(s: &mut State) {
+    tasks_idea(s);
+    let Some((_, board)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return };
+    let layers = board.copper_layer_count;
+    let count = board.footprints.len();
+    let request = "Count the parts. Check the copper layer count. Confirm delivery by Friday.";
+    let answer = format!("I found **{count} footprints** on a **{layers}-layer board**. I still need a production quote to check delivery.");
+    let mut entry = turn(request, &[], &answer, Outcome::Answered);
+    entry.points = super::points::ask(request, &mut String::new());
+    let report = json!([
+        [1, true, format!("{count} footprints in the layout.")],
+        [2, true, format!("{layers} copper layers enabled in Board Setup.")],
+        [3, false, "No factory has confirmed a production slot or shipping time."],
+    ]);
+    super::points::receive(&mut entry, &format!("~~~kelvin-checks\n{report}\n~~~"));
+    s.agent_bar.history.active.bot = super::tasks::Bot::Reviewer;
+    s.agent_bar.history.active.turns.push(entry);
 }
 
 pub fn tasks_firmware(s: &mut State) {

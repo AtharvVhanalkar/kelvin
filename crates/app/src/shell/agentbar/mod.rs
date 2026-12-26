@@ -8,6 +8,7 @@ mod line;
 mod menus;
 mod models;
 mod place;
+mod points;
 mod profiles;
 mod review;
 mod routines;
@@ -113,6 +114,7 @@ pub struct Bar {
     chat_width: f32,
     scrolled_up: bool,
     expanded_steps: std::collections::HashSet<usize>,
+    shown_points: std::collections::HashSet<usize>,
     sent: bool,
     menu: Option<Menu>,
     catalog: models::Catalog,
@@ -298,6 +300,7 @@ fn restore_chat(s: &mut State) {
     bar.scrolled_up = false;
     bar.save.clear();
     bar.expanded_steps.clear();
+    bar.shown_points.clear();
     bar.remember_agent();
     s.doc.agent.mode = bar.history.active.mode;
 }
@@ -677,7 +680,8 @@ pub(super) fn send(s: &mut State, prompt: &str, shown: &str, sending: Sending) -
                 crate::ledger::record(crate::ledger::Event::Agent { stage: "first_message".into() });
             }
             bar.expanded_steps.clear();
-            bar.history.active.turns.push(Turn { agent: agent.name, prompt: shown.to_owned(), steps: Vec::new(), reply: String::new(), outcome: Outcome::Running, scripts: Vec::new() });
+            bar.shown_points.clear();
+            bar.history.active.turns.push(Turn { agent: agent.name, prompt: shown.to_owned(), steps: Vec::new(), reply: String::new(), outcome: Outcome::Running, scripts: Vec::new(), points: Vec::new() });
             bar.save.clear();
             bar.running = Some(running);
             bar.problem = None;

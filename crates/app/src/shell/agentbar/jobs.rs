@@ -238,16 +238,18 @@ fn submit(s: &mut State, source: Source, prompt: &str, shown: &str, routine: Opt
     } else {
         bar.select_account();
         bar.expanded_steps.clear();
+        bar.shown_points.clear();
         bar.save.clear();
         bar.problem = None;
         &mut bar.history.active
     };
     let idea = !design && bot == Bot::Projects && chat.bot == Bot::Projects;
-    let prompt = if idea { project::outline(chat, &prompt) } else { prompt };
+    let mut prompt = if idea { project::outline(chat, &prompt) } else { prompt };
+    let points = if design && scheduled.is_none() { super::points::ask(shown, &mut prompt) } else { Vec::new() };
     let request = Request { agent, choice, job, level, home, source, prompt };
     chat.task = Some(Record { run: run.clone(), request: shown.to_owned(), bot, job, stage: Stage::InProgress });
     let step = if design { "Preparing a private copy" } else { "Starting the conversation" };
-    chat.turns.push(Turn { agent: name, prompt: shown.to_owned(), steps: vec![step.into()], reply: String::new(), outcome: Outcome::Running, scripts: Vec::new() });
+    chat.turns.push(Turn { agent: name, prompt: shown.to_owned(), steps: vec![step.into()], reply: String::new(), outcome: Outcome::Running, scripts: Vec::new(), points });
     if let Some(chat) = automatic {
         bar.history.saved.push(chat);
     }
@@ -292,7 +294,12 @@ impl Live {
                             if self.idea {
                                 self.answer = text.trim().to_owned();
                             } else {
-                                turn.reply = text.trim().to_owned();
+                                turn.reply = if turn.points.is_empty() {
+                                    text.trim().to_owned()
+                                } else {
+                                    self.answer = text;
+                                    super::points::visible(self.answer.trim()).to_owned()
+                                };
                                 *changed = true;
                             }
                         }
@@ -319,6 +326,7 @@ impl Live {
                     }
                     return Ok(Some(Stage::Answer));
                 }
+                super::points::receive(turn, &self.answer);
                 let folder = self.folder.clone();
                 let job = self.job;
                 self.phase = Phase::Checking(background(wake, move || {

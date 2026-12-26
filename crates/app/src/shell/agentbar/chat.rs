@@ -178,6 +178,7 @@ fn entry(s: &State, index: usize, named: bool, style: &MarkdownStyle) -> El {
             .children(name)
             .children(steps(s, index, turn))
             .children(reply)
+            .children(super::points::view(s, index, turn))
             .children(ended(s, turn, index + 1 == turns.len()))
             .children(super::save::view(s, index, turn).map(|save| row().ml(-step::S2).child(save.min_w(0.0)))))
 }

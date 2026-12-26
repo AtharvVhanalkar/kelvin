@@ -24,6 +24,8 @@ pub struct Turn {
     pub outcome: Outcome,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub scripts: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) points: Vec<super::points::Point>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

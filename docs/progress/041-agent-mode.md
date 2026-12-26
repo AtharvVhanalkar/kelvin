@@ -1,6 +1,6 @@
 # Agent mode and bots
 
-Firmware can build a first test for an Uno R3 and an Adafruit BME280 breakout. It checks the connections, saves the program only when asked and needs a separate confirmation to replace what is on the board. The replay refused five incompatible circuits and kept every original project file intact.
+Ask for several things and the conversation shows which ones the bot left open. Each point has the bot’s reason, and you can ask about one without losing the draft you were writing. All 20 recorded answers kept their open questions after a restart.
 
 ## One trip through Kelvin
 
@@ -184,3 +184,11 @@ The local compiler accepts exactly the supported module pair and real routed wir
 In m12/first.png and bad.png I saw the expected entry state but an incorrect claim that two newly opened documents differed. The editor and a new engine reserialise the fixture differently. The new check uses the electrical evidence in each. An editor snapshot has no cached copper graph. Rebuilding connectivity when absent fixed the other misleading error. A fresh functional reader found that interrupted writes could leave partial output and that a subsequent user message could retain the old port. The second-file failure in logs/fwred.log reproduced the partial folder. The new save stages and publishes without replacing existing files. The port is cleared on a new turn, project or conversation, or a stale revision. Unsupported platforms get a separate explanation.
 
 On kelvin-5 logs/fwgreen.log passed both replays, 21/21 unchanged source files and 10/10 source checks. I inspected shots/m13/program.png, files.png, upload.png, source.png and fault.png. The source expansion jumped to the last line. The port button looked available while empty. A scrollable source pane, an explicit disabled state and a wiring diagram replace those treatments. No transfer was performed. The checks use a synthetic pair built from stock symbols and footprints. No physical Uno test, macOS toolchain run, or general firmware support is claimed. The functional proof is in ~/kelvin-build/041/startup-proof.
+
+## Following up on an answer
+
+Kelvin breaks a request into numbered lines, sentences and semicolon-separated points before sending it. This works for design conversations with two to 64 points. It does not try to infer every clause in a sentence. The chat attributes the evidence to the bot. Missing or ambiguous records leave the point open. The report has no say in design checks, accepting edits or releasing files.
+
+On the lamp board, a plain reply and a reply with the evidence format both named the one impossible request in all 20 three-part tasks. The structured replies also declined two questions about plated holes because the supplied description only counted through holes. This is a gain in visibility, with no measured gain in accuracy. Astra 6.3 low used 13,841 and 15,060 tokens respectively, 28,901 total. The inputs, both outputs and usage are under `~/kelvin-build/041/prompts/runs/coverage-*`. No additional signed runs were needed for the replay.
+
+The offline app replay in `~/kelvin-build/041/logs/receipts1.log` passed 20 of 20 through the provider reader, saved history and reopening. Asking about one point kept the existing draft and sent nothing. Bad evidence left its point open. Judged `~/kelvin-build/041/shots/m15/{request,report,why,compact}.png` at 540, 1280 and 1440 wide. Follow in the optional drawing view and a complete build from real stock remain next.
