@@ -71,7 +71,8 @@ impl Chats {
         for (at, event) in &kept.events {
             crew.apply(*at, event.clone()).map_err(|fault| format!("{fault:?}"))?;
         }
-        let interrupted = crew.members().any(|member| matches!(member.phase, Phase::Working | Phase::Waiting));
+        let asked = kept.events.iter().any(|(_, event)| matches!(event, Event::Said(_)));
+        let interrupted = crew.members().any(|member| matches!(member.phase, Phase::Working | Phase::Waiting) || asked && member.phase == Phase::Ready);
         let held = kept.held || interrupted;
         Ok(Chat { id: kept.id, bot: kept.bot, name: kept.name, project: kept.project, title: kept.title, draft: kept.draft, unread: kept.unread, held, crew, log: kept.events })
     }
@@ -349,6 +350,10 @@ pub(super) fn sync(desk: &mut Desk) {
             }
         }
     }
+}
+
+pub(super) fn unsaved(desk: &Desk) -> Option<String> {
+    desk.store.failing.values().next().cloned()
 }
 
 pub(super) fn retry(desk: &mut Desk) {

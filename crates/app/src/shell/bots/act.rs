@@ -42,7 +42,7 @@ pub(super) fn go(s: &mut State, here: Here) {
 pub(super) fn arrive(s: &mut State, here: Here) {
     s.bots.here = here;
     s.bots.picking = None;
-    s.bots.problem = None;
+    s.bots.problem = store::unsaved(&s.bots);
     s.bots.drawer = false;
     let draft = chat(s).map(|chat| {
         chat.unread = false;
