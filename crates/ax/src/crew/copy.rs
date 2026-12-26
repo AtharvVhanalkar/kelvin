@@ -14,6 +14,7 @@ use super::journal::{Error, Journal, directory, now};
 use super::tool::{Caller, current, word};
 use super::{Crew, Event, Member, Message, Party, Phase, Pointer};
 use crate::access::Job;
+use crate::ax::{Syntax, create_project};
 
 const NAMED: usize = 8;
 
@@ -94,6 +95,86 @@ fn opened(file: &Path) -> Result<(Engine, Snapshot, Snapshot), String> {
     Ok((engine, docs, extra))
 }
 
+fn project_name(words: &str) -> String {
+    let mut name = String::new();
+    for word in words.split(|c: char| !(c.is_alphanumeric() || c == '-')).filter(|word| !word.is_empty()) {
+        let joined = if name.is_empty() { word.to_owned() } else { format!("{name}-{word}") };
+        if joined.chars().count() > 40 {
+            if name.is_empty() {
+                name = word.chars().take(40).collect();
+            }
+            break;
+        }
+        name = joined;
+    }
+    if name.is_empty() { "board".to_owned() } else { name }
+}
+
+pub fn create(task: &Path, from_words: &str) -> Result<PathBuf, String> {
+    let design = task.join("design");
+    if let Some(made) = load::<Basis>(&task.join("base.json"))? {
+        return Ok(design.join(made.entry));
+    }
+    clear(task, &design)?;
+    directory(&design, true).map_err(|error| words("make", &design, error))?;
+    let path = design.join(project_name(from_words)).with_extension("kicad_pro");
+    drop(create_project(json!({"path": path}), Syntax::Mcp)?);
+    let path = fs::canonicalize(&path).map_err(|error| words("find", &path, error))?;
+    let engine = Engine::open(&path).map_err(|error| words("open", &path, error))?;
+    let (entry, docs, extra) = held(&engine, &path)?;
+    let made = design.join(&entry);
+    store(&task.join("base.json"), &Basis { from: path, entry, docs, extra })?;
+    Ok(made)
+}
+
+fn clear(task: &Path, design: &Path) -> Result<(), String> {
+    directory(task, true).map_err(|error| words("make", task, error))?;
+    if design.symlink_metadata().is_ok() {
+        fs::remove_dir_all(design).map_err(|error| words("clear", design, error))?;
+    }
+    Ok(())
+}
+
+pub fn deliver(crew_dir: &Path, to: &Path) -> Result<PathBuf, String> {
+    let journal = Journal::open(crew_dir).map_err(|error| error.to_string())?;
+    let lead = journal.crew().lead().ok_or("This crew has no lead.")?;
+    let (task, file) = copy_of(&tasks(&journal)?, lead)?;
+    let design = task.join("design");
+    let base = basis(&task)?;
+    if !fs::canonicalize(&design).is_ok_and(|design| base.from.starts_with(design)) {
+        return Err("This project is already in your own folder.".to_owned());
+    }
+    let name = file.file_stem().and_then(|name| name.to_str()).ok_or("The project has no name.")?;
+    fs::create_dir_all(to).map_err(|error| words("make", to, error))?;
+    let mut folder = to.join(name);
+    for number in 2.. {
+        match fs::create_dir(&folder) {
+            Ok(()) => break,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => folder = to.join(format!("{name}-{number}")),
+            Err(error) => return Err(words("make", &folder, error)),
+        }
+    }
+    copy_folder(&design, &folder)?;
+    Ok(folder.join(base.entry).with_extension("kicad_pro"))
+}
+
+fn copy_folder(from: &Path, to: &Path) -> Result<(), String> {
+    for entry in fs::read_dir(from).map_err(|error| words("read", from, error))? {
+        let entry = entry.map_err(|error| words("read", from, error))?;
+        let (source, target) = (entry.path(), to.join(entry.file_name()));
+        let kind = entry.file_type().map_err(|error| words("read", &source, error))?;
+        let lock = entry.file_name().to_str().is_some_and(|name| name.starts_with('~') && name.ends_with(".lck"));
+        if kind.is_dir() {
+            fs::create_dir(&target).map_err(|error| words("make", &target, error))?;
+            copy_folder(&source, &target)?;
+        } else if kind.is_file() && !lock {
+            let bytes = fs::read(&source).map_err(|error| words("read", &source, error))?;
+            kelvin_engine::atomic_file::write(&target, &bytes).map_err(|error| words("write", &target, error))?;
+        }
+    }
+    Ok(())
+}
+
 pub fn make(task: &Path, from: &Path) -> Result<PathBuf, String> {
     let design = task.join("design");
     if let Some(made) = load::<Basis>(&task.join("base.json"))? {
@@ -102,10 +183,7 @@ pub fn make(task: &Path, from: &Path) -> Result<PathBuf, String> {
     let from = fs::canonicalize(from).map_err(|error| words("find", from, error))?;
     let engine = Engine::open(&from).map_err(|error| words("open", &from, error))?;
     let (entry, docs, extra) = held(&engine, &from)?;
-    directory(task, true).map_err(|error| words("make", task, error))?;
-    if design.symlink_metadata().is_ok() {
-        fs::remove_dir_all(&design).map_err(|error| words("clear", &design, error))?;
-    }
+    clear(task, &design)?;
     for (file, text) in docs.iter().chain(&extra) {
         if file.components().any(|part| !matches!(part, Component::Normal(_))) {
             return Err(format!("{} is outside the project.", file.display()));

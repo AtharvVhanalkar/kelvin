@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use kelvin_engine::kiid::Kiid;
 
 use super::super::journal::now;
-use super::super::{Crew, Error, Event, Journal, Message, Party, Phase, Seat};
+use super::super::{Crew, Error, Event, Fault, Journal, Message, Party, Phase, Seat};
 use super::{busy, crews, launch};
 use crate::bots::Model;
 
@@ -63,6 +63,19 @@ pub fn say(work: &Path, id: &str, to: &str, text: &str) -> Result<(), String> {
 
 pub fn answer(work: &Path, id: &str, question: u64, text: &str) -> Result<(), String> {
     open(work, id)?.write(|crew| Ok(vec![Event::Said(message(crew, Party::Person, text, Some(question)))])).map_err(words)
+}
+
+pub fn agree(work: &Path, id: &str) -> Result<(), String> {
+    open(work, id)?
+        .write(|crew| {
+            let lead = crew.lead().map(|lead| lead.seat.name.clone()).ok_or(Fault::Empty)?;
+            Ok(vec![Event::Agreed, Event::Said(message(crew, Party::Bot(lead), "Build it.", None))])
+        })
+        .map_err(words)
+}
+
+pub fn full(work: &Path, id: &str, on: bool) -> Result<(), String> {
+    open(work, id)?.write(|_| Ok(vec![Event::Full { on }])).map_err(words)
 }
 
 pub fn choose(work: &Path, id: &str, member: &str, model: Model) -> Result<(), String> {
