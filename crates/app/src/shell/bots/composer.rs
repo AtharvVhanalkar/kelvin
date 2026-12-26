@@ -5,8 +5,8 @@ pub(crate) use above::{Asker, card};
 use kelvin_ax::bots::Bot;
 use rune::{Align, Cursor, El, Key, KeyEvent, Shadow, Side, TextEdit, Tx, auto_grow, col, edit_access, el, icon, row, spacer, text, text_input};
 
-use super::super::chrome::{Cut, Weight, button, icon_button, pressable, scrolled, surface};
-use super::super::icons;
+use super::super::chrome::{Weight, button, icon_button, pressable, scrolled, surface};
+use super::super::{agentbar::menus, icons};
 use super::{Here, Standing, State, act, busy, faces, picker, thread};
 use crate::theme::{motion, radius, size, space, step, stroke, text as ty};
 
@@ -89,6 +89,7 @@ fn access_menu(s: &State) -> El {
 
 #[derive(Default)]
 pub(super) struct Mentions {
+    pub(super) selected: Vec<(usize, String)>,
     dismissed: Option<String>,
     cursor: usize,
 }
@@ -117,14 +118,18 @@ fn options(s: &State) -> Vec<String> {
         Here::New { bot, .. } => Some(bot.as_str()),
         _ => s.bots.member().map(|member| member.seat.bot.as_str()),
     };
-    s.bots.order.iter().filter(|id| Some(id.as_str()) != own && s.bots.name(id).to_lowercase().starts_with(&rest)).cloned().collect()
+    s.bots.order.iter().filter(|id| Some(id.as_str()) != own && s.bots.bot(id).is_some_and(|bot| bot.name.to_lowercase().starts_with(&rest))).cloned().collect()
 }
 
 fn insert(s: &mut State, tx: &mut Tx, bot: &str) {
     let Some((at, _)) = typed(&s.bots.edit.text) else { return };
     let next = format!("{}@{} ", &s.bots.edit.text[..at], s.bots.name(bot));
     s.bots.edit = TextEdit::new(&next);
-    s.bots.thread.mentions = Mentions::default();
+    let picker = &mut s.bots.thread.mentions;
+    picker.selected.retain(|(pos, _)| *pos < at);
+    picker.selected.push((at, bot.into()));
+    picker.cursor = 0;
+    picker.dismissed = None;
     tx.focus(INPUT, false);
 }
 
@@ -135,7 +140,8 @@ fn choose_mention(s: &mut State, tx: &mut Tx) {
         let gap = if s.bots.edit.text.is_empty() || s.bots.edit.text.ends_with(char::is_whitespace) { "" } else { " " };
         let next = format!("{}{gap}@", s.bots.edit.text);
         s.bots.edit = TextEdit::new(&next);
-        s.bots.thread.mentions = Mentions::default();
+        s.bots.thread.mentions.cursor = 0;
+        s.bots.thread.mentions.dismissed = None;
     }
     tx.focus(INPUT, false);
 }
@@ -164,18 +170,12 @@ fn mention_menu(s: &State, width: f32) -> Option<El> {
     if options.is_empty() { return None; }
     let c = &s.theme.c;
     let cursor = s.bots.thread.mentions.cursor.min(options.len() - 1);
-    Some(scrolled(col().key("bots-mentions")).w(MENU_W.min(width)).max_h(MENU_H).padding(step::S1H)
-        .fill(c.overlay).radius(radius::PANEL).border(0.5, c.edge)
-        .box_shadow(Shadow { y: 6.0, blur: 16.0, color: c.shadow, ..Shadow::default() })
+    Some(scrolled(menus::card(c, "bots-mentions", MENU_W.min(width))).max_h(MENU_H)
         .role("menu").label("Mention a bot")
         .children(options.into_iter().enumerate().map(|(index, bot)| {
-            let name = s.bots.name(&bot).to_owned();
-            let item = row().key(format!("bots-mention-{bot}")).h(space::CONTROL).gap(step::S2).px(step::S2).items_center()
-                .radius(radius::ROW).cursor(Cursor::Pointer).hover(c.hover).press(c.pressed).focusable(true).role("menuitem").label(name.clone())
-                .child(faces::face(s, &bot, FACE))
-                .child(Cut::Tail.text(name).font(ty::BODY).color(c.ink).max_lines(1).min_w(0.0).shrink())
-                .on_press_tx(move |s: &mut State, tx| insert(s, tx, &bot));
-            if index == cursor { item.fill(c.hover) } else { item }
+            menus::item(c, format!("bots-mention-{bot}"), faces::face(s, &bot, FACE), s.bots.name(&bot), None, index == cursor)
+                .role("menuitem").focus_ring(stroke::RING, -stroke::RING, c.focus_ring)
+                .on_press_tx(move |s: &mut State, tx| insert(s, tx, &bot))
         })))
 }
 
@@ -212,6 +212,7 @@ fn input(s: &State) -> El {
         .placeholder(hint, c.ink_muted)
         .caret(c.accent, c.accent_wash)
         .on_edit(edit_access(|s: &mut State| &mut s.bots.edit))
+        .on_input_change(super::mentions::edited)
         .on_input_key(on_key)
         .autofocus();
     col().grow(1.0).min_w(0.0).min_h(space::ICON_BUTTON).justify_center().child(auto_grow(field, 1, LINES))

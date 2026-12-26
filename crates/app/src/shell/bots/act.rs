@@ -53,6 +53,7 @@ pub(super) fn go(s: &mut State, here: Here) {
 }
 
 pub(super) fn arrive(s: &mut State, here: Here) {
+    s.bots.thread.mentions = Default::default();
     s.bots.here = here;
     s.bots.picking = None;
     s.bots.problem = store::unsaved(&s.bots);
@@ -137,9 +138,10 @@ fn say(s: &mut State, to: Party, text: String, answers: Option<u64>) {
 }
 
 pub(super) fn send(s: &mut State) {
-    let text = s.bots.edit.text.trim().to_owned();
+    let Some((text, team)) = super::mentions::resolve(s) else { return };
     if text.is_empty() { return super::thread::plan::build_if_waiting(s); }
-    let model = s.bots.member().map_or_else(|| s.bots.model.clone(), |member| member.seat.model.clone());
+    let target = if team.is_empty() { s.bots.member() } else { s.bots.chat().and_then(|chat| chat.crew.lead()) };
+    let model = target.map_or_else(|| s.bots.model.clone(), |member| member.seat.model.clone());
     if let Some(problem) = held_back(s, &model) {
         s.bots.problem = Some(problem);
         return;
@@ -148,10 +150,28 @@ pub(super) fn send(s: &mut State) {
         Here::Chat { member, .. } => member.clone(),
         Here::New { bot, project } => {
             let (bot, project) = (bot.clone(), project.clone());
-            return start(s, &bot, project, text);
+            return start(s, &bot, project, text, team);
         }
         _ => return,
     };
+    s.bots.thread.mentions = Default::default();
+    if !team.is_empty() {
+        let Some(chat) = chat(s) else { return };
+        let to = Party::Bot(lead(chat));
+        chat.held = false;
+        if s.bots.store.home.is_some() {
+            if perform(s, Op::Mention { team, text }) {
+                s.bots.edit = TextEdit::default();
+            }
+        } else {
+            for mate in team {
+                record(s, Event::TeamAdded { mate });
+            }
+            say(s, to, text, None);
+            s.bots.edit = TextEdit::default();
+        }
+        return;
+    }
     let to = Party::Bot(member);
     s.bots.edit = TextEdit::default();
     match question(s) {
@@ -160,14 +180,20 @@ pub(super) fn send(s: &mut State) {
     }
 }
 
-fn start(s: &mut State, bot: &str, project: Option<PathBuf>, text: String) {
+fn start(s: &mut State, bot: &str, project: Option<PathBuf>, text: String, team: Vec<crew::Teammate>) {
     let Some(known) = s.bots.bot(bot) else { return };
     let Some(access) = known.effective_job() else {
         s.bots.problem = Some(format!("{} has no permission yet. Set it on the bot's page.", s.bots.name(bot)));
         return;
     };
     let projects = projects(s);
-    let seat = Seat { full: super::composer::full_for(s, known), ..Seat::lead(known, &s.bots.bots, access, s.bots.model.clone(), project.clone(), projects) };
+    let mut seat = Seat { full: super::composer::full_for(s, known), ..Seat::lead(known, &s.bots.bots, access, s.bots.model.clone(), project.clone(), projects) };
+    for mate in team {
+        if let Err(problem) = seat.include(mate) {
+            s.bots.problem = Some(problem.to_string());
+            return;
+        }
+    }
     let work = s.bots.store.home.as_ref().map(|home| home.work.clone());
     let made = match &work {
         Some(work) => crew::start(work, seat, &text).and_then(|id| Journal::open(&crew::crews(work).join(&id)).map(|journal| (id, journal.crew().clone())).map_err(|error| error.to_string())),

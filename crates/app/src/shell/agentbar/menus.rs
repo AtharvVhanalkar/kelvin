@@ -13,11 +13,11 @@ use kelvin_ax::access::Level;
 
 pub(super) const MENU_W: f32 = 340.0;
 
-pub(super) fn card(c: &Colors, key: &'static str, width: f32) -> El {
+pub(in crate::shell) fn card(c: &Colors, key: &'static str, width: f32) -> El {
     surface(c).key(key).w(width.min(MENU_W)).min_w(0.0).padding(4.0).gap(crate::theme::step::HALF).radius(radius::PANEL).transition(motion::rise(motion::MODERATE, motion::MODERATE_EXIT, -6.0))
 }
 
-pub(super) fn item(c: &Colors, key: impl Into<String>, lead: El, title: &str, detail: Option<&str>, selected: bool) -> El {
+pub(in crate::shell) fn item(c: &Colors, key: impl Into<String>, lead: El, title: &str, detail: Option<&str>, selected: bool) -> El {
     let words = col().gap(crate::theme::step::HAIR).grow(1.0).min_w(0.0).child(Cut::Tail.text(title.to_owned()).font(ty::LABEL_STRONG).color(c.ink).max_lines(1)).children(detail.map(|detail| text(detail.to_owned()).font(ty::LABEL).color(c.ink_muted).wrap()));
     row().key(key.into())
         .gap(8.0)

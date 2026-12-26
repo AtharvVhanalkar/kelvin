@@ -194,6 +194,7 @@ pub enum Event {
     Spawned { name: String, pid: u32, born: u64 },
     Session { name: String, account: String, session: String },
     Doing { name: String, words: String },
+    TeamAdded { mate: Teammate },
     Said(Message),
     Read { name: String, upto: u64 },
     Shown { name: String, upto: u64, results: u64, over: bool },
@@ -601,6 +602,10 @@ impl Crew {
                 member.on.clear();
                 member.until = None;
                 member.entries.push((at, Entry::Did(words)));
+            }
+            Event::TeamAdded { mate } => {
+                let lead = self.order.first().ok_or(Fault::Empty)?.clone();
+                self.at(&lead)?.seat.include(mate)?;
             }
             Event::Said(message) => self.said(at, message)?,
             Event::Read { name, upto } => {
