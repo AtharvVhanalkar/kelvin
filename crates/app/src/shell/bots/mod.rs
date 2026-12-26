@@ -162,6 +162,7 @@ impl Desk {
     pub fn name<'a>(&'a self, id: &'a str) -> &'a str {
         self.bots.get(id).map(|bot| bot.name.as_str())
             .or_else(|| self.chats.iter().find(|chat| chat.bot == id && !chat.name.is_empty()).map(|chat| chat.name.as_str()))
+            .or_else(|| self.chats.iter().flat_map(|chat| chat.crew.made()).find(|bot| bot.id == id).map(|bot| bot.name.as_str()))
             .unwrap_or(id)
     }
 

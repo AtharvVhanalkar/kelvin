@@ -17,7 +17,7 @@ fn team(levels: usize) -> Vec<Teammate> {
     if levels == 0 {
         return Vec::new();
     }
-    vec![Teammate { bot: "layout".into(), access: Job::Layout, model: None, most: 16, project: None, helpers: Vec::new(), team: team(levels - 1) }]
+    vec![Teammate { bot: "layout".into(), name: String::new(), made_by: None, access: Job::Layout, model: None, most: 16, project: None, helpers: Vec::new(), team: team(levels - 1) }]
 }
 
 fn starts(names: &[&str]) -> Value {
@@ -338,7 +338,7 @@ fn planned(base: &Path) -> Outcome {
     ]);
     let world = World::new(base, "planned", false, &list)?;
     let mut team = team(1);
-    team.push(Teammate { bot: "reviewer".into(), access: Job::Read, model: None, most: 1, project: None, helpers: Vec::new(), team: Vec::new() });
+    team.push(Teammate { bot: "reviewer".into(), name: String::new(), made_by: None, access: Job::Read, model: None, most: 1, project: None, helpers: Vec::new(), team: Vec::new() });
     world.begin(team, Vec::new(), true)?;
     finish(world.run(60)?)?;
     all_done(&world)?;

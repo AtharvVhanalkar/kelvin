@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use kelvin_ax::access::Job;
-use kelvin_ax::bots::{Bot, Face, Mate, Model, Schedule};
+use kelvin_ax::bots::{Bot, Face, Mate, Model, Schedule, Standing as Lessons, Version};
 use kelvin_ax::crew::{Choice, Cause, Crew, Event, Launch, Message, Note, Party, Phase, Point, Pointer, Seat};
 
 use super::super::State;
@@ -11,7 +11,7 @@ use super::{Account, Chat, Here, Offered, Side, Standing};
 type Row = (&'static str, fn(&mut State));
 
 pub(in crate::shell) const TABLE: &[Row] = &[
-    ("desk-first", first), ("desk-none", none), ("desk-list", list), ("desk-crew", crew), ("desk-crew-chat", crew_chat), ("desk-member", member), ("desk-question", question), ("desk-question-plain", question_plain), ("desk-question-new", question_new), ("desk-stopped", stopped), ("desk-held", held), ("desk-limit", limit), ("desk-done", done), ("desk-one", one), ("desk-page", page), ("desk-new-bot", new_bot), ("desk-accounts", accounts), ("desk-history", history), ("desk-design", design), ("desk-large", large), ("desk-page-stock", stock_page), ("desk-faces", faces), ("desk-models", models), ("desk-none-accounts", none_accounts),
+    ("desk-first", first), ("desk-none", none), ("desk-list", list), ("desk-crew", crew), ("desk-crew-chat", crew_chat), ("desk-member", member), ("desk-question", question), ("desk-question-plain", question_plain), ("desk-question-new", question_new), ("desk-stopped", stopped), ("desk-held", held), ("desk-limit", limit), ("desk-done", done), ("desk-one", one), ("desk-page", page), ("desk-new-bot", new_bot), ("desk-accounts", accounts), ("desk-history", history), ("desk-design", design), ("desk-large", large), ("desk-page-stock", stock_page), ("desk-faces", faces), ("desk-models", models), ("desk-none-accounts", none_accounts), ("desk-made", made), ("desk-page-made", page_made), ("desk-taught", taught), ("desk-page-versions", page_versions),
 ];
 
 pub(in crate::shell) const fn joined<const N: usize>(own: &[Row]) -> [Row; N] {
@@ -54,7 +54,7 @@ fn own(number: u8, name: &str, instructions: &str, job: Job) -> Bot {
     Bot {
         id: format!("custom-00000000-0000-4000-8000-{number:012}"), name: name.into(), instructions: instructions.into(), requested: job, grant: Some(job),
         account: Some("claude".into()), model: "opus".into(), effort: "high".into(), schedule: Schedule::Manual, project: None,
-        team: Vec::new(), helpers: Vec::new(), face: None, crew_trigger: String::new(), full: false,
+        team: Vec::new(), helpers: Vec::new(), face: None, crew_trigger: String::new(), full: false, makes: false, made_by: None,
     }
 }
 
@@ -136,7 +136,7 @@ impl Tale {
 }
 
 fn seat(name: &str, bot: &str, job: &str, done: &[&str], access: Job, model: Model) -> Seat {
-    Seat { name: name.into(), bot: bot.into(), run: String::new(), job: job.into(), done: done.iter().map(|&want| want.into()).collect(), checks: Vec::new(), access, model, project: None, tokens: 200_000, seconds: 1800, helpers: vec![astra(), opus()], team: Vec::new(), give: Vec::new(), part: None, full: false }
+    Seat { name: name.into(), bot: bot.into(), run: String::new(), job: job.into(), done: done.iter().map(|&want| want.into()).collect(), checks: Vec::new(), access, model, project: None, tokens: 200_000, seconds: 1800, helpers: vec![astra(), opus()], team: Vec::new(), give: Vec::new(), part: None, full: false, makes: false, projects: Vec::new() }
 }
 
 fn bot(name: &str) -> Party {
@@ -444,4 +444,83 @@ fn large(s: &mut State) {
     tale.add(Event::Noted(Note { key: "vpp".into(), text: "13 V at 50 mA, only while a chip is written".into(), source: "PIC16F84A datasheet, page 63".into(), means: String::new(), instead: String::new(), by: bot("lead") }));
     place(s, tale, ASKED, "lead");
     s.bots.side = Some(Side::Crew);
+}
+
+fn chief_tale(s: &mut State) -> (Tale, PathBuf, PathBuf) {
+    first(s);
+    let root = s.engine.as_ref().and_then(|engine| engine.design().dir.parent().map(PathBuf::from)).unwrap_or_default();
+    let (lamp, weather) = (root.join("desk-lamp/desk-lamp.kicad_pro"), root.join("weather-station/weather-station.kicad_pro"));
+    let chief = s.bots.bots["projects"].clone();
+    let lead = Seat::lead(&chief, &s.bots.bots, Job::Whole, opus(), None, vec![lamp.clone(), weather.clone()]);
+    let mut tale = Tale { crew: Crew::default(), at: 1_798_272_000 };
+    tale.add(Event::Opened { seat: lead });
+    (tale, lamp, weather)
+}
+
+fn made_tale(s: &mut State) -> Tale {
+    let (mut tale, lamp, weather) = chief_tale(s);
+    tale.says(Party::Person, bot("lead"), "A desk lamp I can dim, and a small weather station for the window.", false, None, &[], &[]);
+    tale.launch("lead");
+    tale.does("lead", "Agreed the plan for both");
+    tale.says(bot("lead"), Party::Person, "Both will go on, so each gets a bot of its own. Desk lamp starts on the dimmer now.", false, None, &[], &[]);
+    for (number, name, job, project, team) in [
+        (21, "Desk lamp", "Look after the lamp board and its case.", lamp, ["layout", "case", "firmware"]),
+        (22, "Weather station", "Look after the sensor board that sits by the window.", weather, ["schematic", "parts", "layout"]),
+    ] {
+        let mut made = own(number, name, job, Job::Whole);
+        (made.account, made.model, made.effort, made.project, made.made_by) = (None, String::new(), String::new(), Some(project), Some("projects".into()));
+        made.team = team.iter().map(|&id| mate(id, None, 1)).collect();
+        tale.add(Event::Made { by: "lead".into(), bot: Box::new(made) });
+    }
+    let lamp_id = tale.crew.made()[0].id.clone();
+    tale.start("lead", seat("desk-lamp", &lamp_id, "Draw the dimmer for the lamp", &["Dims from 0 to 100 %"], Job::Schematic, opus()));
+    tale.does("desk-lamp", "Choosing the LED driver");
+    tale.add(Event::Parked { name: "lead".into(), on: vec!["desk-lamp".into()] });
+    tale
+}
+
+fn made(s: &mut State) {
+    let tale = made_tale(s);
+    for bot in tale.crew.made().to_vec() {
+        s.bots.order.insert(0, bot.id.clone());
+        s.bots.store.layout.fresh.insert(bot.id.clone());
+        s.bots.bots.insert(bot.id.clone(), bot);
+    }
+    place(s, tale, "A desk lamp and a weather station", "lead");
+}
+
+fn page_made(s: &mut State) {
+    made(s);
+    let id = s.bots.order[1].clone();
+    s.bots.here = Here::Page(id);
+}
+
+const BEFORE: &str = "Look after this board. Split larger changes between the specialists and check their work together before you show it.";
+const AFTER: &str = "Look after this board. Split larger changes between the specialists and check their work together before you show it. Keep every new part hand solderable, 0805 or larger.";
+
+fn taught(s: &mut State) {
+    desk(s);
+    others(s);
+    let mut tale = working();
+    tale.add(Event::Taught { by: "lead".into(), bot: PROGRAMMER.into(), instructions: AFTER.into(), because: "You said you solder these by hand".into() });
+    tale.add(Event::Taught { by: "lead".into(), bot: PROGRAMMER.into(), instructions: format!("{AFTER} Order from LCSC first."), because: "The stock check failed twice".into() });
+    if let Some(bot) = s.bots.bots.get_mut(PROGRAMMER) { bot.instructions = AFTER.into(); }
+    let version = |text: String, at: u64, by: Option<&str>, because: &str, standing: Lessons, key: &str| Version { text, at, by: by.map(Into::into), because: because.into(), standing, key: key.into(), before: BEFORE.into() };
+    let now = super::now();
+    s.bots.store.versions.insert(PROGRAMMER.into(), vec![
+        version(BEFORE.into(), 0, None, "", Lessons::Used, ""),
+        version(AFTER.into(), now - 7200, Some(PROGRAMMER), "You said you solder these by hand", Lessons::Used, "now:0"),
+        version(format!("{AFTER} Order from LCSC first."), now - 600, Some(PROGRAMMER), "The stock check failed twice", Lessons::Unused, "now:1"),
+    ]);
+    place(s, tale, ASKED, "lead");
+}
+
+fn page_versions(s: &mut State) {
+    taught(s);
+    s.bots.here = Here::Page(PROGRAMMER.into());
+    s.bots.page.bound = PROGRAMMER.into();
+    s.bots.page.name = rune::TextEdit::new("PIC programmer");
+    s.bots.page.instructions = rune::TextEdit::new(AFTER);
+    s.bots.page.earlier = true;
+    s.bots.page.version = Some(2);
 }
