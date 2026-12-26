@@ -32,6 +32,7 @@ pub(super) fn resolve(s: &mut State) -> Option<(String, Vec<Teammate>)> {
         let Some(access) = bot.effective_job().filter(|job| same_project && within.is_some_and(|lead| lead.narrow(*job) == *job)) else {
             let here = Here::New { bot: id.clone(), project: bot.project.clone().or_else(|| project.clone()) };
             let original = s.bots.edit.text.clone();
+            s.bots.edit = TextEdit::default();
             act::go(s, here);
             let draft = &s.bots.edit.text;
             s.bots.edit = TextEdit::new(&if draft.is_empty() { original } else { format!("{draft}\n{original}") });
