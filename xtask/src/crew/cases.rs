@@ -7,7 +7,7 @@ use kelvin_ax::access::Job;
 use kelvin_ax::crew::{self, Cause, Party, Phase, Teammate};
 use serde_json::{Value, json};
 
-use super::{World, kelvin};
+use super::{World, board_in, kelvin};
 
 const WORKERS: usize = 8;
 
@@ -99,13 +99,15 @@ fn one(base: &Path) -> Outcome {
 fn prompt_tokens(world: &World) -> Result<usize, String> {
     let mut longest = 0;
     for entry in std::fs::read_dir(&world.root).map_err(|error| error.to_string())?.flatten() {
-        if entry.file_name().to_string_lossy().starts_with("prompts-") {
+        if entry.file_name().to_string_lossy().starts_with("prompts-h") {
             let text = std::fs::read_to_string(entry.path()).map_err(|error| error.to_string())?;
             longest = text.split("----\n").map(|part| part.len() / 4).max().unwrap_or(0).max(longest);
         }
     }
-    require(longest < 350, &format!("a launch says {longest} tokens"))?;
-    Ok(longest)
+    require(longest < 450, &format!("a helper's launch says {longest} tokens"))?;
+    let lead = world.lines("prompts-lead.log").join("\n").split("----\n").map(|part| part.len() / 4).max().unwrap_or(0);
+    require(lead < 700, &format!("the lead's launch says {lead} tokens"))?;
+    Ok(longest.max(lead))
 }
 
 struct Dice(u64);
@@ -133,9 +135,20 @@ fn kill(pid: u32) {
     let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
 }
 
-fn killed_at(base: &Path, line: usize, seed: u64) -> Result<&'static str, String> {
-    let world = World::new(base, &format!("kill-{line}"), false, &scenario())?;
+struct Story {
+    name: &'static str,
+    make: fn(&Path, &str) -> Result<World, String>,
+    ended: fn(&World) -> Result<(), String>,
+}
+
+fn helped(base: &Path, name: &str) -> Result<World, String> {
+    let world = World::new(base, name, false, &scenario())?;
     world.start(team(1), Vec::new())?;
+    Ok(world)
+}
+
+fn killed_at(base: &Path, story: &Story, line: usize, seed: u64) -> Result<&'static str, String> {
+    let world = (story.make)(base, &format!("{}-{line}", story.name))?;
     let mut dice = Dice(seed ^ (line as u64 * 0x9e37_79b9) | 1);
     let target = ["runner", "agent", "server"][dice.roll(3)];
     let mut child = world.run(60)?;
@@ -168,16 +181,16 @@ fn killed_at(base: &Path, line: usize, seed: u64) -> Result<&'static str, String
     }
     answer_person(&world, &mut child)?;
     finish(child)?;
-    end_state(&world).map_err(|why| format!("kill of the {target} at line {line}: {why}"))?;
+    (story.ended)(&world).map_err(|why| format!("kill of the {target} at line {line}: {why}"))?;
     Ok(hit.unwrap_or("none"))
 }
 
-fn kills(base: &Path) -> Outcome {
-    let first = World::new(base, "kill-base", false, &scenario())?;
-    first.start(team(1), Vec::new())?;
+fn killed_everywhere(base: &Path, story: &Story) -> Outcome {
+    let first = (story.make)(base, &format!("{}-base", story.name))?;
     let mut child = first.run(60)?;
     answer_person(&first, &mut child)?;
     finish(child)?;
+    (story.ended)(&first)?;
     let lines = first.journal_lines();
     let seed = 4101;
     let next = Mutex::new(3..=lines);
@@ -187,7 +200,7 @@ fn kills(base: &Path) -> Outcome {
             scope.spawn(|| {
                 loop {
                     let Some(line) = next.lock().expect("not poisoned").next() else { break };
-                    let result = killed_at(base, line, seed);
+                    let result = killed_at(base, story, line, seed);
                     results.lock().expect("not poisoned").push((line, result));
                 }
             });
@@ -198,6 +211,114 @@ fn kills(base: &Path) -> Outcome {
     let count = |what: &str| results.iter().filter(|(_, result)| *result == Ok(match what { "runner" => "runner", "agent" => "agent", "server" => "server", _ => "none" })).count();
     require(failed.is_empty(), &format!("{} of {} runs differ: {}", failed.len(), results.len(), failed.iter().take(5).map(|why| why.as_str()).collect::<Vec<_>>().join(" | ")))?;
     Ok(format!("seed {seed}: {} runs, one at each journal line 3..{lines}; killed runner {}, agent {}, server {}, too late {}", results.len(), count("runner"), count("agent"), count("server"), count("none")))
+}
+
+fn kills(base: &Path) -> Outcome {
+    killed_everywhere(base, &Story { name: "kill", make: helped, ended: end_state })
+}
+
+fn unplaced(base: &Path, name: &str) -> Result<World, String> {
+    let help = |text: &str| json!([{"edit": text}, {"end": "Drawn."}]);
+    let list = scripts(vec![
+        ("lead", json!([{"do": "kelvin.board.setOutline({rect:[100,100,130,130]})"}, {"edit": "LEAD"}, starts(&["h1", "h2"]), {"wait": ["h1", "h2"]}, {"crew": {"take": "h1"}}, {"crew": {"take": "h2"}}, {"end": "Made."}])),
+        ("h1", help("HELP1")),
+        ("h2", help("HELP2")),
+    ]);
+    let world = World::new(base, name, false, &list)?;
+    world.open(None, team(1), Vec::new(), false)?;
+    Ok(world)
+}
+
+fn holds_all(board: &str) -> bool {
+    ["LEAD", "HELP1", "HELP2"].iter().all(|text| board.matches(&format!("\"{text}\"")).count() == 1)
+}
+
+fn made(world: &World) -> Result<(), String> {
+    all_done(world)?;
+    require(holds_all(&world.copy("lead")), &format!("the new project lacks an edit; {}", world.lines("errors.log").join(" / ")))
+}
+
+fn nothing(base: &Path) -> Outcome {
+    let world = unplaced(base, "nothing")?;
+    finish(world.run(60)?)?;
+    made(&world)?;
+    let crew_dir = crew::crews(&world.work()).join(world.crew()?.id);
+    let out = world.root.join("out");
+    for folder in ["Do-the-job", "Do-the-job-2"] {
+        let project = crew::deliver(&crew_dir, &out)?;
+        require(project == out.join(folder).join("Do-the-job.kicad_pro") && project.is_file() && project.with_extension("kicad_sch").is_file(), &format!("delivered {}", project.display()))?;
+        let board = board_in(&out.join(folder)).and_then(|board| std::fs::read_to_string(board).ok()).unwrap_or_default();
+        require(holds_all(&board), &format!("{folder} lacks an edit"))?;
+    }
+    let killed = killed_everywhere(base, &Story { name: "nothing-kill", make: unplaced, ended: made })?;
+    Ok(format!("a new project from nothing, delivered twice; {killed}"))
+}
+
+fn part(name: &str, bot: &str) -> Value {
+    json!({"name": name, "does": format!("Do {name}."), "bot": bot, "done": ["Done"]})
+}
+
+fn repaired(base: &Path, name: &str, broken: bool, parts: Vec<Value>, rest: Vec<Value>) -> Result<World, String> {
+    let steps: Vec<Value> = std::iter::once(json!({"crew": {"plan": {"goal": "A sound board", "gets": ["A board"], "parts": parts}}})).chain(rest).collect();
+    let world = World::new(base, name, broken, &scripts(vec![("lead", Value::Array(steps))]))?;
+    world.begin(team(1), Vec::new(), true)?;
+    finish(world.run(60)?)?;
+    Ok(world)
+}
+
+fn ending(world: &World, start: &str) -> Result<(Phase, u32, Vec<String>, String), String> {
+    let crew = world.crew()?.crew;
+    let lead = crew.lead().ok_or("no lead")?;
+    let back = crew.messages().iter().filter(|message| message.from == Party::Kelvin && message.text.starts_with(start)).map(|message| message.text.clone()).collect();
+    let said = lead.entries.iter().rev().find_map(|(_, entry)| match entry {
+        crew::Entry::Ended { text, .. } => Some(text.clone()),
+        _ => None,
+    });
+    Ok((lead.phase.clone(), lead.launch.as_ref().map_or(0, |launch| launch.attempt), back, said.unwrap_or_default()))
+}
+
+fn repair(base: &Path) -> Outcome {
+    let turn = json!({"turn": "Done."});
+    let mend = json!({"do": "kelvin.patch(\"22222222-2222-2222-2222-222222222222\",{width:0.25})"});
+    let mine = || vec![part("fix", "projects")];
+    let world = repaired(base, "repair", true, mine(), vec![turn.clone(), turn.clone(), turn.clone(), mend, json!({"end": "Done."})])?;
+    let (phase, launches, back, _) = ending(&world, "Kelvin's check failed")?;
+    let twice: Vec<bool> = back.iter().map(|text| text.contains("failed twice")).collect();
+    require(phase == Phase::Done && launches == 4 && twice == [false, true, true], &format!("mended: {phase:?} after {launches} launches, {twice:?}; {}", world.lines("errors.log").join(" / ")))?;
+    let world = repaired(base, "repair-never", true, mine(), vec![turn.clone(); 12])?;
+    let (phase, launches, back, said) = ending(&world, "Kelvin's check failed")?;
+    require(phase == Phase::Short && launches == 9 && back.len() == 8 && said.contains("Short: drc"), &format!("never: {phase:?} after {launches} launches, {} returns", back.len()))?;
+    let world = repaired(base, "repair-parts", false, vec![part("fix", "projects"), part("other", "layout")], vec![turn.clone(); 4])?;
+    let (phase, launches, back, said) = ending(&world, "Parts of the plan")?;
+    require(phase == Phase::Short && launches == 2 && back.len() == 1 && back[0].contains(": other.") && said.contains("parts not reached: other"), &format!("parts: {phase:?} after {launches} launches, {back:?}, {said}"))?;
+    Ok("mended after 3 failures; short after 8 returns; an open part sent back once".to_owned())
+}
+
+fn agree(base: &Path) -> Outcome {
+    let plan = json!({"goal": "A lamp", "gets": ["A board"], "parts": [part("power", "layout"), part("light", "layout")]});
+    let mut fact = plan.clone();
+    fact["facts"] = json!(["size"]);
+    let mut goal = fact.clone();
+    goal["goal"] = json!("Two lamps");
+    let refused = |name: &str, part: &str| json!({"refused": {"args": {"start": [{"name": name, "part": part}]}, "expect": "has not agreed"}});
+    let list = scripts(vec![
+        ("lead", json!([
+            {"crew": {"plan": plan}}, refused("p", "power"), {"turn": "Waiting."},
+            {"crew": {"plan": fact}}, {"crew": {"start": [{"name": "p", "part": "power"}]}}, {"wait": ["p"]},
+            {"crew": {"plan": goal}}, refused("q", "light"), {"end": "Asked again."}
+        ])),
+        ("p", json!([{"end": "Drawn."}])),
+    ]);
+    let world = World::new(base, "agree", false, &list)?;
+    let id = world.start(team(1), Vec::new())?;
+    finish(world.run(60)?)?;
+    crew::agree(&world.work(), &id)?;
+    finish(world.run(60)?)?;
+    let log = world.lines("refused.log");
+    let crew = world.crew()?.crew;
+    let built = crew.member("p").is_some_and(|member| member.phase == Phase::Done);
+    require(log.len() == 2 && log.iter().all(|line| line.starts_with("true")) && built && crew.member("q").is_none(), &format!("{log:?}; p built {built}; {}", world.lines("errors.log").join(" / ")))?;
+    Ok("refused until agreed, again after a new goal; a new fact keeps the agreement".to_owned())
 }
 
 fn deep(base: &Path) -> Outcome {
@@ -393,7 +514,7 @@ pub(crate) fn all(only: Option<&str>) -> Result<bool, String> {
     let base = std::env::temp_dir().join(format!("kelvin-crew-{}", std::process::id()));
     std::fs::create_dir_all(&base).map_err(|error| error.to_string())?;
     require(kelvin()?.is_file(), "build the kelvin program first: cargo build -p kelvin-cli --bin kelvin")?;
-    let cases: [(&str, fn(&Path) -> Outcome); 10] = [("one", one), ("kills", kills), ("deep", deep), ("circle", circle), ("flood", flood), ("short", short), ("refused", refused), ("hang", hang), ("stop", stop), ("planned", planned)];
+    let cases: [(&str, fn(&Path) -> Outcome); 13] = [("one", one), ("kills", kills), ("deep", deep), ("circle", circle), ("flood", flood), ("short", short), ("refused", refused), ("hang", hang), ("stop", stop), ("planned", planned), ("nothing", nothing), ("repair", repair), ("agree", agree)];
     let started = Instant::now();
     let results: Vec<(usize, &str, Outcome, u64)> = std::thread::scope(|scope| {
         let base: &PathBuf = &base;

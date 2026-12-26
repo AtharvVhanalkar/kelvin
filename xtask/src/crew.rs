@@ -32,7 +32,7 @@ fn kelvin() -> Result<PathBuf, String> {
 
 fn setup(root: &Path, quiet: u64) -> Result<Setup, String> {
     let env = std::env::vars().collect();
-    Ok(Setup { agents: vec![agent(root)?], library: root.join("bots"), kelvin: kelvin()?, level: Level::Design, env, most: crew::MOST_PROCESSES, quiet: Duration::from_secs(quiet), on_change: Arc::new(|| {}) })
+    Ok(Setup { agents: vec![agent(root)?], library: root.join("bots"), kelvin: kelvin()?, level: Level::Design, talk: Default::default(), env, most: crew::MOST_PROCESSES, quiet: Duration::from_secs(quiet), on_change: Arc::new(|| {}) })
 }
 
 pub(crate) fn runner(root: &str, quiet: &str) -> ExitCode {
@@ -100,8 +100,12 @@ impl World {
     }
 
     pub(crate) fn begin(&self, team: Vec<Teammate>, checks: Vec<String>, full: bool) -> Result<String, String> {
+        self.open(Some(self.root.join("project/p.kicad_pro")), team, checks, full)
+    }
+
+    pub(crate) fn open(&self, project: Option<PathBuf>, team: Vec<Teammate>, checks: Vec<String>, full: bool) -> Result<String, String> {
         let model = model(&self.root)?;
-        let seat = Seat { name: "lead".into(), bot: "projects".into(), run: String::new(), job: String::new(), done: Vec::new(), checks, access: Job::Design, model: model.clone(), project: Some(self.root.join("project/p.kicad_pro")), tokens: 10_000_000, seconds: 3600, helpers: vec![model], team, give: Vec::new(), part: None, full, makes: false, projects: Vec::new() };
+        let seat = Seat { name: "lead".into(), bot: "projects".into(), run: String::new(), job: String::new(), done: Vec::new(), checks, access: Job::Design, model: model.clone(), project, tokens: 10_000_000, seconds: 3600, helpers: vec![model], team, give: Vec::new(), part: None, full, makes: false, projects: Vec::new() };
         crew::start(&self.work(), seat, "Do the job.")
     }
 
@@ -125,8 +129,12 @@ impl World {
     pub(crate) fn copy(&self, member: &str) -> String {
         let Ok(listed) = self.crew() else { return String::new() };
         let Some(member) = listed.crew.member(member) else { return String::new() };
-        std::fs::read_to_string(self.work().join("tasks").join(&member.seat.run).join("design/p.kicad_pcb")).unwrap_or_default()
+        board_in(&self.work().join("tasks").join(&member.seat.run).join("design")).and_then(|board| std::fs::read_to_string(board).ok()).unwrap_or_default()
     }
+}
+
+pub(crate) fn board_in(folder: &Path) -> Option<PathBuf> {
+    std::fs::read_dir(folder).ok()?.flatten().map(|entry| entry.path()).find(|path| path.extension().is_some_and(|extension| extension == "kicad_pcb"))
 }
 
 pub(crate) fn run(only: Option<&str>) -> ExitCode {

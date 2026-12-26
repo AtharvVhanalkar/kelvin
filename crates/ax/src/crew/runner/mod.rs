@@ -15,8 +15,9 @@ use crate::access::Level;
 use crate::bots::Library;
 use crate::programs::agents::{self, Agent};
 use crate::programs::accounts;
+use crate::talk::Talk;
 
-pub use desk::{Listed, answer, choose, leave, list, remove, say, start, stop};
+pub use desk::{Listed, agree, answer, choose, full, leave, list, remove, say, start, stop};
 
 const TICK: Duration = Duration::from_millis(100);
 const IDLE: Duration = Duration::from_secs(1);
@@ -29,6 +30,7 @@ pub struct Setup {
     pub library: PathBuf,
     pub kelvin: PathBuf,
     pub level: Level,
+    pub talk: Talk,
     pub env: Vec<(String, String)>,
     pub most: usize,
     pub quiet: Duration,
@@ -42,7 +44,7 @@ impl Setup {
         let found = accounts::list(config, &dirs).map_err(|error| format!("Could not read the account list. {error}"))?;
         let own = agents::configured(config, &dirs, |name| std::env::var(name).ok()).map_err(|error| error.to_string())?;
         let level = agents::level(config).map_err(|error| error.to_string())?;
-        Ok(Setup { agents: agents::offered(agents::listed(found, own)).0, library: config.with_file_name("bots"), kelvin, level, env, most: MOST_PROCESSES, quiet: QUIET, on_change })
+        Ok(Setup { agents: agents::offered(agents::listed(found, own)).0, library: config.with_file_name("bots"), kelvin, level, talk: Talk::default(), env, most: MOST_PROCESSES, quiet: QUIET, on_change })
     }
 
     fn library(&self) -> Library {

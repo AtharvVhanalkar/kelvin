@@ -106,6 +106,12 @@ impl Crew {
         self.members().any(|member| member.seat.part.as_deref() == Some(part) && member.phase == Phase::Done)
     }
 
+    pub(super) fn open_parts(&self) -> Vec<&str> {
+        let Some((lead, planned)) = self.lead().zip(self.plan.as_ref()) else { return Vec::new() };
+        let own = |part: &Part| part.bot == lead.seat.bot && !self.members().any(|member| member.seat.part.as_ref() == Some(&part.name));
+        planned.plan.parts.iter().filter(|part| !own(part) && !self.reached(&part.name)).map(|part| part.name.as_str()).collect()
+    }
+
     pub(super) fn may_build(&self, seat: &Seat, parent: &str) -> Result<(), Fault> {
         if let Some(name) = &seat.part {
             let part = self.plan.as_ref().and_then(|planned| planned.plan.part(name)).ok_or_else(|| Fault::NoPart(name.clone()))?;

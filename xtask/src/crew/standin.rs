@@ -143,6 +143,11 @@ impl Agent {
             if !ok {
                 note(&self.root, "errors.log", &format!("{} edit {reply}", self.name));
             }
+        } else if let Some(code) = step["do"].as_str() {
+            let (ok, reply) = self.call("do", json!({"code": code, "save": true, "why": "Mended the board"}))?;
+            if !ok {
+                note(&self.root, "errors.log", &format!("{} do {reply}", self.name));
+            }
         } else if let Some(on) = step.get("wait") {
             let (ok, text) = self.call("crew", json!({"wait": on}))?;
             if !ok {
@@ -219,6 +224,11 @@ fn play(root: PathBuf, args: &[String]) -> Result<(), String> {
     while let Some(step) = script.get(at) {
         if let Some(text) = step["end"].as_str() {
             ending = text.to_owned();
+            break;
+        }
+        if let Some(text) = step["turn"].as_str() {
+            ending = text.to_owned();
+            std::fs::write(&place, (at + 1).to_string()).map_err(|error| error.to_string())?;
             break;
         }
         if let Some(early) = agent.run(step)? {

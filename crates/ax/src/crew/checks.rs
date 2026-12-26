@@ -1,9 +1,22 @@
 use std::path::Path;
 
+use kelvin_engine::core::DocId;
+
+use crate::access::Job;
 use crate::cli::execute;
 
 pub fn run(project: &Path, checks: &[String], scratch: &Path) -> Vec<(String, Option<(bool, String)>)> {
     checks.iter().map(|check| (check.clone(), found(project, check, scratch))).collect()
+}
+
+pub fn owed(project: &Path, named: &[String], access: Job) -> Vec<String> {
+    let mut checks = named.to_vec();
+    for (check, extension, document) in [("erc", "kicad_sch", DocId::Screen(0)), ("drc", "kicad_pcb", DocId::Board)] {
+        if access.allows_document(document) && project.with_extension(extension).is_file() && !named.iter().any(|name| name.eq_ignore_ascii_case(check)) {
+            checks.push(check.to_owned());
+        }
+    }
+    checks
 }
 
 fn found(project: &Path, check: &str, scratch: &Path) -> Option<(bool, String)> {

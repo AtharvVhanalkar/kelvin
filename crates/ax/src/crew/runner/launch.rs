@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use kelvin_engine::kiid::Kiid;
 
-use super::super::{Cause, Crew, Event, Journal, Launch, Member, Phase, copy, prompt};
+use super::super::{Cause, Crew, Event, Journal, Launch, Member, Party, Phase, builds, copy, prompt};
 use super::{Command, Engine, record, Key, busy, crews, turn};
 use crate::bots::Model;
 use crate::programs::agents::{Agent, Ask, Like, Target};
@@ -76,17 +76,21 @@ impl Engine {
     }
 
     pub(super) fn copy_of(&self, crew: &Crew, name: &str) -> Result<Option<PathBuf>, String> {
-        let Some(member) = crew.member(name) else { return Ok(None) };
-        let Some(project) = &member.seat.project else { return Ok(None) };
-        if member.seat.run.is_empty() {
+        let Some(member) = crew.member(name).filter(|member| !member.seat.run.is_empty()) else { return Ok(None) };
+        let task = self.work.join("tasks").join(&member.seat.run);
+        let parent = member.parent.as_deref().and_then(|parent| crew.member(parent));
+        let shared = match parent.filter(|parent| parent.seat.project == member.seat.project) {
+            Some(parent) => self.copy_of(crew, &parent.seat.name)?,
+            None => None,
+        };
+        if let Some(from) = shared.or_else(|| member.seat.project.as_deref().map(design_file)) {
+            return copy::make(&task, &from).map(Some);
+        }
+        if member.parent.is_some() || !builds(member.seat.access) {
             return Ok(None);
         }
-        let parent = member.parent.as_deref().and_then(|parent| crew.member(parent));
-        let from = match parent.filter(|parent| parent.seat.project.as_ref() == Some(project)) {
-            Some(parent) => self.copy_of(crew, &parent.seat.name)?.unwrap_or_else(|| design_file(project)),
-            None => design_file(project),
-        };
-        copy::make(&self.work.join("tasks").join(&member.seat.run), &from).map(Some)
+        let asked = crew.messages().iter().find(|message| message.from == Party::Person);
+        copy::create(&task, asked.map_or("", |message| &message.text)).map(Some)
     }
 
     fn launch(&mut self, key: &Key) -> Result<(), (Cause, String)> {
@@ -125,7 +129,7 @@ impl Engine {
         let session = now.session.as_ref().filter(|(account, _)| *account == agent.key()).map(|(_, session)| session.clone());
         let words = match &session {
             Some(_) => prompt::resumed(&before, member),
-            None => prompt::launch(&before, member, &prompt::About { name: &bot_name, instructions: &instructions, memory: &memory }),
+            None => prompt::launch(&before, member, &prompt::About { name: &bot_name, instructions: &instructions, memory: &memory, talk: self.setup.talk }),
         };
         let project = self.copy_of(&crew, name).map_err(died)?;
         let work = match &project {
