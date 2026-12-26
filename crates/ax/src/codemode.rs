@@ -335,6 +335,10 @@ pub struct Plugins {
 }
 
 impl Plugins {
+    pub fn reset_project(&mut self) {
+        *self = Self { job: self.job, ..Self::default() };
+    }
+
     pub fn refresh(&mut self, project: Option<PathBuf>) -> &Registry {
         if self.known.as_ref().is_none_or(|(known, _)| *known != project) {
             let registry = Registry::new(project.as_deref());

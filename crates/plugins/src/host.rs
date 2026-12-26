@@ -440,7 +440,7 @@ impl Host<'_> {
     fn dispatch(&mut self, op: &str, args: Value) -> Result<Value, Failure> {
         let permissions = &self.state.permissions;
         if let Some(job) = permissions.task {
-            if op == "file_write" && let Some(folder) = job.folder() {
+            if op == "file_write" && let Some(folder) = permissions.task_output {
                 permissions.level().expect("task level").require(Level::Project, "kelvin.write")?;
                 return crate::files::task_write(self.engine, &self.state.reach, &mut self.state.outputs, folder, parse(op, args)?);
             }

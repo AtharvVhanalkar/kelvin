@@ -89,7 +89,7 @@ impl Level {
         if self >= Level::All {
             list.extend([Network, ProgramsOpen]);
         }
-        Permissions { list, level: Some(self), task: None }
+        Permissions { list, level: Some(self), task: None, task_output: None }
     }
 
     pub fn require(self, needed: Level, target: &str) -> Result<(), Failure> {
@@ -202,6 +202,7 @@ impl Caller {
             Caller::Task(_, job) => {
                 let mut permissions = self.level().permissions();
                 permissions.task = Some(job);
+                permissions.task_output = job.folder();
                 permissions.list.retain(|permission| match permission {
                     Permission::BoardWrite => matches!(job, Job::Layout | Job::Design),
                     Permission::SchematicWrite => matches!(job, Job::Schematic | Job::Design),
@@ -238,6 +239,7 @@ pub struct Permissions {
     list: Vec<Permission>,
     level: Option<Level>,
     pub(crate) task: Option<Job>,
+    pub(crate) task_output: Option<&'static str>,
 }
 
 impl Permissions {
@@ -247,7 +249,7 @@ impl Permissions {
     }
 
     pub fn of(list: &[Permission]) -> Permissions {
-        Permissions { list: list.to_vec(), level: None, task: None }
+        Permissions { list: list.to_vec(), level: None, task: None, task_output: None }
     }
 
     pub fn level(&self) -> Option<Level> {
@@ -259,7 +261,14 @@ impl Permissions {
     }
 
     pub fn within(&self, outer: &Permissions) -> Permissions {
-        Permissions { list: self.list.iter().copied().filter(|permission| outer.has(*permission)).collect(), level: outer.level.or(self.level), task: None }
+        let task = match (self.task, outer.task) {
+            (Some(inside), Some(outside)) => Some(outside.narrow(inside)),
+            _ => self.task.or(outer.task),
+        };
+        let level = self.level.into_iter().chain(outer.level).min();
+        let allowed = |scope: &Self, folder| scope.task_output == Some(folder) || scope.has(Permission::FilesWrite);
+        let task_output = task.and_then(Job::folder).filter(|folder| allowed(self, *folder) && allowed(outer, *folder));
+        Permissions { list: self.list.iter().copied().filter(|permission| outer.has(*permission)).collect(), level, task, task_output }
     }
 
     pub fn has(&self, wanted: Permission) -> bool {

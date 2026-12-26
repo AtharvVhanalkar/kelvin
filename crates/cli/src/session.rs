@@ -73,7 +73,7 @@ impl Session {
         self.engine = Some(engine);
         self.opened = path;
         self.views = Views::default();
-        self.plugins = Default::default();
+        self.plugins.reset_project();
         self.keys.leave_project();
     }
 
@@ -126,6 +126,9 @@ impl Session {
             self.engine = None;
             format!("the files were rewritten and cannot be read again: {error}")
         })?;
+        if self.plugins.job.is_some() {
+            check_task_documents(&engine)?;
+        }
         self.adopt(engine, Some(path));
         Ok(())
     }
@@ -263,7 +266,7 @@ impl mcp::Recover for Session {
         self.opened = None;
         self.claim = None;
         self.views = Views::default();
-        self.plugins = Default::default();
+        self.plugins.reset_project();
         self.keys = kelvin_ax::do_keys::Keys::local();
         self.late_note = None;
     }
