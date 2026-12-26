@@ -1,4 +1,5 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
+use std::sync::atomic::Ordering;
 use std::path::{Path, PathBuf};
 
 use kelvin_ax::crew::{self, Phase};
@@ -10,7 +11,7 @@ use crate::theme::{space, step, text as ty};
 
 #[derive(Default)]
 pub(super) struct Delivery {
-    saving: BTreeSet<String>,
+    saving: BTreeMap<String, crew::SaveIntent>,
     failed: BTreeMap<String, u64>,
 }
 
@@ -29,21 +30,29 @@ fn folder(s: &State) -> Option<PathBuf> {
 
 fn save(s: &mut State, id: &str, result: u64, folder: PathBuf, intent: crew::SaveIntent) {
     let Some(feed) = &s.bots.feed else { return };
-    if s.bots.delivery.saving.insert(id.into()) {
+    if let std::collections::btree_map::Entry::Vacant(slot) = s.bots.delivery.saving.entry(id.into()) {
+        slot.insert(intent.clone());
         feed.save(id, result, folder, intent);
+    }
+}
+
+pub(super) fn revoke(s: &mut State) {
+    let Some(chat) = s.bots.chat() else { return };
+    if let Some(crew::SaveIntent::Automatic(cancelled)) = s.bots.delivery.saving.get(&chat.id) {
+        cancelled.store(true, Ordering::Release);
     }
 }
 
 pub(super) fn poll(s: &mut State) -> bool {
     if s.bots.feed.is_none() || s.bots.elsewhere { return false; }
     let next = s.bots.chats.iter().find_map(|chat| {
-        if !chat.crew.full_at_finish() || s.bots.delivery.saving.contains(&chat.id) { return None; }
+        if !chat.crew.full_at_finish() || s.bots.delivery.saving.contains_key(&chat.id) { return None; }
         let result = ready(chat)?;
         (s.bots.delivery.failed.get(&chat.id) != Some(&result)).then(|| (chat.id.clone(), result))
     });
     let Some((id, result)) = next else { return false };
     let Some(folder) = folder(s) else { return false };
-    save(s, &id, result, folder, crew::SaveIntent::Automatic);
+    save(s, &id, result, folder, crew::SaveIntent::Automatic(Default::default()));
     true
 }
 
@@ -67,7 +76,7 @@ pub(super) fn action(s: &State, chat: &Chat) -> Option<El> {
     s.bots.feed.as_ref()?;
     let result = ready(chat)?;
     let c = &s.theme.c;
-    if s.bots.delivery.saving.contains(&chat.id) {
+    if s.bots.delivery.saving.contains_key(&chat.id) {
         return Some(text("Saving the project…").font(ty::LABEL).color(c.ink_muted).role("status"));
     }
     let id = chat.id.clone();

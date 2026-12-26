@@ -1,9 +1,10 @@
 use super::*;
+use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone)]
 pub enum SaveIntent {
     Manual,
-    Automatic,
+    Automatic(Arc<AtomicBool>),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -49,11 +50,10 @@ pub(super) fn receipt(journal: &Journal, resave: bool) -> Result<Option<Saved>, 
         Receipt::Saved(saved) => saved,
         Receipt::Legacy(path) => {
             if !path.is_file() { return missing(&path); }
-            let (_, docs, _) = opened(&path)?;
             let lead = journal.crew().lead().ok_or("This crew has no lead.")?;
             let (_, private) = copy_of(&tasks(journal)?, lead)?;
-            let result = if opened(&private)?.1 == docs { lead.result } else { 0 };
-            let saved = Saved { path, docs, result, pending: None };
+            let (_, docs, _) = opened(&private)?;
+            let saved = Saved { path, docs, result: lead.result, pending: None };
             store(&file, &saved)?;
             saved
         }
@@ -86,7 +86,7 @@ pub fn save_with_intent(crew_dir: &Path, result: u64, to: &Path, intent: SaveInt
     if let Some(why) = journal.broken() { return Err(why.to_owned()); }
     let crew = journal.crew();
     let lead = crew.lead().ok_or("This crew has no lead.")?;
-    if intent == SaveIntent::Automatic && !crew.full_at_finish() {
+    if matches!(&intent, SaveIntent::Automatic(cancelled) if !crew.full_at_finish() || cancelled.load(Ordering::Acquire)) {
         return Err("Full access is off. Save the project manually.".into());
     }
     if lead.phase != Phase::Done || lead.result != result || lead.seat.project.is_some() || !super::super::at_rest(crew)
@@ -94,15 +94,15 @@ pub fn save_with_intent(crew_dir: &Path, result: u64, to: &Path, intent: SaveInt
     {
         return Err("The design changed. Check the latest result before saving.".into());
     }
-    if let Some(saved) = receipt(&journal, intent == SaveIntent::Manual)? { return Ok((saved.path, saved.result)); }
-    let path = deliver_copy(&journal, to, Some(result))?;
+    if let Some(saved) = receipt(&journal, matches!(intent, SaveIntent::Manual))? { return Ok((saved.path, saved.result)); }
+    let path = deliver_copy(&journal, to, Some(result), intent)?;
     Ok((path, result))
 }
 
 pub fn deliver(crew_dir: &Path, to: &Path) -> Result<PathBuf, String> {
     let mut journal = Journal::open(crew_dir).map_err(|error| error.to_string())?;
     let _guard = journal.locked().map_err(|error| error.to_string())?;
-    deliver_copy(&journal, to, None)
+    deliver_copy(&journal, to, None, SaveIntent::Manual)
 }
 
 fn publish(stage: &Path, folder: &Path) -> io::Result<()> {
@@ -112,7 +112,7 @@ fn publish(stage: &Path, folder: &Path) -> io::Result<()> {
     kelvin_engine::fs_retry::rename_new(stage, folder)
 }
 
-fn deliver_copy(journal: &Journal, to: &Path, result: Option<u64>) -> Result<PathBuf, String> {
+fn deliver_copy(journal: &Journal, to: &Path, result: Option<u64>, intent: SaveIntent) -> Result<PathBuf, String> {
     let lead = journal.crew().lead().ok_or("This crew has no lead.")?;
     let (task, file) = copy_of(&tasks(journal)?, lead)?;
     let design = task.join("design");
@@ -158,6 +158,9 @@ fn deliver_copy(journal: &Journal, to: &Path, result: Option<u64>) -> Result<Pat
             if let Some(saved) = &mut record && saved.path != path {
                 saved.path.clone_from(&path);
                 store(&receipt, saved)?;
+            }
+            if matches!(&intent, SaveIntent::Automatic(cancelled) if cancelled.load(Ordering::Acquire)) {
+                return Err("Full access is off. Save the project manually.".into());
             }
             match publish(&stage, &folder) {
                 Ok(()) => return Ok((path, record)),

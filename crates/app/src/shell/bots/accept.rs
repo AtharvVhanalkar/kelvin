@@ -233,7 +233,8 @@ fn follow(s: &mut State) -> bool {
     let Some(revision) = report["revision"].as_u64() else { return true };
     if !current(s, &p.chat, p.at) { return true; }
     let done = Done { at: p.at, nonce: p.nonce, project: p.project, revision };
-    if p.save && done.current(s) && !s.save_now() {
+    let full = s.bots.chats.iter().any(|chat| chat.id == p.chat && chat.crew.full_at_finish());
+    if p.save && full && done.current(s) && !s.save_now() {
         s.bots.problem = Some("The changes are in the project, but Kelvin could not save them.".into());
     }
     handled(s, &p.chat, p.at);
