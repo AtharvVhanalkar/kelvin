@@ -84,7 +84,7 @@ class BOARD_ITEM_EXTRA:
         if hasattr(self._proto, "id"):
             previous = self._proto.id.value
             self._proto.id.value = text
-            if hasattr(self._parent, "_rename_child"):
+            if not self._unplaced_copy and hasattr(self._parent, "_rename_child"):
                 self._parent._rename_child(self, previous)
             self._touch()
 
@@ -293,7 +293,8 @@ class BOARD_CONNECTED_ITEM_EXTRA:
 
     def GetOwnClearance(self, aLayer, aSource=None):
         _swig_int(aLayer, "BOARD_CONNECTED_ITEM_GetOwnClearance", 2, "PCB_LAYER_ID")
-        if self._board is None or self._board._session is None:
+        board = self.GetBoard()
+        if board is None or board._session is None:
             return 0
         return self._item_query("item.own_clearance", "GetOwnClearance", layer=int(aLayer))["value"]
 

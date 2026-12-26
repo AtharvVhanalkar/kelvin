@@ -341,6 +341,7 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
 
     def Add(self, item, *_mode):
         item._parent = self
+        item._unplaced_copy = False
         if isinstance(item, PAD):
             item._detached = getattr(self, "_detached", False)
         if hasattr(item._proto, "id") and not item._proto.id.value:

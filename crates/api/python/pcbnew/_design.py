@@ -332,6 +332,7 @@ def _entries(items, keys):
 class BOARD_DESIGN_SETTINGS(BDS_EXTRA):
     def __init__(self, path=None):
         object.__setattr__(self, "_original", {})
+        object.__setattr__(self, "_sent_settings", {})
         object.__setattr__(self, "_aux_origin", VECTOR2I(0, 0))
         object.__setattr__(self, "_grid_origin", VECTOR2I(0, 0))
         legacy = {"loaded": False}
@@ -365,7 +366,7 @@ class BOARD_DESIGN_SETTINGS(BDS_EXTRA):
                 match = re.search(r"\(" + field + r"\s+(-?[0-9.]+)\s+(-?[0-9.]+)\)", setup)
                 if match:
                     object.__setattr__(self, name, VECTOR2I(_nanometres(match.group(1)), _nanometres(match.group(2))))
-        object.__setattr__(self, "_file_origins", {"_aux_origin": self._aux_origin, "_grid_origin": self._grid_origin})
+        object.__setattr__(self, "_file_origins", {name: VECTOR2I(getattr(self, name).x, getattr(self, name).y) for name in ("_aux_origin", "_grid_origin")})
         rules = {}
         settings = {}
         project_loaded = False
@@ -646,14 +647,16 @@ class BOARD_DESIGN_SETTINGS(BDS_EXTRA):
         return {name: getattr(self, name) for name, original in self._original.items() if getattr(self, name) != original}
 
     def _send_board_file_settings(self, session):
-        changes = self._changes()
-        arguments = {MASK_PASTE_ARGUMENTS[name]: value for name, value in changes.items() if name in MASK_PASTE_ARGUMENTS}
-        if arguments:
-            session.command("mask_paste.set", **arguments)
+        sent = self._sent_settings
+        changes = {name: getattr(self, name) for name in MASK_PASTE_ARGUMENTS if name in self._original and getattr(self, name) != sent.get(name, self._original[name])}
+        if changes:
+            session.command("mask_paste.set", **{MASK_PASTE_ARGUMENTS[name]: value for name, value in changes.items()})
+            sent.update(changes)
         for kind, name in (("drill", "_aux_origin"), ("grid", "_grid_origin")):
             point = getattr(self, name)
             if point != self._file_origins[name]:
                 session.command("board.set_origin", type=kind, point=[point.x, point.y])
+                self._file_origins[name] = VECTOR2I(point.x, point.y)
 
     def _patch_file(self, text):
         changes = self._changes()

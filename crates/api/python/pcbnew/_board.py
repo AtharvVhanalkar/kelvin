@@ -791,6 +791,11 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
 
     def Add(self, item, *_mode):
         item._board = self
+        if getattr(item, "_unplaced_copy", False):
+            item._unplaced_copy = False
+            item._parent = None
+            if isinstance(item, items.ZONE):
+                item._load_outline()
         if isinstance(item, items.NETINFO_ITEM):
             nets = self._nets()
             if item.GetNetname() not in nets:
@@ -804,6 +809,8 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
         if isinstance(item, items.FOOTPRINT):
             item._detached = False
             item._sync_user_fields()
+            for zone in item._zones:
+                zone._sync_outline()
             for child in (*item._pads, *item._graphics, *item._zones):
                 item._sync_child(child)
                 child._detached = False
@@ -1013,6 +1020,18 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
                         item._proto.id.value = message.id.value
                     else:
                         item._proto.CopyFrom(message)
+                        if isinstance(item, items.FOOTPRINT):
+                            self._adopt_created_pads(item)
+
+    def _adopt_created_pads(self, footprint):
+        messages = [message for message in map(Session.unpack, footprint._proto.definition.items) if isinstance(message, items.proto.Pad)]
+        if [message.number for message in messages] != [pad.GetNumber() for pad in footprint._pads]:
+            return
+        for pad, message in zip(footprint._pads, messages):
+            pad._proto.CopyFrom(message)
+            pad._board = self
+        if "pads" in self._cache:
+            self._cache["pads"].extend(footprint._pads)
 
     def _sync_pool(self, name, kinds, mapper=None):
         if name not in self._cache:

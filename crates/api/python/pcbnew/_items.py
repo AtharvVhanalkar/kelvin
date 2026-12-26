@@ -200,6 +200,7 @@ class EDA_ITEM(EDA_ITEM_EXTRA, EDA_ITEM_READS):
         return item is not None and item.Type() == cls._type
 
     thisown = False
+    _unplaced_copy = False
 
     def __init__(self, message=None, board=None):
         self._proto = message if message is not None else self._new_message()
@@ -212,6 +213,8 @@ class EDA_ITEM(EDA_ITEM_EXTRA, EDA_ITEM_READS):
         return None
 
     def _touch(self):
+        if self._unplaced_copy:
+            return
         if self._board is not None and not getattr(self, "_detached", False):
             self._board._mark_changed(self)
             if isinstance(self._parent, FOOTPRINT):
@@ -383,8 +386,8 @@ class BOARD_ITEM(BOARD_ITEM_EXTRA, EDA_ITEM):
         return parent.m_Uuid.AsString()
 
     def GetLayerName(self):
-        if self._board is not None:
-            return self._board.GetLayerName(self.GetLayer())
+        if self.GetBoard() is not None:
+            return self.GetBoard().GetLayerName(self.GetLayer())
         return canonical_layer_name(self.GetLayer())
 
     def GetLayerSet(self):
@@ -491,8 +494,8 @@ class BOARD_CONNECTED_ITEM(BOARD_CONNECTED_ITEM_EXTRA, BOARD_ITEM, TEARDROP_READ
 
     def GetNetCode(self):
         message = self._net_message()
-        if message.code.value == 0 and message.name and self._board is not None:
-            net = self._board.FindNet(message.name)
+        if message.code.value == 0 and message.name and self.GetBoard() is not None:
+            net = self.GetBoard().FindNet(message.name)
             return net.GetNetCode() if net is not None else 0
         return message.code.value
 
@@ -504,15 +507,15 @@ class BOARD_CONNECTED_ITEM(BOARD_CONNECTED_ITEM_EXTRA, BOARD_ITEM, TEARDROP_READ
         return name.rsplit("/", 1)[-1]
 
     def GetNet(self):
-        if self._board is not None:
-            net = self._board.FindNet(self.GetNetCode())
+        if self.GetBoard() is not None:
+            net = self.GetBoard().FindNet(self.GetNetCode())
             if net is not None:
                 return net
         return NETINFO_ITEM(self.GetNetname(), self.GetNetCode())
 
     def SetNetCode(self, code):
-        if self._board is not None:
-            net = self._board.FindNet(code)
+        if self.GetBoard() is not None:
+            net = self.GetBoard().FindNet(code)
             self._net_message().code.value = code
             self._net_message().name = net.GetNetname() if net is not None else ""
         else:
@@ -525,13 +528,13 @@ class BOARD_CONNECTED_ITEM(BOARD_CONNECTED_ITEM_EXTRA, BOARD_ITEM, TEARDROP_READ
         self._touch()
 
     def GetNetClassName(self):
-        if self._board is not None:
-            return self._board._net_class_name(self.GetNetname())
+        if self.GetBoard() is not None:
+            return self.GetBoard()._net_class_name(self.GetNetname())
         return "Default"
 
     def GetEffectiveNetClass(self):
-        if self._board is not None:
-            return self._board._effective_net_class(self.GetNetname())
+        if self.GetBoard() is not None:
+            return self.GetBoard()._effective_net_class(self.GetNetname())
         from ._netclass import NETCLASS
 
         return NETCLASS()
@@ -1066,6 +1069,7 @@ class PAD(PAD_VIEW, PAD_GEOMETRY, PAD_EXTRA, PAD_READS, PADSTACK_READS, BOARD_CO
         if source is not None:
             self._parent = source._parent
             self._detached = True
+            self._unplaced_copy = True
 
     @classmethod
     def _new_message(cls):
@@ -1382,6 +1386,7 @@ class ZONE(ZONE_VIEW, ZONE_GEOMETRY, ZONE_EXTRA, BOARD_CONNECTED_ITEM):
     def __init__(self, message=None, board=None):
         source = message if isinstance(message, ZONE) else None
         if source is not None:
+            source._sync_outline()
             message = proto.Zone()
             message.CopyFrom(source._proto)
         elif message is not None and not hasattr(message, "DESCRIPTOR"):
@@ -1389,6 +1394,8 @@ class ZONE(ZONE_VIEW, ZONE_GEOMETRY, ZONE_EXTRA, BOARD_CONNECTED_ITEM):
         super().__init__(message, board)
         if source is not None:
             self._parent = source._parent
+            self._unplaced_copy = True
+            self._members = dict(source.__dict__.get("_members", {}))
 
     @classmethod
     def _new_message(cls):
