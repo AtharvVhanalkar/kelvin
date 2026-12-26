@@ -95,7 +95,7 @@ fn begin(s: &mut State, origin: Origin, shared: Option<Profile>) -> Result<(), S
             crew_trigger: String::new(),
         },
     };
-    if origin != Origin::Shared && item.account.is_none() {
+    if matches!(origin, Origin::Blank | Origin::Chat | Origin::Copy) && item.account.is_none() {
         use_current(s, &mut item);
     }
     let memory = library.memory(&item.id).map_err(|e| e.to_string())?;

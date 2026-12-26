@@ -90,6 +90,7 @@ fn details(s: &State) -> El {
 }
 
 fn conversation(s: &State, width: f32, height: f32) -> El {
+    if let Some(edit) = super::super::jobs::edit_brief(s) { return edit; }
     let line = line::of(s);
     let padding = if width < 460.0 { step::S3 } else { step::S5 };
     let inner = width - 2.0 * padding;
@@ -165,7 +166,12 @@ pub(in crate::shell) fn root(s: &State, cx: &Cx<State>, frame: &Frame) -> El {
     let body = match work(s).pane {
         Pane::Conversation => conversation(s, page, height),
         Pane::History => roster::history(s, ""),
-        Pane::Bots => roster::bots(s, false),
+        Pane::Bots => col().grow(1.0).min_h(0.0).padding(step::S3).gap(step::S2)
+            .child(row().items_center().flex_wrap().gap(step::S1)
+                .child(soft(s, "drawer-new", &icons::PLUS, "Create a bot", true).on_press(super::settings::create))
+                .child(soft(s, "drawer-accounts", &icons::PLUGIN, "Accounts", true).on_press(super::logins::open))
+                .child(soft(s, "drawer-history", &glyph::HISTORY, "All conversations", true).on_press(|s: &mut State| show(s, Pane::History))))
+            .child(roster::bots(s, false)),
         Pane::Details => details(s),
         Pane::Settings => super::settings::view(s),
         Pane::Accounts => super::logins::view(s),

@@ -524,3 +524,21 @@ pub fn tasks_disconnected(s: &mut State) {
     super::tasks::enter(s, super::tasks::Direction::Contacts);
     s.agent_bar.edit = rune::TextEdit::new("I want a tiny weather sensor.");
 }
+
+pub fn tasks_brief(s: &mut State) {
+    tasks_idea(s);
+    let first = turn("I want a tiny weather sensor for my window.", &[],
+        "What should it connect to? I’d use a cable if a laptop is nearby. That also keeps the sensor away from the laptop’s heat.", Outcome::Answered);
+    let brief = kelvin_ax::project_run::Brief {
+        title: "Window weather sensor".into(),
+        purpose: "Measure the temperature and humidity by a window and send both readings to a laptop.".into(),
+        size_mm: [36.0, 24.0], power: "5 V from the laptop".into(), connectors: "USB-C on the short edge".into(),
+        quantity: 5, usd_per_board: 12.0, case: true,
+        requirements: vec!["Report both readings over USB every minute.".into(), "Keep the sensor clear of heat from the regulator.".into()],
+    };
+    let mut next = turn("USB-C, please. Five boards, up to $12 each, with a case.", &[],
+        &format!("I’ve allowed 36 × 24 mm and a vented case. You can adjust either before we start.\n~~~kelvin-brief\n{}\n~~~", serde_json::json!(brief)), Outcome::Answered);
+    let chat = &mut s.agent_bar.history.active;
+    super::jobs::project_answered(&mut next, &mut chat.project_run);
+    chat.turns = vec![first, next];
+}

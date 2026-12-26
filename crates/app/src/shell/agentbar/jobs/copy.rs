@@ -104,6 +104,15 @@ impl Folder {
         Ok(Self { root: work.join("tasks").join(run) })
     }
 
+    pub(super) fn attempt(&self, number: u8, fresh: bool) -> Result<PathBuf, String> {
+        if !(1..=2).contains(&number) {
+            return Err("The saved attempt number is invalid.".into());
+        }
+        let dir = self.root.join(format!("build-{number}"));
+        if fresh { directory(&dir, true)?; }
+        Ok(dir)
+    }
+
     pub fn work(&self) -> PathBuf {
         self.root.join("session")
     }

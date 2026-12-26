@@ -95,6 +95,17 @@ pub(super) fn provider(s: &State, width: f32) -> El {
     }
     let lead = |glyph: &'static rune::Icon| icon(glyph, 14.0).color(c.ink_muted);
     menu = menu.child(rule(c));
+    if !running && bar.history.active.override_account && bar.history.active.bot.profile(bar).is_ok_and(|p| p.account.is_some()) {
+        menu = menu.child(item(c, "agent-restore-defaults", lead(&icons::PLUGIN), "Use this bot’s settings", None, false)
+            .on_press(|s: &mut State| {
+                let bar = &mut s.agent_bar;
+                if bar.busy() { return; }
+                bar.history.active.override_account = false;
+                bar.bot_defaults(bar.history.active.bot);
+                bar.menu = None;
+                bar.save();
+            }));
+    }
     if super::tasks::shown(s) {
         if s.engine.is_some() {
             menu = menu.child(item(c, "agent-menu-chat", lead(&super::glyph::CHAT), "Open editor with chat", None, false).on_press(|s: &mut State| {

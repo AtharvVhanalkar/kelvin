@@ -16,6 +16,7 @@ mod save;
 pub mod scenes;
 pub mod store;
 pub(in crate::shell) mod tasks;
+pub(crate) use tasks::after_setup;
 #[cfg(test)]
 mod tests;
 mod view;
@@ -242,6 +243,7 @@ impl Bar {
             (_, Some(name)) => self.agents.iter().position(|agent| &agent.name == name && accounts::profile_id(agent).is_none()).unwrap_or(self.agents.len()),
             _ => 0,
         };
+        self.bot_defaults(chat.bot);
     }
 }
 
@@ -271,6 +273,7 @@ pub(super) fn follow_project(s: &mut State) {
     };
     bar.journal.loaded = true;
     bar.history = history;
+    jobs::recover_boards(bar);
     if let Some(text) = initial && bar.history.active.draft != text {
         if !bar.history.active.draft.is_empty() || !bar.history.active.turns.is_empty() {
             let id = bar.history.next_id();
@@ -504,6 +507,7 @@ fn select_option(s: &mut State, field: Menu, value: &str) {
     let bar = &mut s.agent_bar;
     bar.history.active.sessions.remove(&name);
     bar.history.active.choices.insert(name, choice);
+    bar.history.active.override_account = true;
     bar.save();
 }
 
@@ -519,6 +523,7 @@ pub(super) fn choose(s: &mut State, index: usize) {
         return;
     }
     bar.chosen = index;
+    bar.history.active.override_account = true;
     bar.select_account();
     bar.save();
     list_models(s, index);

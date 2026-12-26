@@ -476,7 +476,9 @@ impl State {
         ledger::record(Event::StartedFresh);
         follow_system_by_default(self, &dir);
         self.load_app_settings();
+        let initial = !run(self).again;
         self.close_first_run();
+        if initial { crate::shell::agentbar::after_setup(self); }
     }
 
     pub fn first_run_cancel(&mut self) {
@@ -719,6 +721,7 @@ impl State {
             };
             let imported = !open.imported.is_empty();
             self.close_first_run();
+            if !again { crate::shell::agentbar::after_setup(self); }
             if keys {
                 self.say_with_action(format!("Brought over from {name}"), format!("Keys, scroll and motion now follow KiCad. {agents}").trim_end(), ("See what differs", Action::ComingFromKicad));
             } else if imported {

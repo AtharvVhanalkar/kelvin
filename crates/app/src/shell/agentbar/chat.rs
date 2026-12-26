@@ -47,6 +47,9 @@ pub(crate) fn hand_over(from: &State, to: &mut State) {
     if to.agent_bar.home.is_none() {
         to.agent_bar.home = from.agent_bar.home.clone();
     }
+    if let Some(file) = &from.agent_bar.jobs.opening {
+        to.agent_bar.jobs.opening = Some(file.clone());
+    }
     restore(to, &to_value(from));
 }
 
@@ -145,7 +148,7 @@ fn ended(s: &State, turn: &Turn, last: bool) -> Option<El> {
         Outcome::Stopped => ("Stopped".to_owned(), c.ink_muted, false),
         _ => return None,
     };
-    let retry = (last && !s.agent_bar.busy()).then(|| button_caps(&s.theme.kit, c, "agent-retry", "Try again", Vec::new(), Weight::Secondary).on_press(super::retry));
+    let retry = (last && !s.agent_bar.busy() && !super::jobs::board_request(&s.agent_bar)).then(|| button_caps(&s.theme.kit, c, "agent-retry", "Try again", Vec::new(), Weight::Secondary).on_press(super::retry));
     let words = row().gap(step::S1H).items_start().w_full().min_w(0.0)
         .children(failed.then(|| icon(&glyphs::CIRCLE_X, 14.0).color(c.error).mt(step::S1 - step::HAIR)))
         .child(text(words).font(ty::BODY).color(color).wrap_anywhere().selectable(true).grow(1.0).min_w(0.0));
@@ -214,6 +217,7 @@ pub(super) fn thread(s: &State, line: Line) -> El {
         .children((turns.is_empty() && (line == Line::Ask || bot && line == Line::NoAgent)).then(|| if bot { tasks::welcome(s) } else { empty(s) }))
         .children((0..turns.len()).map(|index| entry(s, index, mixed && (index == 0 || turns[index - 1].agent != turns[index].agent), &style)))
         .children((line != Line::Review).then(|| super::jobs::result(s)).flatten())
+        .children(bot.then(|| super::jobs::project_card(s)).flatten())
         .children((bot && line == Line::Review).then(|| super::review::result(s)))
         .children((!turns.is_empty()).then(|| el().h(0.0).a11y_hidden()));
     let latest = (s.agent_bar.scrolled_up && !turns.is_empty()).then(|| {
@@ -241,7 +245,8 @@ fn agent_button(s: &State) -> El {
     let c = &s.theme.c;
     let agent = s.agent_bar.agent();
     let choice = s.agent_bar.choice();
-    let name = if choice.model.is_empty() { agent.map_or_else(|| "Agent".to_owned(), |agent| agent.name.clone()) } else { choice.title(Menu::Model) };
+    let account = agent.map_or("Agent", |agent| agent.name.as_str());
+    let name = if choice.model.is_empty() { account.to_owned() } else { format!("{account} · {}", choice.title(Menu::Model)) };
     let effort = (!choice.effort.is_empty()).then(|| choice.title(Menu::Effort));
     view::soft(c, "agent-mark", view::provider_label(s)).min_w(0.0).shrink().px(step::S2).gap(step::S1H)
         .child(view::mark_icon(c, agent.map(|agent| agent.like), 16.0))
@@ -283,7 +288,7 @@ pub(super) fn composer(s: &State, working: bool) -> El {
     }
     col().key("agent-bar").padding(step::S1H).gap(step::S1).fill(c.panel).border(1.0, c.edge).radius(radius::PANEL).role("region").label("Ask an agent")
         .child(row().px(step::S1H).pt(step::HALF).child(view::input(s)))
-        .child(row().items_center().gap(step::HALF).child(agent_button(s)).children((!working).then(|| view::mode_button(s, true))).child(spacer()).child(send))
+        .child(row().items_center().gap(step::HALF).child(agent_button(s)).children((!working && s.agent_bar.history.active.bot == tasks::Bot::Assistant).then(|| view::mode_button(s, true))).child(spacer()).child(send))
 }
 
 pub(super) fn no_agent(s: &State) -> El {

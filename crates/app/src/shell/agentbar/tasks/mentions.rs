@@ -49,7 +49,9 @@ fn insert(s: &mut State, tx: &mut Tx, bot: Bot) {
             let rest = text.get(title.len()..)?;
             (typed.to_lowercase() == title.to_lowercase() && rest.starts_with([' ', '\n', '\t', ',', ':']))
                 .then_some(rest.trim_start_matches([' ', '\n', '\t', ',', ':']))
-        }).min_by_key(|rest| rest.len()).unwrap_or_default()
+        }).min_by_key(|rest| rest.len()).unwrap_or_else(|| {
+            if bar.bots().any(|candidate| candidate.title(bar).to_lowercase().starts_with(&text.to_lowercase())) { "" } else { draft }
+        })
     } else {
         draft
     };

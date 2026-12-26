@@ -1,4 +1,6 @@
 mod copy;
+mod project;
+pub(super) use project::{Project, answered as project_answered, card as project_card, edit as edit_brief, recover as recover_boards};
 mod review;
 pub(super) use review::result;
 
@@ -42,6 +44,7 @@ pub(super) struct Record {
 enum Phase {
     Preparing(Receiver<Result<Process, String>>),
     Running(Process),
+    Building(Receiver<project::Event>),
     Checking(Receiver<Result<Stage, String>>),
 }
 
@@ -54,6 +57,9 @@ struct Live {
     cancelled: Arc<AtomicBool>,
     failure: Option<String>,
     reader_done: bool,
+    product: Option<project::Product>,
+    idea: bool,
+    answer: String,
     scheduled: Option<(kelvin_ax::bots::Bot, Option<String>)>,
 }
 
@@ -67,6 +73,9 @@ impl Drop for Live {
 pub(super) struct Pool {
     live: BTreeMap<u64, Live>,
     review: review::Review,
+    edit: Option<project::Edit>,
+    audit: Option<project::audit::Audit>,
+    pub(super) opening: Option<std::path::PathBuf>,
 }
 
 impl Bar {
@@ -85,6 +94,11 @@ impl Bar {
     pub(super) fn started(&self) -> Option<f64> {
         self.running.as_ref().map(|run| run.started).or_else(|| self.jobs.live.get(&self.history.active.id).map(|run| run.started))
     }
+}
+
+pub(super) fn board_request(bar: &Bar) -> bool {
+    let chat = &bar.history.active;
+    chat.project_run.is_some() && chat.task.as_ref().is_some_and(|task| task.job == Job::Brief && task.request == project::BUILD)
 }
 
 impl Bot {
@@ -220,6 +234,8 @@ fn submit(s: &mut State, source: Source, prompt: &str, shown: &str, routine: Opt
         bar.problem = None;
         &mut bar.history.active
     };
+    let idea = !design && bot == Bot::Projects && chat.bot == Bot::Projects;
+    let prompt = if idea { project::outline(chat, &prompt) } else { prompt };
     let request = Request { agent, choice, job, level, home, source, prompt };
     chat.task = Some(Record { run: run.clone(), request: shown.to_owned(), bot, job, stage: Stage::InProgress });
     let step = if design { "Preparing a private copy" } else { "Starting the conversation" };
@@ -232,7 +248,7 @@ fn submit(s: &mut State, source: Source, prompt: &str, shown: &str, routine: Opt
     let stop = cancelled.clone();
     let wake = s.waker.clone();
     let receive = background(wake.clone(), move || request.launch(&run, &child, &stop, wake));
-    bar.jobs.live.insert(id, Live { started: s.ui.now, phase: Phase::Preparing(receive), folder, job, design, cancelled, failure: None, reader_done: false, scheduled: routine.map(|(_, profile, commit)| (profile, commit)) });
+    bar.jobs.live.insert(id, Live { started: s.ui.now, phase: Phase::Preparing(receive), folder, job, design, cancelled, failure: None, reader_done: false, product: None, idea, answer: String::new(), scheduled: routine.map(|(_, profile, commit)| (profile, commit)) });
     if !bar.sent {
         bar.sent = true;
         crate::ledger::record(crate::ledger::Event::Agent { stage: "first_message".into() });
@@ -251,6 +267,7 @@ fn receive<T>(receiver: &Receiver<Result<T, String>>) -> Result<Option<T>, Strin
 impl Live {
     fn read(&mut self, turn: &mut Turn, wake: Option<rune::Waker>, changed: &mut bool) -> Result<Option<Stage>, String> {
         match &mut self.phase {
+            Phase::Building(events) => return project::advance(events, &mut self.product, turn, changed),
             Phase::Preparing(receiver) => {
                 let Some(process) = receive(receiver)? else { return Ok(None) };
                 turn.steps.clear();
@@ -264,8 +281,12 @@ impl Live {
                 loop {
                     match process.said.try_recv() {
                         Ok(Said::Note(text) | Said::Reply(text)) => {
-                            turn.reply = text.trim().to_owned();
-                            *changed = true;
+                            if self.idea {
+                                self.answer = text.trim().to_owned();
+                            } else {
+                                turn.reply = text.trim().to_owned();
+                                *changed = true;
+                            }
                         }
                         Ok(Said::Failed(cause)) => self.failure = Some(cause),
                         Ok(Said::Done | Said::Session(_)) => {}
@@ -285,6 +306,9 @@ impl Live {
                     return Err(last_error.unwrap_or_else(|| format!("{} stopped before completing this request.", turn.agent)));
                 }
                 if !self.design {
+                    if self.idea {
+                        turn.reply = std::mem::take(&mut self.answer);
+                    }
                     return Ok(Some(Stage::Answer));
                 }
                 let folder = self.folder.clone();
@@ -323,14 +347,19 @@ fn log(library: &kelvin_ax::bots::Library, bot: Bot, turn: &Turn, stage: Stage) 
 }
 
 pub(super) fn poll(s: &mut State) -> bool {
+    project::opened(s);
+    let mut changed = project::audit::poll(s);
     let bar = &mut s.agent_bar;
-    let mut changed = false;
     let mut save = false;
     let history = &mut bar.history;
     for chat in std::iter::once(&mut history.active).chain(&mut history.saved) {
         let Some(run) = bar.jobs.live.get_mut(&chat.id) else { continue };
         let Some(turn) = chat.turns.last_mut() else { continue };
         let result = run.read(turn, s.waker.clone(), &mut changed);
+        if let Some(product) = run.product.take() && let Some(project) = &mut chat.project_run {
+            project.product = Some(product);
+            save = true;
+        }
         if matches!(run.phase, Phase::Running(_)) && let Some((profile, commit)) = run.scheduled.take() && let Some(home) = &bar.home {
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
             if let Err(error) = home.library().mark_run(&profile, now, commit.as_deref()) {
@@ -348,6 +377,9 @@ pub(super) fn poll(s: &mut State) -> bool {
                 (Stage::Interrupted, Outcome::Failed(problem))
             }
         };
+        if stage == Stage::Answer && run.idea {
+            project::answered(turn, &mut chat.project_run);
+        }
         turn.outcome = outcome;
         turn.steps.clear();
         if stage == Stage::Review {

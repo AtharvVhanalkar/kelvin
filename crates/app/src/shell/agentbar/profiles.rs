@@ -105,14 +105,18 @@ impl Bar {
     }
 
     pub(super) fn bot_defaults(&mut self, bot: Bot) {
+        if bot != self.history.active.bot || self.history.active.override_account { return; }
         let Ok(profile) = bot.profile(self) else { return };
-        if let Some(key) = profile.account {
-            self.history.active.account = Some(key);
-            self.remember_agent();
-            if let Some(agent) = self.agent() {
-                let key = agent.session_key();
-                self.history.active.choices.insert(key, Choice { model: profile.model, effort: profile.effort });
-                self.select_account();
+        let Some(account) = profile.account else { return };
+        self.chosen = self.agents.iter().position(|agent| agent.key() == account).unwrap_or(self.agents.len());
+        self.history.active.account = Some(account);
+        self.history.active.agent = self.agent().map(|agent| agent.name.clone());
+        if let Some(agent) = self.agent() {
+            let key = agent.session_key();
+            let choice = Choice { model: profile.model, effort: profile.effort };
+            if self.choice() != choice {
+                self.history.active.sessions.remove(&key);
+                self.history.active.choices.insert(key, choice);
             }
         }
     }

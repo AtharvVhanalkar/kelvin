@@ -36,10 +36,14 @@ pub struct Conversation {
     pub draft: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) task: Option<super::jobs::Record>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) project_run: Option<super::jobs::Project>,
     #[serde(default)]
     pub agent: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) override_account: bool,
     #[serde(default)]
     pub sessions: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

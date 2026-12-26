@@ -66,6 +66,7 @@ fn launch(s: &mut State, due: Vec<Due>) -> Result<(), String> {
     }
     s.agent_bar.scan();
     let library = s.agent_bar.home.as_ref().ok_or("Missing account settings.")?.library();
+    let mut problems = Vec::new();
     for Due { profile, commit } in due {
         let bot = Bot::from_id(&profile.id).ok_or("Invalid scheduled bot.")?;
         if profile != bot.profile(&s.agent_bar)? || profile.project != s.agent_bar.project {
@@ -79,9 +80,11 @@ fn launch(s: &mut State, due: Vec<Due>) -> Result<(), String> {
             Some(id) => format!("Check the project after commit {}", &id[..8]),
             None => "Weekly check".to_owned(),
         };
-        jobs::scheduled(s, bot, &label, profile, commit)?;
+        if let Err(error) = jobs::scheduled(s, bot, &label, profile, commit) {
+            problems.push(error);
+        }
     }
-    Ok(())
+    if problems.is_empty() { Ok(()) } else { Err(problems.join("\n")) }
 }
 
 fn enabled(s: &State) -> bool {

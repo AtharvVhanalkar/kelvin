@@ -86,7 +86,12 @@ pub(super) fn enter(s: &mut State, direction: Direction) {
 
 pub(in crate::shell) fn home(s: &mut State, headless: bool) {
     crate::project_manager::launch(s);
-    if !cfg!(test) && !headless && s.first_run.is_none() && crate::ai_switch::on(s) {
+    if !headless { after_setup(s); }
+}
+
+pub(crate) fn after_setup(s: &mut State) {
+    if !cfg!(test) && !rune::is_headless() && !shown(s) && s.first_run.is_none() && s.engine.is_none()
+        && crate::project_manager::welcome_shown(s) && crate::ai_switch::on(s) {
         enter(s, Direction::Contacts);
     }
 }
