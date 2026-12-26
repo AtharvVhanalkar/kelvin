@@ -108,6 +108,12 @@ pub(super) fn stop(s: &mut State, name: &str) {
     }
 }
 
+pub(super) fn again(s: &mut State, name: &str) {
+    let Some(mut launch) = s.bots.chat().and_then(|chat| chat.crew.member(name)).and_then(|member| member.launch.clone()) else { return };
+    launch.attempt += 1;
+    record(s, Event::Launched { name: name.to_owned(), launch });
+}
+
 pub(super) fn resume(s: &mut State) {
     if let Some(chat) = chat(s) { chat.held = false; }
 }

@@ -1,8 +1,107 @@
-use rune::El;
+use std::collections::HashSet;
 
-use super::State;
-use crate::shell::frame::Frame;
+use kelvin_ax::crew::{Member, Pointer};
+use kelvin_engine::core::DocId;
+use kelvin_engine::geom::V2;
+use kelvin_engine::kiid::Kiid;
+use rune::{Beat, Color, El, LoopSpec, Sequence, Shape, canvas, el, row, text};
 
-pub(super) fn view(_: &State, _: &Frame) -> Vec<El> {
-    Vec::new()
+use super::{State, busy, crew_map, faces};
+use crate::shell::{View, agentbar::tasks::Bot as Drawn, frame::Frame};
+use crate::theme::{marks, radius, step, text as ty};
+
+const ARROW: [[f32; 2]; 7] = [[1.0, 1.0], [1.0, 14.5], [4.8, 11.2], [7.4, 16.5], [10.2, 15.2], [7.6, 10.2], [12.5, 10.0]];
+const TAG_H: f32 = 18.0;
+const TAG_W: f32 = 168.0;
+const RING: f32 = 22.0;
+const GONE: f32 = 0.0;
+const FADE: &[Beat] = &[Beat::new(0.0).opacity(1.0), Beat::new(0.6).opacity(1.0), Beat::new(0.9).opacity(GONE)];
+
+fn colour(s: &State, bot: &str) -> Color {
+    let index = s.bots.bot(bot).and_then(|bot| bot.face.as_ref()).map(|face| usize::from(face.color)).unwrap_or_else(|| {
+        match Drawn::from_id(bot).unwrap_or_default() {
+            Drawn::Assistant | Drawn::Projects => 0,
+            Drawn::Schematic => 1,
+            Drawn::Parts => 2,
+            Drawn::Layout => 3,
+            Drawn::Reviewer => 4,
+            Drawn::Case => 5,
+            Drawn::Firmware => 6,
+            Drawn::Custom(id) => usize::from(id[0]) % 7,
+        }
+    });
+    marks::bot(index)
+}
+
+fn place(s: &State, pointer: &Pointer) -> Option<V2> {
+    let design = s.engine.as_ref()?.design();
+    let shown = |doc: DocId| match doc {
+        DocId::Board => s.ui.view == View::Board,
+        DocId::Screen(screen) => s.ui.view == View::Schematic && s.sheets.as_ref().is_some_and(|sheets| {
+            design.schematic().hierarchy.get(sheets.current).is_some_and(|sheet| sheet.screen == screen)
+        }),
+        _ => false,
+    };
+    match pointer {
+        Pointer::Item { id, .. } => {
+            let kiid = Kiid::parse(id)?;
+            let (doc, slot) = design.find_one(kiid).ok()?;
+            if !shown(doc) { return None; }
+            let ids = HashSet::from([kiid]);
+            let scene = &s.canvases[s.ui.view.canvas()].scene;
+            let bounds = match s.ui.view {
+                View::Board => s.pcb.as_ref()?.bounds(scene, &ids),
+                _ => s.sheets.as_ref()?.bounds(scene, &ids),
+            };
+            match design.get(doc, slot) {
+                kelvin_engine::core::Item::Board(item) => kelvin_engine::core::pcb_item::position(item.as_ref()),
+                kelvin_engine::core::Item::Sch(item) => kelvin_engine::core::sch_item::position(&item),
+            }.or_else(|| bounds.map(|(lo, _)| lo))
+        }
+        Pointer::Place { document, at, .. } => {
+            shown(design.document(document).ok()?).then_some(V2::new(at[0], at[1]))
+        }
+        Pointer::Net { .. } => None,
+    }
+}
+
+fn arrow(color: Color) -> El {
+    let shape = Shape::new().fill(ARROW.to_vec(), color).stroke_with(ARROW.to_vec(), true, 1.5, rune::LineCap::Round, marks::silkscreen());
+    canvas(shape).size(16.0, 18.0)
+}
+
+pub(super) fn view(s: &State, frame: &Frame) -> Vec<El> {
+    let Some(chat) = s.bots.chat() else { return Vec::new() };
+    let [left, top, width, height] = frame.focus_rect(s);
+    let canvas_view = &s.canvases[s.ui.view.canvas()];
+    let mut taken: Vec<[f32; 4]> = Vec::new();
+    let mut marks_out = Vec::new();
+    let working: Vec<&Member> = chat.crew.members().filter(|member| busy(&member.phase)).collect();
+    for member in working {
+        let name = &member.seat.name;
+        let Some(pointer) = s.bots.map.at.get(name) else { continue };
+        let Some(position) = place(s, pointer) else { continue };
+        let [x, y] = canvas_view.screen_at([position.x.into(), position.y.into()]).map(|p| p as f32);
+        if x < 0.0 || y < 0.0 || x > width || y > height { continue; }
+        let color = colour(s, &member.seat.bot);
+        let who = crew_map::name(&chat.crew, s, member);
+        let tag_width = (30.0 + who.chars().count() as f32 * 6.4).min(TAG_W);
+        let mut tag = [(x + 12.0).min(width - tag_width).max(0.0), (y + 14.0).min(height - TAG_H).max(0.0), tag_width, TAG_H];
+        while taken.iter().any(|other| tag[0] < other[0] + other[2] && other[0] < tag[0] + tag[2] && tag[1] < other[1] + other[3] && other[1] < tag[1] + tag[3]) {
+            tag[1] += TAG_H + step::HALF;
+        }
+        taken.push(tag);
+        let target = pointer.label().to_owned();
+        marks_out.push(el().key(format!("bot-ring-{name}-{target}")).absolute(x - RING / 2.0, y - RING / 2.0).size(RING, RING)
+            .radius(radius::FULL).border(2.0, color).looping(LoopSpec::sequence(Sequence::new(FADE))).a11y_hidden());
+        marks_out.push(el().key(format!("bot-pointer-{name}-{target}")).matched(format!("bot-pointer-{name}"))
+            .absolute(x - 1.0, y - 1.0).size(16.0, 18.0).child(arrow(color)));
+        marks_out.push(row().key(format!("bot-tag-{name}-{target}")).matched(format!("bot-tag-{name}"))
+            .absolute(tag[0], tag[1]).h(TAG_H).max_w(TAG_W).px(step::HALF).pr(step::S1H).gap(step::S1).items_center()
+            .radius(radius::KEYCAP).fill(color).role("status").label(format!("{who} at {target}"))
+            .child(faces::face(s, &member.seat.bot, 14.0))
+            .child(text(&who).font(ty::MICRO).color(marks::silkscreen()).max_lines(1).min_w(0.0)));
+    }
+    if marks_out.is_empty() { return Vec::new(); }
+    vec![el().key("bot-pointers").absolute(left, top).size(width, height).clip_rounded(0.0).inert().children(marks_out)]
 }
