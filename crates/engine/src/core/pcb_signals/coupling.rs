@@ -1,3 +1,5 @@
+use rayon::prelude::*;
+
 use super::{BTreeMap, BTreeSet, BoardTrack, Report, Track, V2, ground};
 use crate::pcb::crosstalk::{Drive, between};
 use crate::pcb::layer::{B_CU, F_CU};
@@ -57,34 +59,34 @@ pub(super) fn inspect(nets: &BTreeSet<i32>, report: &mut Report) {
     }
     let drive = Drive::default();
     report.notes.insert("Crosstalk checks straight outer traces over a shared plane, within 2 mm for at least 5 mm. Warnings start at 1% of a 3.3 V step with a 1 ns rise.".into());
-    for ((a, b), length) in pairs {
-        if length < MIN_RUN {
-            continue;
-        }
-        let Ok(found) = between(board, a, b) else {
-            report.notes.insert("Some parallel traces have no shared reference plane or have intervening copper.".into());
-            continue;
-        };
-        if found.totals().length_mm < MIN_RUN / 1e6 {
-            continue;
-        }
-        let Ok(noise) = found.noise(&drive) else {
-            report.notes.insert("The noise estimate could not resolve every coupled section.".into());
-            continue;
-        };
-        if noise.volts.abs() < 0.01 * drive.volts {
-            continue;
-        }
-        if let Some(section) = found.sections.iter().max_by(|a, b| a.length_nm.total_cmp(&b.length_nm)) {
-            let [p, q] = section.aggressor;
-            let at = V2::new(p.x.midpoint(q.x), p.y.midpoint(q.y));
-            report.warn(
-                "crosstalk",
-                &[a, b],
-                at,
-                section.layer,
-                format!("Estimated pickup is {:.0} mV over {:.1} mm of parallel traces.", noise.volts.abs() * 1000.0, found.totals().length_mm),
-            );
+    let candidates: Vec<_> = pairs.into_iter().filter(|(_, length)| *length >= MIN_RUN).map(|(pair, _)| pair).collect();
+    let estimates: Vec<_> = candidates
+        .par_iter()
+        .map(|&(a, b)| {
+            let found = between(board, a, b).map_err(|_| "Some parallel runs fall outside the estimator's reach or lack a clear shared plane.")?;
+            let length = found.totals().length_mm;
+            if length < MIN_RUN / 1e6 {
+                return Ok::<_, &str>(None);
+            }
+            let noise = found.noise(&drive).map_err(|_| "The noise estimate could not resolve every coupled section.")?;
+            if noise.volts.abs() < 0.01 * drive.volts {
+                return Ok(None);
+            }
+            Ok(found.sections.iter().max_by(|a, b| a.length_nm.total_cmp(&b.length_nm)).map(|section| {
+                let [p, q] = section.aggressor;
+                let at = V2::new(p.x.midpoint(q.x), p.y.midpoint(q.y));
+                let message = format!("Estimated pickup is {:.0} mV over {length:.1} mm of parallel traces.", noise.volts.abs() * 1000.0);
+                ([a, b], at, section.layer, message)
+            }))
+        })
+        .collect();
+    for estimate in estimates {
+        match estimate {
+            Ok(Some((nets, at, layer, message))) => report.warn("crosstalk", &nets, at, layer, message),
+            Ok(None) => {}
+            Err(note) => {
+                report.notes.insert(String::from(note));
+            }
         }
     }
 }

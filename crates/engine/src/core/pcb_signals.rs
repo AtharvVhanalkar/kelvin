@@ -184,8 +184,8 @@ struct Route<'a> {
 }
 
 fn interior(track: &Track, point: V2) -> bool {
-    point != track.start
-        && point != track.end
+    point.distance(track.start) > 2.0
+        && point.distance(track.end) > 2.0
         && match track.mid {
             Some(mid) => ShapeArc::new(track.start, mid, track.end, 0).nearest_point(point).distance(point) <= 1.0,
             None => Seg::new(track.start, track.end).contains(point),
