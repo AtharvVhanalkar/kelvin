@@ -207,9 +207,10 @@ fn project_of(tasks: &Path, run: &str) -> Result<(PathBuf, PathBuf), String> {
 pub fn proposal(crew_dir: &Path) -> Result<Changes, String> {
     let mut journal = Journal::open(crew_dir).map_err(|error| error.to_string())?;
     let _guard = journal.locked().map_err(|error| error.to_string())?;
+    let saved = delivery::receipt(&mut journal, false)?;
     let lead = journal.crew().lead().ok_or("This crew has no lead.")?;
     let (task, file) = copy_of(&tasks(&journal)?, lead)?;
-    let original = match delivery::receipt(&journal, false)? {
+    let original = match saved {
         Some(saved) => saved.docs,
         None => basis(&task)?.docs,
     };

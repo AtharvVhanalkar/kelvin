@@ -15,8 +15,8 @@ impl SaveIntent {
         Self(Some(Arc::default()))
     }
 
-    pub fn cancel_before_publish(&self) -> bool {
-        self.0.as_ref().is_none_or(|state| state.fetch_or(CANCELLED, Ordering::AcqRel) & PUBLISHING == 0)
+    pub fn cancel_before_publish(&self) {
+        if let Some(state) = &self.0 { state.fetch_or(CANCELLED, Ordering::AcqRel); }
     }
 }
 
@@ -52,7 +52,7 @@ fn complete(file: &Path, saved: &mut Saved) -> Result<(), String> {
     fs::remove_file(&flag).map_err(|error| words("remove", &flag, error))
 }
 
-pub(super) fn receipt(journal: &Journal, resave: bool) -> Result<Option<Saved>, String> {
+pub(super) fn receipt(journal: &mut Journal, resave: bool) -> Result<Option<Saved>, String> {
     let file = journal.dir().join("project.json");
     let Some(record) = load::<Receipt>(&file)? else { return Ok(None) };
     let missing = |path: &Path| -> Result<Option<Saved>, String> {
@@ -81,6 +81,10 @@ pub(super) fn receipt(journal: &Journal, resave: bool) -> Result<Option<Saved>, 
             Err(error) => return Err(words("find", folder, error)),
         };
         if !published {
+            if journal.crew().full_at_finish() && journal.crew().lead().is_some_and(|lead| lead.result == saved.result) {
+                if let Some(why) = journal.broken() { return Err(why.to_owned()); }
+                journal.append(now(), &[Event::Full { on: false }]).map_err(|error| error.to_string())?;
+            }
             let stage = marker(folder.parent().ok_or("The project has no parent folder.")?, id);
             if stage.symlink_metadata().is_ok_and(|meta| meta.is_dir()) && marker(&stage, id).is_file() {
                 fs::remove_dir_all(&stage).map_err(|error| words("clear", &stage, error))?;
@@ -112,7 +116,8 @@ pub fn save_with_intent(crew_dir: &Path, result: u64, to: &Path, intent: SaveInt
     {
         return Err("The design changed. Check the latest result before saving.".into());
     }
-    if let Some(saved) = receipt(&journal, intent.0.is_none())? { return Ok((saved.path, saved.result)); }
+    if let Some(saved) = receipt(&mut journal, intent.0.is_none())? { return Ok((saved.path, saved.result)); }
+    if intent.0.is_some() && !journal.crew().full_at_finish() { return Err(REVOKED.into()); }
     let path = deliver_copy(&journal, to, Some(result), intent)?;
     Ok((path, result))
 }

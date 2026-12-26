@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use kelvin_ax::crew::{self, Phase};
@@ -12,6 +12,7 @@ use crate::theme::{space, step, text as ty};
 pub(super) struct Delivery {
     saving: BTreeMap<String, crew::SaveIntent>,
     failed: BTreeMap<String, u64>,
+    pub revoking: BTreeSet<String>,
 }
 
 fn ready(chat: &Chat) -> Option<u64> {
@@ -35,16 +36,24 @@ fn save(s: &mut State, id: &str, result: u64, folder: PathBuf, intent: crew::Sav
     }
 }
 
-pub(super) fn revoke(s: &State) -> bool {
-    let Some(chat) = s.bots.chat() else { return true };
-    let Some(intent) = s.bots.delivery.saving.get(&chat.id) else { return true };
-    intent.cancel_before_publish()
+impl Delivery {
+    pub(super) fn automatic(&self, chat: &Chat) -> bool {
+        !self.revoking.contains(&chat.id) && chat.crew.full_at_finish()
+    }
+}
+
+pub(super) fn revoke(s: &mut State) {
+    let Some(id) = s.bots.chat().map(|chat| chat.id.clone()) else { return };
+    if let Some(intent) = s.bots.delivery.saving.get(&id) {
+        intent.cancel_before_publish();
+    }
+    s.bots.delivery.revoking.insert(id);
 }
 
 pub(super) fn poll(s: &mut State) -> bool {
     if s.bots.feed.is_none() || s.bots.elsewhere { return false; }
     let next = s.bots.chats.iter().find_map(|chat| {
-        if !chat.crew.full_at_finish() || s.bots.delivery.saving.contains_key(&chat.id) { return None; }
+        if !s.bots.delivery.automatic(chat) || s.bots.delivery.saving.contains_key(&chat.id) { return None; }
         let result = ready(chat)?;
         (s.bots.delivery.failed.get(&chat.id) != Some(&result)).then(|| (chat.id.clone(), result))
     });

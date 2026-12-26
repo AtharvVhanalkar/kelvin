@@ -383,6 +383,7 @@ fn showing(s: &State, id: &str) -> bool {
 
 fn hear_chat(s: &mut State, id: String, crew: Crew, held: bool, kept: Option<store::Kept>) {
     if s.bots.places.removed.as_ref().is_some_and(|(_, chat)| chat.id == id) { return; }
+    if !crew.full() { s.bots.delivery.revoking.remove(&id); }
     let seen = showing(s, &id);
     if let Some(chat) = s.bots.chats.iter_mut().find(|chat| chat.id == id) {
         chat.unread |= !seen && news_for_person(&chat.crew, &crew);
@@ -446,6 +447,7 @@ pub(super) fn poll(s: &mut State) -> bool {
             }
             News::Gone(id) => {
                 s.bots.chats.retain(|chat| chat.id != id);
+                s.bots.delivery.revoking.remove(&id);
                 s.bots.store.forget(&id);
                 if showing(s, &id) {
                     s.bots.here = Here::default();

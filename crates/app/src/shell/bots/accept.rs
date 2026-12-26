@@ -199,7 +199,7 @@ pub(super) fn poll(s: &mut State) -> bool {
     if put.proposal.is_some() || s.away.is_some() || s.agents.pending.is_some() || s.confirm.is_open() { return changed; }
     if put.intent.is_none() && s.bots.feed.is_some() {
         let next = s.bots.chats.iter()
-            .find(|chat| chat.crew.full_at_finish() && !chat.held && put.found.get(&chat.id).is_some_and(|found| !found.waits))
+            .find(|chat| s.bots.delivery.automatic(chat) && !chat.held && put.found.get(&chat.id).is_some_and(|found| !found.waits))
             .map(|chat| chat.id.clone());
         if let Some(chat) = next {
             want(s, chat, Wanted::Auto);
@@ -233,7 +233,7 @@ fn follow(s: &mut State) -> bool {
     let Some(revision) = report["revision"].as_u64() else { return true };
     if !current(s, &p.chat, p.at) { return true; }
     let done = Done { at: p.at, nonce: p.nonce, project: p.project, revision };
-    let full = s.bots.chats.iter().any(|chat| chat.id == p.chat && chat.crew.full_at_finish());
+    let full = s.bots.chats.iter().any(|chat| chat.id == p.chat && s.bots.delivery.automatic(chat));
     if p.save && full && done.current(s) && !s.save_now() {
         s.bots.problem = Some("The changes are in the project, but Kelvin could not save them.".into());
     }
@@ -249,7 +249,7 @@ pub(in crate::shell) fn before_accept(s: &mut State, session: u64) -> bool {
         || !s.agents.pending.as_ref().is_some_and(|pending| s.engine.as_ref().is_some_and(|engine| pending.revision == engine.revision())) {
         return false;
     }
-    let full = chat.crew.full_at_finish();
+    let full = s.bots.delivery.automatic(chat);
     if full {
         let version = format!("Before {}: {}", s.bots.name(&chat.bot), chat.title);
         if !p.project.parent().is_some_and(|folder| LocalHistory::new(folder).checkpoint_project(&version)) {
@@ -268,7 +268,7 @@ fn act_on_intent(s: &mut State) -> bool {
     let Some(chat) = s.bots.chats.iter().find(|chat| chat.id == id) else { return true };
     let Some((result, project)) = finished(chat) else { return true };
     if result != at || !s.bots.put.found.get(&id).is_some_and(|found| found.at == at)
-        || wanted == Wanted::Auto && (!chat.crew.full_at_finish() || chat.held || s.bots.feed.is_none()) { return true; }
+        || wanted == Wanted::Auto && (!s.bots.delivery.automatic(chat) || chat.held || s.bots.feed.is_none()) { return true; }
     let project = project.to_owned();
     let label = format!("Changes from {}", s.bots.name(&chat.bot));
     let author = s.bots.name(&chat.bot).to_owned();
