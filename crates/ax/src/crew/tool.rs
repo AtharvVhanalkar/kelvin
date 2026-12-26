@@ -203,6 +203,7 @@ pub(super) fn word(phase: &Phase) -> &'static str {
         Phase::Failed(Cause::Hung) => "failed: hung",
         Phase::Failed(Cause::Limit) => "failed: limit",
         Phase::Failed(Cause::Account) => "failed: account",
+        Phase::Failed(Cause::Share) => "failed: used its share",
     }
 }
 

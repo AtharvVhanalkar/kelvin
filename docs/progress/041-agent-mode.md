@@ -149,6 +149,14 @@ Owner, 26 December: "i might just start out with 1 chief bot, and the chief bot 
    - it ends with the finished thing: the board in 3D, the files, the price, and two short lists: what it decided for you, and what nobody could check. Each decision can be opened and changed, which starts only the work that depends on it.
    Full access is about the person's projects in Kelvin. It places no order, spends no money outside the agent account, flashes no hardware, changes no account and touches no file outside the project. A bot cannot switch it on for itself or for another bot.
 
+9. **Research, then a plan, then the work.** Owner, 26 December: "it should first plan everything and research on how to build, and then take that plan and push it on all the subagents". With full access this order is a rule that Kelvin keeps, not advice: until the crew has a plan, a bot can read, search and start helpers that only read; it cannot edit the design or start a helper that can.
+   - *Research.* Helpers look side by side for what decides the design: reference designs and application notes, the key parts with their datasheet pages and stock, size, connectors and enclosure, power, and what usually goes wrong with such a board. Each finding is a note with its source.
+   - *The plan* is one thing in the crew, not a text in a prompt: what the person gets, the agreed facts it rests on, the parts of the work (who, what it must reach, which facts it needs, which facts it must settle for others, what comes first), the risks with how each one will be checked, and what cannot be checked here.
+   - *A second reading.* With full access a fresh Reviewer looks for what would make the board fail before anybody draws. The plan is changed or the finding is answered.
+   - *Pushing it out.* A helper is started for a part of the plan. Kelvin gives it the goal, its part, the facts it needs with their sources, and the names of its neighbours, so the lead does not retell them and cannot leave one out. A part starts when the facts it needs are there. When the plan or a fact changes, exactly the helpers whose part uses it are told.
+   - *What the person sees.* The plan stands in the chat as a short document: what you get, the choices with their reasons, the parts of the work, the risks. While the crew works the same document shows how far each part is, and a part opens the helper's conversation. "Asks you" waits once with "Build it" and "Change something". "Full access" goes on by itself, and the person can change the plan at any moment by writing.
+   A small wish ("make this track wider") needs no research; its plan is one line that the bot writes itself.
+
 ## The interface, complete
 
 The owner's order of 26 December: the whole agent mode, plain, pleasant and arranged as the person wishes. The bots' results get better as they come.

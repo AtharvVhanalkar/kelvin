@@ -155,6 +155,7 @@ fn told(crew: &Crew, s: &State, member: &Member) -> String {
             Cause::Hung => "Stopped answering",
             Cause::Limit => "Reached its usage limit",
             Cause::Account => "Could not sign in to its account",
+            Cause::Share => "Used its time or tokens",
         }.to_owned()),
     }
 }

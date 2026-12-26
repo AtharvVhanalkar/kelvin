@@ -175,6 +175,7 @@ fn failure(cause: &Cause) -> &'static str {
     match cause {
         Cause::Limit => "Reached its limit",
         Cause::Account => "Could not use its account",
+        Cause::Share => "Used its time or tokens",
         Cause::Died => "Stopped unexpectedly",
         Cause::Hung => "Stopped answering",
     }

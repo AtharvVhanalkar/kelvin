@@ -59,7 +59,7 @@ fn step(crew: &Crew, dice: &mut Dice) -> Vec<Event> {
     };
     match choice {
         0 => dice.pick(&names(crew, |member| wakeable(crew, &member.seat.name))).into_iter()
-            .map(|name| Event::Launched { name, launch: Launch { attempt: 1, pid: 1, born: 1, run: String::new() } })
+            .map(|name| Event::Launched { name, launch: Launch { attempt: 1, pid: 1, born: 1, run: String::new(), retry: false } })
             .collect(),
         2 => dice.pick(&NAMES).into_iter().filter(|new| crew.member(new).is_none()).map(|new| Event::Started { by: name.clone(), seat: seat(new) }).collect(),
         3 => dice.pick(&NAMES).into_iter().map(|to| {

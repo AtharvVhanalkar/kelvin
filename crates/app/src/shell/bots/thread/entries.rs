@@ -261,6 +261,7 @@ fn failed(s: &State, member: &Member, cause: &Cause, words: &str) -> El {
         Cause::Died => "The agent stopped unexpectedly.",
         Cause::Hung => "The agent stopped answering.",
         Cause::Account => "The account is signed out.",
+        Cause::Share => "It used the time or tokens for one request. The work so far is kept.",
     };
     let said = if words.is_empty() { plain } else { words };
     let name = member.seat.name.clone();
@@ -271,6 +272,10 @@ fn failed(s: &State, member: &Member, cause: &Cause, words: &str) -> El {
             again(Weight::Secondary),
         ],
         Cause::Died | Cause::Hung => vec![again(Weight::Primary)],
+        Cause::Share => vec![button(&s.theme.kit, "bots-go-on", "Continue", Weight::Primary).on_press({
+            let name = member.seat.name.clone();
+            move |s: &mut State| act::retry(s, &name)
+        })],
         Cause::Account => vec![button(&s.theme.kit, "bots-sign-in", "Sign in", Weight::Primary).on_press(|s: &mut State| act::go(s, Here::Accounts))],
     };
     col().key("bots-failed").gap(step::S2).min_w(0.0)

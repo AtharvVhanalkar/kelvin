@@ -17,6 +17,7 @@ pub type Waker = Arc<dyn Fn() + Send + Sync>;
 
 const KEPT_ERRORS: usize = 6;
 pub const WARM_FOR: Duration = Duration::from_secs(300);
+pub const STEERED_FOR: Duration = Duration::from_secs(86_400);
 const WATCH_EVERY: Duration = Duration::from_secs(5);
 const CANCEL_FOR: Duration = Duration::from_secs(2);
 
@@ -52,8 +53,10 @@ pub fn read_line(line: &str) -> Vec<Said> {
             if let Some(text) = event.get("result").and_then(Value::as_str) {
                 said.push(Said::Reply(text.to_owned()));
             }
+            said.extend(used(&event).map(Said::Used));
             said.push(Said::Done);
         }
+        "turn.completed" => said.extend(used(&event).map(Said::Used)),
         "assistant" => {
             let blocks = event.pointer("/message/content").and_then(Value::as_array).into_iter().flatten();
             said.extend(blocks.filter(|block| block["type"] == "text").filter_map(|block| block["text"].as_str()).map(|text| Said::Note(text.to_owned())));
@@ -84,6 +87,11 @@ pub fn read_line(line: &str) -> Vec<Said> {
         }
     }
     said
+}
+
+fn used(event: &Value) -> Option<u64> {
+    let count = |key: &str| event["usage"][key].as_u64().unwrap_or(0);
+    Some(count("input_tokens") + count("output_tokens") + count("cache_creation_input_tokens")).filter(|&tokens| tokens > 0)
 }
 
 pub fn logged_cause(said: String, last_error: Option<&str>) -> String {
@@ -317,6 +325,20 @@ impl Process {
         let turns = self.turns.as_ref().ok_or(std::io::ErrorKind::Unsupported)?;
         while self.said.try_recv().is_ok() {}
         turns.write(user_line(prompt))
+    }
+
+    pub fn id(&self) -> u32 {
+        self.child.id()
+    }
+
+    pub fn steer(&self, prompt: &str) -> std::io::Result<()> {
+        self.turns.as_ref().ok_or(std::io::ErrorKind::Unsupported)?.write(user_line(prompt))
+    }
+
+    pub fn finish_input(&self) {
+        if let Some(turns) = &self.turns {
+            turns.stdin.lock().unwrap_or_else(PoisonError::into_inner).take();
+        }
     }
 
     pub fn ended(&mut self) -> Ended {
