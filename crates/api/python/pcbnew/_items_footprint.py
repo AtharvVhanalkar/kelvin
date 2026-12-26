@@ -341,10 +341,14 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
 
     def Add(self, item, *_mode):
         item._parent = self
-        item._unplaced_copy = False
+        item._placed()
+        if isinstance(item, ZONE):
+            item._load_outline()
+            item._sync_outline()
         if isinstance(item, PAD):
             item._detached = getattr(self, "_detached", False)
-        if hasattr(item._proto, "id") and not item._proto.id.value:
+        taken = {child._proto.id.value for child in (*self._pads, *self._graphics, *self._zones) if child is not item and hasattr(child._proto, "id")}
+        if hasattr(item._proto, "id") and (not item._proto.id.value or item._proto.id.value in taken):
             item._proto.id.value = str(uuid.uuid4())
         if isinstance(item, PAD):
             self._pads.append(item)
@@ -414,6 +418,7 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
         field.text.text.text = value
         field.text.text.attributes.keep_upright = True
         field.text.layer = layer_to_proto(C.F_SilkS)
+        field.text.text.position.CopyFrom(self._proto.position)
         self._proto.definition.items.add().Pack(field)
         self._user_fields.append(field)
         self._touch()

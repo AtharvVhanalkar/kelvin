@@ -1,4 +1,5 @@
 import contextlib
+import uuid
 from . import _constants as C
 from . import _wire
 from ._geometry import VECTOR2I
@@ -204,6 +205,8 @@ class BOARD_ITEM_EXTRA:
 
     def _query_board(self):
         parent = getattr(self, "_parent", None)
+        if getattr(self, "_unplaced_copy", False):
+            return self.GetBoard()
         if self._board is not None or parent is None or getattr(parent, "_detached", False):
             return self._board
         return getattr(parent, "_board", None)
@@ -213,6 +216,9 @@ class BOARD_ITEM_EXTRA:
         board = self._query_board()
         if board is None or board._session is None:
             yield False
+        elif any(getattr(self, name, False) for name in ("_unplaced_copy", "_detached")) or getattr(getattr(self, "_parent", None), "_detached", False):
+            with self._stand_in(board) as present:
+                yield present
         elif self._proto.id.value:
             board._flush()
             yield True
@@ -230,6 +236,43 @@ class BOARD_ITEM_EXTRA:
                     self._proto.id.value = ""
         else:
             yield False
+
+    @contextlib.contextmanager
+    def _stand_in(self, board):
+        from ._items import FOOTPRINT, PAD, ZONE
+
+        placed, member = self, None
+        if isinstance(self._parent, FOOTPRINT):
+            placed = self._parent.Clone()
+            pools = {name: getattr(self._parent, name) for name in ("_pads", "_graphics", "_zones")}
+            member = next(((name, index) for name, pool in pools.items() for index, child in enumerate(pool) if child is self), None)
+            field = self.GetClass() == "PCB_FIELD"
+            if member is None and not self._unplaced_copy and not field:
+                yield False
+                return
+            if member is None and not field:
+                placed.Add(self.Clone())
+                member = ("_pads" if isinstance(self, PAD) else "_zones" if isinstance(self, ZONE) else "_graphics", -1)
+        else:
+            placed = self.Clone()
+        placed._proto.id.value = str(uuid.uuid4())
+        board._flush()
+        edited = getattr(board, "_edited", False)
+        own = self._proto.id.value
+        board.Add(placed)
+        try:
+            board._flush()
+            if member:
+                placed_self = getattr(placed, member[0])[member[1]]
+            else:
+                placed_self = placed.GetField(self.GetName()) if self.GetClass() == "PCB_FIELD" else placed
+            self._proto.id.value = placed_self._proto.id.value
+            yield True
+        finally:
+            self._proto.id.value = own
+            board.Remove(placed)
+            board._flush()
+            board._edited = edited
 
     def _item_query(self, name, method, **arguments):
         with self._present() as present:

@@ -201,26 +201,39 @@ class EDA_ITEM(EDA_ITEM_EXTRA, EDA_ITEM_READS):
 
     thisown = False
     _unplaced_copy = False
+    _home = None
 
     def __init__(self, message=None, board=None):
         self._proto = message if message is not None else self._new_message()
         self._board = board
         self._parent = None
+        if isinstance(board, EDA_ITEM) and not hasattr(board, "_session"):
+            self._board, self._parent, self._home = None, board, board.GetBoard()
         self._flags = 0
 
     @classmethod
     def _new_message(cls):
         return None
 
+    def _copy_of(self, source):
+        self._parent = source._parent
+        self._home = source.GetBoard()
+        self._unplaced_copy = True
+
+    def _placed(self):
+        self._home = None
+        self._unplaced_copy = False
+
     def _touch(self):
         if self._unplaced_copy:
             return
-        if self._board is not None and not getattr(self, "_detached", False):
+        detached = getattr(self, "_detached", False) or getattr(self._parent, "_detached", False)
+        if self._board is not None and not detached:
             self._board._mark_changed(self)
             if isinstance(self._parent, FOOTPRINT):
                 self._parent._sync_child(self)
                 self._board._mark_changed(self._parent)
-        elif self._board is None and isinstance(self._parent, FOOTPRINT):
+        elif isinstance(self._parent, FOOTPRINT):
             self._parent._sync_child(self)
             self._parent._touch()
 
@@ -245,7 +258,7 @@ class EDA_ITEM(EDA_ITEM_EXTRA, EDA_ITEM_READS):
     def GetBoard(self):
         if self._board is None and isinstance(self._parent, FOOTPRINT):
             return self._parent.GetBoard()
-        return self._board
+        return self._board if self._board is not None else self._home
 
     def IsType(self, types):
         raise TypeError("in method 'EDA_ITEM_IsType', argument 2 of type 'std::vector< KICAD_T,std::allocator< KICAD_T > > const &'")
@@ -812,7 +825,7 @@ class PCB_VIA(VIA_VIEW, VIA_EXTRA, PADSTACK_READS, PCB_TRACK):
             message.CopyFrom(source._proto)
         super().__init__(message, board)
         if source is not None:
-            self._parent = source._parent
+            self._copy_of(source)
             self._set_end_offset(*source._end_offset())
 
     def GetStartX(self):
@@ -961,8 +974,8 @@ class PCB_VIA(VIA_VIEW, VIA_EXTRA, PADSTACK_READS, PCB_TRACK):
         mode = self.GetFrontTentingMode() if front else self.GetBackTentingMode()
         if mode:
             return mode == 1
-        if self._board is not None:
-            settings = self._board.GetDesignSettings()
+        if self.GetBoard() is not None:
+            settings = self.GetBoard().GetDesignSettings()
             return settings.m_TentViasFront if front else settings.m_TentViasBack
         return True
 
@@ -998,8 +1011,8 @@ class PCB_VIA(VIA_VIEW, VIA_EXTRA, PADSTACK_READS, PCB_TRACK):
         return self.GetViaType() in (C.VIATYPE_THROUGH, C.VIATYPE_BLIND, C.VIATYPE_BURIED)
 
     def GetLayerName(self):
-        if self._board is not None:
-            return self._board.GetLayerName(C.F_Cu)
+        if self.GetBoard() is not None:
+            return self.GetBoard().GetLayerName(C.F_Cu)
         return canonical_layer_name(C.F_Cu)
 
     def IsMicroVia(self):
@@ -1067,9 +1080,8 @@ class PAD(PAD_VIEW, PAD_GEOMETRY, PAD_EXTRA, PAD_READS, PADSTACK_READS, BOARD_CO
             self._owner, message = message, None
         super().__init__(message, board)
         if source is not None:
-            self._parent = source._parent
+            self._copy_of(source)
             self._detached = True
-            self._unplaced_copy = True
 
     @classmethod
     def _new_message(cls):
@@ -1393,8 +1405,7 @@ class ZONE(ZONE_VIEW, ZONE_GEOMETRY, ZONE_EXTRA, BOARD_CONNECTED_ITEM):
             board, message = message, None
         super().__init__(message, board)
         if source is not None:
-            self._parent = source._parent
-            self._unplaced_copy = True
+            self._copy_of(source)
             self._members = dict(source.__dict__.get("_members", {}))
 
     @classmethod

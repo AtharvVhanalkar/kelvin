@@ -790,9 +790,12 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
         return self._drawings()
 
     def Add(self, item, *_mode):
+        copied = getattr(item, "_unplaced_copy", False) or (isinstance(item, items.FOOTPRINT) and getattr(item, "_detached", False))
+        if copied and any(member is not item and member.m_Uuid.AsString() == item.m_Uuid.AsString() for member in self._pool_for(item)):
+            item._proto.id.value = str(uuid.uuid4())
         item._board = self
-        if getattr(item, "_unplaced_copy", False):
-            item._unplaced_copy = False
+        if getattr(item, "_home", None) is not None or getattr(item, "_unplaced_copy", False):
+            item._placed()
             item._parent = None
             if isinstance(item, items.ZONE):
                 item._load_outline()

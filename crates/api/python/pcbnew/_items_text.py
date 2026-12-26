@@ -84,7 +84,8 @@ class PCB_SHAPE(SHAPE_VIEW, EDA_SHAPE, BOARD_CONNECTED_ITEM, SOLDER_MASK_READS):
         if isinstance(board, FOOTPRINT):
             parent, board = board, None
         super().__init__(message, board)
-        self._parent = parent
+        if parent is not None:
+            self._parent = parent
         if shape_type is not None:
             self.SetShape(shape_type)
 
@@ -586,15 +587,15 @@ class PCB_TEXT(TEXT_VIEW, EDA_TEXT, BOARD_ITEM):
         return "Text"
 
     def __init__(self, message=None, board=None):
-        if message is not None and not hasattr(message, "DESCRIPTOR"):
+        source = message if type(message) is PCB_TEXT and type(self) is PCB_TEXT else None
+        if source is not None:
+            message = proto.BoardText()
+            message.CopyFrom(source._proto)
+        elif message is not None and not hasattr(message, "DESCRIPTOR"):
             board, message = message, None
-        from ._items import FOOTPRINT
-
-        parent = None
-        if isinstance(board, FOOTPRINT):
-            parent, board = board, None
         super().__init__(message, board)
-        self._parent = parent
+        if source is not None:
+            self._copy_of(source)
 
     @classmethod
     def _new_message(cls):
@@ -668,7 +669,7 @@ class PCB_FIELD(PCB_TEXT):
         return message, footprint, board, ordinal
 
     def _touch(self):
-        if self._board is not None and not self.__dict__.get("_detached"):
+        if self._board is not None and not self.__dict__.get("_detached") and not getattr(self._footprint, "_detached", False):
             self._board._mark_changed(self._footprint)
 
     def GetId(self):
