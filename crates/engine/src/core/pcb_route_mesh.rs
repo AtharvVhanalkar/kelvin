@@ -75,10 +75,12 @@ const RECIPES: [Recipe; 4] = [
     Recipe { cells: 5, via_length: 1_500_000, first_via_length: 1_500_000 },
 ];
 
+#[derive(Default)]
 struct Tried {
     effort: usize,
     open: Option<usize>,
     bad: BTreeSet<usize>,
+    trapped: BTreeSet<i32>,
     state: Option<(Board, Warm)>,
 }
 
@@ -335,19 +337,19 @@ impl Desk<'_> {
     }
 }
 
-fn attempt(request: &Request<'_>, recipe: Recipe, starts: &BTreeMap<i32, V2>, couples: &[&Couple], warm: Option<Warm>, last: bool, baseline: &OnceCell<Baseline>, checkpoints: &mut Checkpoints) -> Result<Tried, CommandError> {
+fn attempt(request: &Request<'_>, recipe: Recipe, starts: &BTreeMap<i32, V2>, trapped: &BTreeSet<i32>, couples: &[&Couple], warm: Option<Warm>, last: bool, baseline: &OnceCell<Baseline>, checkpoints: &mut Checkpoints) -> Result<Tried, CommandError> {
     let Request { plan, base: before, inputs, spec, job } = *request;
     let base = &couples::with_couples(before, couples);
     let judge = Judge::new(plan, before, base, couples::owners(couples), inputs, job, checkpoints.guard(plan, before, inputs, job), baseline);
-    let survey = setup::Survey { plan, base, inputs, starts, recipe, coupled: base.tracks.len() - before.tracks.len(), job };
+    let survey = setup::Survey { plan, base, inputs, starts, trapped, recipe, coupled: base.tracks.len() - before.tracks.len(), job };
     let (mut crew, styles) = survey.prepare(&mut spec.borrow_mut())?;
     let Some(lattice) = survey.lattice(&styles) else {
-        return Ok(Tried { effort: 0, open: None, bad: BTreeSet::new(), state: None });
+        return Ok(Tried::default());
     };
     let mut mesh = survey.mesh(&lattice, styles, &mut crew, spec, &judge.known.bridged);
     drop(crew);
     if job.cancelled() {
-        return Ok(Tried { effort: 0, open: None, bad: BTreeSet::new(), state: None });
+        return Ok(Tried::default());
     }
     retie(&mut mesh, base, base.tracks.len());
     let mut order: Vec<usize> = (0..mesh.nets.len()).collect();
@@ -361,7 +363,8 @@ fn attempt(request: &Request<'_>, recipe: Recipe, starts: &BTreeMap<i32, V2>, co
     let (mut clean, mut halved) = (false, false);
     let mut steady = (usize::MAX / 4, 0);
     let first = usize::from(warm.is_some_and(|warm| warm.into(&mut mesh)));
-    let ended = |mesh: Mesh<'_>, open: Option<usize>, bad: BTreeSet<usize>| Tried { effort: mesh.effort(), open, bad, state: Some((desk.judge.with_copper(&lay::lay(&mesh, base)), Warm::of(mesh))) };
+    let mut trapped = BTreeSet::new();
+    let ended = |mesh: Mesh<'_>, open, bad, trapped| Tried { effort: mesh.effort(), open, bad, trapped, state: Some((desk.judge.with_copper(&lay::lay(&mesh, base)), Warm::of(mesh))) };
     for check in first..CHECKS {
         let mut between = |mesh: &mut Mesh<'_>| {
             let empty_late = || checkpoints.held_open().is_none() && job.search_time_left().is_some_and(|left| left < job.elapsed() / 2);
@@ -376,6 +379,7 @@ fn attempt(request: &Request<'_>, recipe: Recipe, starts: &BTreeMap<i32, V2>, co
             }
         };
         mesh.negotiate(&order, check == 0, if check == 0 { FIRST_PRESSURE } else { REPAIR_PRESSURE * check as u32 }, &mut between);
+        trapped.extend(mesh.unreachable.iter().map(|&(index, _)| &mesh.nets[index]).filter(|net| !net.poured).map(|net| net.code));
         mesh.prune();
         if best.as_ref().is_some_and(|&(_, at, _)| check > at + PATIENCE) {
             break;
@@ -392,7 +396,7 @@ fn attempt(request: &Request<'_>, recipe: Recipe, starts: &BTreeMap<i32, V2>, co
             if checkpoints.held_open().is_none() && job.search_time_left().is_some_and(|left| left < job.elapsed() * RESTARTS) {
                 desk.harvest(&mut mesh, checkpoints, usize::MAX, true);
             }
-            return Ok(ended(mesh, None, verdict.couples));
+            return Ok(ended(mesh, None, verdict.couples, trapped));
         }
         let open = mesh.open();
         verdict.lost.retain(|lost| open == 0 || !starts.contains_key(&lost.net));
@@ -428,5 +432,5 @@ fn attempt(request: &Request<'_>, recipe: Recipe, starts: &BTreeMap<i32, V2>, co
         desk.harvest(&mut mesh, checkpoints, usize::MAX, false);
     }
     let open = mesh.open();
-    Ok(ended(mesh, Some(open), blockers))
+    Ok(ended(mesh, Some(open), blockers, trapped))
 }

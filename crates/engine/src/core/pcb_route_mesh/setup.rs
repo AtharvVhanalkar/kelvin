@@ -45,6 +45,7 @@ pub(super) struct Survey<'a> {
     pub(super) base: &'a Board,
     pub(super) inputs: &'a RouterInputs,
     pub(super) starts: &'a BTreeMap<i32, V2>,
+    pub(super) trapped: &'a BTreeSet<i32>,
     pub(super) recipe: Recipe,
     pub(super) coupled: usize,
     pub(super) job: &'a Job,
@@ -62,12 +63,20 @@ impl Survey<'_> {
         let mut tool = self.inputs.build(&board)?;
         tool.use_command_settings();
         let board_least = tool.board_min_track_width();
-        let presets = style::preset_vias(self.base, self.inputs.project_file());
+        let vias = style::via_sizes(self.base, self.inputs.project_file());
         let sites = spec.via_rule_sites();
         let mut styles = Styles::default();
         for (&net, &at) in self.starts {
             let narrowest: Vec<i32> = layers.iter().map(|&layer| tool.width_rule_min(at, net_handle(net), layer).unwrap_or(0).max(board_least)).collect();
-            let style = Style::of(self.plan, spec, &layers, net, at, &narrowest, &presets, &sites);
+            let mut style = Style::of(self.plan, spec, &layers, net, at, &narrowest, &vias.presets, &sites);
+            if self.trapped.contains(&net) {
+                let pads = self.base.footprints.iter().flat_map(|part| &part.pads).filter(|pad| pad.net == net);
+                let sizes = pads.flat_map(|pad| pad.padstack.unique_layers().into_iter().map(move |layer| pad.size(layer)));
+                let widths = sizes.map(|size| size.x.min(size.y));
+                let pad = widths.filter(|&width| width > 0).min().unwrap_or(i32::MAX);
+                let least = self.plan.net_intent(net).and_then(|intent| intent.min_width_nm).unwrap_or_default();
+                style.escape(pad.max(least), &narrowest, vias.minimum);
+            }
             let index = styles.all.iter().position(|known| *known == style).unwrap_or_else(|| {
                 styles.all.push(style);
                 styles.members.push(Vec::new());
@@ -103,8 +112,8 @@ impl Survey<'_> {
     }
 
     pub(super) fn mesh<'l>(&'l self, lattice: &'l Lattice, styles: Styles, crew: &mut Crew, spec: &RefCell<Spec>, bridged: &BTreeSet<Kiid>) -> Mesh<'l> {
-        let Survey { plan, base, inputs, starts, recipe, coupled, job } = *self;
-        let mason = Mason { ties: Ties::of(base), lattice, board: base, styles: &styles, job };
+        let Survey { plan, base, inputs, starts, recipe, coupled, job, .. } = *self;
+        let mason = Mason { ties: Ties::of(base), trapped: self.trapped, lattice, board: base, styles: &styles, job };
         let mut walls = mason.build(crew, spec);
         for (style, walls) in styles.all.iter().zip(&mut walls) {
             openings::give_openings(base, bridged, lattice, style, walls);

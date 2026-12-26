@@ -58,6 +58,16 @@ impl Style {
         self.neck != self.width
     }
 
+    pub(super) fn escape(&mut self, pad: i32, minima: &[i32], smallest: (i32, i32)) {
+        for (neck, &minimum) in self.neck.iter_mut().zip(minima) {
+            *neck = (*neck).min(pad.max(minimum));
+        }
+        if smallest.0 < self.small.0 && smallest.0 > smallest.1 && smallest.1 > 0 && smallest.1 <= self.small.1 {
+            self.small = smallest;
+            self.local.clear();
+        }
+    }
+
     pub(super) fn grade(&self, thin: bool) -> Grade {
         let width = if thin { &self.neck } else { &self.width };
         let (via, drill) = self.via_at(thin);
@@ -100,11 +110,18 @@ pub(super) struct Gaps {
     pub(super) hole_to_hole: i32,
 }
 
-pub(super) fn preset_vias(board: &Board, project: Option<&ProjectFile>) -> Vec<(i32, i32)> {
+pub(super) struct ViaSizes {
+    pub(super) presets: Vec<(i32, i32)>,
+    pub(super) minimum: (i32, i32),
+}
+
+pub(super) fn via_sizes(board: &Board, project: Option<&ProjectFile>) -> ViaSizes {
     let design = BoardDesignSettings::load(project, board);
     let lists = project.map(|file| file.board_design_settings()).unwrap_or_default();
     let sizes = lists.via_dimensions.iter().map(|size| (mm_to_iu(size.diameter), mm_to_iu(size.drill)));
-    sizes.filter(|&(size, drill)| size >= design.vias_min_size && drill >= design.min_through_drill.max(1) && size - drill >= 2 * design.vias_min_annular_width).collect()
+    let presets = sizes.filter(|&(size, drill)| size >= design.vias_min_size && drill >= design.min_through_drill.max(1) && size - drill >= 2 * design.vias_min_annular_width).collect();
+    let drill = design.min_through_drill;
+    ViaSizes { presets, minimum: (design.vias_min_size.max(drill + 2 * design.vias_min_annular_width), drill) }
 }
 
 impl Gaps {

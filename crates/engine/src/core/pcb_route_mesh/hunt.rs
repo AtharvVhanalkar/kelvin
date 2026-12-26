@@ -25,6 +25,7 @@ pub(super) struct Hunt<'a> {
     pub(super) kept: Vec<usize>,
     fewest: usize,
     spent: usize,
+    trapped: BTreeSet<i32>,
     baseline: OnceCell<Baseline>,
 }
 
@@ -32,7 +33,7 @@ impl<'a> Hunt<'a> {
     pub(super) fn of(request: &'a Request<'a>, starts: &'a BTreeMap<i32, V2>, all: Vec<Couple>) -> Hunt<'a> {
         let mut wanted = BTreeMap::new();
         all.iter().for_each(|couple| *wanted.entry(couple.nets).or_default() += 1);
-        Hunt { request, starts, kept: (0..all.len()).collect(), all, wanted, fewest: usize::MAX, spent: 0, baseline: OnceCell::new() }
+        Hunt { request, starts, kept: (0..all.len()).collect(), all, wanted, fewest: usize::MAX, spent: 0, trapped: BTreeSet::new(), baseline: OnceCell::new() }
     }
 
     pub(super) fn is_over(&self, checkpoints: &Checkpoints) -> bool {
@@ -51,12 +52,14 @@ impl<'a> Hunt<'a> {
 
     fn from(&mut self, recipe: Recipe, mut now: Vec<usize>, checkpoints: &mut Checkpoints) -> Result<(), CommandError> {
         let (mut warm, mut least, mut clean, mut puts) = (None, usize::MAX, None, 0);
+        let trapped = self.trapped.clone();
         while !self.request.job.cancelled() {
             let couples = self.laid(&now);
             let missing = self.missing(&now);
             let last = missing.is_empty() || puts == PUT_BACKS;
-            let tried = attempt(self.request, recipe, self.starts, &couples, warm.take(), last, &self.baseline, checkpoints)?;
+            let tried = attempt(self.request, recipe, self.starts, &trapped, &couples, warm.take(), last, &self.baseline, checkpoints)?;
             self.spent += tried.effort;
+            self.trapped.extend(tried.trapped);
             let Tried { open, bad, state: Some((finished, state)), .. } = tried else { break };
             let bad: BTreeSet<usize> = bad.iter().map(|&couple| now[couple]).collect();
             if open == Some(0) {

@@ -43,11 +43,12 @@ const KEEP_OFFS: usize = 4;
 struct Soldered<'b> {
     pad: &'b Pad,
     reach: i64,
+    margin: i32,
     shapes: OnceCell<Vec<ShapePolySet>>,
 }
 
 impl Soldered<'_> {
-    fn under(&self, at: V2, accuracy: i32) -> bool {
+    fn under(&self, at: V2) -> bool {
         let (dx, dy) = (i64::from(at.x) - i64::from(self.pad.pos.x), i64::from(at.y) - i64::from(self.pad.pos.y));
         dx * dx + dy * dy <= self.reach * self.reach
             && self
@@ -65,7 +66,7 @@ impl Soldered<'_> {
                         .collect()
                 })
                 .iter()
-                .any(|shape| shape.contains(at, -1, accuracy, false))
+                .any(|shape| shape.contains(at, -1, self.margin, false))
     }
 }
 
@@ -112,7 +113,7 @@ impl<'b> ViaBan<'b> {
             for cell in covered(pad.pos, reach) {
                 on_pads.entry(cell).or_default().push(pads.len() as u32);
             }
-            pads.push(Soldered { pad, reach: i64::from(reach), shapes: OnceCell::new() });
+            pads.push(Soldered { pad, reach: i64::from(reach), margin: accuracy, shapes: OnceCell::new() });
         }
         let connectors = board.footprints.iter().filter(|footprint| footprint.pads.iter().any(|pad| pad.attribute == PadAttrib::Conn));
         let courtyards = connectors.map(|footprint| Courtyard::build(footprint, board.design.max_error));
@@ -120,10 +121,18 @@ impl<'b> ViaBan<'b> {
         ViaBan { holes, pads, on_pads, contacts, accuracy, gap }
     }
 
+    pub(super) fn approach(&mut self, trapped: &BTreeSet<i32>, drill: i32) {
+        for contact in &mut self.pads {
+            if contact.pad.attribute == PadAttrib::Smd && trapped.contains(&contact.pad.net) {
+                contact.margin = self.accuracy.min(drill / 2 + PAD_ERROR);
+            }
+        }
+    }
+
     pub(super) fn clear(&self, at: V2) -> bool {
         let cell = square(at);
         self.holes.get(&cell).is_none_or(|found| found.iter().all(|&(other, keep)| apart(at, other) >= f64::from(keep)))
-            && self.on_pads.get(&cell).is_none_or(|found| found.iter().all(|&index| !self.pads[index as usize].under(at, self.accuracy)))
+            && self.on_pads.get(&cell).is_none_or(|found| found.iter().all(|&index| !self.pads[index as usize].under(at)))
             && self.contacts.iter().all(|(near, area)| !near.contains(at) || !area.contains(at, -1, self.accuracy, false))
     }
 }
