@@ -58,12 +58,20 @@ pub(super) fn view(s: &State, bot: &Bot) -> El {
         .role("button").label("Change face").help("Change face").expanded(s.bots.page.open == Some(Open::Face))
         .child(faces::face(s, &bot.id, FACE))
         .on_press(|s: &mut State| toggle(s, Open::Face));
+    let maker = bot.made_by.as_deref().and_then(|maker| s.bots.bot(maker));
+    let made = maker.map(|maker| {
+        let (id, words) = (maker.id.clone(), format!("Made by {}", maker.name));
+        row().ml(-step::S1).child(quiet(s, "page-maker", words.clone()).h(space::ICON_BUTTON).px(step::S1)
+            .child(text(words).font(ty::LABEL).color(c.ink_muted))
+            .on_press(move |s: &mut State| act::go(s, Here::Page(id.clone()))))
+    });
     let id = bot.id.clone();
     row().items_center().gap(step::S4).min_w(0.0)
         .child(face)
         .child(col().grow(1.0).min_w(0.0).gap(step::S1)
             .child(name_field(s, bot))
-            .child(Cut::Tail.text(line).font(ty::LABEL).color(ink).max_lines(1).min_w(0.0)))
+            .child(Cut::Tail.text(line).font(ty::LABEL).color(ink).max_lines(1).min_w(0.0))
+            .children(made))
         .child(button(&s.theme.kit, "page-message", "Message", Weight::Primary).h(space::PRIMARY_H)
             .on_press(move |s: &mut State| {
                 let project = s.bots.bot(&id).and_then(|bot| bot.project.clone());
@@ -138,7 +146,7 @@ fn fresh() -> String {
 
 fn copy(s: &mut State, id: &str) {
     let Some(bot) = s.bots.bot(id) else { return };
-    let copy = Bot { id: fresh(), name: format!("{} 2", bot.name), face: faces::copied(s, id), ..bot.clone() };
+    let copy = Bot { id: fresh(), name: format!("{} 2", bot.name), face: faces::copied(s, id), made_by: None, ..bot.clone() };
     let at = s.bots.order.iter().position(|known| known == id).map_or(s.bots.order.len(), |at| at + 1);
     s.bots.order.insert(at, copy.id.clone());
     let next = copy.id.clone();
@@ -170,12 +178,7 @@ fn remove(s: &mut State, id: String) {
     let title = format!("Remove {}?", s.bots.name(&id));
     let dialog = Dialog::new(&title, "Its instructions and memory are removed. This cannot be undone.", move |s: &mut State, answer| {
         if answer.reply != Reply::Yes { return; }
-        s.bots.bots.remove(&id);
-        s.bots.order.retain(|known| *known != id);
-        for bot in s.bots.bots.values_mut() {
-            bot.team.retain(|mate| mate.bot != id);
-        }
-        s.bots.page.memory.remove(&id);
+        act::drop_bot(s, &id);
         act::go(s, Here::default());
     });
     confirm::show(s, dialog.buttons(&[(Reply::Yes, "Remove bot"), (Reply::Cancel, "Cancel")], Some(Reply::Cancel)).destructive(Reply::Yes));

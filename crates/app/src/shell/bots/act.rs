@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use kelvin_ax::access::Job;
-use kelvin_ax::bots::{Bot, Mate, Model, Schedule};
+use kelvin_ax::bots::{Bot, Mate, Model, Schedule, Standing};
 use kelvin_ax::crew::{Crew, Event, Message, Party, Phase, Seat};
 use rune::{TextEdit, Tx};
 
@@ -27,7 +27,7 @@ pub(super) fn add_bot(s: &mut State, name: String, project: PathBuf) -> String {
     s.bots.bots.insert(id.clone(), Bot {
         id: id.clone(), instructions: format!("Look after {name}. Split larger changes between the specialists and check their work together."), name,
         requested: Job::Whole, grant: Some(Job::Whole), account: None, model: String::new(), effort: String::new(), schedule: Schedule::Manual, project: Some(project),
-        team: vec![mate("schematic", 1), mate("parts", 3), mate("layout", 1), mate("reviewer", 1)], helpers: Vec::new(), face: None, crew_trigger: String::new(), full: false,
+        team: vec![mate("schematic", 1), mate("parts", 3), mate("layout", 1), mate("reviewer", 1)], helpers: Vec::new(), face: None, crew_trigger: String::new(), full: false, makes: false, made_by: None,
     });
     s.bots.order.insert(0, id.clone());
     id
@@ -44,6 +44,13 @@ pub(super) fn arrive(s: &mut State, here: Here) {
     s.bots.picking = None;
     s.bots.problem = store::unsaved(&s.bots);
     s.bots.drawer = false;
+    let opened = match &s.bots.here {
+        Here::New { bot, .. } | Here::Page(bot) => Some(bot.clone()),
+        _ => s.bots.chat().map(|chat| chat.bot.clone()),
+    };
+    if let Some(bot) = opened {
+        s.bots.store.layout.fresh.remove(&bot);
+    }
     let draft = chat(s).map(|chat| {
         chat.unread = false;
         chat.draft.clone()
@@ -126,7 +133,8 @@ fn start(s: &mut State, bot: &str, project: Option<PathBuf>, text: String) {
         return;
     };
     let at = now();
-    let seat = Seat { full: super::composer::full_for(s, known), ..Seat::lead(known, &s.bots.bots, access, s.bots.model.clone(), project.clone()) };
+    let projects = projects(s);
+    let seat = Seat { full: super::composer::full_for(s, known), ..Seat::lead(known, &s.bots.bots, access, s.bots.model.clone(), project.clone(), projects) };
     let id = format!("chat-{}", kelvin_engine::kiid::Kiid::random());
     let title = text.lines().next().unwrap_or_default().to_owned();
     let mut chat = Chat { id: id.clone(), bot: bot.to_owned(), name: s.bots.name(bot).to_owned(), project, title, crew: Crew::default(), draft: String::new(), unread: false, held: false, log: Vec::new() };
@@ -138,6 +146,34 @@ fn start(s: &mut State, bot: &str, project: Option<PathBuf>, text: String) {
     s.bots.chats.push(chat);
     go(s, Here::Chat { chat: id, member: "lead".into() });
     say(s, Party::Bot("lead".into()), text, None, None);
+}
+
+fn projects(s: &State) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = super::page::open_project(s).into_iter()
+        .chain(s.bots.bots.values().filter_map(|bot| bot.project.clone()))
+        .chain(s.manager.recent.iter().filter(|recent| recent.exists).map(|recent| recent.file.clone()))
+        .collect();
+    found.sort();
+    found.dedup();
+    found
+}
+
+pub(super) fn drop_bot(s: &mut State, id: &str) {
+    s.bots.bots.remove(id);
+    s.bots.order.retain(|known| known != id);
+    for bot in s.bots.bots.values_mut() {
+        bot.team.retain(|mate| mate.bot != id);
+    }
+    s.bots.page.memory.remove(id);
+}
+
+pub(super) fn take_back(s: &mut State, bot: &str, key: &str) {
+    let Some(before) = s.bots.store.versions.get(bot).and_then(|versions| versions.iter().find(|version| version.key == key)).map(|version| version.before.clone()) else { return };
+    store::settle(&mut s.bots, bot, key, Standing::Undone, before);
+}
+
+pub(super) fn use_version(s: &mut State, bot: &str, key: &str, instructions: String) {
+    store::settle(&mut s.bots, bot, key, Standing::Used, instructions);
 }
 
 pub(super) fn retry(s: &mut State, name: &str) {

@@ -1,4 +1,5 @@
 mod entries;
+mod made;
 pub(super) mod finished;
 pub(super) mod plan;
 

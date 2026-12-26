@@ -18,6 +18,8 @@ fn team(bot: &Bot, model: &Model, bots: &BTreeMap<String, Bot>, levels: usize) -
             let model = mate.model.as_ref().unwrap_or(model);
             Teammate {
                 bot: known.id.clone(),
+                name: known.name.clone(),
+                made_by: known.made_by.clone(),
                 access: known.effective_job().unwrap_or(Job::Read),
                 model: Some(model.clone()),
                 most: mate.most,
@@ -30,11 +32,12 @@ fn team(bot: &Bot, model: &Model, bots: &BTreeMap<String, Bot>, levels: usize) -
 }
 
 impl Seat {
-    pub fn lead(bot: &Bot, bots: &BTreeMap<String, Bot>, access: Job, model: Model, project: Option<PathBuf>) -> Seat {
+    pub fn lead(bot: &Bot, bots: &BTreeMap<String, Bot>, access: Job, model: Model, project: Option<PathBuf>, projects: Vec<PathBuf>) -> Seat {
         Seat {
             name: "lead".into(), bot: bot.id.clone(), run: String::new(), job: String::new(), done: Vec::new(), checks: Vec::new(),
             access, project, tokens: TOKENS, seconds: SECONDS,
             helpers: bot.helpers.clone(), team: team(bot, &model, bots, MAX_DEPTH), give: Vec::new(), part: None, full: bot.full, model,
+            makes: bot.makes, projects,
         }
     }
 }

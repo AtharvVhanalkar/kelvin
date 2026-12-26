@@ -26,7 +26,7 @@ Kelvin saves your choice. While AI is off, the agent bar, agent commands, and MC
 
 ## Agent mode
 
-When AI is on, starting Kelvin without a project opens **Bots** after setup. Choose **Projects** and describe the board in your own words. You can stay in the conversation. **View design** opens the drawing beside it. Press **F9** to work in the editor, then **F9** again to return to the same chat. **Ctrl+J** opens the agent bar in the editor.
+When AI is on, starting Kelvin without a project opens **Bots** after setup. Write to **Chief** and describe the board in your own words. You can stay in the conversation. **View design** opens the drawing beside it. Press **F9** to work in the editor, then **F9** again to return to the same chat. **Ctrl+J** opens the agent bar in the editor.
 
 **Accounts** lists the agents Kelvin found. Use the menu below your message to pick an account, model and reasoning effort for the next turn. If you run out of credit, you choose whether to switch accounts. **All conversations** opens earlier work. Search also matches messages and drafts.
 

@@ -4,6 +4,7 @@ mod maker;
 mod past;
 mod pieces;
 mod team;
+mod versions;
 mod who;
 
 use std::cell::RefCell;
@@ -18,6 +19,7 @@ use super::{Here, State};
 use crate::shell::chrome::scrolled;
 use crate::theme::{step, text as ty};
 
+pub(super) use home::open_project;
 pub(super) use pieces::Open;
 
 const WIDTH: f32 = 640.0 + 2.0 * step::S6;
@@ -34,6 +36,8 @@ pub struct Own {
     pub words: TextEdit,
     pub memory: BTreeMap<String, String>,
     pub open: Option<Open>,
+    pub earlier: bool,
+    pub version: Option<usize>,
     pub sheet: bool,
     pub problem: Option<String>,
     pub board: RefCell<Stamped>,
@@ -59,6 +63,8 @@ fn bind(s: &mut State) {
     s.bots.page.name = name;
     s.bots.page.instructions = instructions;
     s.bots.page.open = None;
+    s.bots.page.earlier = false;
+    s.bots.page.version = None;
     s.bots.page.problem = None;
 }
 
@@ -93,7 +99,7 @@ pub(super) fn view(s: &State, width: f32) -> El {
     let body = col().w(inner + 2.0 * step::S6).min_w(0.0).px(step::S6).pt(TOP).pb(TOP).gap(BETWEEN)
         .children(s.bots.problem.as_ref().map(|words| text(words).key("bot-problem").font(ty::LABEL).color(s.theme.c.error).wrap().role("alert")))
         .child(who::view(s, bot))
-        .child(job::instructions(s, bot))
+        .child(col().min_w(0.0).gap(step::S2).child(job::instructions(s, bot)).children(versions::view(s, bot)))
         .child(job::access(s, bot))
         .child(who::when(s, bot))
         .child(job::thinks(s, bot, inner))

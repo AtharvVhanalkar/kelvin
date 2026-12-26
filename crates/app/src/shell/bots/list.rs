@@ -12,7 +12,7 @@ use super::super::frame::BAR_H;
 use super::super::keymap::Action;
 use super::super::{State, icons};
 use super::{Chat, Here, Side, Standing, act, faces, last_at, member_name, since};
-use crate::theme::{marks, radius, size, space, step, stroke, text as ty};
+use crate::theme::{marks, motion, radius, size, space, step, stroke, text as ty};
 
 const BOT_H: f32 = 48.0;
 const OFFER_H: f32 = 64.0;
@@ -91,13 +91,17 @@ fn ordered(s: &State) -> Vec<&Bot> {
     listed.chain(desk.bots.values().filter(|bot| !desk.order.contains(&bot.id))).collect()
 }
 
+fn specialist(bot: &Bot) -> bool {
+    stock(&bot.id) && bot.id != "projects"
+}
+
 fn group(bot: &Bot) -> (bool, Option<&Path>) {
-    (stock(&bot.id), bot.project.as_deref())
+    (specialist(bot), bot.project.as_deref())
 }
 
 fn grouped(s: &State) -> Vec<(Option<Head>, Vec<&Bot>)> {
     let all = ordered(s);
-    let own = |bot: &&&Bot| !stock(&bot.id);
+    let own = |bot: &&&Bot| !specialist(bot);
     let mut out = vec![(None, all.iter().filter(own).filter(|bot| bot.project.is_none()).copied().collect::<Vec<_>>())];
     for bot in all.iter().filter(own) {
         let Some(project) = &bot.project else { continue };
@@ -107,7 +111,7 @@ fn grouped(s: &State) -> Vec<(Option<Head>, Vec<&Bot>)> {
             None => out.push((head, vec![bot])),
         }
     }
-    out.push((Some(Head::Specialists), all.into_iter().filter(|bot| stock(&bot.id)).collect()));
+    out.push((Some(Head::Specialists), all.into_iter().filter(|bot| specialist(bot)).collect()));
     out.retain(|group| !group.1.is_empty());
     out
 }
@@ -127,14 +131,13 @@ fn is_open(s: &State, bot: &str) -> bool {
 fn items(s: &State) -> Vec<Item> {
     let query = s.bots.list.search.text.trim().to_lowercase();
     let mut out = Vec::new();
-    if query.is_empty()
-        && let Some(path) = open_project(s).filter(|path| !s.bots.bots.values().any(|bot| bot.project.as_ref() == Some(path)))
-    {
-        out.push(Item::Offer(path));
-    }
+    let mut offer = open_project(s).filter(|path| query.is_empty() && !s.bots.bots.values().any(|bot| bot.project.as_ref() == Some(path)));
     for (head, bots) in grouped(s) {
         let bots: Vec<&Bot> = bots.into_iter().filter(|bot| query.is_empty() || bot.name.to_lowercase().contains(&query) || bot.line().to_lowercase().contains(&query)).collect();
         if bots.is_empty() { continue; }
+        if head.is_some() {
+            out.extend(offer.take().map(Item::Offer));
+        }
         out.extend(head.map(Item::Head));
         for bot in bots {
             out.push(Item::Bot(bot.id.clone()));
@@ -371,7 +374,7 @@ fn bot_row(s: &State, id: &str) -> El {
         .child(Cut::Tail.text(bot.name.clone()).font(ty::BODY_MEDIUM).color(c.ink).max_lines(1).min_w(0.0).grow(1.0).shrink())
         .children(chat.filter(|chat| helpers(chat).next().is_some()).map(|_| chevron(s, id, open)))
         .children(chat.map(|chat| text(since(last_at(chat))).font(ty::LABEL).color(c.ink_muted)))
-        .children(chat.is_some_and(|chat| chat.unread).then(|| el().size(size::DOT, size::DOT).radius(radius::FULL).fill(c.accent).label("Unread")));
+        .children(unread(s, id).then(|| el().size(size::DOT, size::DOT).radius(radius::FULL).fill(c.accent).label("Unread")));
     let face = pressable_row(s, key.clone(), Some(id.to_owned()), BOT_H).px(step::S2).gap(step::S2H).label(words)
         .child(face_of(s, id, FACE))
         .child(col().min_w(0.0).grow(1.0).gap(step::HALF).child(first).child(second))
@@ -379,7 +382,12 @@ fn bot_row(s: &State, id: &str) -> El {
         .on_press(move |s: &mut State| open_row(s, &press))
         .on_secondary_press(move |s: &mut State, _, tx| open_menu(s, tx, &secondary))
         .on_drag(move |s: &mut State, d: &mut rune::Drag, tx: &mut Tx| drag_row(s, &drag, d, tx));
+    let face = if s.bots.store.arrived.contains(id) && !motion::reduced() { face.transition(motion::fade(motion::MODERATE, motion::FAST_EXIT)) } else { face };
     if chosen(s) == Some(id) { face.fill(c.active) } else { face }
+}
+
+fn unread(s: &State, id: &str) -> bool {
+    s.bots.store.layout.fresh.contains(id) || s.bots.latest(id).is_some_and(|chat| chat.unread)
 }
 
 fn helper_row(s: &State, bot: &str, chat: &str, name: &str) -> El {
@@ -622,8 +630,7 @@ fn small_face(s: &State, id: &str) -> El {
     let Some(bot) = s.bots.bot(id) else { return el() };
     let line = second_line(s, bot);
     let words = if line.asks { format!("Needs you: {}", line.words) } else { line.words };
-    let unread = s.bots.latest(id).is_some_and(|chat| chat.unread);
-    let mark = if line.asks { Some(c.warning) } else { unread.then_some(c.accent) };
+    let mark = if line.asks { Some(c.warning) } else { unread(s, id).then_some(c.accent) };
     let tip = format!("{}. {words}", bot.name);
     let press = id.to_owned();
     let face = pressable_row(s, format!("bot-row-{id}"), None, SMALL_H).w(SMALL_H).justify_center().label(&tip).help(tip).help_side(rune::Side::Right)

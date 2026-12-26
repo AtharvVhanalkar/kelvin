@@ -1,4 +1,5 @@
 use kelvin_ax::bots::{Bot, Mate};
+use rune_kit::Switch;
 use rune::{El, LineCap, Shape, canvas, col, el, icon, row, text};
 
 use super::super::picker::{self, Picking};
@@ -95,4 +96,9 @@ pub(super) fn view(s: &State, bot: &Bot) -> El {
             .child(trace(bot.team.len()))
             .children(bot.team.iter().map(|mate| mate_row(s, mate)))))
         .child(row().ml(-step::S2).child(add))
+        .child(row().pt(step::S2).items_center().justify_between().gap(step::S4).min_h(space::ICON_BUTTON)
+            .child(text("May make bots").font(ty::BODY_MEDIUM).color(c.ink))
+            .child(Switch::new(bot.makes).standard().label("May make bots").hide_label()
+                .on_toggle(|s: &mut State| change(s, |bot| bot.makes = !bot.makes))
+                .build(&s.theme.kit).key("page-makes")))
 }
