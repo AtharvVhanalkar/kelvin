@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-The Apple trial joined all 200 connections on one, four and sixteen cores, with identical tracks each time. It turns through two spare chip contacts that the design marks as free. OpenRX improved from nine gaps to five, and KiCad found no new errors on either board.
+Kelvin now joins all 200 connections on Apple, with identical tracks on one, four and sixteen cores. OpenRX fell from nine gaps to five with no new errors, but offering the same turns everywhere spread some pairs apart on CM5. Limiting the turns to trapped contacts restored CM5 and still closed three gaps on OpenRX.
 
 ## Starting point
 
@@ -92,9 +92,17 @@ On thor, `runs/gauge` records the distance the judge uses for each pair. Changin
 
 On c-2, reserving free contacts for the router and allowing a turn through one of them brought Apple to 199/200. I checked the last cluster at U2 B3, B4 and C3 with `~/finish/localcut.py`. At 0.15 mm width and 0.50/0.30 mm via size, no combination of the 15, 15 and 8 candidates for those three fitted. The 1,800 combinations used eight directions, four distances and at most one free contact per exit. Allowing two free contacts joined all three and also gave one simultaneous solution for 11 nearby exits. KiCad confirmed the input and the groups of 3, 8 and 11 have just the same pre-existing U2/U5 courtyard clash. This is a limit of the sampled exits only.
 
-On the full Apple board, `runs/bent-short` reached 200/200 in 14.91 s on two cores. No new errors, warnings, broken pad groups or lost locked copper. `runs/bent-cores` matched its copper SHA-256 prefix ffaf91f7e878 at 1, 4 and 16 cores. The prototype is `bin/bent`, using WALL=1 BORROW=1 BENT=1 STAR=1 ENDS=6. The actual board retains each net and pin type. The implementation under test uses a separate obstacle map for automatic routing. Its integrated score still needs checking.
+On the full Apple board, `runs/bent-short` reached 200/200 in 14.91 s on two cores. No new errors, warnings, broken pad groups or lost locked copper. `runs/bent-cores` matched its copper SHA-256 prefix ffaf91f7e878 at 1, 4 and 16 cores. The prototype is `bin/bent`, using WALL=1 BORROW=1 BENT=1 STAR=1 ENDS=6. The actual board retains each net and pin type. Automatic routing keeps a separate obstacle map.
 
-The [OpenRX trace](040-finish-slots.md) at 501d0e5e16 shows the exact turn through the 0.27 mm gap at U7.6. The full run on c-3 kept 131/136, 0 new errors, no drills in pads, against 127 before. Falera stayed at 235/235 with identical copper. Both branches of RXEN24 used the same first 0.465 mm of track. Check for one copy after assembly.
+After integration at f2a45890dc, c-2 `runs/spare-repeat` repeated all 200 at one, four and sixteen cores in 16, 14 and 12.67 s. All three had 1,535 distinct track segments, copper SHA-256 prefix 127184e8da18, no duplicates, new errors or warnings, broken groups or lost locked copper. The integrated version charges for the whole length out of the pad, including fractions of a cell.
+
+The [OpenRX trace](040-finish-slots.md) at 501d0e5e16 shows the exact turn through the 0.27 mm gap at U7.6. The full run on c-3 kept 131/136, 0 new errors, no drills in pads, against 127 before. Falera stayed at 235/235 with identical copper. After 170937577e, c-2 `runs/spare-rx` gave 131/136 in 125 s, copper 852c260fd775. All 1,083 track segments were distinct. Both branches of RXEN24 use one 0.465 mm section from (116.45, 105.8) to (115.985, 105.8) mm, then turn north and south. Check with `python3 ejectproof.py spare-repeat spare-rx` in `~/finish`.
+
+### What a local repair can still do
+
+On c-3, `/var/tmp/kelvin-040-duo/REPORT.md` reproduces two manual repairs. KiCad 10.0.8 refilled the copper and reported zero errors and zero gaps on both. Neo started with one gap. Eight 1 mm tracks from an existing VBUS via to a new 0.46/0.20 mm via at (173.8, 149) mm reached the back fill through In3. Ocellus started with two gaps. Moving the 1V0_ETH via, sharing space between the X1 and X2 exits and diverting 3V3 to In3 made room for both. The narrow 0.10 mm ETH_5V section still needs a current check. Neither board needed a hole through a surface pad. The scripts show that those gaps are solvable. The automatic router still needs to find them.
+
+On c-3, `/var/tmp/kelvin-040-sisu/REPORT`, `micro.py`, `out2.py`, `cut.py` and `j.rpt` cover Sisu. Short holes between nearby layers and a change to the U7.66 exit let RF and I2S connect. A separate route closed MODEM_USB_N with nine extra holes. KiCad found zero errors and five remaining gaps on this edited copy. Three USB pairs have no path with fixed copper, outer layers and through holes inside the rectangle x = 15 to 75, y = 60 to 105 mm. Paths outside that region remain possible. One gap has a stronger bound. The LS1.1 front contact is a solid 1.00 mm radius disc inside the LS1.2 ring of inner radius 1.20 mm. Without drilling into LS1.1, even a 0.10 mm hole needs its centre at least 1.05 mm away. The 0.20 mm clearance to the ring requires at most 0.95 mm. A larger hole needs more room. No front track can cross the ring.
 
 ## Time and memory
 
@@ -188,6 +196,8 @@ The integrated stitching filter passed seven engine and two AX tests. The releas
 | Turn through just one free chip contact | Apple stalled at one gap for all eight choices of direction, ordering and penalty. The local sample above explains why. |
 | Charge even more for layers with a wide gap between paired tracks | c-1 `runs/near-thor`, 73.01% together but 17 gaps with zero new errors. |
 | Enforce board-wide minimum widths alone on Zynq and route all signals with count and delay limits | c-4 `runs/minima-all` removed 28 width findings on the first draft and left 586 gaps at 900 s. The same cache without adding those signals gave 474 in `runs/cached-base`. |
+| Offer turns through narrow gaps even where an ordinary exit exists | c-2 `runs/spare-controls` closed CM5 with 49.92% of paired tracks together. Restricting the turn to trapped pads restored the earlier copper 78bef153c9 and 77.14%. OpenRX then had six gaps in `runs/trapped-rx`. Restricting the turn by gap width alone left seven in `runs/thin-rx`. |
+| Search all the unpaired memory tracks with the ordinary ones on vme | c-1 `runs/joint` and `runs/joint-pairs` left 297 and 278 gaps with no new errors at 1,200 s. |
 
 ## Next
 
