@@ -95,6 +95,11 @@ impl Bar {
         self.jobs.live.contains_key(&self.history.active.id)
     }
 
+    pub(super) fn followed_copy(&self) -> Option<std::path::PathBuf> {
+        let live = self.jobs.live.get(&self.history.active.id)?;
+        (live.design && matches!(live.job, Job::Design | Job::Layout | Job::Schematic)).then(|| live.folder.design())
+    }
+
     pub(in crate::shell) fn reviewing(&self) -> bool {
         self.jobs.review.active()
     }
@@ -364,7 +369,7 @@ fn log(library: &kelvin_ax::bots::Library, bot: Bot, turn: &Turn, stage: Stage) 
 
 pub(super) fn poll(s: &mut State) -> bool {
     project::opened(s);
-    let mut changed = project::audit::poll(s) | casing::poll(s) | firmware::poll(s);
+    let mut changed = super::tasks::follow::poll(s) | project::audit::poll(s) | casing::poll(s) | firmware::poll(s);
     let bar = &mut s.agent_bar;
     let mut save = false;
     let history = &mut bar.history;

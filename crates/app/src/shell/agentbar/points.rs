@@ -3,7 +3,7 @@ use rune_kit::glyphs;
 use serde::{Deserialize, Serialize};
 
 use super::{State, store::{Outcome, Turn}};
-use crate::shell::chrome::disclosure;
+use crate::shell::chrome::{Weight, button, disclosure};
 use crate::theme::{radius, space, step, text as ty};
 
 const MARKER: &str = "~~~kelvin-checks";
@@ -112,9 +112,8 @@ pub(super) fn view(s: &State, index: usize, turn: &Turn) -> Option<El> {
             .child(text(&point.request).font(ty::BODY_MEDIUM).color(c.ink).wrap_anywhere().selectable(true))
             .child(text(evidence).font(ty::BODY).color(c.ink_muted).wrap_anywhere().selectable(true));
         if unresolved && !s.agent_bar.busy() {
-            let follow = row().key(format!("report-ask-{index}-{position}")).min_h(space::FIELD_H).items_center()
-                .role("button").cursor(Cursor::Pointer).focusable(true).hover(c.hover).press(c.pressed).radius(radius::ROW)
-                .label(format!("Ask about {}", point.request)).child(text("Ask about this").font(ty::LABEL_STRONG).color(c.ink))
+            let follow = button(&s.theme.kit, format!("report-ask-{index}-{position}"), "Ask about this", Weight::Secondary)
+                .label(format!("Ask about {}", point.request)).mt(step::S1H)
                 .on_press_tx(move |s: &mut State, tx| follow_up(s, index, position, tx));
             body = body.child(row().child(follow));
         }

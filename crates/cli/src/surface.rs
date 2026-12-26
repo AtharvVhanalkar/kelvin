@@ -420,7 +420,14 @@ fn do_local(session: &mut Session, _: &str, mut args: Value) -> Result<ToolOutpu
     } else {
         do_tool::refuse_misplaced_flags(&args)?;
     }
-    noted(do_request(session, args, replace_missing, false), deprecated)
+    let watch = session.engine.as_ref().filter(|_| session.plugins.job.is_some()).map(|e| e.revision());
+    let output = do_request(session, args, replace_missing, false);
+    if let (Some(since), Some(engine)) = (watch, session.engine.as_ref())
+        && let Err(error) = kelvin_ax::attach::activity::publish(engine, since)
+    {
+        eprintln!("Kelvin could not show this edit in Follow. {error}");
+    }
+    noted(output, deprecated)
 }
 
 pub(crate) fn do_once(session: &mut Session, args: Value) -> Result<ToolOutput, String> {

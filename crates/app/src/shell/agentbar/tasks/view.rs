@@ -18,6 +18,10 @@ pub(super) fn soft(s: &State, key: &str, mark: &'static Icon, label: &str, named
     if named { face.child(text(label).font(ty::BODY_MEDIUM).color(c.ink)) } else { face.justify_center() }
 }
 
+fn project(s: &State) -> Option<&str> {
+    s.agent_bar.project.as_ref()?.file_stem()?.to_str().filter(|name| !name.is_empty())
+}
+
 fn head(s: &State, width: f32, left: f32, leading: f32) -> El {
     let c = &s.theme.c;
     let bot = s.agent_bar.history.active.bot;
@@ -43,6 +47,11 @@ fn head(s: &State, width: f32, left: f32, leading: f32) -> El {
         .items_center().window_drag().border_sides([0.0, 0.0, 0.5, 0.0], c.rule)
         .children(compact.then(|| soft(s, "bot-drawer", &icons::MENU, "Choose a bot", false).on_press(|s: &mut State| show(s, Pane::Bots))))
         .child(face)
+        .children(project(s).filter(|_| !back && !preview && width > 570.0).map(|name| {
+            row().items_center().gap(step::S2).min_w(0.0).shrink()
+                .child(el().w(1.0).h(14.0).fill(c.rule))
+                .child(Cut::Tail.text(name).font(ty::BODY).color(c.ink_muted).max_lines(1).min_w(0.0).max_w(width * 0.34).shrink())
+        }))
         .child(spacer())
         .children((compact && width > 420.0).then(|| soft(s, "bot-past", &glyph::HISTORY, "All conversations", false).on_press(|s: &mut State| show(s, Pane::History))))
         .children((!back && !s.agent_bar.history.active.turns.is_empty()).then(|| soft(s, "chat-new", &icons::PLUS, "New conversation", false)
@@ -145,16 +154,18 @@ fn starters(s: &State) -> El {
 fn drawing(s: &State, frame: &Frame, left: f32, scale: f32) -> El {
     let c = &s.theme.c;
     let room = frame.window[0] - left;
-    let name = s.agent_bar.project.as_ref().and_then(|path| path.file_stem()).and_then(|stem| stem.to_str()).unwrap_or("Design");
+    let name = project(s).unwrap_or("Design");
+    let follow = super::follow::button(s, room >= 350.0);
+    let reserved = if follow.is_some() { if room >= 350.0 { 198.0 } else { 122.0 } } else { 70.0 };
     let head = row().key("agent-drawing-bar").pin(Some(left), Some(0.0), Some(0.0), None).h(BAR_H).items_center()
         .window_drag().pl(step::S4).pr(step::S3).gap(step::S2).fill(c.panel)
         .border_sides([0.0, 0.0, 0.5, 0.5], c.rule)
         .children((room > 442.0).then(|| Cut::Tail.text(name).font(ty::BODY_MEDIUM).color(c.ink).min_w(0.0).shrink().max_lines(1)))
-        .child(spacer()).child(hud::switch(s, hud::switch_w(s).min(room - 70.0)))
+        .child(spacer()).children(follow).child(hud::switch(s, hud::switch_w(s).min((room - reserved).max(64.0))))
         .child(icon_button(c, "bot-hide-design".into(), &glyphs::CLOSE, space::ICON_BUTTON, false)
             .role("button").label("Close design").help("Close design").on_press(inspect));
     el().key("inspecting-design").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .child(stage::view(s, frame, scale)).child(head)
+        .child(stage::view(s, frame, scale)).children(super::follow::marker(s, frame)).child(head)
 }
 
 pub(in crate::shell) fn root(s: &State, cx: &Cx<State>, frame: &Frame) -> El {

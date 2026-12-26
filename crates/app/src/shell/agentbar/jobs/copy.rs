@@ -145,6 +145,9 @@ impl Folder {
         for (file, text) in docs.iter().chain(&extra) {
             write(&design, file, text)?;
         }
+        if matches!(job, Job::Design | Job::Layout | Job::Schematic) {
+            write(&design, Path::new(kelvin_ax::attach::activity::MARK), "")?;
+        }
         let basis = Basis { entry, docs, extra, job, writable: level >= Level::Design };
         let manifest = serde_json::to_string(&basis).map_err(|e| e.to_string())?;
         write(&self.root, Path::new("base.json"), &manifest)?;

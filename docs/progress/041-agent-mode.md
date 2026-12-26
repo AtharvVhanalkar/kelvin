@@ -1,6 +1,6 @@
 # Agent mode and bots
 
-Ask for several things and the conversation shows which ones the bot left open. Each point has the bot’s reason, and you can ask about one without losing the draft you were writing. All 20 recorded answers kept their open questions after a restart.
+The conversation stays in front until you choose View design. Follow takes you to the part the bot moved and shows the distance from its old position. Pan, zoom or change conversations to take the camera back.
 
 ## One trip through Kelvin
 
@@ -192,3 +192,11 @@ Kelvin breaks a request into numbered lines, sentences and semicolon-separated p
 On the lamp board, a plain reply and a reply with the evidence format both named the one impossible request in all 20 three-part tasks. The structured replies also declined two questions about plated holes because the supplied description only counted through holes. This is a gain in visibility, with no measured gain in accuracy. Astra 6.3 low used 13,841 and 15,060 tokens respectively, 28,901 total. The inputs, both outputs and usage are under `~/kelvin-build/041/prompts/runs/coverage-*`. No additional signed runs were needed for the replay.
 
 The offline app replay in `~/kelvin-build/041/logs/receipts1.log` passed 20 of 20 through the provider reader, saved history and reopening. Asking about one point kept the existing draft and sent nothing. Bad evidence left its point open. Judged `~/kelvin-build/041/shots/m15/{request,report,why,compact}.png` at 540, 1280 and 1440 wide. Follow in the optional drawing view and a complete build from real stock remain next.
+
+## Follow on a private copy
+
+The Linux replay in ~/kelvin-build/041/follow-proof kept three live Kelvin MCP sessions open. Each changed a different copy of the same board and paused before saving. The Rune app saw the edits at 30, 20 and 10 mm on X with the same 25.4 mm Y. The camera stayed still until Follow. Tab and Return chose a bot and toggled the view. A wheel zoom, a pan and changing conversations each stopped following. Deleting the target cleared the marker. Closing the drawing restored the previous cameras. All three accepts and three individual undos kept a concurrent edit by the user. The user undo restored the original state. The independent KiCad report had 0 new errors. See logs/follow7.log under ~/kelvin-build/041. All 10 source checks passed. The providers were local protocol stand-ins.
+
+I inspected shots/m16/moving.png and small.png. They followed a recalculated ground pour instead of the component. In m17/waiting.png, dark.png and small.png the correct component was framed, but the tag covered its pins. In m18/move.png and wide.png it sits above the part, and the line measures the move on the copy. I also inspected m18/report.png and report-mini.png. The project name now appears beside the bot at desktop widths. The narrow version keeps the follow-up button legible. The display uses the editor’s length formatter.
+
+The first headless test missed the marker because the test runner had no compositor to step the moving camera. It now advances the same camera function as the compositor. The independent review also identified navigation history loss and a stale marker after deletion. The temporary sheet view now leaves Back and Forward alone. A multi-sheet replay remains to be run. Follow tracks actual edits on a task copy, without inferring an agent’s attention from its prose. The next work is manufacturer drawings, stock and electrical checks on a real pin plan.

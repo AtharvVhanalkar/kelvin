@@ -1,3 +1,5 @@
+pub mod activity;
+
 use std::path::{Path, PathBuf};
 
 pub const TOKEN_VAR: &str = "KELVIN_ATTACH_TOKEN";
