@@ -340,13 +340,19 @@ impl State {
             return false;
         }
         let untouched = engine.untouched_since(&change.parked);
-        let Some(Pending { change: Change::Parked(change), reply, .. }) = self.agents.pending.take() else { return false };
+        let Some(Pending { change: Change::Parked(change), reply, session, .. }) = self.agents.pending.take() else { return false };
+        let private = self.agent_bar.reviewing();
+        self.agent_bar.finish_task_review(session, None, None);
         self.doc.agent.proposal = None;
         if let Some(reply) = reply {
             let rerun = if untouched { format!("; {}", kelvin_ax::attach::UNTOUCHED) } else { String::new() };
             let _ = reply.send(Err(format!("the user changed the design, so the proposal was dropped; run it again{rerun}")));
         }
-        self.say(Kind::Info, "Proposal dropped", format!("The design changed. Run {} again.", change.label));
+        if private {
+            self.say(Kind::Info, "The design changed", "Review the task again to see the latest edits.");
+        } else {
+            self.say(Kind::Info, "Proposal dropped", format!("The design changed. Run {} again.", change.label));
+        }
         self.refresh(BoardChange::Whole);
         true
     }

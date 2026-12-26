@@ -33,6 +33,7 @@ pub(super) enum Stage {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(super) struct Record {
     run: String,
+    request: String,
     job: Job,
     pub stage: Stage,
 }
@@ -75,7 +76,7 @@ impl Bar {
         self.jobs.live.contains_key(&self.history.active.id)
     }
 
-    pub(super) fn reviewing(&self) -> bool {
+    pub(in crate::shell) fn reviewing(&self) -> bool {
         self.jobs.review.active()
     }
 
@@ -197,7 +198,7 @@ fn start(s: &mut State, source: Source, prompt: &str, shown: &str) -> Result<(),
     bar.expanded_steps.clear();
     bar.save.clear();
     bar.problem = None;
-    bar.history.active.task = Some(Record { run: run.clone(), job, stage: Stage::InProgress });
+    bar.history.active.task = Some(Record { run: run.clone(), request: shown.to_owned(), job, stage: Stage::InProgress });
     let step = if design { "Preparing a private copy" } else { "Starting the conversation" };
     bar.history.active.turns.push(Turn { agent: name, prompt: shown.to_owned(), steps: vec![step.into()], reply: String::new(), outcome: Outcome::Running, scripts: Vec::new() });
     bar.save();

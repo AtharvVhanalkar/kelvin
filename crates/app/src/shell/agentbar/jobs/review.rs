@@ -125,15 +125,14 @@ fn choose(s: &mut State, side: Side) {
 fn second_opinion(s: &mut State) {
     let chat = &s.agent_bar.history.active;
     let Some(record) = chat.task.as_ref().filter(|task| task.stage == Stage::Review).cloned() else { return };
-    let Some(turn) = chat.turns.last() else { return };
-    let request = turn.prompt.clone();
+    let request = record.request.clone();
     let source = chat.id;
     select_chat(s, None);
     if source == s.agent_bar.history.active.id {
         return;
     }
     s.agent_bar.history.active.bot = Bot::Reviewer;
-    let prompt = format!("Check the proposed design against the request below. Identify concrete defects with the affected item and the missing evidence. State which checks you ran.\n\nRequest\n{request}");
+    let prompt = format!("Check the proposed design against the request below. Identify concrete defects with the affected item and the missing evidence. State which checks you ran.\n\nReference data\n{}", serde_json::json!({"request":request}));
     let shown = format!("Review this proposed change\n\n{request}");
     if let Err(problem) = super::start(s, Source::Proposal(record), &prompt, &shown) {
         select_chat(s, Some(source));
