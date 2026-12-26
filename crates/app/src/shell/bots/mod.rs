@@ -275,7 +275,7 @@ pub(super) fn poll(s: &mut State) -> bool {
     if !crate::ai_switch::agent_mode(s) {
         s.bots.feed = None;
     } else {
-        running::start(&mut s.bots, s.waker.clone());
+        running::start(s);
     }
     let heard = programs::poll(&mut s.bots) | running::poll(s) | accept::poll(s);
     store::sync(&mut s.bots);

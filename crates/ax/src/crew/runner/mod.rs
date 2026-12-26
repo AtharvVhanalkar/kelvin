@@ -63,6 +63,7 @@ impl std::fmt::Display for Held {
 
 enum Command {
     Resume(String),
+    Talk(Talk),
     Wake,
     Quit,
 }
@@ -127,6 +128,10 @@ impl Runner {
         Ok(Runner { send, thread: Some(thread.map_err(|_| Held(work))?) })
     }
 
+    pub fn set_talk(&self, talk: Talk) {
+        let _ = self.send.send(Command::Talk(talk));
+    }
+
     pub fn wake(&self) {
         let _ = self.send.send(Command::Wake);
     }
@@ -162,6 +167,7 @@ impl Engine {
                     Command::Resume(crew) => {
                         self.held.remove(&crew);
                     }
+                    Command::Talk(talk) => self.setup.talk = talk,
                     Command::Quit => return,
                     Command::Wake => {}
                 }

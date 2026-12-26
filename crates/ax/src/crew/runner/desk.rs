@@ -68,6 +68,7 @@ pub fn answer(work: &Path, id: &str, question: u64, text: &str) -> Result<(), St
 pub fn agree(work: &Path, id: &str) -> Result<(), String> {
     open(work, id)?
         .write(|crew| {
+            if crew.plan().is_some_and(|plan| plan.agreed) { return Ok(Vec::new()); }
             let lead = crew.lead().map(|lead| lead.seat.name.clone()).ok_or(Fault::Empty)?;
             Ok(vec![Event::Agreed, Event::Said(message(crew, Party::Bot(lead), "Build it.", None))])
         })
@@ -75,7 +76,15 @@ pub fn agree(work: &Path, id: &str) -> Result<(), String> {
 }
 
 pub fn full(work: &Path, id: &str, on: bool) -> Result<(), String> {
-    open(work, id)?.write(|_| Ok(vec![Event::Full { on }])).map_err(words)
+    open(work, id)?.write(|crew| {
+        let mut events = vec![Event::Full { on }];
+        if on && !crew.full() && crew.for_person().is_none() && crew.plan().is_some_and(|plan| !plan.agreed)
+            && let Some(lead) = crew.lead().filter(|lead| lead.phase == Phase::Done)
+        {
+            events.push(Event::Said(message(crew, Party::Bot(lead.seat.name.clone()), "Build it with full access.", None)));
+        }
+        Ok(events)
+    }).map_err(words)
 }
 
 pub fn choose(work: &Path, id: &str, member: &str, model: Model) -> Result<(), String> {

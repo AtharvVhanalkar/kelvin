@@ -23,7 +23,7 @@ pub(super) fn record(s: &mut State, event: Event) {
 }
 
 fn running(s: &mut State) -> Option<(String, &running::Feed)> {
-    running::start(&mut s.bots, s.waker.clone());
+    running::start(s);
     let id = chat(s)?.id.clone();
     Some((id, s.bots.feed.as_ref()?))
 }
@@ -182,8 +182,9 @@ fn start(s: &mut State, bot: &str, project: Option<PathBuf>, text: String) {
     };
     s.bots.edit = TextEdit::default();
     let chat = Chat { id: id.clone(), bot: bot.to_owned(), name: s.bots.name(bot).to_owned(), project, title: running::title(&crew), crew, draft: String::new(), unread: false, held: false };
+    s.bots.thread.access = Default::default();
     s.bots.chats.push(chat);
-    running::start(&mut s.bots, s.waker.clone());
+    running::start(s);
     if let Some(feed) = &s.bots.feed {
         feed.wake();
     }

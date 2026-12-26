@@ -114,11 +114,18 @@ pub fn launch(crew: &Crew, member: &Member, bot: &About) -> String {
     out
 }
 
-pub fn resumed(crew: &Crew, member: &Member) -> String {
+pub fn resumed(crew: &Crew, member: &Member, talk: Talk) -> String {
     let mut out = "Kelvin woke you.".to_owned();
     news(crew, member, &mut out);
     if out.len() < 20 {
         out.push_str(" Your earlier run stopped. Continue the job and give the result.");
+    }
+    if member.parent.is_none() {
+        out.push_str(&format!("\n\n{}", talk.prompt()));
+        if builds(member.seat.access) {
+            out.push(' ');
+            out.push_str(if crew.full() { FULL } else { "Wait for approval on a new plan. Build an approved plan." });
+        }
     }
     closing(member, &mut out);
     out

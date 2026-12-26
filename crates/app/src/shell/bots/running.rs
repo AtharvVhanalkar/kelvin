@@ -7,9 +7,10 @@ use std::time::Duration;
 use kelvin_ax::bots::Model;
 use kelvin_ax::crew::{self, Changes, Crew, Journal, Party, Phase, Runner, Setup};
 use kelvin_ax::programs::agents::Like;
+use kelvin_ax::talk::Talk;
 use rune::TextEdit;
 
-use super::{Chat, Desk, Here, State, accept, store};
+use super::{Chat, Here, State, accept, store};
 use crate::shell::agentbar::Home;
 
 const EVERY: Duration = Duration::from_secs(1);
@@ -30,6 +31,7 @@ enum Ask {
     Resume(String),
     Proposal(String, u64),
     Allowed(BTreeSet<String>),
+    Talk(Talk),
     Wake,
     Quit,
 }
@@ -45,6 +47,7 @@ pub(super) enum News {
 }
 
 pub(super) struct Feed {
+    talk: Talk,
     ask: Sender<Ask>,
     news: Receiver<News>,
     thread: Option<JoinHandle<()>>,
@@ -86,6 +89,7 @@ impl Drop for Feed {
 }
 
 struct Worker {
+    talk: Talk,
     home: Home,
     journals: BTreeMap<String, Journal>,
     held: BTreeMap<String, usize>,
@@ -104,17 +108,26 @@ fn from_person(crew: &Crew) -> usize {
     crew.messages().iter().filter(|message| message.from == Party::Person).count()
 }
 
-pub(super) fn start(desk: &mut Desk, wake: Option<Arc<dyn Fn() + Send + Sync>>) {
-    if desk.feed.is_some() { return; }
+pub(super) fn start(s: &mut State) {
+    let talk = s.ui.talk;
+    let desk = &mut s.bots;
+    if let Some(feed) = &mut desk.feed {
+        if feed.talk != talk {
+            feed.talk = talk;
+            feed.send(Ask::Talk(talk));
+        }
+        return;
+    }
+    let wake = s.waker.clone();
     let Some(home) = desk.store.home.clone() else { return };
     let (ask, asked) = channel();
     let (news, heard) = channel();
     let mut worker = Worker {
-        home, journals: BTreeMap::new(), held: BTreeMap::new(), runner: None, online: !kelvin_engine::offline::network_is_forbidden(), elsewhere: false, refused: false,
+        talk, home, journals: BTreeMap::new(), held: BTreeMap::new(), runner: None, online: !kelvin_engine::offline::network_is_forbidden(), elsewhere: false, refused: false,
         allowed: desk.store.layout.allowed.clone(), restart: false, ask: ask.clone(), news, wake,
     };
     match std::thread::Builder::new().name("kelvin-desk".into()).spawn(move || worker.run(&asked)) {
-        Ok(thread) => desk.feed = Some(Feed { ask, news: heard, thread: Some(thread) }),
+        Ok(thread) => desk.feed = Some(Feed { talk, ask, news: heard, thread: Some(thread) }),
         Err(error) => desk.problem = Some(format!("Kelvin could not start your bots. {error}")),
     }
 }
@@ -156,6 +169,10 @@ impl Worker {
                         let found = crew::proposal(&crew::crews(&self.home.work).join(&chat));
                         self.tell(News::Proposal(chat, at, found));
                     }
+                    Ask::Talk(talk) => {
+                        self.talk = talk;
+                        if let Some(runner) = &self.runner { runner.set_talk(talk); }
+                    }
                     Ask::Allowed(allowed) => {
                         self.restart |= allowed != self.allowed;
                         self.allowed = allowed;
@@ -171,6 +188,7 @@ impl Worker {
         let kelvin = self.home.kelvin.clone().ok_or("The kelvin command is missing, so your bots cannot run.")?;
         let wake = self.ask.clone();
         let mut setup = Setup::of_this_computer(&self.home.config, kelvin, Arc::new(move || { let _ = wake.send(Ask::Wake); }))?;
+        setup.talk = self.talk;
         setup.agents.retain(|agent| agent.like != Like::Acp || self.allowed.contains(&agent.key()));
         Ok(setup)
     }

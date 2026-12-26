@@ -1,7 +1,14 @@
 # Agent mode and bots
 
-Agent mode has its full set of screens in the running app: the list of bots, the chat, the crew on the right, a page for each bot, a way to make one, accounts, all chats and one model picker for every agent program. It opens with the person's own bots, accounts and chats, and they are there again after a restart. No crew works in the app yet: the saved record and the `crew` tool are in, and the runner that starts the bots and the merge of their work are being built now. The rules by which bots wait, stop and answer are checked by a model, and any program that speaks the Agent Client Protocol can now be launched beside Claude, Codex, Droid and OpenCode.
+The desk can start a crew, show its plan and let you approve it after restarting Kelvin. In a Linux replay a scripted Layout helper drew a 30 mm board and the lead took its edits. The result still lives only in the crew folder, so opening the project from the finished chat is the next fix.
 
+## 26 December, resumed integration
+
+- Preserved J's pending acceptance work and joined J and O on 5b1c7122b9. The pending P worktree is untouched. The plan and access actions use the journal. Linux app check passed. See `~/kelvin-build/041/resume/before/{review,approved}.png`, 1440×900, light and dark, taps on Send, restart, Build it. Review A, result D because Open the project has no target. Full access produced the same private-only result in `before-full/automatic.png`.
+- First merged `~/target/debug/xtask crew` passed 12/13. The deep run logged 43 followed by an empty line among counts of 1–6. e9b53c16c0 appends count and newline together. First source checks passed 9/10. Frame scan found the new worker's directory read, its shutdown join, and five extra migration operations. Check again after integration.
+- Five Astra 6.3 low workers cover live copies, schedules, mentions, existing-project acceptance and readiness. This branch owns new project delivery, talk level, planning, real app verification and the final gates. Never run cargo on this MacBook. Linux box kelvin-5, `~/kelvin-build/041/resume/run` for the new replay. No real provider or Mac proof yet.
+
+## Earlier checkpoints
 Pictures (26 December, 1440x900, light), all judged by eye: `~/kelvin-build/041/all2/desk-{first,list,one,crew,page,new-bot,models,accounts}-1440x900-light.png`.
 
 Real bots, accounts and chats in the running app: `~/kelvin-build/041/desk-i/{make,edit,again,order,back,fail,acp,held}.png`, every scene in both themes in `desk-i/sheet-*.png`. A crew that was paused by closing Kelvin: `~/kelvin-build/041/all3/desk-held-1440x900-light.png`.
