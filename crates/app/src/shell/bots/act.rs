@@ -174,6 +174,11 @@ pub(super) fn answer(s: &mut State, number: u64, text: &str) {
     say(s, asked.from, text.to_owned(), Some(number), behalf);
 }
 
+pub(super) fn explain(s: &mut State, number: u64, words: &str) {
+    let Some(asked) = s.bots.chat().and_then(|chat| chat.crew.message(number)).cloned() else { return };
+    say(s, asked.from, words.to_owned(), None, None);
+}
+
 pub(super) fn stop(s: &mut State, name: &str) {
     let Some(chat) = s.bots.chat() else { return };
     let names: Vec<String> = chat.crew.member(name).into_iter().chain(chat.crew.below(name))

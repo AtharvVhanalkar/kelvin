@@ -1,11 +1,11 @@
-use kelvin_ax::crew::{Entry, Member, Message, Party, Phase, builds};
+use kelvin_ax::crew::{Choice, Entry, Member, Message, Party, Phase, builds};
 use rune::{Cursor, El, col, el, row, spacer, text};
 
 use super::super::super::chrome::{Cut, Weight, button, icon_button};
 use super::super::super::icons;
 use super::super::{Chat, Here, Side, State, act, busy, faces, member_name, thread};
 use thread::plan;
-use crate::theme::{radius, space, step, text as ty};
+use crate::theme::{motion, radius, space, step, stroke, text as ty};
 
 const FACE: f32 = 24.0;
 const SMALL_FACE: f32 = 18.0;
@@ -26,39 +26,124 @@ pub(super) fn choose(s: &mut State) -> bool {
     true
 }
 
-fn question(s: &State, chat: &Chat, message: &Message) -> El {
+pub(crate) struct Asker {
+    pub bot: String,
+    pub name: String,
+    pub waiting: usize,
+}
+
+const EXPLAIN: &str = "Explain this more simply: what does each choice change for me?";
+const DECIDE: &str = "You decide.";
+
+fn asked_more(chat: &Chat, message: &Message) -> bool {
+    let crew = &chat.crew;
+    let Party::Bot(name) = &message.from else { return false };
+    let Some(sent) = crew.messages().iter().rev().find(|sent| sent.number > message.number && sent.from == Party::Person && sent.to == message.from && sent.text == EXPLAIN) else { return false };
+    let Some(member) = crew.member(name) else { return false };
+    let entries = member.entries.iter().skip_while(|(_, entry)| !matches!(entry, Entry::Message(number) if *number == sent.number)).skip(1);
+    !entries.into_iter().any(|(_, entry)| match entry {
+        Entry::Message(number) => crew.message(*number).is_some_and(|reply| reply.from == message.from),
+        Entry::Ended { text, .. } => !text.is_empty(),
+        _ => false,
+    })
+}
+
+fn choice(s: &State, index: usize, choice: &Choice, number: u64, live: bool) -> El {
     let c = &s.theme.c;
-    let asker = message.on_behalf.as_deref().or(match &message.from {
-        Party::Bot(name) => Some(name.as_str()),
-        _ => None,
-    });
-    let member = asker.and_then(|name| chat.crew.member(name));
-    let bot = member.map_or("projects", |member| member.seat.bot.as_str());
-    let name = member.map_or_else(|| "Kelvin".to_owned(), |member| thread::who(s, member));
-    let waiting = chat.crew.open_questions().filter(|other| other.to == Party::Person).count().saturating_sub(1);
+    let answer = choice.label.clone();
+    let words = col().grow(1.0).min_w(0.0)
+        .child(text(&choice.label).font(ty::BODY_MEDIUM).color(c.ink).wrap())
+        .children((!choice.effect.is_empty()).then(|| text(&choice.effect).font(ty::LABEL).color(c.ink_muted).wrap()));
+    let spoken = match (choice.effect.as_str(), choice.advised) {
+        ("", false) => choice.label.clone(),
+        ("", true) => format!("{}, advised", choice.label),
+        (effect, false) => format!("{}. {effect}", choice.label),
+        (effect, true) => format!("{}, advised. {effect}", choice.label),
+    };
+    let face = row().key(format!("bots-choice-{}", index + 1)).min_h(CHOICE_H).gap(step::S3).px(step::S3).py(step::S1H).items_center().radius(radius::CONTROL).fill(c.hover)
+        .role("button").label(spoken)
+        .child(words)
+        .children(choice.advised.then(|| text("Advised").font(ty::LABEL).color(c.ink)))
+        .child(el().min_w(20.0).h(20.0).center().radius(radius::KEYCAP).fill(c.raised).border(0.5, c.edge).a11y_hidden()
+            .child(text(format!("{}", index + 1)).font(ty::MICRO).color(c.keycap_ink)));
+    if !live { return face; }
+    face.cursor(Cursor::Pointer).hover(c.active).press(c.pressed).focusable(true).focus_ring(stroke::RING, -stroke::RING, c.focus_ring)
+        .on_press(move |s: &mut State| act::answer(s, number, &answer))
+}
+
+fn quiet(s: &State, key: &str, label: &str, live: bool) -> El {
+    let c = &s.theme.c;
+    let face = row().key(key).h(space::BUTTON_H).px(step::S2H).items_center().radius(radius::BUTTON)
+        .role("button").label(label)
+        .child(text(label).font(ty::LABEL_STRONG).color(c.ink_muted));
+    if !live { return face; }
+    face.cursor(Cursor::Pointer).hover(c.hover).press(c.pressed).motion(motion::FAST).focusable(true).focus_ring(stroke::RING, -stroke::RING, c.focus_ring)
+}
+
+fn more(s: &State, message: &Message, live: bool) -> Option<El> {
+    if message.why.is_empty() && message.choices.is_empty() { return None; }
+    let number = message.number;
+    let asked = live && s.bots.chat().is_some_and(|chat| asked_more(chat, message));
+    let explain = quiet(s, "bots-explain", if asked { "Asked" } else { "Explain more" }, live && !asked);
+    let explain = match asked {
+        true => explain.disabled(true).group_opacity(motion::DISABLED_OPACITY, motion::DISABLED_OPACITY),
+        false => explain.on_press(move |s: &mut State| act::explain(s, number, EXPLAIN)),
+    };
+    let decide = message.choices.iter().any(|choice| choice.advised).then(|| quiet(s, "bots-decide", "You decide", live).on_press(move |s: &mut State| act::answer(s, number, DECIDE)));
+    Some(row().mx(-step::S2H).gap(space::BUTTON_GAP).flex_wrap().child(explain).children(decide))
+}
+
+fn words_in() -> rune::Transition {
+    if motion::reduced() { motion::at_once() } else { motion::fade(motion::MODERATE, motion::FAST_EXIT) }
+}
+
+pub(crate) fn card(s: &State, asker: Asker, message: &Message, live: bool) -> El {
+    let c = &s.theme.c;
     let head = row().gap(step::S2).items_center().min_w(0.0)
-        .child(faces::face(s, bot, FACE))
-        .child(Cut::Tail.text(name).font(ty::BODY_STRONG).color(c.ink).max_lines(1).min_w(0.0).shrink())
+        .child(faces::face(s, &asker.bot, FACE))
+        .child(Cut::Tail.text(asker.name).font(ty::BODY_STRONG).color(c.ink).max_lines(1).min_w(0.0).shrink())
         .child(text("needs a decision").font(ty::LABEL).color(c.ink_muted).max_lines(1))
         .child(spacer())
-        .children((waiting > 0).then(|| text(format!("{waiting} more")).font(ty::LABEL).color(c.ink)));
+        .children((asker.waiting > 0).then(|| text(format!("{} more", asker.waiting)).font(ty::LABEL).color(c.ink)));
     let number = message.number;
-    let choices = message.choices.iter().enumerate().map(|(index, choice)| {
-        let answer = choice.label.clone();
-        row().key(format!("bots-choice-{}", index + 1)).min_h(CHOICE_H).gap(step::S3).px(step::S3).items_center().radius(radius::CONTROL).fill(c.hover)
-            .cursor(Cursor::Pointer).hover(c.active).press(c.pressed).focusable(true).role("button").label(choice.label.clone())
-            .child(text(&choice.label).font(ty::BODY_MEDIUM).color(c.ink).wrap().grow(1.0).min_w(0.0))
-            .child(el().min_w(20.0).h(20.0).center().radius(radius::KEYCAP).fill(c.raised).border(0.5, c.edge).a11y_hidden()
-                .child(text(format!("{}", index + 1)).font(ty::MICRO).color(c.keycap_ink)))
-            .on_press(move |s: &mut State| act::answer(s, number, &answer))
-    });
-    col().key("bots-question").min_w(0.0).padding(step::S4).gap(step::S2H).fill(c.raised)
+    let choices = message.choices.iter().enumerate().map(|(index, known)| choice(s, index, known, number, live));
+    let card = col().key("bots-question").min_w(0.0).padding(step::S4).gap(step::S2H).fill(c.raised)
         .corners([radius::PLATE, radius::PLATE, 0.0, 0.0]).border_sides([1.0, 1.0, 0.0, 1.0], c.edge)
         .role("region").label("A decision is needed")
         .child(head)
-        .child(text(&message.text).font(ty::MESSAGE).color(c.ink).wrap_anywhere().selectable(true))
+        .child(col().key(format!("bots-question-words-{number}")).gap(step::S1).transition(words_in())
+            .child(text(&message.text).font(ty::MESSAGE).color(c.ink).wrap_anywhere().selectable(live))
+            .children((!message.why.is_empty()).then(|| text(&message.why).font(ty::BODY).color(c.ink_muted).wrap_anywhere().selectable(live))))
         .children(thread::items(s, "bots-question", &message.about))
-        .child(col().gap(step::S1).children(choices))
+        .children((!message.choices.is_empty()).then(|| col().key(format!("bots-question-choices-{number}")).gap(step::S1).transition(words_in()).children(choices)))
+        .children(more(s, message, live));
+    if live { card } else { card.radius(radius::PLATE).border(1.0, c.edge).inert() }
+}
+
+fn question(s: &State, chat: &Chat, message: &Message) -> El {
+    let name = message.on_behalf.as_deref().or(match &message.from {
+        Party::Bot(name) => Some(name.as_str()),
+        _ => None,
+    });
+    let member = name.and_then(|name| chat.crew.member(name));
+    let asker = Asker {
+        bot: member.map_or_else(|| "projects".to_owned(), |member| member.seat.bot.clone()),
+        name: member.map_or_else(|| "Kelvin".to_owned(), |member| thread::who(s, member)),
+        waiting: chat.crew.open_questions().filter(|other| other.to == Party::Person).count().saturating_sub(1),
+    };
+    card(s, asker, message, true)
+}
+
+fn ready(s: &State, lead: &Member) -> El {
+    let c = &s.theme.c;
+    row().key("bots-ready").min_w(0.0).padding(step::S4).gap(step::S2).items_center().fill(c.raised)
+        .corners([radius::PLATE, radius::PLATE, 0.0, 0.0]).border_sides([1.0, 1.0, 0.0, 1.0], c.edge)
+        .role("region").label("Ready to build").transition(words_in())
+        .child(faces::face(s, &lead.seat.bot, FACE))
+        .child(Cut::Tail.text("Ready to build?").font(ty::BODY_STRONG).color(c.ink).max_lines(1).min_w(0.0).shrink())
+        .child(spacer())
+        .child(quiet(s, "bots-change", "Change something", true).on_press_tx(|_: &mut State, tx| tx.focus(super::INPUT, false)))
+        .child(button(&s.theme.kit, "bots-build", "Build it", Weight::Primary).on_press(plan::agree))
 }
 
 fn held(s: &State, chat: &Chat) -> El {
@@ -152,8 +237,8 @@ pub(super) fn view(s: &State) -> Option<(El, bool)> {
     }
     let Here::Chat { .. } = s.bots.here else { return None };
     let member = s.bots.member()?;
-    if let Some(row) = plan::ready(s, chat, member) {
-        return Some((row, true));
+    if member.parent.is_none() && plan::awaited(chat) {
+        return Some((ready(s, member), true));
     }
     crew_line(s, chat, member).map(|line| (line, false))
 }

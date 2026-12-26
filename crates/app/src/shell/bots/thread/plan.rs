@@ -1,15 +1,14 @@
 use std::collections::BTreeSet;
 
 use kelvin_ax::crew::{Event, Member, Note, Part, Party, Phase, Plan, Planned};
-use rune::{Cursor, El, Spring, col, el, row, spacer, text};
+use rune::{Cursor, El, Spring, col, el, row, text};
 
-use super::super::super::chrome::{Cut, Weight, button, disclosure, pressable};
-use super::super::{Chat, Here, State, act, composer, faces, works};
+use super::super::super::chrome::{Cut, disclosure, pressable};
+use super::super::{Chat, Here, State, act, faces, works};
 use super::listed;
 use crate::theme::{marks, motion, radius, space, step, stroke, text as ty};
 
 const FACE: f32 = 20.0;
-const LEAD_FACE: f32 = 24.0;
 const ROW_H: f32 = 32.0;
 const LEVEL_GAP: f32 = 8.0;
 const LANE: f32 = 9.0;
@@ -381,12 +380,12 @@ pub(super) fn placed(s: &State, member: &Member, column: f32) -> Vec<Placed> {
     out
 }
 
-fn awaited(chat: &Chat) -> bool {
+pub(in super::super) fn awaited(chat: &Chat) -> bool {
     let lead_done = chat.crew.lead().is_some_and(|lead| lead.phase != Phase::Working);
     chat.crew.plan().is_some_and(|planned| !planned.agreed) && !chat.crew.full() && !chat.held && lead_done
 }
 
-fn agree(s: &mut State) {
+pub(in super::super) fn agree(s: &mut State) {
     let Some(lead) = s.bots.chat().and_then(|chat| Some(chat.crew.lead()?.seat.name.clone())) else { return };
     act::record(s, Event::Agreed);
     act::say(s, Party::Bot(lead), "Build it".into(), None, None);
@@ -396,17 +395,4 @@ pub(in super::super) fn build_if_waiting(s: &mut State) {
     let Here::Chat { member, .. } = &s.bots.here else { return };
     let leading = s.bots.chat().is_some_and(|chat| awaited(chat) && chat.crew.lead().is_some_and(|lead| lead.seat.name == *member));
     if leading && act::question(s).is_none() { agree(s); }
-}
-
-pub(in super::super) fn ready(s: &State, chat: &Chat, member: &Member) -> Option<El> {
-    if member.parent.is_some() || !awaited(chat) { return None; }
-    let c = &s.theme.c;
-    Some(row().key("bots-ready").min_w(0.0).px(step::S4).py(step::S3).gap(step::S2).items_center().fill(c.raised)
-        .corners([radius::PLATE, radius::PLATE, 0.0, 0.0]).border_sides([1.0, 1.0, 0.0, 1.0], c.edge)
-        .role("region").label("Ready to build")
-        .child(faces::face(s, &member.seat.bot, LEAD_FACE))
-        .child(text("Ready to build?").font(ty::BODY_STRONG).color(c.ink).max_lines(1).min_w(0.0))
-        .child(spacer())
-        .child(button(&s.theme.kit, "bots-change", "Change something", Weight::Secondary).on_press_tx(|_: &mut State, tx| tx.focus(composer::INPUT, false)))
-        .child(button(&s.theme.kit, "bots-build", "Build it", Weight::Primary).on_press(agree)))
 }

@@ -13,7 +13,7 @@ use super::{Account, Chat, Here, Offered, Side, Standing};
 type Row = (&'static str, fn(&mut State));
 
 pub(in crate::shell) const TABLE: &[Row] = &[
-    ("desk-first", first), ("desk-none", none), ("desk-list", list), ("desk-crew", crew), ("desk-crew-chat", crew_chat), ("desk-member", member), ("desk-question", question), ("desk-stopped", stopped), ("desk-held", held), ("desk-limit", limit), ("desk-done", done), ("desk-one", one), ("desk-page", page), ("desk-new-bot", new_bot), ("desk-accounts", accounts), ("desk-history", history), ("desk-design", design), ("desk-large", large), ("desk-page-stock", stock_page), ("desk-faces", faces), ("desk-models", models), ("desk-none-accounts", none_accounts), ("desk-research", research), ("desk-plan", plan), ("desk-plan-working", plan_working), ("desk-plan-changed", plan_changed), ("desk-plan-done", plan_done), ("desk-finished-short", finished_short), ("desk-full", full), ("desk-full-working", full_working), ("desk-page-full", page_full),
+    ("desk-first", first), ("desk-none", none), ("desk-list", list), ("desk-crew", crew), ("desk-crew-chat", crew_chat), ("desk-member", member), ("desk-question", question), ("desk-question-plain", question_plain), ("desk-question-new", question_new), ("desk-stopped", stopped), ("desk-held", held), ("desk-limit", limit), ("desk-done", done), ("desk-one", one), ("desk-page", page), ("desk-new-bot", new_bot), ("desk-accounts", accounts), ("desk-history", history), ("desk-design", design), ("desk-large", large), ("desk-page-stock", stock_page), ("desk-faces", faces), ("desk-models", models), ("desk-none-accounts", none_accounts), ("desk-research", research), ("desk-plan", plan), ("desk-plan-working", plan_working), ("desk-plan-changed", plan_changed), ("desk-plan-done", plan_done), ("desk-finished-short", finished_short), ("desk-full", full), ("desk-full-working", full_working), ("desk-page-full", page_full),
 ];
 
 pub(in crate::shell) const fn joined<const N: usize>(own: &[Row]) -> [Row; N] {
@@ -248,17 +248,44 @@ fn member(s: &mut State) {
     s.bots.here = Here::Chat { chat: "now".into(), member: "layout".into() };
 }
 
-fn question(s: &mut State) {
+fn asked(s: &mut State, message: Message, shortest: bool) {
     desk(s);
     others(s);
     let mut tale = working();
-    let asked = tale.says(bot("layout"), bot("lead"), "The boost inductor and the mounting hole H2 want the same corner. Which one moves?", true, None, &["L3", "H2"], &["Move the inductor", "Move the hole"]);
-    tale.add(Event::Parked { name: "layout".into(), on: vec![format!("m{asked}")] });
     let number = tale.crew.messages().len() as u64 + 1;
-    let message = tale.crew.message(asked).cloned().expect("just asked");
-    tale.add(Event::Said(Message { number, from: bot("lead"), to: Party::Person, on_behalf: Some("layout".into()), passed: Some(asked), ..message }));
+    tale.add(Event::Said(Message { number, from: bot("layout"), to: bot("lead"), ..message.clone() }));
+    tale.add(Event::Parked { name: "layout".into(), on: vec![format!("m{number}")] });
+    let passed = Message { number: number + 1, from: bot("lead"), to: Party::Person, on_behalf: Some("layout".into()), passed: Some(number), ..message };
+    tale.add(Event::Said(passed));
+    if !shortest {
+        tale.add(Event::Noted(Note { key: "return".into(), text: "GND pour under L3, two vias at C2".into(), source: "Layout".into(), means: "The new supply stays quiet enough for the chip.".into(), instead: String::new(), by: bot("lead") }));
+    }
     place(s, tale, ASKED, "lead");
     s.bots.side = Some(Side::Crew);
+}
+
+fn corner(why: &str, choices: [(&str, &str, bool); 2], about: &[&str]) -> Message {
+    Message {
+        number: 0, from: bot("lead"), to: Party::Person, text: "The boost inductor and the mounting hole H2 want the same corner. Which one moves?".into(), ask: true, answers: None,
+        about: about.iter().map(|label| Pointer::Item { document: "board".into(), id: String::new(), label: (*label).into() }).collect(),
+        choices: choices.map(|(label, effect, advised)| Choice { label: label.into(), effect: effect.into(), advised }).to_vec(), why: why.into(), on_behalf: None, passed: None,
+    }
+}
+
+fn question(s: &mut State) {
+    let message = corner("Both need 4.2 mm of the same edge, and the case is drawn around the holes.", [
+        ("Move the inductor", "The case stays as it is. The supply trace gets 3 mm longer.", true),
+        ("Move the hole", "The shortest supply trace. The case needs a new screw post.", false),
+    ], &["L3", "H2"]);
+    asked(s, message, false);
+}
+
+fn question_plain(s: &mut State) {
+    asked(s, corner("", [("Move the inductor", "", false), ("Move the hole", "", false)], &["L3", "H2"]), true);
+}
+
+fn question_new(s: &mut State) {
+    asked(s, crate::first_run::talk::question(kelvin_ax::talk::Talk::New), true);
 }
 
 fn stopped(s: &mut State) {

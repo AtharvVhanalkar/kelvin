@@ -275,7 +275,7 @@ fn right_cluster(s: &State, window_w: f32, editing: bool, frame: &Frame) -> El {
         .gap(4.0)
         .items_center()
         .children(presence)
-        .children(crate::ai_switch::on(s).then(|| super::agentbar::tasks::switch(s, window_w >= NARROW)))
+        .children(crate::ai_switch::agent_mode(s).then(|| super::agentbar::tasks::switch(s, window_w >= NARROW)))
         .children(split_control(s, frame).filter(|_| !touring))
         .child(hud::search_trigger(s).mr(4.0))
         .children(editing.then(|| checks_button(s, window_w)))

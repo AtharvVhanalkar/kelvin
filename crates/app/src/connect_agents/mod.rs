@@ -12,7 +12,7 @@ use crate::shell::State;
 pub use agents::{Agents, poll};
 pub use view_agents::view;
 
-pub const TITLE: &str = "Agents outside Kelvin";
+pub const TITLE: &str = "AI and agents";
 
 #[derive(Default)]
 pub struct ConnectAgents {
