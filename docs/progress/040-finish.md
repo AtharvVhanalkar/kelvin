@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-Two trial boards, Koppar and Radian, now have every connection in place. KiCad found no new errors on either. The same trial pulled paired tracks apart on a third board, so I am testing a change that keeps the first pass intact.
+On the Apple board a trial joined 199 of 200 connections, up from 184. It uses a spare chip contact only where the design says the contact is free. KiCad found no new errors, and I am checking the last gap and whether the different runs agree.
 
 ## Starting point
 
@@ -106,6 +106,18 @@ On OpenRX, a front trace can fit the 0.27 mm channel west of U7.6 at exactly 0.0
 
 On c-2, `runs/trapped` left 0, 0, 2 and 8 open on Koppar, Radian, Ocellus and Sisu respectively with zero new errors or splits. The trial lets a via's outer copper touch the same signal's surface pad while keeping the hole off the pad. It retries a trapped signal with a smaller hole. The follow-up `runs/exits-small` uses the narrowest pad as a lower bound when narrowing the entrance. Koppar and Radian both closed, OpenRX had eight gaps and Ocellus three. No new errors or broken pad groups. These runs do not establish a safe change for all boards.
 
+### Spare pins on Apple
+
+On c-2, `~/finish/free-escape/REPORT.md` and `single.py` show 16 simultaneous local exits, including 13 through a free contact. All passed KiCad on the stripped input. These exits alone close only two gaps. A name like NC is insufficient. The pad must match KiCad's free pin type and the unused net naming convention.
+
+In `runs/borrow` a trial treats free pins as obstacles while building the grid. A launch can go through the centre of one explicitly free neighbour before joining the grid. This left two of 200 connections open in 49 seconds, with no new errors, warnings or broken groups. Extra 45 degree launch directions in `runs/star` left one gap at U2 pad B4 on TDI after 53 s. Longer launches in `runs/depth` and a penalty for using a free pin in `runs/cost` also left one gap, this time at U2 pad C3 on ORA0. The trials used two cores, a 900 s limit, and no board names or saved solution geometry. Check the last conflict and the guard on a board where a spare pin already touches copper.
+
+### Dense board trials
+
+The [slot trial](040-finish-slots.md) left both RXEN24 gaps on OpenRX. Trace candidate generation before repeating it. On c-4 the three rules containing `A.NetName != B.NetName` disabled reuse of all 368 clearance conditions on Zynq. Both operands resolve to integer net codes. The cache key already compares the two codes. Recognising the comparison reduced the first search setup on 579 nets from 263.39 to 81.74 seconds on four cores (`prof-all`, `cached-all`). The first check still finds the same wrong widths on layers two and five. The layer-wide minimum differs from the one at the first pad.
+
+On c-1, charging more for layers with wide pair spacing proposed 143 of 144 on Thor. Measured together before the full run, 79.38%, versus the earlier 73.98%. Of the seven under 3 mm, only 30.6% on average ran together. This measures the proposal from `logs/close-cost`, not the board. The lower charge on vme proposed 28 of 42 at 46.00% in `logs/close-vme`. The thresholds from the human board are used only for judging. See `pairs2.py`.
+
 ## Hand routing
 
 `board.route_ribbon` already takes the path. On c-1, `python3 ~/finish/ribbon.py base` makes two eight-pad connectors. The path in mm goes through (41,50), (57,34), (78,34) and (94,50), changing layers on the first and last points. Both the CLI and MCP saved 198 segments, eight tracks on each side and 16 vias. KiCad 10.0.8 found 8, 0, 8, 0 opens on the starting, routed, undone and CLI copies, with no errors or warnings. One MCP undo removed all 214 items. Saving the intentionally open copy required accepting the reported eight opens. KiCad 11 RC1 checked the routed copy with zero errors and no opens. Inspected `~/finish/snaps/ribbon-base.png`, the app's route-ribbon-via scene at 1440 by 900 in light mode. The readout shows eight traces. The scene shows the first bank at a small scale. It does not exercise the whole gesture.
@@ -151,6 +163,12 @@ The integrated stitching filter passed seven engine and two AX tests. The releas
 | Place the hole closer to the same signal's pad on the first attempt everywhere | On c-2, CM5 finished in 134.4 seconds but the length of pairs running together fell from 77.14% to 43.05% in `runs/exits-ctrl`. |
 | Prefer layers with a smaller distance between pairs throughout the pair search | On c-1, Thor had 143 gaps, 137 of 144 pairs closed and 66.22% together after 1,198 s in `runs/bias`. A better score before checking the whole board did not survive. |
 | Accept the first lengths measured after adding short folds | On c-1, vme reached 222 gaps with only 30.38% together. KiCad found three new length errors in `runs/tighter`. |
+| Check every possible length, route the memory lines first | c-1 `runs/safe-timed`, 267 gaps, zero new errors. Only 32 signals with 38 links passed the length check. The ordinary 226-gap run still wins. |
+| Route memory on top of a finished grid | c-1 `logs/after-gap`, 59 nets, 79 jobs open after 166 s, five more checked connections in 189 s. |
+| Rejoin ground after the fill before removing cutters | c-1, 299 gaps on vme. Thor with protected pairs still had seven gaps, 66.07% together. No new errors on either. |
+| Add exits without first reserving free pins, or reserve them without adding exits | c-2, 17 gaps in `runs/loose`, 30 in `runs/solid2`. Combining the two gave two gaps. |
+| Try the first exact-width exit finder where straight exits are missing | c-3, OpenRX stayed at nine gaps including both on RXEN24 and took 66 s longer. Falera had the same copper. |
+| Apply smaller pad exits on every net that ever failed in a search | c-2 `runs/retry-ctrl`, Stickhub closed but pairs fell to 36.87% and wall time rose to 27 s. Neo had three gaps and 2.90% together in `runs/retry-rare`. |
 
 ## Next
 
