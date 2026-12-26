@@ -174,6 +174,10 @@ impl Desk {
     }
 }
 
+fn works(s: &State, member: &Member) -> bool {
+    member.phase == Phase::Working && !s.bots.chat().is_some_and(|chat| chat.held)
+}
+
 fn busy(phase: &Phase) -> bool {
     matches!(phase, Phase::Ready | Phase::Working | Phase::Waiting | Phase::Parked)
 }

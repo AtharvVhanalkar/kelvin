@@ -204,6 +204,7 @@ struct Line {
 
 fn standing_line(s: &State, chat: &Chat) -> Option<String> {
     let lead = chat.crew.lead()?;
+    if chat.held { return Some("Paused when Kelvin closed".into()); }
     match &lead.phase {
         Phase::Failed(cause) => Some(Some(ending(lead)).filter(|said| !said.is_empty()).unwrap_or_else(|| failure(cause).into())),
         Phase::Stopped => Some("Stopped".into()),

@@ -151,7 +151,7 @@ fn round(key: &str, label: &str) -> El {
 fn send_button(s: &State) -> El {
     let c = &s.theme.c;
     let empty = s.bots.edit.text.trim().is_empty();
-    if let Some(member) = s.bots.member().filter(|member| empty && busy(&member.phase)) {
+    if let Some(member) = s.bots.member().filter(|member| empty && busy(&member.phase) && !s.bots.chat().is_some_and(|chat| chat.held)) {
         let name = member.seat.name.clone();
         return round("bots-stop", "Stop").fill(c.ink).cursor(Cursor::Pointer).focusable(true).help("Stop")
             .child(icon(&icons::STOP, 16.0).color(c.panel))

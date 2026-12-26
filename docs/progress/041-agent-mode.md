@@ -1,8 +1,14 @@
 # Agent mode and bots
 
-Agent mode has its full set of screens in the running app: the list of bots, the chat, the crew on the right, a page for each bot, a way to make one, accounts, all chats and one model picker for every agent program. The screens still show prepared conversations: no crew works in the app yet, because the journal, the runner and the person's own bots are being built and joined now. The rules by which bots wait, stop and answer are checked by a model, and any program that speaks the Agent Client Protocol can now be launched beside Claude, Codex, Droid and OpenCode.
+Agent mode has its full set of screens in the running app: the list of bots, the chat, the crew on the right, a page for each bot, a way to make one, accounts, all chats and one model picker for every agent program. It opens with the person's own bots, accounts and chats, and they are there again after a restart. No crew works in the app yet: the saved record and the `crew` tool are in, and the runner that starts the bots and the merge of their work are being built now. The rules by which bots wait, stop and answer are checked by a model, and any program that speaks the Agent Client Protocol can now be launched beside Claude, Codex, Droid and OpenCode.
 
 Pictures (26 December, 1440x900, light), all judged by eye: `~/kelvin-build/041/all2/desk-{first,list,one,crew,page,new-bot,models,accounts}-1440x900-light.png`.
+
+Real bots, accounts and chats in the running app: `~/kelvin-build/041/desk-i/{make,edit,again,order,back,fail,acp,held}.png`, every scene in both themes in `desk-i/sheet-*.png`. A crew that was paused by closing Kelvin: `~/kelvin-build/041/all3/desk-held-1440x900-light.png`.
+
+Evidence for the record: 200 rounds with 1,225 `kill -9` and 160,307 acknowledged calls, none lost or doubled (helper's run of 26 December); the crew's rules over 10,000 random orders of events and the ten cases of the model pass again after a stopped bot may be continued by the person or the bot above it. Tool text: 518 tokens.
+
+Not seen on a real machine: sign-in, the live state of an account, the import of old conversations, the macOS menu over the desk.
 
 Not proven: a crew of real agents, two providers in one crew (the Codex and Droid quota returns on 1 January), recovery after a kill, and every screen with real data.
 

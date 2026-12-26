@@ -6,7 +6,7 @@ use kelvin_ax::crew::{Cause, Crew, Entry, Member, Message, Party, Phase, Pointer
 use rune::{Color, Cursor, Cycle, El, LineCap, LoopSpec, Shape, canvas, col, el, row, text};
 use rune_kit::glyphs;
 
-use super::{Chat, Here, State, act, busy, faces, first_sentence, since};
+use super::{Chat, Here, State, act, busy, faces, first_sentence, since, works};
 use crate::shell::chrome::{self, Cut, Weight};
 use crate::shell::icons;
 use crate::theme::{marks, motion, radius, space, step, stroke, text as ty};
@@ -202,7 +202,7 @@ fn member_row(s: &State, crew: &Crew, line: &Line, width: f32, shown: bool) -> E
     let who = name(crew, s, member);
     let said = told(crew, s, member);
     let model = crew.lead().filter(|lead| !line.narrow && lead.seat.model.model != member.seat.model.model).map(|_| model_name(s, member));
-    let working = member.phase == Phase::Working;
+    let working = works(s, member);
     let face = if working { faces::alive(s, &member.seat.bot, line.face()) } else { faces::face(s, &member.seat.bot, line.face()) };
     let failed = matches!(member.phase, Phase::Failed(_));
     let left = line.left();
@@ -381,13 +381,13 @@ fn summary(s: &State, chat: &Chat) -> El {
     let count = |is: fn(&Phase) -> bool| members.iter().filter(|member| is(&member.phase)).count();
     let mut words = vec![if members.len() == 1 { "1 bot".to_owned() } else { format!("{} bots", members.len()) }];
     let counted = [
-        (count(|phase| *phase == Phase::Working), "working"),
+        if chat.held { (count(busy), "paused") } else { (count(|phase| *phase == Phase::Working), "working") },
         (count(|phase| matches!(phase, Phase::Done | Phase::Short)), "finished"),
         (count(|phase| *phase == Phase::Stopped), "stopped"),
         (count(|phase| matches!(phase, Phase::Failed(_))), "failed"),
     ];
     words.extend(counted.iter().filter(|(number, _)| *number > 0).map(|(number, word)| format!("{number} {word}")));
-    let lead = chat.crew.lead().map(|lead| lead.seat.name.clone()).filter(|_| members.iter().any(|member| busy(&member.phase)));
+    let lead = chat.crew.lead().map(|lead| lead.seat.name.clone()).filter(|_| !chat.held && members.iter().any(|member| busy(&member.phase)));
     row().h(space::ICON_BUTTON).items_center().gap(step::S3)
         .child(Cut::Tail.text(words.join(", ")).font(ty::LABEL).color(c.ink_muted).max_lines(1).min_w(0.0).grow(1.0))
         .children(lead.map(|lead| chrome::button(&s.theme.kit, "crew-stop-all", "Stop all", Weight::Secondary).on_press(move |s: &mut State| act::stop(s, &lead))))
