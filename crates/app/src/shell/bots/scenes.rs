@@ -491,6 +491,9 @@ fn taught(s: &mut State) {
 fn page_versions(s: &mut State) {
     taught(s);
     s.bots.here = Here::Page(PROGRAMMER.into());
+    s.bots.page.bound = PROGRAMMER.into();
+    s.bots.page.name = rune::TextEdit::new("PIC programmer");
+    s.bots.page.instructions = rune::TextEdit::new(AFTER);
     s.bots.page.earlier = true;
     s.bots.page.version = Some(2);
 }

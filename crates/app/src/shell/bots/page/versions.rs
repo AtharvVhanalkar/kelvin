@@ -12,7 +12,7 @@ fn who(s: &State, version: &Version) -> String {
 }
 
 fn when(version: &Version) -> String {
-    if version.at == 0 { "At first".into() } else { ago(version.at) }
+    if version.at == 0 { "The first one".into() } else { ago(version.at) }
 }
 
 fn changed(now: &str, old: &str) -> Vec<bool> {
@@ -42,7 +42,7 @@ fn shown(s: &State, bot: &Bot, version: &Version) -> El {
     let c = &s.theme.c;
     let mut marks = changed(&bot.instructions, &version.text).into_iter();
     let lines: Vec<El> = version.text.lines().map(|line| {
-        row().flex_wrap().min_w(0.0).children(line.split_whitespace().map(|word| {
+        row().flex_wrap().gap(step::HALF).min_w(0.0).children(line.split_whitespace().map(|word| {
             let marked = marks.next().unwrap_or_default();
             let word = row().px(step::HAIR).radius(radius::INSET).child(text(word).font(ty::BODY).color(c.ink).wrap_anywhere());
             if marked { word.fill(c.accent_wash) } else { word }
@@ -72,7 +72,8 @@ pub(super) fn view(s: &State, bot: &Bot) -> Option<El> {
         .on_press(|s: &mut State| s.bots.page.earlier = !s.bots.page.earlier);
     let rows = open.then(|| col().gap(step::HALF).min_w(0.0).children(earlier.into_iter().map(|(index, version)| {
         let chosen = s.bots.page.version == Some(index);
-        let mut about = vec![when(version), who(s, version)];
+        let mut about = vec![when(version)];
+        if version.at > 0 { about.push(who(s, version)); }
         if !version.because.is_empty() { about.push(version.because.clone()); }
         if version.standing == Standing::Unused { about.push("not used".into()); }
         let about = about.join(" · ");
