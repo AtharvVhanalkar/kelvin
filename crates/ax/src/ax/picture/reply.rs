@@ -43,7 +43,7 @@ pub fn reply_view(project: &Path, view: &str, focus: Option<&str>) -> Result<Vec
             None => ax.outline().or_else(|| content_box(board, names)).ok_or("The board is empty.")?,
         };
         if view == "3d" {
-            return angled(path, (**board).clone(), frame.height() > frame.width());
+            return angled(path, board, frame.height() > frame.width(), 0.76);
         }
         let inputs = kelvin_plugins::board_inputs(&engine, board);
         pad(&mut frame, focus, 1e6);
@@ -63,12 +63,9 @@ fn pad(frame: &mut Box2I, focus: Option<&str>, scale: f64) {
     }
 }
 
-fn angled(path: &Path, mut board: Board, portrait: bool) -> Result<Vec<u8>, String> {
-    for footprint in &mut board.footprints {
-        footprint.models.clear();
-    }
-    let job = PcbRender { zoom: 0.76, rotation_x: -35.0, rotation_z: if portrait { 105.0 } else { 15.0 }, width: EDGE as i32, height: EDGE as i32, ..PcbRender::default() };
-    let picture = crate::cli::pcb_render::trace_picture_owned(&job, board, &BoardFile::new(path), &mut Default::default()).ok_or("Could not render the board in 3D.")?;
+fn angled(path: &Path, board: &Board, portrait: bool, zoom: f64) -> Result<Vec<u8>, String> {
+    let job = PcbRender { zoom, rotation_x: -35.0, rotation_z: if portrait { 105.0 } else { 15.0 }, width: EDGE as i32, height: EDGE as i32, ..PcbRender::default() };
+    let picture = crate::cli::pcb_render::trace_reply(&job, board.clone(), &BoardFile::new(path)).ok_or("Could not render the board in 3D.")?;
     let [w, h] = picture.size;
     let rgba = picture.top_down_rgba();
     let (mut left, mut top, mut right, mut bottom) = (w, h, 0, 0);
@@ -81,6 +78,9 @@ fn angled(path: &Path, mut board: Board, portrait: bool) -> Result<Vec<u8>, Stri
     }
     if left == w {
         return Err("The board has no visible 3D geometry.".into());
+    }
+    if zoom > 0.25 && (left == 0 || top == 0 || right + 1 == w || bottom + 1 == h) {
+        return angled(path, board, portrait, zoom * 0.75);
     }
     let (x, y) = (left.saturating_sub(32), top.saturating_sub(32));
     let (width, height) = ((right + 33).min(w) - x, (bottom + 33).min(h) - y);
