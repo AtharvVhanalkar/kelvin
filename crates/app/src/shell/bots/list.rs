@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use kelvin_ax::bots::{Bot, Schedule};
 use kelvin_ax::crew::{Cause, Entry, Member, Phase};
-use rune::{Cursor, El, Icon, Key, KeyEvent, Phase as Stroke, Shape, TextEdit, Tx, canvas, col, edit_access, el, icon, row, spacer, text, text_input};
+use rune::{Cursor, El, Icon, Key, KeyEvent, LineCap, Phase as Stroke, Shape, TextEdit, Tx, canvas, col, edit_access, el, icon, row, spacer, text, text_input};
 use rune_kit::glyphs;
 
 use super::super::agentbar::glyph::HISTORY;
@@ -15,6 +15,7 @@ use super::{Chat, Here, Side, Standing, act, faces};
 use crate::theme::{marks, radius, size, space, step, stroke, text as ty};
 
 const BOT_H: f32 = 48.0;
+const OFFER_H: f32 = 64.0;
 const HELPER_H: f32 = 28.0;
 const HEAD_H: f32 = 28.0;
 const HEAD_GAP: f32 = 20.0;
@@ -63,7 +64,8 @@ impl Item {
 
     fn height(&self) -> f32 {
         match self {
-            Item::Offer(_) | Item::Bot(_) | Item::Found(_) => BOT_H,
+            Item::Offer(_) => OFFER_H,
+            Item::Bot(_) | Item::Found(_) => BOT_H,
             Item::Head(_) => HEAD_GAP + HEAD_H,
             Item::Helper { .. } | Item::More { .. } => HELPER_H,
         }
@@ -422,7 +424,7 @@ fn more_row(s: &State, bot: &str, chat: &str, count: usize) -> El {
     let c = &s.theme.c;
     let chat = chat.to_owned();
     pressable_row(s, format!("more-row-{bot}"), Some(bot.to_owned()), HELPER_H).pl(HELPER_X).label(format!("{count} more helpers"))
-        .child(text(format!("{count} more")).font(ty::LABEL).color(c.ink_muted))
+        .child(text(format!("{count} more")).font(ty::LABEL).color(c.ink))
         .on_press(move |s: &mut State| {
             act::open_chat(s, &chat);
             s.bots.side = Some(Side::Crew);
@@ -451,7 +453,7 @@ fn dashed(points: &[[f32; 2]], color: rune::Color) -> Shape {
         for dash in 0..dashes as usize {
             let point = |t: f32| [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t];
             let start = dash as f32 / dashes;
-            shape = shape.stroke(vec![point(start + 0.2 / dashes), point(start + 0.8 / dashes)], 1.25, color);
+            shape = shape.line(point(start + 0.2 / dashes), point(start + 0.7 / dashes), 1.25, LineCap::Butt, color);
         }
     }
     shape
@@ -476,11 +478,11 @@ fn offer_row(s: &State, path: &Path) -> El {
     let name = format!("A bot for {}", stem(path));
     let team = "With Schematic, Parts, Layout and Reviewer";
     let path = path.to_owned();
-    pressable_row(s, "bot-offer".into(), None, BOT_H).px(step::S2).gap(step::S2H).label(format!("{name}. {team}"))
+    pressable_row(s, "bot-offer".into(), None, OFFER_H).px(step::S2).gap(step::S2H).label(format!("{name}. {team}"))
         .child(offer_face(s, FACE))
         .child(col().min_w(0.0).grow(1.0).gap(step::HALF)
             .child(Cut::Tail.text(name).font(ty::BODY_MEDIUM).color(c.ink).max_lines(1).min_w(0.0))
-            .child(Cut::Tail.text(team).font(ty::LABEL).color(c.ink_muted).max_lines(1).min_w(0.0)))
+            .child(text(team).font(ty::LABEL).color(c.ink_muted).max_lines(2).wrap()))
         .on_press(move |s: &mut State| make_offered(s, path.clone()))
 }
 
