@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-Kelvin now joins all 200 connections on Apple, with identical tracks on one, four and sixteen cores. OpenRX fell from nine gaps to five with no new errors, but offering the same turns everywhere spread some pairs apart on CM5. Limiting the turns to trapped contacts restored CM5 and still closed three gaps on OpenRX.
+Kelvin finished Apple, Koppar and Radian and brought Sisu down from 26 missing connections to eight. On VME, a 30-minute trial left 143 gaps against 188 in the same time without the new plan. KiCad found no new errors, but several tracks and holes still had a loose end and too many paired signals ran apart.
 
 ## Starting point
 
@@ -83,6 +83,19 @@ The production spacing change in c-1 `bin/gap` keeps the grid pitch and uses at 
 | Production spacing | 119 | 70 | 14 | 23 |
 | Spacing and checked pairs | 119 | 42 | 46 | 79 |
 | Memory first, rejected | 54 | 44 | 48 | 85 |
+| Production search, 1,800 s | 117 | 70 | 0 | 1 |
+| Memory and pairs first, 1,800 s | 81 | 45 | 11 | 6 |
+| More length choices, 1,200 s | 44 | 39 | 50 | 76 |
+
+On c-1, run `python3 classV.py gap stride-1800 stage-1800 next-pairs` from `~/finish`. Each row uses the same priority as the 621-gap count. The last three had zero new errors, split groups or lost locked copper. Both counters agree. Timing is the arena limit, with final save and checking time reported separately by the judge.
+
+| VME run | Gaps | Pairs closed | Together | Wall / CPU s | Copper |
+| --- | ---: | ---: | ---: | ---: | --- |
+| stride-1800, production at aa4c14c1b8 | 188 | 7 of 42 | 2.19% | 1808 / 3152 | 578b26f13d |
+| stage-1800, experiment | 143 | 16 of 42 | 26.19% | 1814 / 3056 | ea392d2d5f |
+| next-pairs, experiment | 209 | 18 of 42 | 37.61% | 1210 / 1918 | c207e5a695 |
+
+The first run had seven new width warnings. The second had ten, two dangling tracks on GTH_BCLK_B1_N and B2_P, and four dangling vias on WR_CLK.MAIN and SFP1.TX. The last had nine width, two dangling track and two dangling via warnings. The dangling ends all come from partially connected pairs. The second run uses `bin/joint1` with STAGE, TUNE, ALT, STRICT, FAULT, PAIR, PROTECT, NEAR and EARLY set to 1 and BIAS=1000. It checks every simple length path and accepts 38 links on 32 memory signals. The third uses `bin/frontier` with the same settings plus DENSE=100000, INSET=100 and LPAIRS=1. It checks the answers reachable under KiCad's queue order, including a second path, and accepts 73 links on 47 signals. It took 146.68 s to find those lengths. Thor on the same trial closed 143 of 144 pairs and ran 72.63% together, but left eight gaps against two. Neither experiment is the shipped path.
 
 Using the new [short folds](040-finish-tune.md) on all 59 unpaired memory signals kept 51 signals with 85 requested connections after 147.4 seconds. This measures a separate search before the other signals, in `logs/tstage`. The earlier trial in `runs/mixed` used a smaller area for tuning and then a full board check. It kept 65 length connections. The arena caught the two errors in the table. [Repeating the length checks](040-finish-length-oracle.md) showed that KiCad can choose different paths through the same copper, even with byte-identical saved boards. Any new length plan needs to account for those alternatives.
 
@@ -103,6 +116,10 @@ The [OpenRX trace](040-finish-slots.md) at 501d0e5e16 shows the exact turn throu
 On c-3, `/var/tmp/kelvin-040-duo/REPORT.md` reproduces two manual repairs. KiCad 10.0.8 refilled the copper and reported zero errors and zero gaps on both. Neo started with one gap. Eight 1 mm tracks from an existing VBUS via to a new 0.46/0.20 mm via at (173.8, 149) mm reached the back fill through In3. Ocellus started with two gaps. Moving the 1V0_ETH via, sharing space between the X1 and X2 exits and diverting 3V3 to In3 made room for both. The narrow 0.10 mm ETH_5V section still needs a current check. Neither board needed a hole through a surface pad. The scripts show that those gaps are solvable. The automatic router still needs to find them.
 
 On c-3, `/var/tmp/kelvin-040-sisu/REPORT`, `micro.py`, `out2.py`, `cut.py` and `j.rpt` cover Sisu. Short holes between nearby layers and a change to the U7.66 exit let RF and I2S connect. A separate route closed MODEM_USB_N with nine extra holes. KiCad found zero errors and five remaining gaps on this edited copy. Three USB pairs have no path with fixed copper, outer layers and through holes inside the rectangle x = 15 to 75, y = 60 to 105 mm. Paths outside that region remain possible. One gap has a stronger bound. The LS1.1 front contact is a solid 1.00 mm radius disc inside the LS1.2 ring of inner radius 1.20 mm. Without drilling into LS1.1, even a 0.10 mm hole needs its centre at least 1.05 mm away. The 0.20 mm clearance to the ring requires at most 0.95 mm. A larger hole needs more room. No front track can cross the ring.
+
+### Integrated retry at a5a8bc2dc0
+
+On c-2, `bin/spine` retries signals whose contacts had no path. It lets the outer copper of a via reach the same signal's pad. The drill still stays outside. A connection to a filled area may be open because the area changed, so this retry excludes those signals. No new errors, split groups or lost locked copper on any of the twelve boards. In `runs/spine-rare` Koppar went from 168/171 to 171/171, Radian from 493/496 to 496/496, Apple stayed at 200/200 and Falera at 235/235. OpenRX kept 130/136 and Ocellus 658/661. In `runs/spine-mid` Sisu rose from 370/396 to 388/396 and Neo retained 398/400. Sisu had four width warnings and twelve tracks off the centres of holes. The other seven had no new warnings. In `runs/spine-core` CM5, Stickhub, Pic and qa25101 closed 208, 128, 86 and 89, with 77.14% and 71.17% together on the two with pairs. CM5, Stickhub and Pic reproduced the starting copper. Wall times were 235, 32, 7 and 2 s with concurrent checks. Recheck speed in isolation.
 
 ## Time and memory
 
