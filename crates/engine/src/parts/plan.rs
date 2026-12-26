@@ -1,3 +1,4 @@
+pub mod catalog;
 pub mod sources;
 
 use std::collections::{BTreeMap, BTreeSet};
