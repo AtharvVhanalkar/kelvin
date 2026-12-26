@@ -12,6 +12,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 mod storage;
+pub(crate) use storage::restore;
 pub(super) use storage::{load, save};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -213,7 +214,10 @@ pub(super) fn check(design: &Design) -> Result<(), CommandError> {
 }
 
 pub(super) fn path(design: &Design) -> Option<PathBuf> {
-    let file = &design.board.as_ref()?.0;
+    sidecar(&design.board.as_ref()?.0)
+}
+
+pub(crate) fn sidecar(file: &std::path::Path) -> Option<PathBuf> {
     Some(
         file.parent()?
             .join(".kelvin")

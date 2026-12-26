@@ -77,6 +77,19 @@ fn files_content_equal(a: &Path, b: &Path) -> bool {
     }
 }
 
+fn newer(copy: &Path, source: &Path) -> bool {
+    let modified = |path: &Path| std::fs::metadata(path).and_then(|meta| meta.modified()).ok();
+    match (modified(source), modified(copy)) {
+        (None, Some(_)) => true,
+        (Some(saved), Some(draft)) => draft > saved,
+        _ => false,
+    }
+}
+
+pub(super) fn newer_or_equal(copy: &Path, source: &Path) -> bool {
+    newer(copy, source) || files_content_equal(copy, source)
+}
+
 fn payload(entry: &HistoryFileData) -> Option<Vec<u8>> {
     if !entry.content.is_empty() {
         return Some(match (entry.prettify, std::str::from_utf8(&entry.content)) {
@@ -430,12 +443,14 @@ impl HistoryManager {
                 if !extensions.iter().any(|wanted| wanted.eq_ignore_ascii_case(&extension)) {
                     return false;
                 }
-                let modified = |path: &Path| std::fs::metadata(path).and_then(|meta| meta.modified()).ok();
-                match (modified(source), modified(autosave)) {
-                    (None, _) => true,
-                    (Some(source_time), Some(autosave_time)) => autosave_time > source_time && !files_content_equal(autosave, source),
-                    (Some(_), None) => false,
+                if newer(autosave, source) && !files_content_equal(autosave, source) {
+                    return true;
                 }
+                if extension.eq_ignore_ascii_case("kicad_pcb")
+                    && let (Some(copy), Some(file)) = (crate::core::distances::sidecar(autosave), crate::core::distances::sidecar(source)) {
+                    return newer(&copy, &file) && !files_content_equal(&copy, &file) && files_content_equal(autosave, source);
+                }
+                false
             })
             .collect()
     }

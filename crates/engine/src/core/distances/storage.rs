@@ -70,6 +70,63 @@ impl Design {
     }
 }
 
+pub(crate) fn restore(
+    board: &Path,
+    copy: &Path,
+    file: &Path,
+    lock_copy: &Path,
+    check_newer: bool,
+) -> Result<(), SaveError> {
+    let stamps = DiskStamps::default();
+    stamps.note([board, file]);
+    let read = |path: &Path| {
+        fs::read_to_string(path).map_err(|error| SaveError {
+            path: path.to_owned(),
+            error,
+        })
+    };
+    check_path(lock_copy).map_err(|error| SaveError {
+        path: lock_copy.to_owned(),
+        error,
+    })?;
+    let text = read(copy)?;
+    let locks = read(lock_copy)?;
+    if check_newer {
+        let matches_pending = serde_json::from_str::<Pending>(&read(file)?).is_ok_and(|pending| {
+            pending.after == hash(crate::richio::text_mode(&text).as_bytes())
+                && serde_json::from_str::<serde_json::Value>(&locks)
+                    .is_ok_and(|next| next == serde_json::json!(pending.next))
+        });
+        if !matches_pending {
+            return Err(SaveError {
+                path: file.to_owned(),
+                error: io::Error::other("The distances changed after the recovery copy was made."),
+            });
+        }
+    }
+    if board.exists() {
+        let draft = std::collections::BTreeMap::from([
+            (board.to_owned(), text.as_bytes().to_vec()),
+            (file.to_owned(), locks.as_bytes().to_vec()),
+        ]);
+        crate::core::Engine::open_draft(board, &draft).map_err(|error| SaveError {
+            path: board.to_owned(),
+            error: io::Error::other(error),
+        })?;
+    }
+    save(board, &text, file, &locks, &stamps)
+}
+
+fn publish(file: &Path, bytes: &[u8], stamps: &DiskStamps) -> io::Result<()> {
+    atomic_file::write(file, bytes).inspect_err(|_| {
+        let observed = DiskStamps::default();
+        observed.note([file]);
+        if fs::read(file).is_ok_and(|actual| actual == bytes) {
+            stamps.keep_earlier(&observed);
+        }
+    })
+}
+
 pub(in crate::core) fn save(
     board: &Path,
     text: &str,
@@ -108,28 +165,30 @@ pub(in crate::core) fn save(
             "The board or its distances changed on disk. Reopen before saving.",
         )));
     }
-    if pending.before.as_ref() == Some(&pending.after) {
-        atomic_file::write_text(file, locks).map_err(side_error)?;
-    } else {
-        atomic_file::write(
-            file,
-            &serde_json::to_vec(&pending).expect("serializable distances"),
-        )
-        .map_err(side_error)?;
-        let result = staged.commit();
-        let finish = if result.is_ok()
-            || previous(board).map_err(board_error)?.as_deref().map(hash) == Some(pending.after)
-        {
-            atomic_file::write_text(file, locks)
-        } else if let Some(bytes) = original {
-            atomic_file::write(file, &bytes)
-        } else {
-            fs::remove_file(file)
-        };
-        stamps.note([board, file]);
-        finish.map_err(side_error)?;
-        result.map_err(board_error)?;
+    let final_bytes = crate::richio::text_mode(locks);
+    if pending.before.as_ref() != Some(&pending.after) {
+        let journal = serde_json::to_vec(&pending).expect("serializable distances");
+        publish(file, &journal, stamps).map_err(side_error)?;
+        stamps.note([file]);
+        if let Err(error) = staged.commit() {
+            let observed = DiskStamps::default();
+            observed.note([board]);
+            let actual = previous(board).map_err(board_error)?.as_deref().map(hash);
+            if actual.as_ref() == Some(&pending.after) {
+                stamps.keep_earlier(&observed);
+            } else if actual == pending.before && fs::read(file).map_err(side_error)? == journal {
+                if let Some(bytes) = original {
+                    publish(file, &bytes, stamps).map_err(side_error)?;
+                } else {
+                    fs::remove_file(file).map_err(side_error)?;
+                }
+                stamps.note([file]);
+            }
+            return Err(board_error(error));
+        }
+        stamps.note([board]);
     }
-    stamps.note([board, file]);
+    publish(file, final_bytes.as_bytes(), stamps).map_err(side_error)?;
+    stamps.note([file]);
     Ok(())
 }
