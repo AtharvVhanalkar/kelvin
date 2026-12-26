@@ -17,5 +17,5 @@ pub use copy::{Changes, deliver, make, proposal, take};
 pub use plan::{Part, Plan, Planned, Risk, builds};
 pub use runner::{Held, Listed, MOST_PROCESSES, Runner, Setup, agree, answer, choose, full, crews, agent_folder, at_rest, leave, list, remove, running, say, start, stop};
 pub use journal::{Error, Guard, Journal};
-pub use state::{MAX_TEXT, Cause, Choice, Crew, Entry, Event, Fault, Launch, Member, Message, Note, Party, Phase, Point, Pointer, Seat, Teammate};
+pub use state::{MAX_TEXT, Cause, Choice, Crew, Entry, Event, Fault, Launch, Lesson, Member, Message, Note, Party, Phase, Point, Pointer, Seat, Teammate};
 pub use tool::{Caller, DESCRIPTION, Here, call, hold, news, schema};

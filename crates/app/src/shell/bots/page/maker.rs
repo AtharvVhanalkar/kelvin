@@ -103,6 +103,8 @@ fn make(s: &mut State, tx: &mut Tx) {
         helpers: Vec::new(),
         face: Some(face_for(&sentence)),
         crew_trigger: String::new(), full: false,
+        makes: false,
+        made_by: None,
     };
     open(s, tx, bot);
 }
@@ -155,7 +157,7 @@ pub(super) fn view(s: &State, width: f32) -> El {
             .child(text(name).font(ty::BODY_MEDIUM).color(c.ink))
             .on_press_tx(move |s: &mut State, tx| {
                 let Some(from) = s.bots.bot(&id) else { return };
-                let copy = Bot { id: format!("custom-{}", Kiid::random()), name: format!("{} 2", from.name), face: faces::copied(s, &id), ..from.clone() };
+                let copy = Bot { id: format!("custom-{}", Kiid::random()), name: format!("{} 2", from.name), face: faces::copied(s, &id), made_by: None, ..from.clone() };
                 open(s, tx, copy);
             })
     });

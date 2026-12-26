@@ -134,7 +134,8 @@ fn start(folder: &Path, work: PathBuf, bot: &str, job: &str, wish: Wish) -> Resu
     };
     let model = Model { account, model: chosen.model.clone(), effort: chosen.effort.clone() };
     let project = wish.project.map(PathBuf::from).or_else(|| chosen.project.clone()).map(std::path::absolute).transpose().map_err(|error| error.to_string())?;
-    let mut seat = Seat::lead(chosen, &bots, chosen.effective_job().unwrap_or(Job::Read), model, project);
+    let projects = project.iter().cloned().chain(bots.values().filter_map(|bot| bot.project.clone())).collect();
+    let mut seat = Seat::lead(chosen, &bots, chosen.effective_job().unwrap_or(Job::Read), model, project, projects);
     seat.full |= wish.full;
     let runner_free = !crew::running(&work);
     let id = crew::start(&work, seat, job)?;

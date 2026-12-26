@@ -105,7 +105,7 @@ impl World {
 
     pub(crate) fn open(&self, project: Option<PathBuf>, team: Vec<Teammate>, checks: Vec<String>, full: bool) -> Result<String, String> {
         let model = model(&self.root)?;
-        let seat = Seat { name: "lead".into(), bot: "projects".into(), run: String::new(), job: String::new(), done: Vec::new(), checks, access: Job::Design, model: model.clone(), project, tokens: 10_000_000, seconds: 3600, helpers: vec![model], team, give: Vec::new(), part: None, full };
+        let seat = Seat { name: "lead".into(), bot: "projects".into(), run: String::new(), job: String::new(), done: Vec::new(), checks, access: Job::Design, model: model.clone(), project, tokens: 10_000_000, seconds: 3600, helpers: vec![model], team, give: Vec::new(), part: None, full, makes: false, projects: Vec::new() };
         crew::start(&self.work(), seat, "Do the job.")
     }
 

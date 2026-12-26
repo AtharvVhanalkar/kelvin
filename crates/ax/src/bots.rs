@@ -7,6 +7,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::access::Job;
 
+mod learn;
+
+pub use learn::{Standing, Taught, Version};
+
 const JSON_LIMIT: usize = 512 * 1024;
 const TEXT_LIMIT: usize = 4 * 1024 * 1024;
 
@@ -66,6 +70,10 @@ pub struct Bot {
     pub crew_trigger: String,
     #[serde(default)]
     pub full: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub makes: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub made_by: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -91,7 +99,7 @@ struct Runs {
 }
 
 pub const STOCK: [(&str, &str, &str, Job, &str); 7] = [
-    ("projects", "Projects", "Plan a board from an idea", Job::Brief, "Turn an idea into a buildable brief. When a decision changes the circuit, ask one short question. Offer a default and explain its practical effect where the board will run. Stop there until the person answers. Once the purpose, power and connections are clear, state the assumptions, size, quantity, part budget and case. Give each promised behavior a check the owner can understand."),
+    ("projects", "Chief", "Plan, build and look after everything", Job::Whole, "You run the person's projects. Turn an idea into a short plan and agree on what matters before you build. Do small things yourself. Give a part of the work to the bot that fits it, with what it needs and how you will check it. When a project will go on, make it a bot of its own with that project's team, so the person can also talk to it directly. Look at results before you pass them on. Tell the person what is ready, what you decided and what you need, in that order."),
     ("schematic", "Schematic", "Draw and connect the circuit", Job::Schematic, "Trace each requested function from its supply through the numbered pins to its return. Compare each symbol with the source pin table before connecting it. Check polarity, power pins, decoupling and intentional no-connects. Run the electrical checks after an edit. Hand over the affected pins and nets, what passed, and every connection still unresolved."),
     ("parts", "Parts", "Find parts, prices and stock", Job::Parts, "Match the exact manufacturer number, package and numbered pins to the source. Multiply uses per board by the board count before comparing live stock and the price break. Keep substitutes separate until their pinout and fit are proved. Hand over supplier code, datasheet page, stock, shortfall and cost per board."),
     ("layout", "Layout", "Place parts and route the board", Job::Layout, "Work from the board outline, locked dimensions and mechanical clearances. Compare each proposed position with the nearest obstacles before moving a part, and name what limits it. Keep decoupling short and returns continuous. After routing, check connections, new rule violations and case openings. Hand over what moved, the measurements, the check results and anything that does not fit."),
@@ -99,6 +107,9 @@ pub const STOCK: [(&str, &str, &str, Job, &str); 7] = [
     ("case", "Case", "Design a case around the board", Job::Case, "Start from the measured board, mounting holes, component heights and connector positions. Measure each opening from the same edge and origin as its connector. Allow for manufacturing tolerance around every plug and under the lid. Check the final board against the case before recommending a print. Hand over the case files, the gaps, missing models and what needs a physical measurement."),
     ("firmware", "Firmware", "Write the first hardware test", Job::Firmware, "Build the first hardware check from the verified target and pin plan. Match each signal name to the target's pin, including buses, and report mismatches before building. Make a sensor fault distinguishable from a power fault. Hand over the code, how to flash it, what a working board shows, and the compile result, stated separately from any test on hardware."),
 ];
+
+const CHIEF: &str = "projects";
+const CHIEF_TEAM: [(&str, u8); 6] = [("schematic", 1), ("parts", 3), ("layout", 1), ("reviewer", 1), ("case", 1), ("firmware", 1)];
 
 pub struct Library(PathBuf);
 
@@ -172,7 +183,8 @@ impl Bot {
         STOCK.iter().map(|&(id, name, _, job, instructions)| Bot {
             id: id.into(), name: name.into(), instructions: instructions.into(), requested: job, grant: Some(job),
             account: None, model: String::new(), effort: String::new(), schedule: Schedule::Manual, project: None,
-            team: Vec::new(), helpers: Vec::new(), face: None, crew_trigger: String::new(), full: false,
+            team: if id == CHIEF { CHIEF_TEAM.map(|(bot, most)| Mate { bot: bot.into(), model: None, most }).into() } else { Vec::new() },
+            helpers: Vec::new(), face: None, crew_trigger: String::new(), full: false, makes: id == CHIEF, made_by: None,
         })
     }
 
@@ -184,7 +196,7 @@ impl Bot {
         self.grant.map(|grant| self.requested.narrow(grant))
     }
 
-    fn validate(&self) -> io::Result<()> {
+    pub(crate) fn validate(&self) -> io::Result<()> {
         valid_id(&self.id)?;
         for (value, limit) in [
             (self.name.as_str(), 128),
@@ -205,6 +217,7 @@ impl Bot {
                 require(value.len() <= limit && !value.chars().any(char::is_control), "invalid model setting")?;
             }
         }
+        require(self.made_by.as_deref().is_none_or(|maker| valid_id(maker).is_ok()), "invalid maker")?;
         require(self.grant == self.effective_job(), "grant exceeds requested job")
     }
 }
@@ -321,6 +334,7 @@ impl Library {
                 self.write_private(&self.path(&bot.id, "runs.json")?, b"{}", JSON_LIMIT)?;
             }
         }
+        self.note_edit(bot)?;
         self.write_private(&path, &serde_json::to_vec_pretty(bot)?, JSON_LIMIT)
     }
 
@@ -373,6 +387,8 @@ impl Library {
             project: None,
             helpers: Vec::new(),
             crew_trigger: String::new(), full: false,
+            makes: false,
+            made_by: None,
             ..bot.clone()
         })
     }
@@ -417,6 +433,8 @@ impl Library {
             helpers: Vec::new(),
             face: shared.face,
             crew_trigger: String::new(), full: false,
+            makes: false,
+            made_by: None,
         };
         bot.validate()?;
         Ok(bot)
