@@ -220,7 +220,13 @@ fn play(root: PathBuf, args: &[String]) -> Result<(), String> {
     let script: Value = serde_json::from_slice(&std::fs::read(root.join("scripts").join(format!("{name}.json"))).map_err(|error| format!("{name}: {error}"))?).map_err(|error| error.to_string())?;
     let place = root.join("state").join(&name);
     let resumed = args.iter().any(|word| word == "--resume");
-    let mut at: usize = resumed.then(|| std::fs::read_to_string(&place).ok().and_then(|text| text.parse().ok())).flatten().unwrap_or(0);
+    let mut at = if resumed {
+        match std::fs::read_to_string(&place) {
+            Ok(text) => text.parse::<usize>().map_err(|error| format!("{name} checkpoint: {error}"))?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => 0,
+            Err(error) => return Err(error.to_string()),
+        }
+    } else { 0 };
     let mut ending = "Done.".to_owned();
     while let Some(step) = script.get(at) {
         if let Some(text) = step["end"].as_str() {
@@ -229,7 +235,7 @@ fn play(root: PathBuf, args: &[String]) -> Result<(), String> {
         }
         if let Some(text) = step["turn"].as_str() {
             ending = text.to_owned();
-            std::fs::write(&place, (at + 1).to_string()).map_err(|error| error.to_string())?;
+            kelvin_engine::atomic_file::write_text(&place, &(at + 1).to_string()).map_err(|error| error.to_string())?;
             break;
         }
         if let Some(early) = agent.run(step)? {
@@ -237,7 +243,7 @@ fn play(root: PathBuf, args: &[String]) -> Result<(), String> {
             break;
         }
         at += 1;
-        std::fs::write(&place, at.to_string()).map_err(|error| error.to_string())?;
+        kelvin_engine::atomic_file::write_text(&place, &at.to_string()).map_err(|error| error.to_string())?;
     }
     say(json!({"type": "result", "subtype": "success", "result": ending, "usage": {"input_tokens": 100, "output_tokens": 20}}));
     let mut rest = String::new();
