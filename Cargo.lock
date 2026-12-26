@@ -2710,6 +2710,7 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
+ "sha2",
  "toml_edit 0.20.2",
 ]
 
