@@ -639,10 +639,7 @@ pub fn init() -> State {
     }
     let Some(path) = path else {
         if s.calculator.is_none() {
-            crate::project_manager::launch(&mut s);
-            if !cfg!(test) && !args.headless() && s.first_run.is_none() && crate::ai_switch::on(&s) {
-                agentbar::tasks::toggle(&mut s);
-            }
+            agentbar::tasks::home(&mut s, args.headless());
         }
         return s;
     };

@@ -261,9 +261,25 @@ pub(super) fn composer(s: &State, working: bool) -> El {
     let c = &s.theme.c;
     let send = if working { stop_button(s) } else { view::send_button(s) };
     if tasks::shown(s) {
-        return row().key("agent-bar").padding(step::S2).gap(step::S2).items_center().fill(c.raised)
-            .border(1.0, c.edge).radius(radius::FULL).role("region").label("Message a bot")
-            .child(agent_button(s)).child(view::input(s)).child(send);
+        let linked = s.agent_bar.agent().is_some();
+        let send = if linked || working {
+            send
+        } else {
+            super::super::chrome::button(&s.theme.kit, "bot-connect", "Connect an agent", Weight::Primary)
+                .on_press(tasks::logins::open)
+        };
+        let mention = view::soft(c, "mention-bot", "Mention another bot").w(view::SEG_H).justify_center()
+            .help("Mention another bot")
+            .child(text("@").font(ty::CONTACT).color(c.ink))
+            .on_press_tx(tasks::choose_mention);
+        let tools = row().min_w(0.0).items_center().gap(step::S1)
+            .child(mention)
+            .children(linked.then(|| agent_button(s)))
+            .child(spacer()).child(send);
+        return col().key("agent-bar").min_w(0.0).padding(step::S2H).gap(step::S2).fill(c.raised)
+            .border(1.0, c.edge).radius(radius::PLATE).role("region").label("Message a bot")
+            .box_shadow(Shadow { y: 2.0, blur: 6.0, color: c.shadow, ..Shadow::default() })
+            .child(row().px(step::S2).child(view::input(s))).child(tools);
     }
     col().key("agent-bar").padding(step::S1H).gap(step::S1).fill(c.panel).border(1.0, c.edge).radius(radius::PANEL).role("region").label("Ask an agent")
         .child(row().px(step::S1H).pt(step::HALF).child(view::input(s)))

@@ -142,10 +142,15 @@ fn on_key(s: &mut State, ev: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
     if s.agent_bar.edit.is_composing() {
         return false;
     }
+    if super::tasks::mention_key(s, ev, tx) { return true; }
     match ev.key {
         Key::Enter if !ev.mods.shift => {
             tx.instant();
-            submit(s);
+            if super::tasks::shown(s) && s.agent_bar.agent().is_none() {
+                super::tasks::logins::open(s);
+            } else {
+                submit(s);
+            }
             true
         }
         Key::Escape => {
@@ -191,7 +196,11 @@ pub(super) fn input(s: &State) -> El {
     let bar = &s.agent_bar;
     let name = bar.agent().map_or("the agent", |agent| agent.name.as_str());
     let bots = super::tasks::shown(s);
-    let hint = if bots { format!("Message {}", bar.history.active.bot.title(bar)) } else { "Ask about this design…".to_owned() };
+    let hint = if bots && bar.history.active.bot == super::tasks::Bot::Projects && bar.history.active.turns.is_empty() {
+        "Describe your idea in a sentence or two".to_owned()
+    } else if bots {
+        format!("Message {}", bar.history.active.bot.title(bar))
+    } else { "Ask about this design…".to_owned() };
     let field = text_input(&bar.edit, if bots { ty::MESSAGE } else { ty::BODY })
         .color(c.ink)
         .key("agent-input")

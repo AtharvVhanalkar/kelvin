@@ -119,7 +119,7 @@ fn account(s: &State, index: usize, agent: &Agent) -> El {
         .child(mark_icon(c, Some(agent.like), 20.0))
         .child(col().min_w(140.0).grow(1.0).gap(step::S1)
             .child(Cut::Tail.text(&agent.name).font(ty::BODY_MEDIUM).color(c.ink).max_lines(1))
-            .child(text(status).font(ty::LABEL).color(c.ink_muted).wrap()))
+            .child(text(status).font(ty::LABEL).color(c.ink).wrap()))
         .children(command).child(pick)
 }
 

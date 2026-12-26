@@ -1,4 +1,5 @@
 mod faces;
+mod mentions;
 pub(super) mod logins;
 mod roster;
 mod settings;
@@ -14,6 +15,7 @@ use crate::theme::{motion, radius, space, step, text as ty};
 pub(in crate::shell) use faces::Bot;
 pub(in crate::shell) use view::root;
 pub(super) use view::welcome;
+pub(super) use mentions::{choose_mention, mention_key};
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Direction {
@@ -48,6 +50,7 @@ pub(super) struct Workspace {
     query: TextEdit,
     form: Option<settings::Form>,
     accounts: logins::Accounts,
+    mentions: mentions::Picker,
 }
 
 pub(in crate::shell) fn shown(s: &State) -> bool {
@@ -71,7 +74,7 @@ pub(super) fn enter(s: &mut State, direction: Direction) {
     super::follow_project(s);
     s.agent_bar.reload_bots();
     let bar = &mut s.agent_bar;
-    bar.workspace = Some(Workspace { direction, was_open, was_docked, pane: Pane::Conversation, inspection: None, collapsed: false, query: TextEdit::default(), form: None, accounts: Default::default() });
+    bar.workspace = Some(Workspace { direction, was_open, was_docked, pane: Pane::Conversation, inspection: None, collapsed: false, query: TextEdit::default(), form: None, accounts: Default::default(), mentions: Default::default() });
     if bar.history.active.bot == Bot::Assistant && bar.history.active.turns.is_empty() && bar.edit.text.is_empty() {
         bar.history.active.bot = Bot::Projects;
         bar.bot_defaults(Bot::Projects);
@@ -79,6 +82,13 @@ pub(super) fn enter(s: &mut State, direction: Direction) {
     bar.open = true;
     bar.menu = None;
     bar.edit.focused = true;
+}
+
+pub(in crate::shell) fn home(s: &mut State, headless: bool) {
+    crate::project_manager::launch(s);
+    if !cfg!(test) && !headless && s.first_run.is_none() && crate::ai_switch::on(s) {
+        enter(s, Direction::Contacts);
+    }
 }
 
 pub(in crate::shell) fn toggle(s: &mut State) {
@@ -205,6 +215,7 @@ fn open(s: &mut State, id: Option<u64>, bot: Bot) {
         let work = editing(s);
         work.pane = Pane::Conversation;
         work.query = TextEdit::default();
+        work.mentions = mentions::Picker::default();
     }
 }
 

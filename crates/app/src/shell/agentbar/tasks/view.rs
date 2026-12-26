@@ -52,6 +52,10 @@ fn head(s: &State, width: f32, left: f32, leading: f32) -> El {
 }
 
 pub(in crate::shell::agentbar) fn welcome(s: &State) -> El {
+    greeting(s, false).grow(1.0)
+}
+
+fn greeting(s: &State, large: bool) -> El {
     let c = &s.theme.c;
     let bot = s.agent_bar.history.active.bot;
     let words = match bot {
@@ -65,9 +69,9 @@ pub(in crate::shell::agentbar) fn welcome(s: &State) -> El {
         Bot::Assistant => "What would you like to know?",
         Bot::Custom(_) => "What do you need help with?",
     };
-    col().key("chat-empty").grow(1.0).min_h(0.0).justify_center().items_center().gap(step::S4)
+    col().key("chat-empty").min_h(0.0).justify_center().items_center().gap(step::S4)
         .child(bot.face(54.0))
-        .child(text(words).font(ty::TITLE).color(c.ink).wrap())
+        .child(text(words).font(if large { ty::ONBOARD } else { ty::TITLE }).color(c.ink).wrap())
 }
 
 fn details(s: &State) -> El {
@@ -87,23 +91,49 @@ fn conversation(s: &State, width: f32, height: f32) -> El {
     let line = line::of(s);
     let padding = if width < 460.0 { step::S3 } else { step::S5 };
     let inner = width - 2.0 * padding;
-    let room = (height - BAR_H - 140.0).max(100.0);
-    let popover = place::popover(s, line, inner, room).map(|menu| el().h(0.0).child(menu.pin(Some(0.0), None, Some(0.0), Some(step::S2))));
-    let foot = match line {
-        Line::NoAgent => col().gap(step::S2)
-            .child(row().items_center().gap(step::S2)
-                .child(text("Connect an agent to send your draft.").font(ty::LABEL).color(s.theme.c.ink_muted).wrap().grow(1.0).min_w(0.0))
-                .child(button(&s.theme.kit, "bot-connect", "Connect", Weight::Secondary).on_press(super::logins::open)))
-            .child(chat::composer(s, false)),
-        Line::Review => chat::composer(s, s.agent_bar.busy()),
-        _ => chat::composer(s, line == Line::Working),
-    };
-    col().key("agent-chat").grow(1.0).min_h(0.0).min_w(0.0)
-        .child(chat::thread(s, line))
-        .child(col().px(padding).pb(padding).gap(step::S2)
-            .children(answer::problem(s, inner))
-            .children(popover)
-            .child(foot))
+    let centered = width >= 430.0 && height >= 490.0 && s.agent_bar.history.active.turns.is_empty()
+        && matches!(line, Line::Ask | Line::NoAgent);
+    let width = if centered { inner.min(680.0) } else { inner };
+    let room = if centered { height * 0.5 - 84.0 } else { height - BAR_H - 140.0 }.max(100.0);
+    let menu = place::popover(s, line, width, room).or_else(|| super::mentions::menu(s, width, room));
+    let popover = menu.map(|menu| el().h(0.0).child(menu.pin(Some(0.0), None, Some(0.0), Some(step::S2))));
+    let foot = col().min_w(0.0).gap(step::S2)
+        .children(answer::problem(s, width))
+        .children(popover)
+        .child(chat::composer(s, line == Line::Working || line == Line::Review && s.agent_bar.busy()));
+    let page = col().key("agent-chat").grow(1.0).min_h(0.0).min_w(0.0);
+    if centered {
+        let examples = s.agent_bar.history.active.bot == Bot::Projects && s.engine.is_none();
+        return page.items_center().justify_center().pb(step::S6)
+            .child(col().w(width).gap(step::S4)
+                .child(greeting(s, width >= 510.0))
+                .child(foot)
+                .children(examples.then(|| starters(s))));
+    }
+    page.child(chat::thread(s, line)).child(foot.px(padding).pb(padding))
+}
+
+fn starters(s: &State) -> El {
+    let c = &s.theme.c;
+    let drafts = [
+        ("weather", "Weather sensor", "I want a small weather sensor for my windowsill. It should measure temperature and humidity and run on a battery."),
+        ("light", "Bike light", "Help me make a rechargeable rear bike light with a single button to switch between steady and flashing."),
+        ("plant", "Plant monitor", "I want a soil moisture monitor that lights up when my basil needs water. It should fit in a small pot."),
+    ];
+    row().key("bot-starters").justify_center().items_center().gap(step::S2).flex_wrap()
+        .children(drafts.into_iter().map(|(key, title, draft)| {
+            let hint = row().key(format!("bot-example-{key}")).px(step::S3).h(space::CONTROL).items_center()
+                .radius(radius::BUTTON).child(text(title).font(ty::BODY_MEDIUM).color(c.ink_muted));
+            if s.agent_bar.edit.text.is_empty() {
+                hint.cursor(Cursor::Pointer).focusable(true).role("button").label(format!("Draft a request for a {title}")).help(draft)
+                    .hover(c.hover).press(c.pressed).on_press_tx(move |s: &mut State, tx| {
+                        s.agent_bar.edit = rune::TextEdit::new(draft);
+                        tx.focus("agent-input", false);
+                    })
+            } else {
+                hint.opacity(0.0).disabled(true)
+            }
+        }))
 }
 
 fn drawing(s: &State, frame: &Frame, left: f32, scale: f32) -> El {
