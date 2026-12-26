@@ -156,7 +156,7 @@ impl LoadBank {
         let worst = SENSOR_VOLTS / (4700.0 * (1.0 - TOLERANCE));
         let mut nominal_amps = SENSOR_AMPS;
         let mut netlist = format!("I2C sensor bus at nominal voltage\nV1 feed 0 DC {SENSOR_VOLTS}\n");
-        let sda = net_of(sensor, "1")?;
+        let first_signal = net_of(header, "3")?;
         for (index, (part, rail_pad, signal_pad, signal)) in pull_ups.iter().enumerate() {
             nominal_amps += SENSOR_VOLTS / 4700.0;
             netlist.push_str(&format!("R{0} feed bus{0} 4700\nV{1} bus{0} 0 DC 0\n", index + 1, index + 2));
@@ -166,13 +166,11 @@ impl LoadBank {
                     source: format!("{} at {SENSOR_VOLTS} V, 4700 Ω minus 1%, 100 mW at 70 °C", part.mpn),
                 });
             }
-            let sensor_pad = if *signal == sda { "1" } else { "2" };
-            for (pad, amps) in [(sensor_pad, worst), ("4", -worst)] {
-                setup.loads.push(Load {
-                    pin: PinRef::new(&sensor.reference, pad), amps, guessed: None,
-                    source: format!("{signal} held low, sunk by the sensor"),
-                });
-            }
+            let pad = if *signal == first_signal { "3" } else { "4" };
+            setup.supplies.push(Supply {
+                pins: vec![PinRef::new(&header.reference, pad)], volts: 0.0, return_pins: Vec::new(), sense: None,
+                guessed: None, source: format!("{signal} held low by an ideal external host at 0 V for this DC load case"),
+            });
         }
         netlist.push_str(&format!("I1 feed 0 DC {SENSOR_AMPS}\n.op\n.end\n"));
         for (pad, amps) in [("3", SENSOR_AMPS), ("4", -SENSOR_AMPS)] {
