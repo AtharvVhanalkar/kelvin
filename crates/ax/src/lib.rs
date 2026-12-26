@@ -21,6 +21,7 @@ pub mod firmware;
 pub mod ibom;
 pub mod merge;
 pub mod parts;
+pub mod planned_board;
 pub mod plot;
 pub mod plugin;
 pub mod preview;
