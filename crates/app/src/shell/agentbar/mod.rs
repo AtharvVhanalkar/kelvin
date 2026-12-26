@@ -273,7 +273,6 @@ pub(super) fn follow_project(s: &mut State) {
     };
     bar.journal.loaded = true;
     bar.history = history;
-    jobs::recover_boards(bar);
     if let Some(text) = initial && bar.history.active.draft != text {
         if !bar.history.active.draft.is_empty() || !bar.history.active.turns.is_empty() {
             let id = bar.history.next_id();
@@ -287,6 +286,7 @@ pub(super) fn follow_project(s: &mut State) {
         bar.problem = problem;
     }
     restore_chat(s);
+    jobs::recover_boards(&mut s.agent_bar);
     s.agent_bar.edit.focused = focused;
 }
 

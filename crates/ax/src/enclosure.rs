@@ -37,7 +37,7 @@ impl fmt::Display for Error {
 }
 impl std::error::Error for Error {}
 
-#[derive(Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Dimensions {
     pub center: [f64; 2],
@@ -46,7 +46,7 @@ pub struct Dimensions {
     pub thickness: f64,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Hole {
     pub x: f64,
@@ -232,7 +232,7 @@ pub struct Plan {
 }
 
 impl Measurements {
-    pub fn draft(&self, wall: f64, clearance: f64, headroom: f64, cutouts: &[usize]) -> Result<String, Error> {
+    pub fn draft(&self, wall: f64, clearance: f64, headroom: f64, cutouts: &[usize]) -> Result<Plan, Error> {
         let board = self.board.as_ref().ok_or(Error::Measure("A measured rectangular outline is needed for the two-piece case."))?;
         if !self.missing_models.is_empty() { return Err(Error::Measure("Add the missing 3D models before building the case.")); }
         let bore = self.holes.iter().map(|hole| hole.diameter).reduce(f64::min).unwrap_or(2.2);
@@ -241,13 +241,11 @@ impl Measurements {
             let part = self.candidates.get(index).ok_or(Error::Measure("Check the selected connector again."))?;
             Ok(Opening { edge: part.edge, along: part.along, z: part.z, width: part.width + 2.0 * clearance, height: part.height + 2.0 * clearance })
         }).collect::<Result<Vec<_>, Error>>()?;
-        let json = serde_json::json!({
-            "board": board, "above": self.above, "below": self.below, "wall": wall, "clearance": clearance,
-            "headroom": headroom, "standoff": (self.below + clearance + 1.0).max(3.0),
-            "holes": self.holes, "post_diameter": post, "bore": bore, "openings": openings
-        }).to_string();
-        self.plan(&json)?;
-        Ok(json)
+        self.validate(Plan {
+            board: board.clone(), above: self.above, below: self.below, wall, clearance,
+            headroom, standoff: (self.below + clearance + 1.0).max(3.0),
+            measured_missing: false, holes: self.holes.clone(), post_diameter: post, bore, openings,
+        })
     }
 
     pub fn plan(&self, json: &str) -> Result<Plan, Error> {
@@ -255,7 +253,11 @@ impl Measurements {
         if json.len() > 65536 {
             return Err(Measure("Case plan exceeds 64 KiB."));
         }
-        let p: Plan = serde_json::from_str(json).map_err(Error::Invalid)?;
+        self.validate(serde_json::from_str(json).map_err(Error::Invalid)?)
+    }
+
+    fn validate(&self, p: Plan) -> Result<Plan, Error> {
+        use Error::Measure;
         if !p.measured_missing && (self.board.is_none() || !self.missing_models.is_empty()) {
             return Err(Measure(
                 "Measure the board envelope, missing parts and connector openings before confirming measured_missing.",

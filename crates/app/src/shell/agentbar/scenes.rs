@@ -524,6 +524,12 @@ pub fn tasks_case(s: &mut State) {
     s.agent_bar.history.active.bot = super::tasks::Bot::Case;
 }
 
+pub fn tasks_case_files(s: &mut State) {
+    tasks_case(s);
+    let Some(root) = std::env::var_os("KELVIN_SCENE_DIR") else { return };
+    super::jobs::casing::inspect_built(s, PathBuf::from(root).join("case"), Vec::new());
+}
+
 pub fn tasks_disconnected(s: &mut State) {
     opened(s, Vec::new());
     super::tasks::enter(s, super::tasks::Direction::Contacts);

@@ -1,3 +1,4 @@
+mod outline;
 mod view;
 pub(in crate::shell::agentbar) use view::{actions, card, has_result};
 
@@ -22,7 +23,7 @@ struct Draft {
 }
 
 impl Draft {
-    fn plan(&self) -> Result<String, String> {
+    fn plan(&self) -> Result<enclosure::Plan, String> {
         let field = |i: usize| self.sizes[i].text.trim().parse::<f64>().ok().filter(|n| n.is_finite())
             .ok_or_else(|| "Use a number in millimetres for each dimension.".to_owned());
         self.measurements.draft(field(0)?, field(1)?, field(2)?, &self.cutouts).map_err(|e| e.to_string())
@@ -51,6 +52,7 @@ struct Pending {
 
 #[derive(Default)]
 pub(in crate::shell::agentbar) struct Case {
+    engine: Option<u64>,
     pending: Option<Pending>,
     draft: Option<Draft>,
     checked: Option<Checked>,
@@ -65,6 +67,7 @@ fn state(s: &mut State) -> &mut Case { &mut s.agent_bar.jobs.casing }
 
 fn start(s: &mut State, title: &'static str, work: impl FnOnce(&Board, &mut ModelCache) -> Result<ResultView, String> + Send + 'static) {
     if case(s).pending.is_some() { return; }
+    state(s).engine = Some(s.engine_nonce);
     let Some(engine) = s.engine.as_ref() else { return };
     let Some((path, board)) = &engine.design().board else {
         state(s).error = Some("Open the board layout before checking a case.".into());
@@ -81,6 +84,11 @@ fn start(s: &mut State, title: &'static str, work: impl FnOnce(&Board, &mut Mode
 }
 
 pub(super) fn poll(s: &mut State) -> bool {
+    if case(s).engine.is_some_and(|owner| owner != s.engine_nonce || s.engine.is_none()) {
+        *state(s) = Case::default();
+        s.viewer3d.set_case_models(Vec::new());
+        return true;
+    }
     let Some(pending) = &case(s).pending else { return false; };
     let outcome = match pending.response.try_recv() {
         Err(TryRecvError::Empty) => return false,
@@ -174,7 +182,8 @@ fn build(s: &mut State) {
     let folder = home.work.join("cases").join(super::super::run_id());
     start(s, "Building the base and lid…", move |board, cache| {
         let measured = enclosure::measure(board, cache);
-        let output = measured.build(&folder, &plan).map_err(|e| e.to_string())?;
+        let json = serde_json::to_string(&plan).map_err(|e| e.to_string())?;
+        let output = measured.build(&folder, &json).map_err(|e| e.to_string())?;
         let models = ["base.step","lid.step"].map(|file| output.join(file)).to_vec();
         check(board, cache, models, Some(output), openings)
     });
@@ -182,14 +191,21 @@ fn build(s: &mut State) {
 
 fn load(s: &mut State, tx: &mut Tx) {
     let options = FileDialogOptions { title: "Check a case against this board".into(), ..Default::default() }.filter("STEP model", &["step", "stp"]);
-    let project = s.agent_bar.project.clone();
+    let engine = s.engine_nonce;
     tx.open_file(options, move |s: &mut State, result: FileDialogResult, _: &mut Tx| {
-        if s.agent_bar.project != project { return; }
+        if s.engine_nonce != engine { return; }
         match result {
             Ok(Some(file)) => inspect_file(s, file),
             Ok(None) => {}
             Err(error) => state(s).error = Some(error.to_string()),
         }
+    });
+}
+
+pub(in crate::shell::agentbar) fn inspect_built(s: &mut State, output: PathBuf, openings: Vec<String>) {
+    start(s, "Checking the base and lid…", move |board, cache| {
+        let models = ["base.step", "lid.step"].map(|file| output.join(file)).to_vec();
+        check(board, cache, models, Some(output), openings)
     });
 }
 

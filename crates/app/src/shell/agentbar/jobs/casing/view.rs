@@ -1,7 +1,7 @@
 use rune::{El, auto_grow, col, edit_access, row, spacer, text, text_input};
 
 use super::{Bot, Draft, State, View, build, case, display, install, load, measure, stale, state, tasks};
-use crate::shell::model::{Units, field_length};
+use super::outline::{drawing, mm};
 use crate::shell::chrome::{Weight, button};
 use crate::theme::{radius, step, text as ty};
 
@@ -31,12 +31,19 @@ fn draft(s: &State, draft: &Draft, old: bool) -> El {
     let Some(size) = &m.board else {
         return text("This case needs a rectangular outline. You can still check an existing STEP file.").font(ty::BODY).color(c.ink).wrap();
     };
-    let mm = |v: f64| field_length((v * 1e6).round() as i64, Units::Mm);
     let size = format!("{} × {} × {} mm · {} mounting holes", mm(size.width), mm(size.depth), mm(size.thickness), m.holes.len());
+    let plan = draft.plan();
+    let height = if m.below == 0.0 {
+        format!("The tallest part stands {} mm above the board.", mm(m.above))
+    } else {
+        format!("Parts extend {} mm above and {} mm below the board.", mm(m.above), mm(m.below))
+    };
     let mut panel = col().min_w(0.0).gap(step::S3)
-        .child(text("Two-piece case").font(ty::HEADING).color(c.ink))
-        .child(text(size).font(ty::BODY).color(c.ink).wrap_anywhere())
-        .child(text(format!("Parts extend {} mm above and {} mm below the board.", mm(m.above), mm(m.below))).font(ty::BODY).color(c.ink).wrap_anywhere());
+        .child(col().gap(step::S1)
+            .child(text("Two-piece case").font(ty::HEADING).color(c.ink))
+            .child(text(size).font(ty::BODY).color(c.ink).wrap_anywhere()))
+        .children(plan.as_ref().ok().map(|p| drawing(s, p)))
+        .child(text(height).font(ty::BODY).color(c.ink).wrap_anywhere());
     if !m.missing_models.is_empty() {
         return panel.child(text(format!("Add 3D models for {} before building.", m.missing_models.join(", ")))
             .font(ty::BODY_MEDIUM).color(c.error).wrap_anywhere());
@@ -69,7 +76,7 @@ fn draft(s: &State, draft: &Draft, old: bool) -> El {
             })));
     }
     if old { return panel; }
-    if let Err(problem) = draft.plan() {
+    if let Err(problem) = plan {
         return panel.child(text(problem).font(ty::LABEL).color(c.error).wrap_anywhere());
     }
     if draft.installed {
@@ -115,5 +122,10 @@ pub(in crate::shell::agentbar) fn card(s: &State) -> Option<El> {
                         }
                     }))).child(spacer()));
     }
-    Some(panel.children(actions(s)))
+    let panel = panel.children(actions(s));
+    if s.agent_bar.history.active.turns.is_empty() {
+        Some(col().min_w(0.0).grow(1.0).justify_center().items_center().child(panel.w_full()))
+    } else {
+        Some(panel)
+    }
 }

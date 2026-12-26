@@ -215,7 +215,7 @@ pub(super) fn thread(s: &State, line: Line) -> El {
     let list = col().key("chat-thread").grow(1.0).min_h(0.0).min_w(0.0).px(step::S4).py(step::S4).gap(step::S6)
         .scroll(ScrollSpec { stick_bottom: true }).scroll_edge_fade(EDGE_FADE).focusable(true).role("region").label("Conversation")
         .on_at_bottom(|s: &mut State, at| s.agent_bar.scrolled_up = !at)
-        .children((turns.is_empty() && (line == Line::Ask || bot && line == Line::NoAgent)).then(|| if bot { tasks::welcome(s) } else { empty(s) }))
+        .children((turns.is_empty() && !super::jobs::casing::has_result(s) && (line == Line::Ask || bot && line == Line::NoAgent)).then(|| if bot { tasks::welcome(s) } else { empty(s) }))
         .children((0..turns.len()).map(|index| entry(s, index, mixed && (index == 0 || turns[index - 1].agent != turns[index].agent), &style)))
         .children((line != Line::Review).then(|| super::jobs::result(s)).flatten())
         .children(bot.then(|| super::jobs::project_card(s)).flatten())
