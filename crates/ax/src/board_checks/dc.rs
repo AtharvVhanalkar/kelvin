@@ -98,13 +98,12 @@ impl LoadBank {
         for part in &plan.parts {
             match part.mpn.as_str() {
                 "KH-2.54PH180-1X4P-L11.5" => {
-                    let stated = power.trim();
+                    let reference = &part.reference;
+                    let stated = power.trim().strip_prefix("3.3 V DC ").or_else(|| power.trim().strip_prefix("3.3V DC "))?;
                     if header.is_some()
                         || net_of(part, "1").as_deref() != Some("GND")
                         || net_of(part, "2").as_deref() != Some(rail)
-                        || !stated.contains("3.3")
-                        || !stated.contains(&format!("{}.2", part.reference))
-                        || !stated.contains(&format!("{}.1", part.reference)) {
+                        || stated != format!("from {reference}.2 with return on {reference}.1") {
                         return None;
                     }
                     header = Some(part);
