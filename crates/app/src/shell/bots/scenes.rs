@@ -238,6 +238,7 @@ pub fn question(s: &mut State) {
     let message = tale.crew.message(asked).cloned().expect("just asked");
     tale.add(Event::Said(Message { number, from: bot("lead"), to: Party::Person, on_behalf: Some("layout".into()), passed: Some(asked), ..message }));
     place(s, tale, ASKED, "lead");
+    s.bots.side = Some(Side::Crew);
 }
 
 pub fn stopped(s: &mut State) {
@@ -254,6 +255,7 @@ pub fn stopped(s: &mut State) {
 pub fn held(s: &mut State) {
     crew_chat(s);
     if let Some(chat) = s.bots.chats.last_mut() { chat.held = true; }
+    s.bots.side = Some(Side::Crew);
 }
 
 pub fn limit(s: &mut State) {
@@ -263,6 +265,7 @@ pub fn limit(s: &mut State) {
     tale.ends("parts-1", Phase::Failed(Cause::Limit), "Codex reached its usage limit. It resets at 18:00.", Vec::new());
     tale.ends("lead", Phase::Failed(Cause::Limit), "Claude reached its usage limit. It resets at 18:00.", Vec::new());
     place(s, tale, ASKED, "lead");
+    s.bots.side = Some(Side::Crew);
 }
 
 pub fn done(s: &mut State) {
@@ -280,6 +283,7 @@ pub fn done(s: &mut State) {
         Point { want: "No new rule violations".into(), claim: Some((true, "None".into())), found: Some((false, "One: L3 stands 0.12 mm from H2, 0.20 mm needed".into())) },
     ]);
     place(s, tale, ASKED, "lead");
+    s.bots.side = Some(Side::Crew);
 }
 
 pub fn one(s: &mut State) {
@@ -318,7 +322,55 @@ pub fn history(s: &mut State) {
 }
 
 pub fn design(s: &mut State) {
-    crew_chat(s);
+    desk(s);
+    others(s);
+    place(s, working(), ASKED, "lead");
     s.set_view(super::super::View::Board);
     s.bots.side = Some(Side::Design);
+    for (name, part) in [("schematic", "U2"), ("layout", "J1")] {
+        let found = s.engine.as_ref().and_then(|engine| {
+            let footprint = engine.design().pcb().footprints.iter().find(|footprint| footprint.reference() == part)?;
+            Some(Pointer::Item { document: engine.design().name(kelvin_engine::core::DocId::Board), id: footprint.uuid.to_string(), label: part.into() })
+        });
+        s.bots.map.at.extend(found.map(|pointer| (name.to_owned(), pointer)));
+    }
+}
+
+pub fn large(s: &mut State) {
+    desk(s);
+    others(s);
+    let mut tale = Tale::new(PROGRAMMER, "lead", Job::Design);
+    tale.says(Party::Person, bot("lead"), ASKED, false, None, &[], &[]);
+    tale.launch("lead");
+    tale.does("lead", "Split the work into power, sockets and checks");
+    for (name, id) in [("schematic", "schematic"), ("layout", "layout"), ("reviewer", "reviewer"), ("case", "case")] {
+        tale.start("lead", seat(name, id, "Own one part of the change", &[], Job::Design, opus()));
+    }
+    let team: [(&str, &[(&str, &str, &str)]); 4] = [
+        ("schematic", &[("parts-1", "parts", "Find the boost converter"), ("parts-2", "parts", "Find the inductor and the diode"), ("parts-3", "parts", "Find the USB-C socket"), ("parts-4", "parts", "Check stock for every new part with a name long enough to be cut off at the end of the line"), ("firmware", "firmware", "Write the first hardware test")]),
+        ("layout", &[("layout-1", "layout", "Place the new supply"), ("layout-2", "layout", "Route the sockets"), ("layout-3", "layout", "Pour the ground zones"), ("parts-5", "parts", "Measure the courtyard of L3"), ("reviewer-1", "reviewer", "Check the return path")]),
+        ("reviewer", &[("reviewer-2", "reviewer", "Run the electrical rules"), ("reviewer-3", "reviewer", "Run the design rules"), ("reviewer-4", "reviewer", "Read the datasheets again")]),
+        ("case", &[("case-1", "case", "Move the USB cutout"), ("case-2", "case", "Check the lid screws")]),
+    ];
+    for (by, helpers) in team {
+        for &(name, id, job) in helpers {
+            tale.start(by, seat(name, id, job, &[], Job::Read, astra()));
+        }
+    }
+    tale.ends("parts-1", Phase::Done, "MT3608 is in stock and needs four parts.", Vec::new());
+    tale.ends("parts-3", Phase::Done, "TYPE-C-31-M-17 takes power only.", Vec::new());
+    tale.ends("parts-4", Phase::Failed(Cause::Limit), "Codex reached its usage limit. It resets at 18:00.", Vec::new());
+    tale.ends("layout-2", Phase::Stopped, "", Vec::new());
+    tale.ends("layout-3", Phase::Done, "Both zones are poured.", Vec::new());
+    tale.ends("reviewer-3", Phase::Failed(Cause::Died), "", Vec::new());
+    tale.ends("case-2", Phase::Done, "The lid screws clear the plug.", Vec::new());
+    tale.ends("case", Phase::Done, "The cutout moved 1.5 mm.", Vec::new());
+    for (from, to, text) in [("parts-2", "parts-1", "Which switching frequency did you pick? The inductor depends on it."), ("layout-1", "schematic", "Can the enable pin of U7 come from the other side of J1?")] {
+        let number = tale.says(bot(from), bot(to), text, true, None, &[], &[]);
+        tale.add(Event::Parked { name: from.into(), on: vec![format!("m{number}")] });
+    }
+    tale.add(Event::Parked { name: "lead".into(), on: ["schematic", "layout", "reviewer"].map(String::from).to_vec() });
+    tale.add(Event::Noted(Note { key: "vpp".into(), text: "13 V at 50 mA, only while a chip is written".into(), source: "PIC16F84A datasheet, page 63".into(), by: bot("lead") }));
+    place(s, tale, ASKED, "lead");
+    s.bots.side = Some(Side::Crew);
 }
