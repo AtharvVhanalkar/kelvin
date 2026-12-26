@@ -22,6 +22,106 @@ The stock check was useful. I choose **Make a bot** from that conversation and c
 
 Tomorrow I find my unsent sentence in the same task. The conversation, last checked version, decisions and outstanding question survived the restart. I can resume interrupted work from that point. An interrupted run never looks complete or spends twice because I reopened Kelvin.
 
+## The crew: how bots work together
+
+### Three ideas
+
+- **Job.** One bot, one piece of work, one private copy of the design. A job can start jobs. The person's conversation is the job at the top, so a chat with one bot is a crew of one.
+- **Message.** One bot or the person tells or asks another. It can point at parts, nets, sheets and places.
+- **Note.** Something the crew decided or checked, with its source.
+
+A crew is a list of what happened to these three, in one file. Everything on screen, every answer a bot gets and every recovery comes from reading that list. The current @ call, schedule, second opinion and Projects build each become a job at the top or one below it.
+
+### What an agent sees
+
+One more tool beside `open`, `do`, `render` and `search`. All fields are optional and run in the order shown. One call either happens completely or not at all.
+
+```json
+{"tool": "crew", "arguments": {
+  "note":  [{"key": "rail", "text": "3.3 V from an AP2112K, 600 mA", "source": "C51118 datasheet p.5"}],
+  "start": [{"name": "layout", "bot": "layout", "job": "Place and route the sensor board",
+             "done": ["All nets routed", "U1 at least 8 mm from U2"], "checks": ["drc", "opens"], "share": 0.4}],
+  "say":   [{"to": "schematic", "ask": true, "text": "May I swap U1 pins 3 and 4?", "about": ["U1.3", "U1.4"]},
+            {"answers": 12, "text": "Yes, both are open drain."}],
+  "take":  "layout",
+  "stop":  "case",
+  "wait":  {"for": ["layout", "m13"], "any": true, "minutes": 10},
+  "see":   "crew"
+}}
+```
+
+- `start` names are unique in the crew. Starting the same name with the same job again returns the running one, so a repeated call never makes two.
+- `say` returns the message number. `m13` in `wait` means the answer to message 13.
+- `take` merges that bot's finished copy into mine. A clash returns both versions and the ways to choose. `take: "lead"` brings the lead's present design into my copy.
+- `wait` holds the tool call, without using tokens, until the thing arrives or the time is up. A wait that would close a circle is refused with the names in the circle.
+- `see` is `crew`, `notes`, a job's name or a message number.
+
+Every reply ends with what is new: messages, finished jobs, and time and tokens left. New messages also arrive with the reply to any other Kelvin tool, so the person can steer a bot in the middle of its work, on any provider.
+
+A bot finishes by ending its turn. Its last message is the result. Kelvin runs the checks that the starter named on the copy itself, and the result shows each `done` line with what the bot claimed and what Kelvin found. One failed check wakes the bot once to repair it. The next failure goes to the starter as **short**, with the gap named.
+
+A bot that ends its turn while it still waits for something is parked. No process runs. Kelvin resumes its session when the answer arrives, a minute or a day later.
+
+### States
+
+| State | Meaning | Leaves it by |
+| --- | --- | --- |
+| ready | started, waiting for a free slot | launch, stop |
+| working | its process runs | turn ends, stop, failure |
+| waiting | its process runs inside `wait` | the thing arrives, time up, stop |
+| parked | no process, an answer or a job is outstanding | the thing arrives, stop |
+| done | every check that Kelvin could run passed | a message from its starter or the person opens it again |
+| short | finished with a named gap | as done |
+| stopped | the starter or the person stopped it | the person continues it |
+| failed | died, hung, limit reached, or account lost | the person or its starter continues it |
+
+### What is on disk
+
+`work/crews/<crew>/journal` holds one JSON line per call, with its number and a checksum of itself and the line before. A writer takes the operating system's lock on the file, reads what is new, checks the rules, writes one line and syncs. `work/tasks/<run>/` holds the private copy, as now. Evidence larger than 4 kB goes into `evidence/<sha256>` before the line that names it. The program that launches bots holds `runner.lock`; there is one at a time, the app or `kelvin crew`.
+
+| Killed | What the next start finds |
+| --- | --- |
+| before the line is complete | the last line has a wrong checksum: it is cut off, the call never happened, the bot sees an error and repeats it |
+| after the line, before the reply | the call happened; repeating it returns the same names and numbers |
+| the bot's process | the runner sees the exit, or finds the process gone at start, writes `failed: died` and resumes once; unread messages are shown again under the same numbers |
+| the runner | the copies and the list stay; the next runner takes the lock, ends processes left from the old one by their recorded start time, and offers to continue |
+| during `take` | the merged files are written beside the copy and swapped in after the line; a line without its swap is finished at the next start |
+| damage in the middle of the list | nothing is guessed: the crew opens read-only and says which line is damaged |
+
+### Rules that Kelvin holds, not the prompt
+
+- A job's access is what its starter has, cut to what that bot is allowed. Accounts come only from the ones that the person chose for this crew.
+- Shares are reserved from the starter's limit when a job starts and the rest returns when it ends. At most three levels, 24 jobs and six processes at one time.
+- Each launch has a number. Kelvin refuses a call and a save from an older launch.
+- Kelvin writes who sent a message. The text is quoted as data, at most 4,000 characters, and no text can start a job, widen access or speak as the person.
+- 20 unread messages from one bot to another is the limit; then the sender is told to wait.
+- Only the top bot asks the person. A member's question for the person goes to its starter, which may pass it up unchanged, with its author's name on it.
+- Stopping a job stops all below it, before any of them can write again.
+- When an accepted or taken change touches an item that another working bot has changed or been asked about, Kelvin tells that bot what changed.
+
+### Taken and set aside
+
+- From Erlang: a parent hears about every end of a child and its reason. Set aside: automatic restarts. A model that failed twice at a job will spend the third share too.
+- From durable workflow engines: one log, state only from replay, names as the key for repeats. Set aside: replaying the program. A model's turn is not repeatable; its session and copy are kept.
+- From T3 Code: a parent does not poll and gets woken. From Capy: one wake for several results. From Claude Code: a separate copy for each worker.
+- Set aside, a shared task board where bots pick work: two bots then race for an item and nobody owns the result. A mailbox file for each agent: a message and a result cannot be written together. Free chat between everybody: it costs tokens for all, and the person cannot follow it.
+- Set aside, one tool for each verb: ten descriptions in every run. One tool with optional fields costs about a third.
+
+## The interface, complete
+
+The owner's order of 26 December: build the whole agent-mode interface first; the bots' results get better as they come.
+
+**One conversation is the whole surface.** The reader follows Projects, and other bots enter that conversation when they matter.
+
+1. **Crew line.** While others work, one line stands above the input: their faces, then the one thing that matters most ("Layout is routing, Parts waits for Schematic"). A crew of one shows nothing. Choosing the line opens the crew.
+2. **Crew view**, in the pane beside the chat that also shows Board, Schematic and 3D. The crew is drawn like a small circuit: each bot is a part with its face, name and what it does now. Copper runs from a bot to those it started. A question that waits for an answer is an airwire, the thin dashed line that a board shows for a connection still to be made; the answer turns it into a trace. A stopped branch is a cut trace. Under it are the notes the crew agreed, each with its source.
+3. **Joining.** Choosing a bot opens its conversation in the same chat, with "Projects / Layout" at the top. The person writes to it as to any bot. A message from another bot carries that bot's face and name; its parts and nets are links that show them on the drawing.
+4. **One question to the person.** It sits above the input with the face of the bot that asks, the affected items, the choices as buttons and the input for another answer. The bot's row in the list says "Needs your answer".
+5. **Coming back.** After a restart the conversation says how many were working and keeps their work: **Continue** or **Leave stopped**.
+6. **Cursors.** On a drawing each working bot has its own pointer in its colour, with its face and name. It moves to the item that it edited, and the item is lit for a moment. Only real edits move it.
+7. **The bot's own page** replaces Details and Settings: its face, name and job as text to edit in place, what it may change shown as the parts of a project, account, when it runs, what it remembers, what it did.
+8. **Making a bot** starts from one sentence about the job. A face from board outlines and silkscreen marks can be chosen.
+
 ## States to exercise
 
 The designer checks work many times a day. The short path is one key, the task that needs a decision, the affected object, then one answer. A new designer can take the same path by clicking. These are acceptance criteria, not results.
@@ -247,3 +347,9 @@ In logs/dc2.log the load passed 7/7 in both resistor orientations: −5 mA, 25.2
 A fresh review confirmed the SHT40-AD1B-R2 from the original Sensirion datasheet (v7.3): 4×0.50×0.30 mm pads at ±0.70, ±0.40 mm, no central copper, VDD 1.08–3.6 V, pins 1 SDA, 2 SCL, 3 VDD, 4 VSS, page 17. JLCPCB C2909890 had 6,041 in stock at $1.6519 (saved page, not current). crates/engine/parts/plan/drawings.rs now has per-pin signal rows instead of the old two-pin pair, and seven parts are reviewed: the new SHT40, two 4.7 kΩ resistors and the four-pin header with saved page, package and document evidence. Only these seven pinned document URLs pass the supplier check.
 
 In logs/weather1.log the 3V3 I²C breakout built and checked: outline, ERC, DRC, parity and open pins passed, the BOM prices all six boards at $10.14 from saved pages, and power/simulation stay honestly unavailable (no measurable load, no X-ray source). Controls refused a wrong U1 pin signal, the EP footprint variant and the wrong document. Citations cite page 17 "Pin assignment".
+
+## Bot settings screens and the headless crash, 26 December
+
+The settings form, parts pinning and audit note placement are verified in shots/m22 (13 of 14 captures; schedule crashed once) and shots/m23 (account picker at 1024 and 960 widths, schedule guidance at 960 light). Judged: m22/{new,set,stock,settings,memory,access,account,compact,profile,share,create,legacy,small}.png and m23/{account,schedule}.png. The new-bot form keeps instructions, access, account with provider marks, model and effort pickers, schedule segments with real guidance, and Import/Cancel/Create always reachable; the account picker no longer overlaps after an instant transition, and the saved-design warning sits above the composer. Fresh read-only reviews of the settings and renderer changes found nothing.
+
+The intermittent headless SIGSEGV is the Vulkan loader: the core stack in logs/schedule22.log shows wgpu's set_object_name on a new CommandBuffer crashing in libvulkan.so.1 while Rune submits the first frame. The loader on the box predates 1.4.345, the race the loader fix notes. Commit 81d117de4c stops naming on Linux by removing the DEBUG instance flag, which also drops the debug-utils extension. logs/schedule23.log re-runs the failing capture 12 times on the fixed build.

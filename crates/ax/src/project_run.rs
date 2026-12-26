@@ -279,7 +279,7 @@ pub fn build(root: &Path, brief: &Brief, proposed: Proposal, client: &Fetcher, m
         Finding::from_check("Circuit and board match", report.parity),
         Finding::from_check("Connections", report.opens),
         Finding::from_check("Power and heat", report.xray),
-        Finding::from_check(simulation, report.simulation),
+        Finding::from_check(&simulation, report.simulation),
     ];
     Ok(Built { parts: plan.parts.len(), pins: plan.parts.iter().map(|part| part.pins.len()).sum(),
         cost_micros, live_quotes: !checked.has_saved_quotes, quoted_at, findings, revision: revision(root)? })

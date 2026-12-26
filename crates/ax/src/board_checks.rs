@@ -64,8 +64,8 @@ pub(crate) struct PlanReport {
 }
 
 impl PlanReport {
-    pub fn simulation_name(&self) -> &'static str {
-        if self.dc_load.is_some() { "Simulation at 5 V DC" } else { "Simulation" }
+    pub fn simulation_name(&self) -> String {
+        match &self.dc_load { Some(model) => format!("Simulation at {} V DC", model.volts), None => "Simulation".into() }
     }
 }
 
