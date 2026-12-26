@@ -1,3 +1,6 @@
+mod binding;
+pub use binding::checked_pins;
+
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::fs;
