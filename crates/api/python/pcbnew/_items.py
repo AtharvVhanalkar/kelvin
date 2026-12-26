@@ -199,6 +199,8 @@ class EDA_ITEM(EDA_ITEM_EXTRA, EDA_ITEM_READS):
     def ClassOf(cls, item):
         return item is not None and item.Type() == cls._type
 
+    thisown = False
+
     def __init__(self, message=None, board=None):
         self._proto = message if message is not None else self._new_message()
         self._board = board
@@ -314,8 +316,11 @@ class BOARD_ITEM(BOARD_ITEM_EXTRA, EDA_ITEM):
             packed = send(board._session, kiid)
         except ApiError:
             return False
+        message = Session.unpack(packed)
+        if message is None:
+            return False
         board._edited = True
-        self._proto.CopyFrom(Session.unpack(packed))
+        self._proto.CopyFrom(message)
         self._adopt_server_state()
         board._refresh()
         return True
@@ -797,6 +802,16 @@ class PCB_VIA(VIA_VIEW, VIA_EXTRA, PADSTACK_READS, PCB_TRACK):
     _mask_field = 0
     _teardrop_field = 8
 
+    def __init__(self, message=None, board=None):
+        source = message if isinstance(message, PCB_VIA) else None
+        if source is not None:
+            message = proto.Via()
+            message.CopyFrom(source._proto)
+        super().__init__(message, board)
+        if source is not None:
+            self._parent = source._parent
+            self._set_end_offset(*source._end_offset())
+
     def GetStartX(self):
         return self._proto.position.x_nm
 
@@ -861,6 +876,10 @@ class PCB_VIA(VIA_VIEW, VIA_EXTRA, PADSTACK_READS, PCB_TRACK):
     def _new_message(cls):
         message = proto.Via()
         message.type = proto.ViaType.VT_THROUGH
+        message.pad_stack.type = proto.PadStackType.PST_NORMAL
+        entry = message.pad_stack.copper_layers.add()
+        entry.layer = layer_to_proto(C.F_Cu)
+        entry.shape = proto.PadStackShape.PSS_CIRCLE
         message.pad_stack.drill.start_layer = layer_to_proto(C.F_Cu)
         message.pad_stack.drill.end_layer = layer_to_proto(C.B_Cu)
         return message
@@ -1036,11 +1055,17 @@ class PAD(PAD_VIEW, PAD_GEOMETRY, PAD_EXTRA, PAD_READS, PADSTACK_READS, BOARD_CO
     _position_field = "position"
 
     def __init__(self, message=None, board=None):
-        if message is not None and not hasattr(message, "DESCRIPTOR"):
+        source = message if isinstance(message, PAD) else None
+        self._owner = None
+        if source is not None:
+            message = proto.Pad()
+            message.CopyFrom(source._proto)
+        elif message is not None and not hasattr(message, "DESCRIPTOR"):
             self._owner, message = message, None
-        else:
-            self._owner = None
         super().__init__(message, board)
+        if source is not None:
+            self._parent = source._parent
+            self._detached = True
 
     @classmethod
     def _new_message(cls):
@@ -1058,6 +1083,7 @@ class PAD(PAD_VIEW, PAD_GEOMETRY, PAD_EXTRA, PAD_READS, PADSTACK_READS, BOARD_CO
         entry.size.x_nm = entry.size.y_nm = 1524000
         entry.corner_rounding_ratio = 0.25
         stack.drill.shape = proto.DrillShape.DS_CIRCLE
+        stack.drill.diameter.x_nm = stack.drill.diameter.y_nm = 762000
         return message
 
     def _first_layer(self):
@@ -1354,13 +1380,34 @@ class ZONE(ZONE_VIEW, ZONE_GEOMETRY, ZONE_EXTRA, BOARD_CONNECTED_ITEM):
     _type = C.PCB_ZONE_T
 
     def __init__(self, message=None, board=None):
-        if message is not None and not hasattr(message, "DESCRIPTOR"):
+        source = message if isinstance(message, ZONE) else None
+        if source is not None:
+            message = proto.Zone()
+            message.CopyFrom(source._proto)
+        elif message is not None and not hasattr(message, "DESCRIPTOR"):
             board, message = message, None
         super().__init__(message, board)
+        if source is not None:
+            self._parent = source._parent
 
     @classmethod
     def _new_message(cls):
-        return proto.Zone()
+        message = proto.Zone()
+        message.type = proto.ZoneType.ZT_COPPER
+        message.layers.append(layer_to_proto(C.F_Cu))
+        copper = message.copper_settings
+        copper.CopyFrom(DEFAULT_COPPER_SETTINGS)
+        copper.clearance.value_nm = 508000
+        copper.min_thickness.value_nm = 250000
+        copper.island_mode = proto.IslandRemovalMode.IRM_ALWAYS
+        message.border.style = proto.ZoneBorderStyle.ZBS_DIAGONAL_EDGE
+        message.border.pitch.value_nm = 500000
+        return message
+
+    def SetLayer(self, layer):
+        from ._lset import LSET
+
+        self.SetLayerSet(LSET._from([layer]))
 
     def _net_message(self):
         return self._proto.copper_settings.net

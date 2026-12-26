@@ -77,6 +77,7 @@ class PCB_SHAPE(SHAPE_VIEW, EDA_SHAPE, BOARD_CONNECTED_ITEM, SOLDER_MASK_READS):
     def __init__(self, message=None, board=None, shape_type=None):
         parent = None
         if message is not None and not hasattr(message, "DESCRIPTOR"):
+            shape_type = board if shape_type is None else shape_type
             board, message = message, None
         from ._items import FOOTPRINT
 
@@ -84,6 +85,8 @@ class PCB_SHAPE(SHAPE_VIEW, EDA_SHAPE, BOARD_CONNECTED_ITEM, SOLDER_MASK_READS):
             parent, board = board, None
         super().__init__(message, board)
         self._parent = parent
+        if shape_type is not None:
+            self.SetShape(shape_type)
 
     @classmethod
     def _new_message(cls):
@@ -692,6 +695,10 @@ class PCB_FIELD(PCB_TEXT):
             raise TypeError("in method 'PCB_FIELD_SetOrdinal', argument 2 of type 'int'")
         self.__dict__["_id"] = C.FIELD_T_USER
         self.__dict__["_ordinal"] = aOrdinal
+
+    def SetVisible(self, value):
+        self._field.visible = bool(value)
+        super().SetVisible(value)
 
     def GetName(self, aUseDefaultName=True):
         if self.IsMandatory():

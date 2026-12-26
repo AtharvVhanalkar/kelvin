@@ -801,6 +801,13 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
             return
         if hasattr(item._proto, "id") and not item._proto.id.value:
             item._proto.id.value = str(uuid.uuid4())
+        if isinstance(item, items.FOOTPRINT):
+            item._detached = False
+            item._sync_user_fields()
+            for child in (*item._pads, *item._graphics, *item._zones):
+                item._sync_child(child)
+                child._detached = False
+                child._board = None
         self._pool_for(item).append(item)
         kept = [member for member in self._removed if member is not item]
         if len(kept) < len(self._removed):
@@ -980,10 +987,10 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
                     settings = owner._take_settings(id(item) in created_ids) if hasattr(owner, "_take_settings") else None
                     if settings:
                         session.set_item_settings(owner._proto.id.value, **settings)
+            for item in changed + created:
+                if isinstance(item, items.FOOTPRINT):
+                    item._sync_user_fields()
             if changed:
-                for item in changed:
-                    if isinstance(item, items.FOOTPRINT):
-                        item._sync_user_fields()
                 changed_ids = {id(item) for item in changed}
                 session.update_items([_wire(item) for item in changed if not (isinstance(getattr(item, "_parent", None), items.FOOTPRINT) and id(item._parent) in changed_ids)])
             if created:
@@ -1221,6 +1228,9 @@ def SaveBoard(filename, board, *_arguments):
     if "_variants" in board.__dict__:
         variants, current = board._variant_list()
         board._session.command("board.set_variants", variants=variants, current=current)
+    settings = getattr(board, "_design_settings", None)
+    if settings is not None:
+        settings._send_board_file_settings(board._session)
     target = os.path.abspath(filename)
     stem = os.path.splitext(target)[0]
     with _files.tracking(target, *(f"{stem}.{extension}" for extension in ("kicad_pro", "kicad_prl", "kicad_dru"))):

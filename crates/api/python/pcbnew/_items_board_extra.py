@@ -82,7 +82,10 @@ class BOARD_ITEM_EXTRA:
 
     def _set_uuid(self, text):
         if hasattr(self._proto, "id"):
+            previous = self._proto.id.value
             self._proto.id.value = text
+            if hasattr(self._parent, "_rename_child"):
+                self._parent._rename_child(self, previous)
             self._touch()
 
     def SetFPRelativePosition(self, aPos):
