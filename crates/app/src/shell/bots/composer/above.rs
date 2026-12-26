@@ -38,7 +38,7 @@ fn question(s: &State, chat: &Chat, message: &Message) -> El {
         .child(Cut::Tail.text(name).font(ty::BODY_STRONG).color(c.ink).max_lines(1).min_w(0.0).shrink())
         .child(text("needs a decision").font(ty::LABEL).color(c.ink_muted).max_lines(1))
         .child(spacer())
-        .children((waiting > 0).then(|| text(format!("{waiting} more")).font(ty::LABEL).color(c.ink_muted)));
+        .children((waiting > 0).then(|| text(format!("{waiting} more")).font(ty::LABEL).color(c.ink)));
     let number = message.number;
     let choices = message.choices.iter().enumerate().map(|(index, choice)| {
         let answer = choice.clone();

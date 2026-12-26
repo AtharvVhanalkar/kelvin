@@ -2,7 +2,7 @@ mod above;
 
 use rune::{Cursor, El, Key, KeyEvent, Shadow, TextEdit, Tx, auto_grow, col, edit_access, el, icon, row, spacer, text, text_input};
 
-use super::super::chrome::{Cut, Weight, button, icon_button};
+use super::super::chrome::{Cut, Weight, button, icon_button, scrolled};
 use super::super::icons;
 use super::{Here, Standing, State, act, busy, faces, picker, thread};
 use crate::theme::{radius, space, step, text as ty};
@@ -90,7 +90,7 @@ fn mention_menu(s: &State, width: f32) -> Option<El> {
     if options.is_empty() { return None; }
     let c = &s.theme.c;
     let cursor = s.bots.thread.mentions.cursor.min(options.len() - 1);
-    Some(col().key("bots-mentions").w(MENU_W.min(width)).max_h(MENU_H).scroll(rune::ScrollSpec { stick_bottom: false }).padding(step::S1H)
+    Some(scrolled(col().key("bots-mentions")).w(MENU_W.min(width)).max_h(MENU_H).padding(step::S1H)
         .fill(c.overlay).radius(radius::PANEL).border(0.5, c.edge)
         .box_shadow(Shadow { y: 6.0, blur: 16.0, color: c.shadow, ..Shadow::default() })
         .role("menu").label("Mention a bot")
