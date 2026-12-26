@@ -36,6 +36,8 @@ pub struct Conversation {
     pub draft: String,
     #[serde(default)]
     pub agent: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
     #[serde(default)]
     pub sessions: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -71,20 +73,81 @@ pub fn file_for(store: &Path, project: &Path) -> PathBuf {
     store.join(format!("{}.json", key_of(project)))
 }
 
-pub fn carry(store: &Path, from: &Path, to: &Path) -> std::io::Result<()> {
+pub(super) fn carry(store: &Path, from: &Path, to: &Path, source: Option<&History>) -> std::io::Result<()> {
     let old = file_for(store, from);
-    if !old.is_file() {
+    let mut history = if let Some(history) = source {
+        history.clone()
+    } else if old.try_exists()? {
+        let (history, problem) = History::load(&old, from);
+        if let Some(problem) = problem {
+            return Err(std::io::Error::other(problem));
+        }
+        history
+    } else {
+        return Ok(());
+    };
+    let target = file_for(store, to);
+    if target == old {
         return Ok(());
     }
-    let (mut conversation, problem) = History::load(&old, from);
-    if let Some(problem) = problem {
-        return Err(std::io::Error::other(problem));
+    history.project = to.to_string_lossy().into_owned();
+    let staging = store.join(format!("{}.copy", super::run_id()));
+    history.save(&staging)?;
+    let result = std::fs::hard_link(&staging, &target);
+    kelvin_engine::fs_retry::remove_file(&staging)?;
+    result.map_err(|error| std::io::Error::other(format!("Kept the original conversations. Could not copy them to {}. {error}", target.display())))
+}
+
+#[derive(Default)]
+pub(super) struct Journal {
+    pub loaded: bool,
+    pub due: Option<f64>,
+    pub unsaved: BTreeMap<PathBuf, History>,
+    pub problem: Option<String>,
+    retry: Option<std::time::Instant>,
+}
+
+impl Journal {
+    pub fn save(&mut self, file: PathBuf, history: &History) {
+        match history.save(&file) {
+            Ok(()) => {
+                self.unsaved.remove(&file);
+                if self.unsaved.is_empty() {
+                    self.problem = None;
+                    self.retry = None;
+                }
+            }
+            Err(error) => {
+                self.problem = Some(format!("Chats are in memory. Could not save {}. {error}", file.display()));
+                self.unsaved.insert(file, history.clone());
+                self.retry = Some(std::time::Instant::now() + std::time::Duration::from_secs(3));
+            }
+        }
     }
-    conversation.project = to.to_string_lossy().into_owned();
-    conversation.save(&file_for(store, to))
+
+    pub fn retry(&mut self, force: bool) -> bool {
+        if self.unsaved.is_empty() || !force && self.retry.is_some_and(|when| when > std::time::Instant::now()) {
+            return false;
+        }
+        let failed = std::mem::take(&mut self.unsaved);
+        self.problem = None;
+        self.retry = None;
+        for (file, history) in failed {
+            self.save(file, &history);
+        }
+        true
+    }
 }
 
 impl History {
+    pub fn next_id(&self) -> u64 {
+        let mut next = self.chats().map(|chat| chat.id).max().unwrap_or(0).wrapping_add(1);
+        while self.chats().any(|chat| chat.id == next) {
+            next = next.wrapping_add(1);
+        }
+        next
+    }
+
     pub fn chats(&self) -> impl Iterator<Item = &Conversation> {
         std::iter::once(&self.active).chain(&self.saved)
     }

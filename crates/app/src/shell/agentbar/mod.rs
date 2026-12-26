@@ -85,6 +85,7 @@ pub struct Running {
     pub started: f64,
     pub sessions: Vec<u64>,
     reader_done: bool,
+    fresh: bool,
     key: String,
     failed: Option<String>,
 }
@@ -119,33 +120,64 @@ pub struct Bar {
     pub problem: Option<String>,
     pub project: Option<PathBuf>,
     pub history: History,
+    journal: store::Journal,
     pub running: Option<Running>,
     pub warm: Option<Warm>,
     pub level: Level,
     save: save::SaveAs,
 }
 
-pub(crate) fn carry_conversation(s: &State, from: &Path, to: &Path) {
-    let Some(home) = &s.agent_bar.home else { return };
-    if let Err(error) = store::carry(&home.store, from, to) {
-        eprintln!("kelvin: the agent conversation of {} was not carried to {}: {error}", from.display(), to.display());
+pub(crate) fn carry_conversation(s: &mut State, from: &Path, to: &Path) {
+    let bar = &mut s.agent_bar;
+    let Some(home) = &bar.home else { return };
+    let active = bar.project.as_deref() == Some(from) && bar.journal.loaded;
+    let source = if active {
+        bar.history.active.draft.clone_from(&bar.edit.text);
+        Some(&bar.history)
+    } else {
+        bar.journal.unsaved.get(&store::file_for(&home.store, from))
+    };
+    if let Err(error) = store::carry(&home.store, from, to, source) {
+        s.say(super::feedback::Kind::SaveFailed, "Could not move the conversations", error.to_string());
+    }
+}
+
+impl Drop for Bar {
+    fn drop(&mut self) {
+        if self.journal.loaded && (self.journal.due.is_some() || self.history.active.draft != self.edit.text) {
+            self.save();
+        }
+        self.journal.retry(true);
+        if let Some(problem) = &self.journal.problem {
+            eprintln!("kelvin: {problem}");
+        }
     }
 }
 
 impl Bar {
     fn choice(&self) -> models::Choice {
-        self.agent().and_then(|agent| self.history.active.choices.get(&agent.name)).cloned().unwrap_or_default()
+        self.agent().and_then(|agent| self.history.active.choices.get(&agent.session_key())).cloned().unwrap_or_default()
     }
 
     fn file(&self) -> Option<PathBuf> {
-        Some(store::file_for(&self.home.as_ref()?.store, self.project.as_ref()?))
+        let store = &self.home.as_ref()?.store;
+        Some(match &self.project {
+            Some(project) => store::file_for(store, project),
+            None => store.join("ideas.json"),
+        })
     }
 
     fn save(&mut self) {
         self.history.active.draft.clone_from(&self.edit.text);
-        if let Some(file) = self.file() && let Err(error) = self.history.save(&file) {
-            self.problem = Some(format!("Chat history was not saved. {error}"));
+        if let Some(file) = self.file() {
+            self.journal.due = None;
+            self.journal.save(file, &self.history);
         }
+    }
+
+    fn select_account(&mut self) {
+        self.history.active.agent = self.agent().map(|agent| agent.name.clone());
+        self.history.active.account = self.agent().map(Agent::key);
     }
 
     pub fn agent(&self) -> Option<&Agent> {
@@ -169,10 +201,17 @@ impl Bar {
 
     pub(in crate::shell) fn scan(&mut self) {
         let home = self.home.get_or_insert_with(Home::of_this_computer);
-        let found = agents::detect(&home.dirs);
         self.listed.clear();
         self.listing = None;
+        self.catalog = models::Catalog::default();
         self.problem = None;
+        let found = match accounts::list(home) {
+            Ok(found) => found,
+            Err(error) => {
+                self.problem = Some(format!("Could not read the account list. {error}"));
+                agents::detect(&home.dirs)
+            }
+        };
         let own = match agents::configured(&home.config, &home.dirs, |name| std::env::var(name).ok()) {
             Ok(own) => own,
             Err(problem) => {
@@ -190,9 +229,11 @@ impl Bar {
     }
 
     fn remember_agent(&mut self) {
-        self.chosen = match &self.history.active.agent {
-            None => 0,
-            Some(name) => self.agents.iter().position(|agent| &agent.name == name).unwrap_or(self.agents.len()),
+        let chat = &self.history.active;
+        self.chosen = match (&chat.account, &chat.agent) {
+            (Some(key), _) => self.agents.iter().position(|agent| agent.key() == *key).unwrap_or(self.agents.len()),
+            (_, Some(name)) => self.agents.iter().position(|agent| &agent.name == name && accounts::profile_id(agent).is_none()).unwrap_or(self.agents.len()),
+            _ => 0,
         };
     }
 }
@@ -204,30 +245,38 @@ fn project_of(s: &State) -> Option<PathBuf> {
 
 pub(super) fn follow_project(s: &mut State) {
     let project = project_of(s);
-    if s.agent_bar.project == project {
+    if s.agent_bar.project == project && s.agent_bar.journal.loaded {
         return;
     }
     stop(s);
     let bar = &mut s.agent_bar;
     bar.home.get_or_insert_with(Home::of_this_computer);
     let focused = bar.edit.focused;
-    let initial = bar.project.is_none().then(|| bar.edit.text.clone()).filter(|text| !text.is_empty());
-    if bar.project.is_some() && bar.history.active.draft != bar.edit.text {
+    let initial = (!bar.journal.loaded && !bar.edit.text.is_empty()).then(|| bar.edit.text.clone());
+    if bar.journal.loaded && (bar.journal.due.is_some() || bar.history.active.draft != bar.edit.text) {
         bar.save();
     }
     bar.project = project;
-    let (history, problem) = match (bar.file(), &bar.project) {
-        (Some(file), Some(project)) => History::load(&file, project),
-        _ => (History::default(), None),
+    let file = bar.file().expect("the agent folder is set");
+    let (history, problem) = match bar.journal.unsaved.get(&file) {
+        Some(history) => (history.clone(), None),
+        None => History::load(&file, bar.project.as_deref().unwrap_or(Path::new(""))),
     };
+    bar.journal.loaded = true;
     bar.history = history;
+    if let Some(text) = initial && bar.history.active.draft != text {
+        if !bar.history.active.draft.is_empty() || !bar.history.active.turns.is_empty() {
+            let id = bar.history.next_id();
+            let old = std::mem::replace(&mut bar.history.active, store::Conversation { id, ..Default::default() });
+            bar.history.saved.push(old);
+        }
+        bar.history.active.draft = text;
+        bar.journal.due = Some(s.ui.now);
+    }
     if problem.is_some() {
         bar.problem = problem;
     }
     restore_chat(s);
-    if let Some(text) = initial {
-        s.agent_bar.edit = TextEdit::new(text);
-    }
     s.agent_bar.edit.focused = focused;
 }
 
@@ -425,7 +474,7 @@ fn select_option(s: &mut State, field: Menu, value: &str) {
     }
     let Some(agent) = bar.agent().cloned() else { return };
     let mut choice = bar.choice();
-    let name = agent.name.clone();
+    let name = agent.session_key();
     let warm = bar.warm.as_ref().is_some_and(|warm| warm.key == agent.key());
     match field {
         Menu::Model => {
@@ -462,7 +511,7 @@ pub(super) fn choose(s: &mut State, index: usize) {
         return;
     }
     bar.chosen = index;
-    bar.history.active.agent = bar.agent().map(|agent| agent.name.clone());
+    bar.select_account();
     bar.save();
     list_models(s);
 }
@@ -515,9 +564,10 @@ fn select_chat(s: &mut State, id: Option<u64>) {
             history.saved.remove(index)
         }
         None => store::Conversation {
-            id: history.chats().map(|chat| chat.id).max().unwrap_or(0).saturating_add(1),
+            id: history.next_id(),
             bot: history.active.bot,
             agent: history.active.agent.clone(),
+            account: history.active.account.clone(),
             choices: history.active.choices.clone(),
             mode: history.active.mode,
             ..Default::default()
@@ -587,7 +637,7 @@ pub(super) fn send(s: &mut State, prompt: &str, shown: &str, sending: Sending) -
     let vars: Vec<(String, String)> = std::env::vars().collect();
     let run = run_id();
     let work = work_base.join(store::key_of(&project));
-    let session = s.agent_bar.history.active.sessions.get(&agent.name).filter(|_| !fresh).cloned();
+    let session = s.agent_bar.history.active.sessions.get(&agent.session_key()).filter(|_| !fresh).cloned();
     let now = s.ui.now;
     let key = agent.key();
     if fresh {
@@ -598,11 +648,11 @@ pub(super) fn send(s: &mut State, prompt: &str, shown: &str, sending: Sending) -
         Some(running) => Ok(running),
         None => {
             let launch = agent.launch(&Ask { choice: &s.agent_bar.choice(), prompt, session: session.as_deref(), kelvin: &kelvin, port, token: token.text(), run: &run, work: &work, search }, vars);
-            Process::start(&launch, &work, s.waker.clone()).map(|process| Running { process, run, started: now, sessions: Vec::new(), reader_done: false, key, failed: None })
+            Process::start(&launch, &work, s.waker.clone()).map(|process| Running { process, run, started: now, sessions: Vec::new(), reader_done: false, fresh, key, failed: None })
         }
     };
     let bar = &mut s.agent_bar;
-    bar.history.active.agent = Some(agent.name.clone());
+    bar.select_account();
     match started {
         Ok(running) => {
             if !bar.sent {
@@ -626,7 +676,7 @@ fn warmed(s: &mut State, key: &str, prompt: &str, now: f64) -> Option<Running> {
     let joined = warm.sessions.is_empty() || warm.sessions.iter().any(|id| s.agents.sessions.iter().any(|known| known.0 == *id));
     let mut process = warm.process;
     let same = warm.key == key && s.agent_bar.project.as_ref() == Some(&warm.project) && joined && matches!(process.ended(), Ended::Running);
-    (same && process.send(agents::user_line(prompt)).is_ok()).then_some(Running { process, run: warm.run, started: now, sessions: warm.sessions, reader_done: false, key: warm.key, failed: None })
+    (same && process.send(agents::user_line(prompt)).is_ok()).then_some(Running { process, run: warm.run, started: now, sessions: warm.sessions, reader_done: false, fresh: false, key: warm.key, failed: None })
 }
 
 fn dismiss(s: &mut State, run: &str, sessions: &[u64]) {
@@ -674,9 +724,14 @@ pub fn poll(s: &mut State) -> bool {
     }
     let listed = hear_models(s);
     let bar = &mut s.agent_bar;
-    if bar.open && bar.project.is_some() && bar.history.active.draft != bar.edit.text {
+    if bar.open && bar.journal.loaded && bar.history.active.draft != bar.edit.text {
+        bar.history.active.draft.clone_from(&bar.edit.text);
+        bar.journal.due.get_or_insert(s.ui.now + 0.18);
+    }
+    if bar.journal.due.is_some_and(|due| s.ui.now >= due) {
         bar.save();
     }
+    let listed = listed | bar.journal.retry(false);
     let Some(running) = bar.running.as_mut() else { return listed };
     let mut heard = Vec::new();
     loop {
@@ -694,16 +749,21 @@ pub fn poll(s: &mut State) -> bool {
         _ => None,
     };
     let answered = ended.is_none() && running.process.warm() && heard.contains(&Said::Done);
+    let fresh = running.fresh;
     let changed = !heard.is_empty() || ended.is_some();
     let agent = bar.agent().map(|agent| agent.name.clone()).unwrap_or_default();
     for said in heard {
         match said {
             Said::Session(id) => {
-                bar.history.active.sessions.insert(agent.clone(), id);
+                if !fresh && let Some(key) = bar.agent().map(Agent::session_key) {
+                    bar.history.active.sessions.insert(key, id);
+                    bar.save();
+                }
             }
             Said::Reply(text) | Said::Note(text) => {
                 if let Some(turn) = bar.turn() {
                     turn.reply = text.trim().to_owned();
+                    bar.journal.due.get_or_insert(s.ui.now + 0.4);
                 }
             }
             Said::Failed(cause) => {
@@ -737,7 +797,7 @@ pub fn poll(s: &mut State) -> bool {
             bar.menu = Some(Menu::History);
         }
         let ours = s.agents.pending.as_ref().is_some_and(|pending| running.sessions.contains(&pending.session));
-        if answered && let Some(project) = s.agent_bar.project.clone() {
+        if answered && !fresh && let Some(project) = s.agent_bar.project.clone() {
             s.agent_bar.warm = Some(Warm { process: running.process, run: running.run, sessions: running.sessions, key: running.key, project });
         }
         if ours {
@@ -751,6 +811,12 @@ pub fn poll(s: &mut State) -> bool {
 }
 
 pub(super) fn tick(s: &State, before: f64, tx: &mut rune::Tx) -> bool {
+    if let Some(due) = s.agent_bar.journal.due {
+        tx.wake_at(due);
+    }
+    if !s.agent_bar.journal.unsaved.is_empty() {
+        tx.wake_at(s.ui.now + 3.0);
+    }
     let Some(running) = &s.agent_bar.running else { return false };
     let since = |now: f64| (now - running.started).max(0.0).floor();
     tx.wake_at(running.started + since(s.ui.now) + 1.0);

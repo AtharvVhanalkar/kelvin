@@ -255,7 +255,7 @@ pub(super) fn composer(s: &State, working: bool) -> El {
     let send = if working { stop_button(s) } else { view::send_button(s) };
     if tasks::shown(s) {
         return row().key("agent-bar").padding(step::S2).gap(step::S2).items_center().fill(c.raised)
-            .border(1.0, c.edge).radius(23.0).role("region").label("Message a bot")
+            .border(1.0, c.edge).radius(radius::FULL).role("region").label("Message a bot")
             .child(agent_button(s)).child(view::input(s)).child(send);
     }
     col().key("agent-bar").padding(step::S1H).gap(step::S1).fill(c.panel).border(1.0, c.edge).radius(radius::PANEL).role("region").label("Ask an agent")

@@ -1,7 +1,7 @@
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use super::Home;
@@ -185,17 +185,9 @@ pub fn status(agent: &Agent) -> Status {
         Like::Droid | Like::OpenCode => return Status::Unsupported,
     };
     let claude = agent.like == Like::Claude;
-    let mut cmd = Command::new(&agent.program);
-    cmd.args(args)
-        .env_clear()
-        .envs(
-            agent.environment(
-                std::env::vars_os()
-                    .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
-                    .collect(),
-            ),
-        )
-        .stdin(Stdio::null())
+    let env = agent.environment(std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))).collect());
+    let mut cmd = super::run::command(&agent.program, &args, &env);
+    cmd
         .stdout(if claude { Stdio::piped() } else { Stdio::null() })
         .stderr(if claude { Stdio::null() } else { Stdio::piped() });
     if let Some(dir) = agent.env.first().and_then(|(_, value)| Path::new(value).parent()) {

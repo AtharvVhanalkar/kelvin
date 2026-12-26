@@ -104,14 +104,16 @@ fn opencode_error(name: &str, message: &str) -> String {
     format!("{}. {advice}", message.trim_end_matches('.'))
 }
 
+pub(super) fn command(program: &Path, args: &[impl AsRef<std::ffi::OsStr>], env: &[(String, String)]) -> Command {
+    let mut command = Command::new(program);
+    command.args(args).env_clear().envs(env.iter().cloned()).stdin(Stdio::null());
+    command
+}
+
 pub fn output(launch: &Launch, work: &Path) -> Result<String, String> {
     std::fs::create_dir_all(work).map_err(|error| error.to_string())?;
-    let output = Command::new(&launch.program)
-        .args(&launch.args)
+    let output = command(&launch.program, &launch.args, &launch.env)
         .current_dir(work)
-        .env_clear()
-        .envs(launch.env.iter().cloned())
-        .stdin(Stdio::null())
         .output()
         .map_err(|error| error.to_string())?;
     if output.status.success() {
@@ -235,8 +237,8 @@ impl Process {
             }
             std::fs::write(file, text)?;
         }
-        let mut command = Command::new(&launch.program);
-        command.args(&launch.args).current_dir(work).env_clear().envs(launch.env.iter().cloned()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut command = command(&launch.program, &launch.args, &launch.env);
+        command.current_dir(work).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         #[cfg(unix)]
         std::os::unix::process::CommandExt::process_group(&mut command, 0);
         let mut child = command.spawn()?;

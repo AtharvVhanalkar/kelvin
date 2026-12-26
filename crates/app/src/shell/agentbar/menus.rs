@@ -167,7 +167,7 @@ pub(super) fn options(s: &State, field: Menu, width: f32, room: f32) -> El {
         };
         menu = menu.child(note(c, why.to_owned()));
     }
-    if bar.history.active.sessions.contains_key(&agent.name) {
+    if bar.history.active.sessions.contains_key(&agent.session_key()) {
         menu = menu.child(rule(c)).child(note(c, "Changing this starts a fresh session. Earlier messages stay in History.".to_owned()));
     }
     menu

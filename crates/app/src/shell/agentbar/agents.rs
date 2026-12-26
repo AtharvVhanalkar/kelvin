@@ -217,6 +217,10 @@ fn codex_head(work: &str) -> Vec<String> {
 }
 
 impl Agent {
+    pub(super) fn session_key(&self) -> String {
+        if self.configured || super::accounts::profile_id(self).is_some() { self.key() } else { self.name.clone() }
+    }
+
     pub fn key(&self) -> String {
         if let Some(id) = super::accounts::profile_id(self) {
             return format!("profile|{}|{id}", self.like.program());
