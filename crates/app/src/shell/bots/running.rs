@@ -12,6 +12,7 @@ use kelvin_ax::talk::Talk;
 use rune::TextEdit;
 
 use super::{Chat, Here, State, accept, store};
+use super::routines::Due;
 use crate::shell::agentbar::Home;
 
 const EVERY: Duration = Duration::from_secs(1);
@@ -34,12 +35,14 @@ enum Ask {
     Save(String, u64, PathBuf),
     Allowed(BTreeSet<String>),
     Talk(Talk),
+    Schedule(Vec<Due>),
     Wake,
     Quit,
 }
 
 pub(super) enum News {
     Chat { id: String, crew: Box<Crew>, held: bool, kept: Option<store::Kept> },
+    Scheduled(String, String),
     Gone(String),
     Proposal(String, u64, Result<Changes, String>),
     Saved(String, Result<PathBuf, String>),
@@ -79,6 +82,10 @@ impl Feed {
 
     pub(super) fn propose(&self, chat: &str, at: u64) {
         self.send(Ask::Proposal(chat.to_owned(), at));
+    }
+
+    pub(super) fn schedule(&self, due: Vec<Due>) {
+        self.send(Ask::Schedule(due));
     }
 
     pub(super) fn wake(&self) {
@@ -160,10 +167,12 @@ impl Worker {
                 Err(RecvTimeoutError::Timeout) => None,
                 Err(RecvTimeoutError::Disconnected) => return,
             };
+            let mut due = Vec::new();
             while let Some(ask) = next {
                 match ask {
                     Ask::Quit => return,
                     Ask::Wake => {}
+                    Ask::Schedule(items) => due.extend(items),
                     Ask::Do(chat, op) => self.act(&chat, op),
                     Ask::Resume(chat) => {
                         self.held.remove(&chat);
@@ -192,6 +201,18 @@ impl Worker {
                 next = asked.try_recv().ok();
             }
             self.scan(false);
+            if self.restart || self.runner.is_none() { continue; }
+            for item in due {
+                match item.start(&self.home, &self.journals) {
+                    Ok(Some(id)) => {
+                        self.scan(false);
+                        self.tell(News::Scheduled(id, item.profile.name));
+                        if let Some(runner) = &self.runner { runner.wake(); }
+                    }
+                    Ok(None) => {}
+                    Err(error) => self.tell(News::Problem(error)),
+                }
+            }
         }
     }
 
@@ -412,6 +433,12 @@ pub(super) fn poll(s: &mut State) -> bool {
             }
             News::Proposal(chat, at, found) => accept::heard(s, chat, at, found),
             News::Saved(chat, saved) => super::delivery::saved(s, chat, saved),
+            News::Scheduled(id, name) => {
+                if let Some(chat) = s.bots.chats.iter_mut().find(|chat| chat.id == id) {
+                    chat.name = name;
+                    chat.unread = true;
+                }
+            }
             News::Gone(id) => {
                 s.bots.chats.retain(|chat| chat.id != id);
                 s.bots.store.forget(&id);
