@@ -1,5 +1,6 @@
 mod candidates;
 mod fence;
+mod native;
 use fence::{fence, trace};
 
 use std::collections::{BTreeMap, HashSet};
@@ -335,19 +336,9 @@ impl Shaped {
         if let Along::Native(id) = request.along {
             let area = board.kicad11.as_ref().and_then(|origin| origin.stitches.iter().find(|area| area.id == id))
                 .ok_or_else(|| FabError::Invalid(format!("missing stitching area {id}")))?;
-            let polygon = area.polygon();
-            let mut points = Vec::new();
-            if let Some(guarded) = &area.guarded {
-                let mut seen = HashSet::new();
-                for item in board.tracks.iter() {
-                    let BoardTrack::Track(t) = item else { continue };
-                    if board.net_name(t.net) != guarded || t.start == t.end || seen.contains(&t.uuid) { continue }
-                    let offset = t.width / 2 + self.diameter / 2 + clearance + self.design.max_error + 2_000;
-                    points.extend(fence(board, t, offset, area.pitch, &mut seen)?.into_iter().filter(|&p| area.accepts(p, &polygon)));
-                }
-            } else {
-                points = area.grid(&polygon).ok_or_else(|| FabError::Invalid("stitch grid exceeds the placement limit".into()))?;
-            }
+            let mut points = native::places(board, area, self.diameter / 2, &obstacles)?;
+            points.sort_unstable();
+            points.dedup();
             return Ok((points.into_iter().map(|p| (p, obstacles.accept(p))).collect(), clearance));
         }
         if let Along::Trace(id) = request.along {

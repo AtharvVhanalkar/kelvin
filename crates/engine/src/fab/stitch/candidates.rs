@@ -184,11 +184,11 @@ impl<'a> Obstacles<'a> {
         Obstacles { rules, board_area: closed.then(|| Area::new(outline)), pours, keepouts, copper, holes, avoided, clearances, accepted: Vec::new() }
     }
 
-    fn clearance(&self, other: i32) -> i32 {
+    pub(super) fn clearance(&self, other: i32) -> i32 {
         usize::try_from(other).ok().and_then(|net| self.clearances.get(net)).copied().unwrap_or(self.clearances[0])
     }
 
-    fn blocked(&self, point: V2) -> Option<String> {
+    pub(super) fn blocked(&self, point: V2) -> Option<String> {
         let Rules { design, net, diameter, drill, pad_gap, .. } = self.rules;
         let radius = diameter / 2;
         if self.board_area.as_ref().is_some_and(|area| !area.holds(point, radius + design.copper_edge_clearance)) {
