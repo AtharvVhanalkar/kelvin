@@ -6,8 +6,8 @@ use rune::{Cursor, El, TextEdit, Tx, col, edit_access, el, icon, row, spacer, te
 use rune_kit::glyphs;
 
 use super::{Account, Chat, Here, Side, Standing, State, act, busy, faces};
-use crate::shell::agentbar::accounts;
-use crate::shell::agentbar::agents::Like;
+use kelvin_ax::programs::accounts;
+use kelvin_ax::programs::agents::Like;
 use crate::shell::agentbar::view::mark_icon;
 use crate::shell::chrome::{Cut, Weight, button, button_if, icon_button, pressable, scrolled};
 use crate::shell::feedback::Kind;
@@ -162,6 +162,7 @@ fn page_of(like: Like) -> &'static str {
         Like::Codex => "https://github.com/openai/codex",
         Like::Droid => "https://factory.ai",
         Like::OpenCode => "https://opencode.ai",
+        Like::Acp => "https://agentclientprotocol.com",
     }
 }
 
@@ -241,7 +242,7 @@ fn add_named(s: &mut State, like: Like) {
         s.bots.places.problem = Some("Kelvin has no folder for accounts here.".to_owned());
         return;
     };
-    match accounts::add(home, like, &name) {
+    match accounts::add(&home.config, &home.dirs, like, &name) {
         Ok(agent) => {
             let models = s.bots.accounts.iter().find(|account| account.like == Some(like)).map(|account| account.models.clone()).unwrap_or_default();
             s.bots.accounts.push(Account { key: agent.key(), name: agent.name.clone(), like: Some(like), models, standing: Standing::SignedOut });
