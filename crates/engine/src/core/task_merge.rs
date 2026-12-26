@@ -16,7 +16,48 @@ pub enum Prepared {
 }
 
 pub fn snapshot(engine: &Engine) -> Result<Snapshot, String> {
-    let design = engine.design();
+    documents(engine.design())
+}
+
+pub struct Capture {
+    design: super::Design,
+    project: Option<(PathBuf, String)>,
+}
+
+impl Capture {
+    pub fn new(engine: &Engine) -> Self {
+        Self {
+            design: engine.design().snapshot(),
+            project: engine.project.as_ref().map(|project| (project.path.clone(), project.file.write())),
+        }
+    }
+
+    pub fn files(&self) -> Result<(PathBuf, Snapshot, Snapshot), String> {
+        let docs = documents(&self.design)?;
+        let mut extra = Snapshot::new();
+        let entry = if let Some((path, contents)) = &self.project {
+            let name = path.strip_prefix(&self.design.dir).map_err(|_| "The project file is outside the design folder.")?;
+            if name.components().count() != 1 || !matches!(name.components().next(), Some(Component::Normal(_))) {
+                return Err("Save the project beside its design before starting a task.".into());
+            }
+            extra.insert(name.to_owned(), contents.clone());
+            name.to_owned()
+        } else {
+            docs.keys().find(|p| p.extension().is_some_and(|e| e == "kicad_pcb"))
+                .or_else(|| docs.keys().next()).cloned().ok_or("Open a schematic or board first.")?
+        };
+        if let Some(rules) = &self.design.drc_rules {
+            extra.insert(entry.with_extension("kicad_dru"), rules.clone());
+        }
+        if let Some((path, contents)) = self.design.distance_file() {
+            let relative = path.strip_prefix(&self.design.dir).map_err(|_| "Distances are outside the design folder.")?;
+            extra.insert(relative.to_owned(), contents);
+        }
+        Ok((entry, docs, extra))
+    }
+}
+
+fn documents(design: &super::Design) -> Result<Snapshot, String> {
     let mut files = Snapshot::new();
     for doc in design.documents() {
         if !matches!(doc, DocId::Board | DocId::Screen(_)) {

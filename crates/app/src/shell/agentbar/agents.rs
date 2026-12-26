@@ -230,7 +230,8 @@ impl Agent {
         if let Some(id) = super::accounts::profile_id(self) {
             return format!("profile|{}|{id}", self.like.program());
         }
-        format!("{}|{}", self.name, self.program.display())
+        let kind = if self.configured { "configured" } else { "installed" };
+        format!("{kind}|{}|{}|{}", self.like.program(), self.name, self.program.display())
     }
 
     fn codex_settings(&self, work: &str, home: Option<&PathBuf>, search: bool) -> Vec<String> {

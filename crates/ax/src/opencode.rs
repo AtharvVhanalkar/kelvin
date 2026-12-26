@@ -83,11 +83,11 @@ fn user_settings(folders: &Folders, own_file: Option<PathBuf>) -> Result<Map<Str
 
 struct Held<'a> {
     agent: &'a str,
-    tools: Option<Tools<'a>>,
+    tools: Option<Tools>,
     search: bool,
 }
 
-struct Tools<'a> {
+struct Tools {
     command: Vec<String>,
     task: bool,
     env: Vec<(&'static str, String)>,
