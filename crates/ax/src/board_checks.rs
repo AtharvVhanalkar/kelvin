@@ -1,3 +1,5 @@
+mod dc;
+
 use std::collections::BTreeSet;
 
 use kelvin_engine::ax::Checked;
@@ -50,6 +52,30 @@ impl Check {
 }
 
 pub fn inspect(engine: &mut Engine) -> Report {
+    inspect_with(engine, None)
+}
+
+#[derive(Serialize)]
+pub(crate) struct PlanReport {
+    #[serde(flatten)]
+    pub checks: Report,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dc_load: Option<dc::LoadBank>,
+}
+
+impl PlanReport {
+    pub fn simulation_name(&self) -> &'static str {
+        if self.dc_load.is_some() { "Simulation at 5 V DC" } else { "Simulation" }
+    }
+}
+
+pub(crate) fn inspect_plan(engine: &mut Engine, plan: &kelvin_engine::parts::plan::Plan, power: &str) -> PlanReport {
+    let mut dc_load = dc::LoadBank::from_plan(plan, power);
+    let checks = inspect_with(engine, dc_load.as_mut());
+    PlanReport { checks, dc_load }
+}
+
+fn inspect_with(engine: &mut Engine, mut model: Option<&mut dc::LoadBank>) -> Report {
     let erc_list = engine.ax().listed_check(true);
     let erc = match &erc_list {
         Ok(list) => page(engine, list, Checked::Erc, 0),
@@ -60,13 +86,21 @@ pub fn inspect(engine: &mut Engine) -> Report {
         Ok(list) => (page(engine, list, Checked::Drc, 0), page(engine, list, Checked::Drc, 2)),
         Err(error) => (Check::unavailable(error), Check::unavailable(error)),
     };
+    let opens = opens(engine, drc_list.as_ref().ok()).unwrap_or_else(Check::unavailable);
+    if model.is_some() && [&erc, &drc, &parity, &opens].iter().any(|check| check.status != Status::Passed) {
+        return Report {
+            erc, drc, parity, opens,
+            xray: Check::unavailable("Resolve the circuit and board checks before measuring power."),
+            simulation: Check::unavailable("Resolve the circuit and board checks before simulation."),
+        };
+    }
     Report {
         erc,
         drc,
         parity,
-        opens: opens(engine, drc_list.as_ref().ok()).unwrap_or_else(Check::unavailable),
-        xray: power(engine).unwrap_or_else(Check::unavailable),
-        simulation: simulate(engine, erc_list.as_ref().ok()).unwrap_or_else(Check::unavailable),
+        opens,
+        xray: power(engine, model.as_deref_mut()).unwrap_or_else(Check::unavailable),
+        simulation: simulate(engine, erc_list.as_ref().ok(), model).unwrap_or_else(Check::unavailable),
     }
 }
 
@@ -162,18 +196,28 @@ fn copper_gaps(engine: &Engine) -> Vec<String> {
     gaps
 }
 
-fn power(engine: &Engine) -> Result<Check, String> {
+fn power(engine: &Engine, model: Option<&mut dc::LoadBank>) -> Result<Check, String> {
     let design = engine.design();
     let (path, board) = design.board.as_ref().ok_or("X-ray needs a board.")?;
     design.loaded_schematic().map_err(|e| e.to_string())?;
     let schematic = Schematic::read(&path.with_extension("kicad_sch")).map_err(|e| e.to_string())?;
-    let setup = xray::guess_setup_with(board, &schematic, &[])?;
-    let result = xray::analyze(board, &setup, Some(&ThermalOptions::default())).map_err(|e| e.to_string())?;
+    let guessed;
+    let setup = match model.as_ref() {
+        Some(model) => &model.setup,
+        None => {
+            guessed = xray::guess_setup_with(board, &schematic, &[])?;
+            &guessed
+        }
+    };
+    let result = xray::analyze(board, setup, Some(&ThermalOptions::default())).map_err(|e| e.to_string())?;
     let mut gaps = copper_gaps(engine);
+    gaps.extend(setup.supplies.iter().filter_map(|s| s.guessed.clone()));
+    if let Some(model) = model {
+        model.thermal(&result)?;
+    }
     gaps.extend(result.incomplete);
     gaps.extend(result.nothing);
     gaps.extend(result.missing);
-    gaps.extend(setup.supplies.iter().filter_map(|s| s.guessed.clone()));
     if !result.measured || result.paths.is_empty() || !result.total_amps.is_finite() || result.total_amps <= 0.0 {
         gaps.push("X-ray needs known loads and a solved current path.".into());
     }
@@ -192,8 +236,8 @@ fn power(engine: &Engine) -> Result<Check, String> {
         gaps.push("X-ray returned no thermal solution.".into());
     }
     let mut warnings = result.notes;
-    warnings.extend(result.heat_left_out);
-    warnings.extend(result.heat_overstated);
+    warnings.extend(result.heat_left_out.into_iter().map(|part| format!("Heat from {part} is not included.")));
+    warnings.extend(result.heat_overstated.into_iter().map(|part| format!("X-ray may overestimate the heat from {part}.")));
     if !gaps.is_empty() {
         warnings.append(&mut errors);
     }
@@ -208,7 +252,7 @@ fn disabled(list: Option<&Value>, code: &str) -> Option<String> {
     }
 }
 
-fn simulate(engine: &Engine, rules: Option<&Value>) -> Result<Check, String> {
+fn simulate(engine: &mut Engine, rules: Option<&Value>, model: Option<&mut dc::LoadBank>) -> Result<Check, String> {
     let loaded = erc_input(engine).map_err(|e| e.to_string())?;
     refuse_unread_netlist(&loaded).map_err(|e| e.to_string())?;
     let (command, parts) = with_loaded(&loaded, |netlist| {
@@ -225,7 +269,7 @@ fn simulate(engine: &Engine, rules: Option<&Value>) -> Result<Check, String> {
         Ok((command, parts))
     })
     .map_err(|e| e.to_string())?;
-    if command.trim().is_empty() {
+    if model.is_none() && command.trim().is_empty() {
         return Err("The schematic specifies no simulation analysis.".into());
     }
     if parts.is_empty() {
@@ -238,6 +282,9 @@ fn simulate(engine: &Engine, rules: Option<&Value>) -> Result<Check, String> {
         if let Some(group) = report.rules.iter().find(|g| g.rule == "simulation_model_issue") {
             return Err(group.violations.iter().map(|v| v.detail.as_str()).collect::<Vec<_>>().join("\n"));
         }
+    }
+    if let Some(model) = model {
+        return model.simulate(engine);
     }
     let reply = crate::sim_worker::query(engine, "sim.run", &json!({"timeout": 30}), &|| false).map_err(|e| e.to_string())?;
     let netlist = reply["netlist"].as_str().ok_or("The simulator returned no netlist.")?;

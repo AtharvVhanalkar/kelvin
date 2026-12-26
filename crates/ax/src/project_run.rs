@@ -268,8 +268,10 @@ pub fn build(root: &Path, brief: &Brief, proposed: Proposal, client: &Fetcher, m
     save(&dir.join("quotes.json"), &proof.offers)?;
     fs::write(dir.join("parts.csv"), checked.bom_csv).map_err(|e| e.to_string())?;
     progress("Checking the circuit, routing and simulation")?;
-    let report = board_checks::inspect(&mut engine);
+    let report = board_checks::inspect_plan(&mut engine, &plan, &brief.power);
     save(&dir.join("checks.json"), &report)?;
+    let simulation = report.simulation_name();
+    let report = report.checks;
     let findings = vec![
         Finding { name: "Outline".into(), problem: geometry.err(), warnings: Vec::new() },
         Finding::from_check("Electrical rules", report.erc),
@@ -277,7 +279,7 @@ pub fn build(root: &Path, brief: &Brief, proposed: Proposal, client: &Fetcher, m
         Finding::from_check("Circuit and board match", report.parity),
         Finding::from_check("Connections", report.opens),
         Finding::from_check("Power and heat", report.xray),
-        Finding::from_check("Simulation", report.simulation),
+        Finding::from_check(simulation, report.simulation),
     ];
     Ok(Built { parts: plan.parts.len(), pins: plan.parts.iter().map(|part| part.pins.len()).sum(),
         cost_micros, live_quotes: !checked.has_saved_quotes, quoted_at, findings, revision: revision(root)? })
