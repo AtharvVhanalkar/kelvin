@@ -282,7 +282,7 @@ pub(super) fn poll(s: &mut State) -> bool {
     } else {
         running::start(s);
     }
-    let heard = programs::poll(&mut s.bots) | running::poll(s) | accept::poll(s) | delivery::poll(s);
+    let heard = programs::poll(&mut s.bots) | running::poll(s) | accept::poll(s) | delivery::poll(s) | thread::reply::poll(s);
     store::sync(&mut s.bots);
     heard
 }
@@ -340,9 +340,11 @@ pub(in crate::shell) fn root(s: &State, cx: &Cx<State>, frame: &Frame) -> El {
         .children(side.map(|x| design::bar(s, x, width - x)))
         .children((s.bots.drawer && list == 0.0).then(|| list::view(s, width.min(LIST_MAX), leading)))
         .child(col().pin(None, None, Some(space::EDGE), Some(90.0)).child(toasts::view(s)))
+        .children(thread::reply::expanded(s, frame.window))
 }
 
 pub(in crate::shell) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if thread::reply::key(s, ev) { return true; }
     if let Some(action) = s.keymap.actions(ev, tx, s.area()).into_iter().find(|action| stays(*action)) {
         tx.instant();
         s.run(action);

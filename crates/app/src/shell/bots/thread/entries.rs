@@ -69,7 +69,7 @@ fn brief(s: &State, member: &Member, column: f32) -> Block {
     Block { voice: Voice::Person, el: col().key("bots-brief").gap(step::S2).min_w(0.0).children(heading).child(job).child(col().gap(step::S1).children(done)) }
 }
 
-fn markdown(key: String, words: &str, style: &MarkdownStyle) -> El {
+pub(super) fn markdown(key: String, words: &str, style: &MarkdownStyle) -> El {
     Markdown::new(words).selectable(true).tasks_read_only().scroll_wide(true).render(style).key(key).min_w(0.0)
 }
 
@@ -137,7 +137,7 @@ fn exchange(s: &State, member: &Member, message: &Message, from: &str) -> Block 
     }
 }
 
-fn message(s: &State, member: &Member, number: u64, column: f32, style: &MarkdownStyle) -> Option<Block> {
+fn message(s: &State, member: &Member, index: usize, number: u64, column: f32, style: &MarkdownStyle) -> Option<Block> {
     let chat = s.bots.chat()?;
     let message = chat.crew.message(number)?;
     let me = &member.seat.name;
@@ -157,7 +157,7 @@ fn message(s: &State, member: &Member, number: u64, column: f32, style: &Markdow
             _ => Block {
                 voice: Voice::Bot(from.clone()),
                 el: col().key(key.clone()).gap(step::S2).min_w(0.0)
-                    .child(markdown(format!("{key}-words"), &message.text, style))
+                    .child(super::reply::body(s, index, &message.text, column, style))
                     .children(items(s, &key, &message.about)),
             },
         },
@@ -290,7 +290,7 @@ fn failed(s: &State, member: &Member, cause: &Cause, words: &str) -> El {
         .child(row().gap(space::BUTTON_GAP).flex_wrap().pl(MARK + step::S2).children(actions))
 }
 
-fn ended(s: &State, member: &Member, index: usize, phase: &Phase, words: &str, latest: bool, style: &MarkdownStyle) -> Option<Block> {
+fn ended(s: &State, member: &Member, index: usize, phase: &Phase, words: &str, latest: bool, column: f32, style: &MarkdownStyle) -> Option<Block> {
     let c = &s.theme.c;
     let el = match phase {
         Phase::Stopped => text("You stopped this.").key(format!("bots-stopped-{index}")).font(ty::LABEL).color(c.ink_muted),
@@ -301,7 +301,7 @@ fn ended(s: &State, member: &Member, index: usize, phase: &Phase, words: &str, l
                 .children(member.points.iter().enumerate().map(|(at, item)| point(s, at, item))));
             if words.is_empty() && points.is_none() { return None; }
             col().key(format!("bots-ended-{index}")).gap(step::S3).min_w(0.0)
-                .children((!words.is_empty()).then(|| markdown(format!("bots-result-{index}"), words, style)))
+                .children((!words.is_empty()).then(|| super::reply::body(s, index, words, column, style)))
                 .children(points)
         }
     };
@@ -352,7 +352,7 @@ pub(super) fn view(s: &State, member: &Member, column: f32, working: bool, style
             other => {
                 index += 1;
                 match other {
-                    Entry::Message(number) => message(s, member, *number, column, style),
+                    Entry::Message(number) => message(s, member, first, *number, column, style),
                     Entry::Returned(name) => returned(s, first, name),
                     Entry::Took { from, items } => {
                         let source = name_of(s, &Party::Bot(from.clone()));
@@ -362,7 +362,7 @@ pub(super) fn view(s: &State, member: &Member, column: f32, working: bool, style
                         };
                         Some(Block { voice: Voice::Trace, el: text(words).font(ty::LABEL).color(s.theme.c.ink_muted).wrap_anywhere() })
                     }
-                    Entry::Ended { phase, text } => ended(s, member, first, phase, text, latest_end == Some(first), style),
+                    Entry::Ended { phase, text } => ended(s, member, first, phase, text, latest_end == Some(first), column, style),
                     Entry::Taught(lesson) => made::lesson(s, member, *lesson),
                     Entry::Did(_) | Entry::Started(_) | Entry::Made(_) => None,
                 }

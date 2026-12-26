@@ -1,4 +1,5 @@
 mod entries;
+pub(super) mod reply;
 mod made;
 pub(super) mod finished;
 pub(super) mod plan;
@@ -28,6 +29,7 @@ pub struct Own {
     pub(super) access: composer::Access,
     pub(super) plan: plan::Own,
     pub(super) finished: finished::Own,
+    pub(super) reply: reply::Own,
 }
 
 pub(super) fn who(s: &State, member: &Member) -> String {

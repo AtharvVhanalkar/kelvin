@@ -10,7 +10,7 @@ The desk can start a crew, show its plan and let you approve it after restarting
 
 ### Project delivery and recovery
 
-- 64187526ba delivers from the crew through a staging directory, records the destination and restores it on reopen. On kelvin-5, `~/kelvin-build/041/resume/run manual3 "verify(False)"` and `full3 "verify(True)"` found one project each with all three files, BENCH and the outline intact after restarting and opening. Inspected `manual3/save.png` and `full3/reopen.png`, 960×640, taps, grade B. Both runs used a scripted provider.
+- 64187526ba delivers from the crew into a new directory, records the destination and restores it on reopen. On kelvin-5, `~/kelvin-build/041/resume/run manual3 "verify(False)"` and `full3 "verify(True)"` found one project each with all three files, BENCH and the outline intact after restarting and opening. Inspected `manual3/save.png` and `full3/reopen.png`, 960×640, taps, grade B. Both runs used a scripted provider.
 - c6e33d8aea fixed a duplicate edit after the stand-in was killed during a checkpoint write. `~/kelvin-build/041/logs/resume4` on 0d9b6c82da records 10/10 source checks, 13/13 crew cases in 48 s including 61 crash runs, 24 agents at depth 4 and peak 6, 9 refusals and 3 stopped writers. a92c0b94b7 passes the chosen experience level into the running crew. The headless fixture ignored the on-disk preference, so the full path still needs proof.
 - Integrated schedule 00fc85e91d, readiness c93cbacd5b, mentions ca1dc57d7c and the first renderer 5840102a37. Recheck the combined build and inspect real inline views next. Live copy and existing project acceptance still in progress.
 
