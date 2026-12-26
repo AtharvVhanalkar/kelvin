@@ -14,6 +14,7 @@ const BUS: f32 = 14.0;
 const INDENT: f32 = 44.0;
 const BEND: f32 = 10.0;
 const FACE: f32 = 28.0;
+const NAME: f32 = 80.0;
 
 fn trace(count: usize) -> El {
     let ink = marks::copper();
@@ -56,8 +57,8 @@ fn mate_row(s: &State, mate: &Mate) -> El {
         .on_press(move |s: &mut State| change(s, |bot| bot.team.retain(|mate| mate.bot != removing)));
     row().key(format!("page-team-{id}")).h(ROW).items_center().gap(step::S2).pl(INDENT).hover_group()
         .child(faces::face(s, &id, FACE))
-        .child(Cut::Tail.text(name.clone()).font(ty::BODY_MEDIUM).color(c.ink).max_lines(1).grow(1.0).min_w(0.0))
-        .child(el().key(format!("page-mate-{id}")).child(picker::button(s, Picking::Mate(id.clone()))))
+        .child(Cut::Tail.text(name.clone()).font(ty::BODY_MEDIUM).color(c.ink).max_lines(1).grow(1.0).min_w(NAME))
+        .child(row().key(format!("page-mate-{id}")).min_w(0.0).shrink().child(picker::button(s, Picking::Mate(id.clone()))))
         .child(row().items_center().gap(step::HALF)
             .child(step_to("fewer", &rune_kit::glyphs::DASH, "Fewer", most.saturating_sub(1), most > 1))
             .child(text(format!("up to {most}")).font(ty::FIGURE).color(c.ink))
