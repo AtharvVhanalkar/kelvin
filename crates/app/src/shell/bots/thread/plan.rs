@@ -59,6 +59,22 @@ fn first<'a>(plan: &'a Plan, part: &'a Part) -> Vec<&'a str> {
     names
 }
 
+fn after<'a>(plan: &'a Plan, name: &str, seen: &mut BTreeSet<&'a str>) {
+    let Some(part) = plan.part(name) else { return };
+    for before in first(plan, part) {
+        if seen.insert(before) { after(plan, before, seen); }
+    }
+}
+
+fn direct<'a>(plan: &'a Plan, part: &'a Part) -> Vec<&'a str> {
+    let needed = first(plan, part);
+    let mut implied = BTreeSet::new();
+    for name in &needed {
+        after(plan, name, &mut implied);
+    }
+    needed.into_iter().filter(|name| !implied.contains(name)).collect()
+}
+
 fn member_of<'a>(chat: &'a Chat, part: &str) -> Option<&'a Member> {
     chat.crew.members().filter(|member| member.seat.part.as_deref() == Some(part)).last()
 }
@@ -99,7 +115,7 @@ fn traces(plan: &Plan, order: &[(usize, &Part)]) -> Vec<Trace> {
     let mut ends: Vec<usize> = Vec::new();
     let mut out = Vec::new();
     for (from, (_, source)) in order.iter().enumerate() {
-        let Some(last) = order.iter().rposition(|(_, part)| first(plan, part).contains(&source.name.as_str())) else { continue };
+        let Some(last) = order.iter().rposition(|(_, part)| direct(plan, part).contains(&source.name.as_str())) else { continue };
         let lane = ends.iter().position(|end| *end < from).unwrap_or(ends.len());
         if lane == ends.len() { ends.push(last); } else { ends[lane] = last; }
         out.push(Trace { from, last, lane });
@@ -108,7 +124,7 @@ fn traces(plan: &Plan, order: &[(usize, &Part)]) -> Vec<Trace> {
 }
 
 fn copper(s: &State, chat: &Chat, part: &str) -> rune::Color {
-    if stand(s, chat, part) == Stand::Done { marks::copper() } else { s.theme.c.raised.mix(marks::copper(), 0.45) }
+    if stand(s, chat, part) == Stand::Done { marks::copper() } else { s.theme.c.raised.mix(marks::copper(), 0.6) }
 }
 
 struct Draw<'a> {
@@ -121,7 +137,7 @@ struct Draw<'a> {
 fn wiring(s: &State, chat: &Chat, draw: &Draw, index: usize, middle: f32) -> Vec<El> {
     let mut out = Vec::new();
     let part = draw.order[index].1;
-    let needed = first(draw.plan, part);
+    let needed = direct(draw.plan, part);
     let end = draw.gutter - step::S1;
     let width = stroke::RING;
     for trace in &draw.traces {

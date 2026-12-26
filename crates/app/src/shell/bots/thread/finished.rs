@@ -9,7 +9,7 @@ use super::super::super::chrome::{Weight, button, choice_mark, pressable, surfac
 use super::super::{Here, State, act, composer};
 use crate::theme::{motion, radius, space, step, stroke, text as ty};
 
-const RATIO: f32 = 0.54;
+const RATIO: f32 = 0.43;
 const MENU_W: f32 = 200.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

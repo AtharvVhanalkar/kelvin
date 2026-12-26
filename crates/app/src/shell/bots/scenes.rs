@@ -516,6 +516,12 @@ fn charger_plan() -> Plan {
     }
 }
 
+fn heard(tale: &mut Tale) {
+    let upto = tale.crew.messages().len() as u64;
+    tale.add(Event::Shown { name: "lead".into(), upto, results: u64::MAX, over: true });
+    tale.add(Event::Read { name: "lead".into(), upto });
+}
+
 fn planned(full: bool) -> Tale {
     let mut tale = begun(full);
     for (name, job) in [("parts-1", "Look up the charger"), ("parts-2", "Look up the connector")] {
@@ -526,6 +532,7 @@ fn planned(full: bool) -> Tale {
         tale.ends(name, Phase::Done, "Found, with stock and datasheet.", Vec::new());
     }
     tale.add(Event::Planned(charger_plan()));
+    heard(&mut tale);
     tale
 }
 
@@ -601,31 +608,22 @@ fn plan_changed(s: &mut State) {
     show(s, tale);
 }
 
-fn picture() -> Option<(rune::Pixels, String, usize)> {
-    let path = PathBuf::from(std::env::var_os("KELVIN_REF")?).join("kicad/demos/stickhub/StickHub.kicad_pcb");
+fn picture() -> Option<rune::Pixels> {
+    let path = PathBuf::from(std::env::var_os("KELVIN_REF")?).join("kicad/demos/royalblue54L_feather/RoyalBlue54L-Feather.kicad_pcb");
     let (board, file) = kelvin_engine::pcb::export::jobs::get_board_in(None, path.to_str()?, &mut Default::default())?;
-    let parts = board.footprints.len();
-    let bounds = kelvin_render::pcb::paint::board_outline_loops(&board, board.design.max_error).into_iter().flatten();
-    let (mut low, mut high) = ([i32::MAX; 2], [i32::MIN; 2]);
-    for point in bounds {
-        low = [low[0].min(point.x), low[1].min(point.y)];
-        high = [high[0].max(point.x), high[1].max(point.y)];
-    }
-    let [width, height] = [0, 1].map(|axis| (high[axis] - low[axis] + 500_000) / 1_000_000);
-    let job = PcbRender { side: RenderSide::Top, perspective: true, rotation_x: -38.0, rotation_z: 24.0, zoom: 1.15, width: 1400, height: 760, ..PcbRender::default() };
+    let job = PcbRender { side: RenderSide::Top, perspective: true, rotation_x: -36.0, rotation_z: 108.0, zoom: 1.0, width: 1480, height: 640, ..PcbRender::default() };
     let traced = kelvin_ax::cli::pcb_render::trace_picture_owned(&job, board, &file, &mut Default::default())?;
     let pixels = rune::Pixels::new();
     pixels.set(traced.size[0], traced.size[1], traced.top_down_rgba());
-    Some((pixels, format!("{width} by {height} mm"), parts))
+    Some(pixels)
 }
 
 fn made(s: &mut State) {
-    let drawn = picture();
     let dir = s.engine.as_ref().map(|engine| engine.design().dir.clone()).unwrap_or_default();
     let finished = Finished {
-        size: drawn.as_ref().map(|drawn| drawn.1.clone()),
-        parts: drawn.as_ref().map(|drawn| drawn.2),
-        picture: drawn.map(|drawn| drawn.0),
+        size: Some("38 by 22 mm".into()),
+        parts: Some(41),
+        picture: picture(),
         price: Some("$6.80 each at 10".into()),
         open_checks: Some(0),
         files: [(Made::Gerbers, "gerbers"), (Made::Parts, "parts.csv"), (Made::Case, "case.stl"), (Made::Firmware, "firmware")].map(|(kind, name)| (kind, dir.join(name))).to_vec(),
@@ -643,6 +641,7 @@ fn finishing(last: Phase) -> Tale {
     tale.ends("layout", Phase::Done, "Routed with no violations.", Vec::new());
     tale.ends("firmware", last, "The firmware builds.", Vec::new());
     tale.launch("lead");
+    heard(&mut tale);
     tale
 }
 
