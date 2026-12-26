@@ -60,7 +60,9 @@ fn board_in_3d(s: &mut State) {
 fn open_project(s: &mut State) {
     let Some(file) = s.bots.chat().and_then(|chat| chat.project.clone()) else { return };
     super::super::leave(s);
-    crate::shell::workspace::open_project(s, file, false);
+    if !crate::shell::workspace::open_project(s, file.clone(), false) {
+        crate::project_manager::open_in_place(s, file, false);
+    }
 }
 
 fn open_file(s: &mut State, path: &std::path::Path) {
@@ -177,7 +179,7 @@ fn actions(s: &State, made: &Finished) -> El {
         .child(choice_mark(c, open))
         .on_press(|s: &mut State| s.bots.thread.finished.files_open = !s.bots.thread.finished.files_open));
     row().flex_wrap().gap(space::BUTTON_GAP).items_center()
-        .child(button(&s.theme.kit, "bots-open-project", "Open the project", Weight::Primary).h(space::PRIMARY_H).on_press(open_project))
+        .children(s.bots.chat().filter(|chat| chat.project.is_some()).map(|_| button(&s.theme.kit, "bots-open-project", "Open the project", Weight::Primary).h(space::PRIMARY_H).on_press(open_project)))
         .children(files)
         .children(made.saved_version.as_ref().map(|_| button(&s.theme.kit, "bots-undo-all", "Undo all", Weight::Secondary).h(space::PRIMARY_H).on_press(undo)))
 }
@@ -192,6 +194,7 @@ pub(super) fn view(s: &State, member: &Member, column: f32) -> Option<El> {
         .child(col().gap(step::S3).min_w(0.0).children(picture(s, made, column)).children(facts(s, made)))
         .children(decided(s))
         .children(unchecked(s))
+        .children(super::super::delivery::action(s, chat))
         .child(actions(s, made))
         .children(menu))
 }

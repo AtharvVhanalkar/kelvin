@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::thread::JoinHandle;
@@ -30,6 +31,7 @@ enum Ask {
     Do(String, Op),
     Resume(String),
     Proposal(String, u64),
+    Save(String, u64, PathBuf),
     Allowed(BTreeSet<String>),
     Talk(Talk),
     Wake,
@@ -40,6 +42,7 @@ pub(super) enum News {
     Chat { id: String, crew: Box<Crew>, held: bool, kept: Option<store::Kept> },
     Gone(String),
     Proposal(String, u64, Result<Changes, String>),
+    Saved(String, Result<PathBuf, String>),
     Loaded(bool),
     Failed { chat: String, words: Option<String>, problem: String },
     Elsewhere(bool),
@@ -68,6 +71,10 @@ impl Feed {
 
     pub(super) fn allowed(&self, allowed: &BTreeSet<String>) {
         self.send(Ask::Allowed(allowed.clone()));
+    }
+
+    pub(super) fn save(&self, chat: &str, result: u64, folder: PathBuf) {
+        self.send(Ask::Save(chat.to_owned(), result, folder));
     }
 
     pub(super) fn propose(&self, chat: &str, at: u64) {
@@ -168,6 +175,10 @@ impl Worker {
                     Ask::Proposal(chat, at) => {
                         let found = crew::proposal(&crew::crews(&self.home.work).join(&chat));
                         self.tell(News::Proposal(chat, at, found));
+                    }
+                    Ask::Save(chat, result, folder) => {
+                        let saved = crew::save_project(&crew::crews(&self.home.work).join(&chat), result, &folder);
+                        self.tell(News::Saved(chat, saved));
                     }
                     Ask::Talk(talk) => {
                         self.talk = talk;
@@ -400,6 +411,7 @@ pub(super) fn poll(s: &mut State) -> bool {
                 hear_chat(s, id, *crew, held, kept);
             }
             News::Proposal(chat, at, found) => accept::heard(s, chat, at, found),
+            News::Saved(chat, saved) => super::delivery::saved(s, chat, saved),
             News::Gone(id) => {
                 s.bots.chats.retain(|chat| chat.id != id);
                 s.bots.store.forget(&id);

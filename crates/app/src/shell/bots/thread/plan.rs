@@ -31,7 +31,7 @@ pub struct Own {
 }
 
 pub(super) struct Placed {
-    pub at: u64,
+    pub entry: usize,
     pub document: bool,
     pub el: El,
 }
@@ -376,9 +376,9 @@ pub(super) fn placed(s: &State, member: &Member, column: f32) -> Vec<Placed> {
     let Some(chat) = s.bots.chat() else { return Vec::new() };
     let Some(planned) = chat.crew.plan().filter(|_| member.parent.is_none()) else { return Vec::new() };
     let change = changes(chat, planned);
-    let mut out = vec![Placed { at: planned.first_at, document: true, el: document(s, chat, planned, column, change.as_ref()) }];
+    let mut out = vec![Placed { entry: planned.first_entry, document: true, el: document(s, chat, planned, column, change.as_ref()) }];
     if let Some(change) = &change {
-        out.push(Placed { at: change.at, document: false, el: changed_line(s, chat, change) });
+        out.push(Placed { entry: planned.latest_entry, document: false, el: changed_line(s, chat, change) });
     }
     out
 }

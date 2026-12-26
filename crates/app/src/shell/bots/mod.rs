@@ -3,6 +3,7 @@ mod act;
 mod composer;
 mod crew_map;
 mod cursors;
+mod delivery;
 mod design;
 mod faces;
 mod list;
@@ -128,6 +129,7 @@ pub struct Desk {
     pub problem: Option<String>,
     pub elsewhere: bool,
     put: accept::Put,
+    delivery: delivery::Delivery,
     feed: Option<running::Feed>,
     back: Option<Back>,
     store: store::Own,
@@ -277,7 +279,7 @@ pub(super) fn poll(s: &mut State) -> bool {
     } else {
         running::start(s);
     }
-    let heard = programs::poll(&mut s.bots) | running::poll(s) | accept::poll(s);
+    let heard = programs::poll(&mut s.bots) | running::poll(s) | accept::poll(s) | delivery::poll(s);
     store::sync(&mut s.bots);
     heard
 }

@@ -319,13 +319,14 @@ pub(super) fn view(s: &State, member: &Member, column: f32, working: bool, style
     let place = |blocks: &mut Vec<Block>, placed: plan::Placed| blocks.push(Block { voice: if placed.document { Voice::Document } else { Voice::Trace }, el: placed.el });
     let mut index = 0;
     while index < entries.len() {
-        while let Some(placed) = documents.next_if(|placed| placed.at < entries[index].0) {
+        while let Some(placed) = documents.next_if(|placed| placed.entry <= index) {
             place(&mut blocks, placed);
         }
+        let until = documents.peek().map_or(entries.len(), |placed| placed.entry);
         let first = index;
         let block = match &entries[index].1 {
             Entry::Did(_) => {
-                let steps: Vec<&str> = entries[index..].iter().map_while(|(_, entry)| match entry {
+                let steps: Vec<&str> = entries[index..until].iter().map_while(|(_, entry)| match entry {
                     Entry::Did(words) => Some(words.as_str()),
                     _ => None,
                 }).collect();
@@ -333,7 +334,7 @@ pub(super) fn view(s: &State, member: &Member, column: f32, working: bool, style
                 Some(did(s, member, first, &steps, working && index == entries.len()))
             }
             Entry::Started(_) => {
-                let names: Vec<&str> = entries[index..].iter().map_while(|(_, entry)| match entry {
+                let names: Vec<&str> = entries[index..until].iter().map_while(|(_, entry)| match entry {
                     Entry::Started(name) => Some(name.as_str()),
                     _ => None,
                 }).collect();
@@ -341,7 +342,7 @@ pub(super) fn view(s: &State, member: &Member, column: f32, working: bool, style
                 Some(started(s, first, &names))
             }
             Entry::Made(_) => {
-                let ids: Vec<&str> = entries[index..].iter().map_while(|(_, entry)| match entry {
+                let ids: Vec<&str> = entries[index..until].iter().map_while(|(_, entry)| match entry {
                     Entry::Made(id) => Some(id.as_str()),
                     _ => None,
                 }).collect();
@@ -354,8 +355,11 @@ pub(super) fn view(s: &State, member: &Member, column: f32, working: bool, style
                     Entry::Message(number) => message(s, member, *number, column, style),
                     Entry::Returned(name) => returned(s, first, name),
                     Entry::Took { from, items } => {
-                        let names: Vec<String> = items.iter().map(|item| item.label().to_owned()).collect();
-                        let words = format!("Took over {} from {}", listed(&names), name_of(s, &Party::Bot(from.clone())));
+                        let source = name_of(s, &Party::Bot(from.clone()));
+                        let words = match items.len() {
+                            1 => format!("Applied one change from {source}"),
+                            count => format!("Applied {count} changes from {source}"),
+                        };
                         Some(Block { voice: Voice::Trace, el: text(words).font(ty::LABEL).color(s.theme.c.ink_muted).wrap_anywhere() })
                     }
                     Entry::Ended { phase, text } => ended(s, member, first, phase, text, latest_end == Some(first), style),

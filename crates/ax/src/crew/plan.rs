@@ -47,7 +47,8 @@ pub struct Plan {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Planned {
     pub plan: Plan,
-    pub first_at: u64,
+    pub first_entry: usize,
+    pub latest_entry: usize,
     pub previous: Option<Plan>,
     pub agreed: bool,
     pub at: u64,
@@ -187,9 +188,10 @@ impl Crew {
                 }
             }
         }
-        let first_at = self.plan.as_ref().map_or(at, |old| old.first_at);
+        let latest_entry = lead.entries.len();
+        let first_entry = self.plan.as_ref().map_or(latest_entry, |old| old.first_entry);
         let previous = self.plan.take().map(|old| old.plan);
-        self.plan = Some(Planned { plan, first_at, previous, agreed, at, since });
+        self.plan = Some(Planned { plan, first_entry, latest_entry, previous, agreed, at, since });
         self.tell(at, told);
         Ok(())
     }

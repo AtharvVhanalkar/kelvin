@@ -137,8 +137,35 @@ fn clear(task: &Path, design: &Path) -> Result<(), String> {
 
 pub fn deliver(crew_dir: &Path, to: &Path) -> Result<PathBuf, String> {
     let journal = Journal::open(crew_dir).map_err(|error| error.to_string())?;
-    let lead = journal.crew().lead().ok_or("This crew has no lead.")?;
+    deliver_copy(&journal, to)
+}
+
+pub fn save_project(crew_dir: &Path, result: u64, to: &Path) -> Result<PathBuf, String> {
+    let mut journal = Journal::open(crew_dir).map_err(|error| error.to_string())?;
+    let _guard = journal.locked().map_err(|error| error.to_string())?;
+    if let Some(why) = journal.broken() { return Err(why.to_owned()); }
+    let crew = journal.crew();
+    let lead = crew.lead().ok_or("This crew has no lead.")?;
+    if lead.phase != Phase::Done || lead.result != result || lead.seat.project.is_some() || !super::at_rest(crew)
+        || !crew.plan().is_some_and(|plan| plan.agreed || crew.full()) || !crew.open_parts().is_empty()
+    {
+        return Err("The design changed. Check the latest result before saving.".into());
+    }
+    let receipt = crew_dir.join("project.json");
+    if let Some(file) = load::<PathBuf>(&receipt)? { return Ok(file); }
     let (task, file) = copy_of(&tasks(&journal)?, lead)?;
+    let base = basis(&task)?;
+    let (_, docs, _) = opened(&file)?;
+    allowed(lead.seat.access, &base.docs, &docs)?;
+    if base.docs == docs { return Err("The crew has not drawn anything yet.".into()); }
+    let saved = deliver_copy(&journal, to)?;
+    store(&receipt, &saved).map_err(|error| format!("Saved {}. {error}", saved.display()))?;
+    Ok(saved)
+}
+
+fn deliver_copy(journal: &Journal, to: &Path) -> Result<PathBuf, String> {
+    let lead = journal.crew().lead().ok_or("This crew has no lead.")?;
+    let (task, file) = copy_of(&tasks(journal)?, lead)?;
     let design = task.join("design");
     let base = basis(&task)?;
     if !fs::canonicalize(&design).is_ok_and(|design| base.from.starts_with(design)) {
