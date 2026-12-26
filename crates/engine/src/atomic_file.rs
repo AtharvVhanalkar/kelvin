@@ -127,8 +127,8 @@ impl Drop for Staged {
     }
 }
 
-pub(crate) fn stage_text(path: &Path, text: &str) -> io::Result<Staged> {
-    stage(&resolve_symlink_target(path), |file| crate::richio::write_text_mode(file, text.as_bytes()))
+pub(crate) fn stage_bytes(path: &Path, bytes: &[u8]) -> io::Result<Staged> {
+    stage(&resolve_symlink_target(path), |file| file.write_all(bytes))
 }
 
 fn stage(target: &Path, fill: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<Staged> {

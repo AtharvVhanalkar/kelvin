@@ -90,7 +90,14 @@ pub(crate) fn restore(
         error,
     })?;
     let text = read(copy)?;
-    let locks = read(lock_copy)?;
+    let locks = recovery_bytes(copy, lock_copy).map_err(|error| SaveError {
+        path: lock_copy.to_owned(),
+        error,
+    })?;
+    let locks = String::from_utf8(locks).map_err(|error| SaveError {
+        path: lock_copy.to_owned(),
+        error: io::Error::other(error),
+    })?;
     if check_newer {
         let matches_pending = serde_json::from_str::<Pending>(&read(file)?).is_ok_and(|pending| {
             pending.after == hash(crate::richio::text_mode(&text).as_bytes())
@@ -134,6 +141,40 @@ pub(in crate::core) fn save(
     locks: &str,
     stamps: &DiskStamps,
 ) -> Result<(), SaveError> {
+    write_pair(
+        board,
+        crate::richio::text_mode(text).as_bytes(),
+        file,
+        crate::richio::text_mode(locks).as_bytes(),
+        stamps,
+    )
+}
+
+pub(crate) fn recovery_bytes(board: &Path, file: &Path) -> io::Result<Vec<u8>> {
+    check_path(file)?;
+    let bytes = fs::read(file)?;
+    if bytes.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'{') {
+        return Ok(serde_json::to_vec_pretty(&decode(board, &bytes)?)?);
+    }
+    Ok(bytes)
+}
+
+pub(crate) fn autosave(
+    board: &Path,
+    bytes: &[u8],
+    file: &Path,
+    locks: &[u8],
+) -> Result<(), SaveError> {
+    write_pair(board, bytes, file, locks, &DiskStamps::default())
+}
+
+fn write_pair(
+    board: &Path,
+    bytes: &[u8],
+    file: &Path,
+    locks: &[u8],
+    stamps: &DiskStamps,
+) -> Result<(), SaveError> {
     let board_error = |error| SaveError {
         path: board.to_owned(),
         error,
@@ -144,10 +185,10 @@ pub(in crate::core) fn save(
     };
     check_path(file).map_err(side_error)?;
     fs::create_dir_all(file.parent().unwrap()).map_err(side_error)?;
-    let staged = atomic_file::stage_text(board, text).map_err(board_error)?;
+    let staged = atomic_file::stage_bytes(board, bytes).map_err(board_error)?;
     let original = previous(file).map_err(side_error)?;
     let before = previous(board).map_err(board_error)?.as_deref().map(hash);
-    let after = hash(crate::richio::text_mode(text).as_bytes());
+    let after = hash(bytes);
     let pending = Pending {
         before,
         after,
@@ -155,7 +196,7 @@ pub(in crate::core) fn save(
             .as_deref()
             .map_or(Ok(Vec::new()), |b| decode(board, b))
             .map_err(side_error)?,
-        next: serde_json::from_str(locks).map_err(|e| side_error(e.into()))?,
+        next: serde_json::from_slice(locks).map_err(|e| side_error(e.into()))?,
     };
     if !stamps
         .changed(&[board.to_owned(), file.to_owned()])
@@ -165,7 +206,6 @@ pub(in crate::core) fn save(
             "The board or its distances changed on disk. Reopen before saving.",
         )));
     }
-    let final_bytes = crate::richio::text_mode(locks);
     if pending.before.as_ref() != Some(&pending.after) {
         let journal = serde_json::to_vec(&pending).expect("serializable distances");
         publish(file, &journal, stamps).map_err(side_error)?;
@@ -188,7 +228,7 @@ pub(in crate::core) fn save(
         }
         stamps.note([board]);
     }
-    publish(file, final_bytes.as_bytes(), stamps).map_err(side_error)?;
+    publish(file, locks, stamps).map_err(side_error)?;
     stamps.note([file]);
     Ok(())
 }
