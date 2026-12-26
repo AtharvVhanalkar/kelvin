@@ -102,11 +102,14 @@ fn lookup(client: &Fetcher, number: PartNumber, offline: bool) -> Result<Entry, 
 pub fn reviewed_parts() -> Vec<serde_json::Value> {
     drawings::REVIEWED.iter().map(|d| serde_json::json!({
         "role": d.description, "code": d.code, "mpn": d.mpn,
-        "symbol": d.symbol, "footprint": d.footprint, "signals_by_pin_1_2": d.signals,
+        "symbol": d.symbol, "footprint": d.footprint, "signals_by_pin": d.signals,
     })).collect()
 }
 
 pub fn supplier_pdf(url: &str) -> Result<(), PlanError> {
+    if drawings::REVIEWED.iter().any(|d| d.pdf == url) {
+        return Ok(());
+    }
     let Some(("datasheet.lcsc.com" | "wmsc.lcsc.com" | "jlcpcb.com", path)) =
         url.strip_prefix("https://").and_then(|s| s.split_once('/'))
     else {
