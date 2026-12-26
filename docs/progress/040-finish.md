@@ -124,6 +124,12 @@ After integration at f2a45890dc, c-2 `runs/spare-repeat` repeated all 200 at one
 
 The [OpenRX trace](040-finish-slots.md) at 501d0e5e16 shows the exact turn through the 0.27 mm gap at U7.6. The full run on c-3 kept 131/136, 0 new errors, no drills in pads, against 127 before. Falera stayed at 235/235 with identical copper. After 170937577e, c-2 `runs/spare-rx` gave 131/136 in 125 s, copper 852c260fd775. All 1,083 track segments were distinct. Both branches of RXEN24 use one 0.465 mm section from (116.45, 105.8) to (115.985, 105.8) mm, then turn north and south. Check with `python3 ejectproof.py spare-repeat spare-rx` in `~/finish`.
 
+### Continuing the recovered runs
+
+The equal-hop test on c-4 now tries both file orders. The straight route measures under 13 mm and the bent route over 16 mm. Disabling the last check let the bent route pass a 13 to 18 mm rule even though KiCad could pick the straight one (`logs/red-from-to`). Restoring it caught the error, but only 18 of 19 tests passed. The three-pad test `each_from_to_window_of_a_net_is_met_on_its_own_segment` failed (`logs/green-from-to`). Do not ship that version.
+
+On c-1, `/var/tmp/kelvin040-bus/untouched` is a scratch copy of the VME demo upgraded by `~/finish/oracle11/run-k11`. The four groups H1, H2, L1 and L2 each have eight chains joining `HWBYTE` to `F_HWBYTE` across a resistor. The 150 mm minimum in `measured.json` is a probe to print every length, not a pass rule. KiCad 11 RC1 reports the longest H1 path as 41.6861 mm and H1_6 as 27.8698 mm. `lead` restores the original rules. Its first `kelvin do` attempt timed out at 70 seconds without output. This bus runs to a connector, not a memory chip. Check a memory bus too.
+
 ### What a local repair can still do
 
 On c-3, `/var/tmp/kelvin-040-rx-repair/{report,repairs.txt,copper,finish}` gives a manual OpenRX route with all 136 connections and zero KiCad errors after refill. All 97 drills avoided 491 pad shapes. It kept the 86 footprints and the project rules. The last MISO repair needed a change to TXEN24, VR_PA, RFO_HP_LF and CTRL2. Two 0.09 mm tracks run between OSC1.4 and U6.1 at x = 110.035 and 110.215 mm. The 0.45 mm opening just fits both tracks and three 0.09 mm spaces. This proves a route exists. It does not establish radio performance or manufacturing margins.
@@ -244,6 +250,7 @@ The integrated stitching filter passed seven engine and two AX tests. The releas
 | Take the first short path into the stacked pads on Zynq | U12 L2 and NT2045.3 share a centre but differ in signal. All five trial lengths triggered a solder mask bridge. See the bound above. |
 | Tighten the entire OpenRX grid to fit two tracks through a 0.45 mm channel | c-2 `bin/corridor`, EXACT=1 WALLS=1, 2 cores. CELL=30000 (`tight-step`) left 12 gaps in 261 s. CELL=36000 (`tight-narrow`) left 11 in 233 s. Both had zero new errors. The branch left six. |
 | Fix all accepted memory tracks before searching the rest, without pairs | c-1 `time-applied` and `safe-vme` left 468 and 459 gaps at 1,200 s. Both left 46 on length rules. The other signals lost too much time or space. |
+| Remove and retry only the five blocked signals after the less conservative OpenRX search | c-2 `bin/corridor`, `EXACT=1 WALLS=1 REUSE=1 STUCK=1 PEEL=1`. The second search left nine gaps instead of five. After the final repairs, `soft-peel` matched `cx-soft`: four gaps, no new errors, broken groups or lost locked copper, hash `ccca85c462`. It took 165 s instead of 136 s. |
 
 ## Next
 
