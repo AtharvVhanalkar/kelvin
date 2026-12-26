@@ -146,3 +146,15 @@ Input 06d64c95e1, judged cb16b4130c. 6 layers. Test width 0.100 mm.
 | `/KEYPAD_BACKLIGHT/Net-(U4-COL0)` | U8.9 F (31.8, 108.15) · 1/E | SW2.1 F (28.55, 99.0) · 7/SE,S,SW,W,NW,N,NE |
 | `Net-(C66-Pad1)` | Track B (35.5, 47.6875) | LS1.1 F (40.485499, 45.850537) · 8/E,SE,S,SW,W,NW,NE |
 | `/RF/ANT` | Rectangle B (59.662274, 46.025893) | Track B (54.875, 48.5) |
+
+## Same-layer pad to fill
+
+The existing plane command now tries a straight stub from a single-layer pad outside the pour to actual same-layer fill. It samples eight directions at 0.25 mm increments within 1.5 mm. It tries the normal width first. A pad-width neck is limited to the pad’s longer dimension and respects the board, rule and intent minimums. Explicit width rules and a requested preferred width disable that fallback. The existing local edit check, refill and connectivity checks still apply.
+
+I built the debug CLI on kelvin-c-4 with `cargo build -p kelvin-cli -p kelvin-app --bin kelvin`. The first build ran out of disk. Cleaning the app’s dev artifacts freed 8.9 GiB. No tests added. These are single wall times including CLI startup, excluding the external KiCad runs. Each used a separate copy under ~/finish/open-proof with KiCad DRC before and after, refilling zones and checking all track errors. Every copy had zero KiCad errors before and after. Kelvin read back zero unjoined and zero dangling removals.
+
+- Neo, fb4b44ccee-open-light judged copy, `kelvin pcb autoroute judged.kicad_pcb --net PMID --no-vias --max-seconds 40 --json`. Class width alone left three opens. Offsetting a half-width exit failed too. The final run in neo-81runm3o6g0la took 11.115 s and left two opens, VBUS and +5V. The only difference among footprints, segments, arcs and vias was one new 0.25 mm B.Cu segment from (171.45, 149.6375) to (171.45, 148.8875). Full check, zone refill and connectivity read-back were true. No prior pad connection broke. The 1 mm class preference exceeds the 0.25 mm pad width. This proves connectivity and design rules, not current capacity.
+- Neo, same judged starting point, VBUS alone took 1.145 s and left all three opens. The two zones need a layer change. Falera’s finished fb4b44ccee-open-light board stayed at zero opens in 0.636 s without a net filter.
+- On the original router inputs, Neo PMID and /Charger/SW_CHG together reduced 400 opens to 399 in 4.402 s. TP10.1 to PWR_SW stayed skipped. Ocellus A_BAT on 29742f79e1-open took 4.729 s. Kelvin reported three routes but KiCad still counted 499 opens. Both A_BAT zone edges stayed skipped. Koppar +3V8 on fb4b44ccee-open-light went from 171 to 166 in 7.852 s. Both VBAT feed edges stayed skipped, so the five closures do not count as new fill repairs.
+
+These runs cover selected nets and a finished control. They do not establish a whole-board speedup or a full arena result. No mesh or length tuning changes were needed.
