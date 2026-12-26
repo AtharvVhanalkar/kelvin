@@ -1,4 +1,5 @@
 pub mod catalog;
+mod drawings;
 pub mod sources;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -73,6 +74,14 @@ pub struct Datasheet {
     pub source: String,
     pub date: String,
     pub pages: Vec<String>,
+    #[serde(skip)]
+    drawing: Option<&'static drawings::Drawing>,
+}
+
+impl Datasheet {
+    pub fn pin_basis(&self) -> Option<&'static str> {
+        self.drawing.map(|drawing| drawing.basis)
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -191,7 +200,11 @@ impl Plan {
                 }
                 let line = pin.page.checked_sub(1).and_then(|i| sheet.pages.get(i)).and_then(|page| page.lines().nth(pin.line.checked_sub(1)?));
                 let mut words = pin.quote.split_whitespace();
-                if line != Some(pin.quote.as_str()) || words.next() != Some(number.as_str()) || words.next() != Some(pin.signal.as_str()) {
+                let valid_source = match sheet.drawing {
+                    Some(drawing) => drawing.confirms(part, pin, &sheet.source, line),
+                    None => line == Some(pin.quote.as_str()) && words.next() == Some(number.as_str()) && words.next() == Some(pin.signal.as_str()),
+                };
+                if !valid_source {
                     return Err(PlanError(format!("Invalid citation for {reference} pin {number}")));
                 }
                 if !intent.remove(&(reference, number)).is_some_and(|row| row.mpn == part.mpn && row.connection == pin.connection)

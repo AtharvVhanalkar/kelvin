@@ -4,6 +4,7 @@ use std::io::Read;
 use std::path::Path;
 use std::time::SystemTime;
 
+use super::drawings::{self, Drawing};
 use super::sources::{self, Checked, Quote, Source};
 use super::{Intent, Library, Part, Plan, PlanError, unique};
 use crate::parts::{Fetcher, PartData, PartNumber, datasheet::text, jlc};
@@ -35,7 +36,8 @@ fn stock(root: &Path, relative: String) -> Result<String, PlanError> {
 
 fn footprint(root: &Path, part: &Part, package: &str) -> Result<(), PlanError> {
     let (lib, item) = id(&part.footprint)?;
-    if !item.split('_').any(|field| field == package) {
+    let drawing = drawings::by_mpn(&part.mpn);
+    if !item.split('_').any(|field| field == package) && !drawing.is_some_and(|d| d.footprint == part.footprint && d.package == package) {
         return Err(error(format!(
             "{} does not identify package {package}",
             part.footprint
@@ -43,6 +45,9 @@ fn footprint(root: &Path, part: &Part, package: &str) -> Result<(), PlanError> {
     }
     let file = stock(root, format!("footprints/{lib}.pretty/{item}.kicad_mod"))?;
     let fp = crate::pcb::parse_footprint(&file).map_err(error)?;
+    if let Some(drawing) = drawing {
+        drawing.check_footprint(&fp)?;
+    }
     let pads: BTreeSet<_> = fp
         .pads
         .iter()
@@ -94,7 +99,14 @@ fn lookup(client: &Fetcher, number: PartNumber, offline: bool) -> Result<Entry, 
     })
 }
 
-fn pdf(client: &Fetcher, url: &str, offline: bool) -> Result<Vec<u8>, PlanError> {
+pub fn reviewed_parts() -> Vec<serde_json::Value> {
+    drawings::REVIEWED.iter().map(|d| serde_json::json!({
+        "role": d.description, "code": d.code, "mpn": d.mpn,
+        "symbol": d.symbol, "footprint": d.footprint, "signals_by_pin_1_2": d.signals,
+    })).collect()
+}
+
+pub fn supplier_pdf(url: &str) -> Result<(), PlanError> {
     let Some(("datasheet.lcsc.com" | "wmsc.lcsc.com" | "jlcpcb.com", path)) =
         url.strip_prefix("https://").and_then(|s| s.split_once('/'))
     else {
@@ -107,6 +119,11 @@ fn pdf(client: &Fetcher, url: &str, offline: bool) -> Result<Vec<u8>, PlanError>
     {
         return Err(error("Expected a direct supplier PDF"));
     }
+    Ok(())
+}
+
+fn pdf(client: &Fetcher, url: &str, offline: bool, drawing: Option<&Drawing>) -> Result<Vec<u8>, PlanError> {
+    supplier_pdf(url)?;
     let file = client.path_of(&format!("datasheets/{}.pdf", sha256_hex(url.as_bytes())));
     if offline || (!client.refresh && file.is_file()) {
         return fs::read(file).map_err(error);
@@ -117,7 +134,13 @@ fn pdf(client: &Fetcher, url: &str, offline: bool) -> Result<Vec<u8>, PlanError>
     let (200, Some(bytes)) = (status, body) else {
         return Err(error(format!("Supplier PDF unavailable (HTTP {status})")));
     };
-    text::pages(&bytes).map_err(error)?;
+    if let Some(drawing) = drawing {
+        if !drawing.exact_copy(&bytes) {
+            return Err(error(format!("The manufacturer drawing for {} has changed.", drawing.mpn)));
+        }
+    } else {
+        text::pages(&bytes).map_err(error)?;
+    }
     fs::create_dir_all(client.path_of("datasheets")).map_err(error)?;
     crate::atomic_file::write(&file, &bytes).map_err(error)?;
     Ok(bytes)
@@ -164,22 +187,33 @@ pub fn verify(
             }
             entries.insert(code.clone(), lookup(client, number, offline)?);
         }
-        let data = &entries[code].part;
+        let data = &mut entries.get_mut(code).expect("catalog entry was loaded").part;
         if data.mpn != part.mpn || data.package.is_empty() {
             return Err(error(format!("{code} MPN mismatch or missing package")));
         }
         footprint(&root, part, &data.package)?;
+        let drawing = drawings::by_mpn(&data.mpn);
+        if let Some(record) = drawing {
+            if record.code != code || record.symbol != part.symbol || record.footprint != part.footprint || record.package != data.package {
+                return Err(error(format!("{} does not match the reviewed part and package.", part.reference)));
+            }
+            data.datasheet = record.pdf.into();
+        }
         if !sheets.contains_key(&data.datasheet) {
-            let bytes = pdf(client, &data.datasheet, offline)?;
-            let pages = text::pages(&bytes)
-                .map_err(error)?
-                .iter()
-                .map(text::Page::text)
-                .collect::<Vec<_>>();
+            let bytes = pdf(client, &data.datasheet, offline, drawing)?;
+            let pages = if drawing.is_some() {
+                Vec::new()
+            } else {
+                text::pages(&bytes).map_err(error)?.iter().map(text::Page::text).collect::<Vec<_>>()
+            };
             sheets.insert(data.datasheet.clone(), (bytes, pages));
         }
         let pages = &sheets[&data.datasheet].1;
         for pin in &mut part.pins {
+            if let Some(record) = drawing {
+                record.cite(pin);
+                continue;
+            }
             let found = pages.iter().enumerate().find_map(|(i, page)| {
                 page.lines().enumerate().find_map(|(j, line)| {
                     let mut words = line.split_whitespace();

@@ -23,8 +23,7 @@ fn line(s: &State, label: &str, problem: Option<&str>) -> El {
 }
 
 fn price(usd: f64) -> String {
-    let cents = (usd * 100.0).round() as u64;
-    format!("{}.{:02} USD per board", cents / 100, cents % 100)
+    format!("{} per board", super::materials::price((usd * 1e6).round() as u64))
 }
 
 fn cost(s: &State, project: &Project) -> String {
@@ -98,10 +97,10 @@ fn result(s: &State, project: &Project, product: &Product) -> El {
     let note = match status {
         Some(Err(problem)) => Some(problem.clone()),
         None => Some("Checking the saved design…".into()),
-        Some(Ok(())) => None,
+        Some(Ok(_)) => None,
     };
     let expanded = s.agent_bar.jobs.audit.as_ref().is_some_and(|audit| audit.expanded);
-    let facts = format!("{} parts · {} pins · {}", board.parts, board.pins, price(board.cost_micros as f64 / 1e6));
+    let facts = format!("{} parts · {} pins · {} per board", board.parts, board.pins, super::materials::price(board.cost_micros));
     let show = if super::tasks::inspecting(s) { "Close design" } else { "View design" };
     let mut panel = col().gap(step::S3)
         .child(text(facts).font(ty::BODY).color(c.ink))
@@ -110,7 +109,7 @@ fn result(s: &State, project: &Project, product: &Product) -> El {
             .child(button(kit, "project-open", show, Weight::Primary).on_press(|s: &mut State| open(s, None)))
             .child(button(kit, "project-files", "Board and parts list", Weight::Secondary).on_press(|s: &mut State| folder(s, false))))
         .child(el().h(1.0).fill(c.rule))
-        .child(line(s, "Stock and pricing", (!board.live_quotes).then_some("The saved quote needs a live stock check.")))
+        .children(status.and_then(|result| result.as_ref().ok()).map(|parts| super::materials::list(s, parts, board, project.brief.quantity)))
         .children(board.findings.iter().map(|finding| {
             let row = line(s, &finding.name, finding.problem.as_deref());
             row.children(finding.warnings.iter().filter(|_| expanded).map(|warning| {
@@ -144,7 +143,7 @@ fn result(s: &State, project: &Project, product: &Product) -> El {
             if let Some(audit) = &mut s.agent_bar.jobs.audit { audit.expanded = !audit.expanded; }
         })));
     }
-    if let Some(summary) = &product.package && status.is_some_and(Result::is_ok) {
+    if let Some(summary) = &product.package && board.passes() && status.is_some_and(Result::is_ok) {
         panel = panel.child(text(summary).font(ty::BODY).color(c.ink).wrap())
             .child(row().gap(step::S2).flex_wrap()
                 .child(button(kit, "project-package", "Show package", Weight::Secondary).on_press(|s: &mut State| folder(s, true)))

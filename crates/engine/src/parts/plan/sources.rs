@@ -116,7 +116,8 @@ fn offer(s: &Source, quantity: u32) -> Result<(Offer, u64), PlanError> {
         .next_back()
         .ok_or_else(|| missing("no applicable tier"))?;
     if let Some(end) = t.get("endNumber") {
-        if end.as_u64().ok_or_else(bad)? < u64::from(quantity) {
+        let open = end.as_i64() == Some(-1) && tiers.last_key_value().is_some_and(|(&last, _)| last == tier);
+        if !open && end.as_u64().ok_or_else(bad)? < u64::from(quantity) {
             return Err(bad());
         }
     }
@@ -210,12 +211,16 @@ pub fn check(
             .ok()
             .and_then(|n| n.checked_mul(plan.quantity))
             .ok_or_else(|| PlanError(format!("{mpn} quantity overflow")))?;
-        let pages = text::pages(s.pdf)
-            .map_err(|e| PlanError(format!("{mpn}: {e}")))?
-            .iter()
-            .map(text::Page::text)
-            .collect::<Vec<_>>();
-        for key in [mpn, s.package] {
+        let drawing = super::drawings::by_mpn(mpn);
+        if let Some(record) = drawing {
+            record.verify(s)?;
+        }
+        let pages = if drawing.is_some_and(|record| !record.has_text()) {
+            Vec::new()
+        } else {
+            text::pages(s.pdf).map_err(|e| PlanError(format!("{mpn}: {e}")))?.iter().map(text::Page::text).collect::<Vec<_>>()
+        };
+        for key in [mpn, s.package].into_iter().filter(|_| drawing.is_none()) {
             if !pages.iter().any(|page| {
                 page.split(|c: char| !c.is_alphanumeric() && !"-_/+".contains(c))
                     .any(|word| word == key)
@@ -230,6 +235,7 @@ pub fn check(
             source: s.filename.into(),
             date: date(SystemTime::now()),
             pages,
+            drawing,
         });
         let (o, tier) = offer(s, quantity)?;
         has_saved_quotes |= matches!(s.quote, Quote::Saved { .. });

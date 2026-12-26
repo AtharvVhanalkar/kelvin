@@ -1,5 +1,6 @@
 pub(super) mod audit;
 mod editor;
+mod materials;
 mod saved;
 mod view;
 mod worker;

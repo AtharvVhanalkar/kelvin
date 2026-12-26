@@ -1,3 +1,6 @@
+mod materials;
+pub use materials::{Citation, Material};
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -84,7 +87,7 @@ impl Proposal {
             .chain(std::iter::once((Connection::NoConnect, &self.unconnected)));
         for (connection, pads) in assigned {
             if let Connection::Net(name) = &connection
-                && (pads.len() < 2 || name.trim().is_empty() || name.len() > 128 || name.contains(char::is_control)) {
+                && (pads.len() < 2 || name.trim().is_empty() || name.starts_with('/') || name.len() > 128 || name.contains(char::is_control)) {
                 return Err(format!("Name the net and connect at least two pins on {name}."));
             }
             for pad in pads {
@@ -119,8 +122,12 @@ impl Proposal {
                 if claimed != actual {
                     return Err(format!("{address} disagrees with the circuit connections."));
                 }
-                intent.push(Intent { reference: reference.clone(), mpn: c.mpn.clone(), number: number.clone(), connection: actual });
-                pins.push(Pin { number, signal, connection: claimed, page: 0, line: 0, quote: String::new() });
+                let connection = match actual {
+                    Connection::Net(name) if !self.rails.contains(&name) => Connection::Net(format!("/{name}")),
+                    connection => connection,
+                };
+                intent.push(Intent { reference: reference.clone(), mpn: c.mpn.clone(), number: number.clone(), connection: connection.clone() });
+                pins.push(Pin { number, signal, connection, page: 0, line: 0, quote: String::new() });
             }
             parts.push(Part { reference: c.reference, mpn: c.mpn, symbol: c.symbol, footprint: c.footprint, pins });
         }
@@ -156,6 +163,8 @@ pub struct Built {
     pub pins: usize,
     pub cost_micros: u64,
     pub live_quotes: bool,
+    #[serde(default)]
+    quoted_at: u64,
     pub findings: Vec<Finding>,
     #[serde(default)]
     revision: String,
@@ -169,9 +178,27 @@ impl Built {
         Ok(())
     }
 
-    pub fn passes(&self) -> bool {
-        self.live_quotes && self.parts > 0 && self.pins > 0 && self.findings.len() == 7 && self.findings.iter().all(|c| c.problem.is_none())
+    pub fn materials(&self, root: &Path) -> Result<Vec<Material>, String> {
+        let bytes = fs::read(root.join("design/.kelvin/build/pin-evidence.json")).map_err(|e| e.to_string())?;
+        self.unchanged(root)?;
+        serde_json::from_slice(&bytes).map_err(|e| format!("Cannot read the parts list. {e}"))
     }
+
+    pub fn current_quotes(&self) -> bool {
+        self.live_quotes && self.quoted_at > 0 && now().checked_sub(self.quoted_at).is_some_and(|age| age < 86_400)
+    }
+
+    pub fn passes(&self) -> bool {
+        self.current_quotes() && self.checked()
+    }
+
+    pub fn checked(&self) -> bool {
+        self.parts > 0 && self.pins > 0 && self.findings.len() == 7 && self.findings.iter().all(|c| c.problem.is_none())
+    }
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs()
 }
 
 fn save(path: &Path, data: &impl Serialize) -> Result<(), String> {
@@ -186,7 +213,7 @@ pub fn project(root: &Path) -> PathBuf {
 fn revision(root: &Path) -> Result<String, String> {
     use kelvin_engine::project::backup::sha256_hex;
     let mut value = crate::package::revision(&project(root))?;
-    for name in ["sym-lib-table", "fp-lib-table", ".kelvin/build/parts.csv", ".kelvin/build/pins.json", ".kelvin/build/brief.json", ".kelvin/build/quotes.json", ".kelvin/build/checks.json"] {
+    for name in ["sym-lib-table", "fp-lib-table", ".kelvin/build/parts.csv", ".kelvin/build/pins.json", ".kelvin/build/brief.json", ".kelvin/build/quotes.json", ".kelvin/build/sources.json", ".kelvin/build/pin-evidence.json", ".kelvin/build/checks.json"] {
         let path = root.join("design").join(name);
         if !path.symlink_metadata().is_ok_and(|meta| meta.is_file()) {
             return Err(format!("Missing board evidence. {name}"));
@@ -209,8 +236,10 @@ pub fn build(root: &Path, brief: &Brief, proposed: Proposal, client: &Fetcher, m
     brief.validate()?;
     let Candidate { plan, intent, codes, outline } = proposed.plan(brief)?;
     progress("Checking supplier quotes and pin citations")?;
+    let quoted_at = now();
     let (plan, checked) = catalog::verify(&plan, intent, &codes, client).map_err(|e| e.to_string())?;
     let proof = &checked.evidence;
+    let materials = materials::collect(&plan, proof, &codes)?;
     let cost_micros = plan.parts.iter().try_fold(0u64, |sum, part| {
         let price = proof.offers.iter().find(|offer| offer.mpn == part.mpn && offer.currency == "USD")
             .ok_or_else(|| format!("Missing a USD price for {}.", part.reference))?;
@@ -232,6 +261,7 @@ pub fn build(root: &Path, brief: &Brief, proposed: Proposal, client: &Fetcher, m
     save(&dir.join("brief.json"), brief)?;
     save(&dir.join("pins.json"), &plan)?;
     save(&dir.join("sources.json"), &codes)?;
+    save(&dir.join("pin-evidence.json"), &materials)?;
     save(&dir.join("quotes.json"), &proof.offers)?;
     fs::write(dir.join("parts.csv"), checked.bom_csv).map_err(|e| e.to_string())?;
     progress("Checking the circuit, routing and simulation")?;
@@ -247,7 +277,7 @@ pub fn build(root: &Path, brief: &Brief, proposed: Proposal, client: &Fetcher, m
         Finding::from_check("Simulation", report.simulation),
     ];
     Ok(Built { parts: plan.parts.len(), pins: plan.parts.iter().map(|part| part.pins.len()).sum(),
-        cost_micros, live_quotes: !checked.has_saved_quotes, findings, revision: revision(root)? })
+        cost_micros, live_quotes: !checked.has_saved_quotes, quoted_at, findings, revision: revision(root)? })
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CaseReport {

@@ -1,6 +1,6 @@
 # Agent mode and bots
 
-The conversation stays in front until you choose View design. Follow takes you to the part the bot moved and shows the distance from its old position. Pan, zoom or change conversations to take the camera back.
+Kelvin built a five-volt test load and a red indicator from real parts. You can inspect quantities, prices and the drawing behind each pin in the conversation. Both boards still need power and simulation checks, and saved prices keep the order page closed.
 
 ## One trip through Kelvin
 
@@ -200,3 +200,12 @@ The Linux replay in ~/kelvin-build/041/follow-proof kept three live Kelvin MCP s
 I inspected shots/m16/moving.png and small.png. They followed a recalculated ground pour instead of the component. In m17/waiting.png, dark.png and small.png the correct component was framed, but the tag covered its pins. In m18/move.png and wide.png it sits above the part, and the line measures the move on the copy. I also inspected m18/report.png and report-mini.png. The project name now appears beside the bot at desktop widths. The narrow version keeps the follow-up button legible. The display uses the editor’s length formatter.
 
 The first headless test missed the marker because the test runner had no compositor to step the moving camera. It now advances the same camera function as the compositor. The independent review also identified navigation history loss and a stale marker after deletion. The temporary sheet view now leaves Back and Forward alone. A multi-sheet replay remains to be run. Follow tracks actual edits on a task copy, without inferring an agent’s attention from its prose. The next work is manufacturer drawings, stock and electrical checks on a real pin plan.
+
+
+## Real parts, 26 December
+
+Verified the manufacturer drawings for C21190, C94869 and C2905434 against their stock KiCad symbols, pad sizes, spacing and the header drill. Their PDFs are pinned by digest. The J1 page has no extractable text, so its evidence names the drawing and leaves the line empty. The other two cite the section on the drawing page. The pin numbers come from the matching KiCad part. Kelvin rejects a different package, file or polarity. The saved project records the pin evidence alongside the quotes, pin plan, parts list and checks. Chat reads the evidence in a background task after checking the saved design.
+
+In ~/kelvin-build/041/catalog-real the offline fixture maps the JLCPCB product pages to saved quote data with the page URL and digest. The first run in logs/real1.log rejected six invalid inputs before drawing but failed to reopen both valid boards. Exporting the schematic netlist in logs/realdiag.log showed KiCad's root prefix on local nets. The plan now keeps that prefix for local connections and reserves bare names for rails. In logs/real2.log the same two plans passed outline, ERC, DRC, schematic parity and open connections with zero warnings. The six invalid inputs still failed. Both valid boards rejected a changed pin evidence file. Parts alone for ten units were 0.448 USD for the indicator or 0.23 USD for the load. The prices are saved, not live.
+
+The workspace check passed. The theme gate flagged a raw net in the first pin view. It now uses display_net. Next are the native pictures, power and simulation on a supported plan, the sensor inventory in ~/kelvin-build/041/weather-research and a two-sheet Follow replay in follow-sheet-proof. A real factory order, physical case fit and a hardware upload have not been tried.
