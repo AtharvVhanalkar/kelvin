@@ -82,24 +82,25 @@ fn item(s: &State, index: usize, part: &Material) -> El {
         .children(selected.then(|| detail(s, index, part)))
 }
 
-pub(super) fn list(s: &State, parts: &[Material], board: &Built, quantity: u32) -> El {
+pub(super) fn list(s: &State, parts: Option<&[Material]>, board: &Built, quantity: u32) -> El {
     let c = &s.theme.c;
     let expanded = s.agent_bar.jobs.audit.as_ref().is_some_and(|audit| audit.parts);
     let caption = if expanded { "Hide parts" } else { "Parts and pins" };
-    let status = if board.current_quotes() { "Stock checked" }
+    let status = if board.current_quotes() && parts.is_none() { "Previous quote" }
+        else if board.current_quotes() { "Stock checked" }
         else if board.live_quotes { "Prices expired" } else { "Saved prices" };
     let heading = row().items_center().flex_wrap().gap(step::S2)
         .child(text(status).font(ty::BODY_MEDIUM).color(c.ink))
         .child(spacer())
-        .child(button(&s.theme.kit, "project-parts", caption, Weight::Secondary)
+        .children(parts.map(|_| button(&s.theme.kit, "project-parts", caption, Weight::Secondary)
             .on_press(|s: &mut State| {
                 if let Some(audit) = &mut s.agent_bar.jobs.audit { audit.parts = !audit.parts; }
-            }));
+            })));
     let mut panel = col().gap(step::S2).min_w(0.0).child(heading);
     if !board.current_quotes() {
         panel = panel.child(text("Check current stock and prices before ordering.").font(ty::BODY).color(c.ink).wrap());
     }
-    if expanded {
+    if expanded && let Some(parts) = parts {
         let cost = price(board.cost_micros.saturating_mul(u64::from(quantity)));
         let note = format!("{cost} for {quantity} boards. Parts only, before assembly and shipping.");
         panel = panel.child(text(note).font(ty::BODY).color(c.ink).wrap_anywhere())

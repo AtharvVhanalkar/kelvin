@@ -1,6 +1,6 @@
 # Agent mode and bots
 
-Kelvin built a five-volt test load and a red indicator from real parts. You can inspect quantities, prices and the drawing behind each pin in the conversation. Both boards still need power and simulation checks, and saved prices keep the order page closed.
+Kelvin now checks the requested case before offering the order page on a reopened project. Older boards remain available to inspect without pin evidence. Follow can visit a second sheet and return you to the same drawing and navigation history.
 
 ## One trip through Kelvin
 
@@ -209,3 +209,11 @@ Verified the manufacturer drawings for C21190, C94869 and C2905434 against their
 In ~/kelvin-build/041/catalog-real the offline fixture maps the JLCPCB product pages to saved quote data with the page URL and digest. The first run in logs/real1.log rejected six invalid inputs before drawing but failed to reopen both valid boards. Exporting the schematic netlist in logs/realdiag.log showed KiCad's root prefix on local nets. The plan now keeps that prefix for local connections and reserves bare names for rails. In logs/real2.log the same two plans passed outline, ERC, DRC, schematic parity and open connections with zero warnings. The six invalid inputs still failed. Both valid boards rejected a changed pin evidence file. Parts alone for ten units were 0.448 USD for the indicator or 0.23 USD for the load. The prices are saved, not live.
 
 The workspace check passed. The theme gate flagged a raw net in the first pin view. It now uses display_net. Next are the native pictures, power and simulation on a supported plan, the sensor inventory in ~/kelvin-build/041/weather-research and a two-sheet Follow replay in follow-sheet-proof. A real factory order, physical case fit and a hardware upload have not been tried.
+
+## Reopened packages and Follow across sheets, 26 December
+
+On kelvin-5 I replayed the previous audit and its replacement against the saved 1 kΩ load with a new factory package. I supplied green checks, review and quote time to isolate the order decision. The old audit passed a board-only package with a case requested. The new audit refused missing and failed fit reports, allowed the board-only brief and kept inspection available. A record with no quote time identified the missing pin evidence. No browser opened. See ~/kelvin-build/041/restore-order/run.sh and logs/order19.log.
+
+I inspected shots/m19/board.png, parts.png, led.png, header.png and small.png. The saved price, quantity and drawing citations are readable in the desktop views. Worst grade C: opening the resistor pins at 540 × 600 scrolled its name and pin table above the viewport. Keep the selected item visible next.
+
+The workspace check passed and all ten source checks passed. In logs/resume19.log the offline Rune replay used Tab and Return to follow a move on pic_sockets.kicad_sch at (96.52, 72.39) mm. Closing inspection restored both cameras and the root sheet, then two Forward and four Back actions hit the expected sheets. This checks navigation, not the electrical result of moving a symbol away from its wires. Next: pin expansion, bot settings, real power and simulation and the sensor inventory.

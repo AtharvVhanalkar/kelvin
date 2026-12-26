@@ -11,6 +11,7 @@ struct Key {
     run: String,
     editor_revision: Option<u64>,
     modified: bool,
+    needs_case: bool,
 }
 
 pub(in crate::shell::agentbar::jobs) struct Audit {
@@ -24,9 +25,11 @@ pub(in crate::shell::agentbar::jobs) struct Audit {
 }
 
 fn key(s: &State) -> Option<Key> {
-    let product = current(&s.agent_bar)?.product.as_ref()?;
+    let project = current(&s.agent_bar)?;
+    let product = project.product.as_ref()?;
     Some(Key {
         run: product.run.clone(),
+        needs_case: project.brief.case,
         editor_revision: s.engine.as_ref().map(|engine| engine.revision()),
         modified: s.engine.as_ref().is_some_and(|engine| !engine.modified().is_empty()),
     })
@@ -36,6 +39,9 @@ fn check(product: &Product, home: &Home, key: &Key) -> Result<Vec<Material>, Str
     if key.modified { return Err("You edited this board. These results apply to the saved version.".into()); }
     let root = product.root(home)?;
     let materials = product.board.materials(&root)?;
+    if product.package.is_some() && key.needs_case && !matches!(&product.case, Some(Ok(_))) {
+        return Err("This brief includes a case. Check the fit before ordering.".into());
+    }
     if let Some(Ok(case)) = &product.case {
         if kelvin_ax::package::case_files(&root.join("case"), None)? != case.files {
             return Err("The case files changed after the fit check. Check them again before printing.".into());

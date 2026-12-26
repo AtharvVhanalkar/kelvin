@@ -100,16 +100,17 @@ fn result(s: &State, project: &Project, product: &Product) -> El {
         Some(Ok(_)) => None,
     };
     let expanded = s.agent_bar.jobs.audit.as_ref().is_some_and(|audit| audit.expanded);
-    let facts = format!("{} parts · {} pins · {} per board", board.parts, board.pins, super::materials::price(board.cost_micros));
+    let basis = if status.is_some_and(Result::is_ok) { "" } else { "Last build · " };
+    let facts = format!("{basis}{} parts · {} pins · {} per board", board.parts, board.pins, super::materials::price(board.cost_micros));
     let show = if super::tasks::inspecting(s) { "Close design" } else { "View design" };
     let mut panel = col().gap(step::S3)
-        .child(text(facts).font(ty::BODY).color(c.ink))
+        .child(text(facts).font(ty::BODY).color(c.ink).wrap())
         .children(note.map(|why| text(why).font(ty::BODY_MEDIUM).color(c.error).wrap_anywhere()))
         .child(row().gap(step::S2).items_center().flex_wrap()
             .child(button(kit, "project-open", show, Weight::Primary).on_press(|s: &mut State| open(s, None)))
             .child(button(kit, "project-files", "Board and parts list", Weight::Secondary).on_press(|s: &mut State| folder(s, false))))
         .child(el().h(1.0).fill(c.rule))
-        .children(status.and_then(|result| result.as_ref().ok()).map(|parts| super::materials::list(s, parts, board, project.brief.quantity)))
+        .child(super::materials::list(s, status.and_then(|r| r.as_deref().ok()), board, project.brief.quantity))
         .children(board.findings.iter().map(|finding| {
             let row = line(s, &finding.name, finding.problem.as_deref());
             row.children(finding.warnings.iter().filter(|_| expanded).map(|warning| {

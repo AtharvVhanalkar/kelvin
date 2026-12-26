@@ -179,7 +179,10 @@ impl Built {
     }
 
     pub fn materials(&self, root: &Path) -> Result<Vec<Material>, String> {
-        let bytes = fs::read(root.join("design/.kelvin/build/pin-evidence.json")).map_err(|e| e.to_string())?;
+        if self.quoted_at == 0 {
+            return Err("This board predates pin evidence. You can inspect it or rebuild from the brief to check parts and prices.".into());
+        }
+        let bytes = fs::read(root.join("design/.kelvin/build/pin-evidence.json")).map_err(|_| "Cannot read the saved pin evidence. Rebuild from the brief to check parts and prices.")?;
         self.unchanged(root)?;
         serde_json::from_slice(&bytes).map_err(|e| format!("Cannot read the parts list. {e}"))
     }
