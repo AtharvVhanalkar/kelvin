@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-Kelvin now brings all eight lines of a memory bus to the same length, including the resistors in the middle. KiCad 11 found no length error or broken connection on that test board. The best experimental VME route still leaves 137 connections open, and the test for fast signals now has 30 faults and 30 clean boards to check.
+Kelvin found all 30 planted signal faults and left all 30 clean boards clear. Its answers matched KiCad 11 on all 24 cases with written rules. A second run of the most promising VME design never saved a checked route, so the earlier 137 open connections are still an experiment.
 
 ## Starting point
 
@@ -237,6 +237,14 @@ The [memory bus run](040-finish-bus.md) has the exact recipe and limits. Before 
 
 The [30 cases](040-finish-faults.md) were frozen in `8f9f85649c` before detector changes. The first run on c-3 and independent repeat on c-1 used 60 KiCad 10 boards with saved ground fills, no errors or opens and 210 missing library warnings. The 24 KiCad 11 checks give nine different answers from what the automatic warnings must report. A nearby ground connection cannot remove a hole in a ground area. RC1 also counts a whole wire as a branch if its ends are unresolved. The score keeps these questions separate. The detector and editor are in progress.
 
+### Results on 26 December, 23:46 UTC
+
+The [automatic results](040-finish-signals.md) and [rule comparison](040-finish-faults.md) meet the frozen signal test together. On c-1, `bin/signals` at the source of efb1931e01 passed the two parts through the same command. Three gap cases have one extra warning each. The CLI measured all 24 explicit rule cases even with an empty automatic selection and matched another 15 valid rule variations in `exam/native-more`. No new permanent tests. All ten source checks passed. The [editor](040-finish-signal-ui.md) passed 28 pointer checks on the automatic results. I inspected `pick-1440x900-dark.png` and `toggle-960x640-light.png` on c-2. The background snapshot omits the board rules. Prove and repair that before closing this row.
+
+On c-4, `python3 ~/finish/z-recovered/count.py` recounts three saved Zynq results. The 446 openings in `stack-base` include 164 from limits on signal arrival times, 120 from mismatch within pairs, 30 from limits on holes and two from length. Of the remaining 130, 27 are the trapped contacts measured above. In `z-link`, connectivity removed 37 of the 60 proposed pairs and the first rule check removed another ten. The full check reported 70 gap warnings. One pair closed, with 447 total gaps. In `z-plus`, 107 became 29, the full check reported 166 warnings and two pairs closed with 530 gaps. No new errors on these three runs. Work on the geometry without relaxing these checks. The two left-over partial compiler files and an old compiler cache in our scratch were removed, freeing 3.9 GiB on the root disk. The current cache and all boards remain in place.
+
+In [21 pad-exit runs](040-finish-exits.md) no change met the no-regression bar. Verify the hole at TP2 independently. In the [Thor analysis](040-finish-thor.md), 10.13 percentage points of the lost 20.62 in the proposal are within 1 mm of pad centres. Two shorter exits gained 1.19 points in isolation. Check those with real geometry and whole-board checks.
+
 ## Refuted
 
 | Experiment | Measurement |
@@ -276,7 +284,10 @@ The [30 cases](040-finish-faults.md) were frozen in `8f9f85649c` before detector
 | Remove and retry only the five blocked signals after the less conservative OpenRX search | c-2 `bin/corridor`, `EXACT=1 WALLS=1 REUSE=1 STUCK=1 PEEL=1`. The second search left nine gaps instead of five. After the final repairs, `soft-peel` matched `cx-soft`: four gaps, no new errors, broken groups or lost locked copper, hash `ccca85c462`. It took 165 s instead of 136 s. |
 | Use exact grid clearances and every slot without a filled area on other small boards | c-2 `soft-clear`, `EXACT=1 WALLS=1`, 2 cores, 600 s limit. Ocellus went from three gaps to two of 661 in 199 s. Neo went from two to five of 400 in 427 s. Neither split a group, lost locked copper or added an error. |
 | Run the same pair setup without EARLY so the negotiation can settle | c-1 `runs/braid-settle`, 1,189 s wall, 2,069 CPU s, 4,134 MB peak. 0.0% done, 3,745 open, no added copper kept, zero new errors. The EARLY variant stays ahead at 137 open. |
+| Repeat the fast pair trial with only the three-pad correction | On c-1, `braid-guard` spent 1,195 s and saved nothing, 3,745 open at the reporting cap. It followed the previous run through the first seven discarded pairs. The clock crossed the halfway point earlier in the second search and triggered a costly series of refills. |
+| Add paired exits through adjacent layers at all surface pads before searching the rest | In c-1 `door`, 28 of 42 pairs proposed at 57.92% together became 17 closed at 36.55%. At 1,205 s, 289 gaps and zero new errors. The reference trial left 137 gaps. |
+| Broaden tight-corner choices from trapped pads to every slot, pads with no nearby hole or every failed signal | See the 21 runs above. Two variants dropped Stickhub from 71.17% to 27.12% paired. The third matched the starting gap counts. |
 
 ## Next
 
-Run the three-pad fix on VME with the saved complete pairs in `braid-guard` and with two vias at a pair of pads in `door`. Both are on c-1. Check pair survival, other open connections and all KiCad errors. Test narrower entrances on failed nets on c-4. Implement the explicit KiCad 11 checks and combine them with automatic results on all 60 inputs. Do not tune on sealed boards. No test-count changes.
+On c-1, compare storm and mark with the prior 137 gaps and reproduce the first pair rejection in isolation using proof. Inspect why repeated salvage checks remove one item at a time. Verify the editor against native chain rules on c-2. Test through-hole protection on c-3 and the origin of the Zynq gap warnings on c-4. No sealed boards during development.
