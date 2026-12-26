@@ -456,6 +456,7 @@ pub(super) fn settle_filled(calls: &[Call], output: &[Value], stale: &mut BTreeS
 }
 
 pub(super) fn run_calls(commit: &mut Commit, calls: &[Call], stop: &dyn Fn() -> bool) -> Result<(), BatchError> {
+    let constrained = commit.design().board.as_ref().filter(|(_, board)| board.kicad11.is_some()).map(|(_, board)| board.clone());
     for (index, call) in calls.iter().enumerate() {
         commit.current_call = index;
         if stop() {
@@ -486,7 +487,13 @@ pub(super) fn run_calls(commit: &mut Commit, calls: &[Call], stop: &dyn Fn() -> 
         };
         result.map_err(|error| BatchError { index, command: call.command.clone(), error })?;
     }
-    sch_wire::push_hook(commit).and_then(|()| pcb_teardrops::push_hook(commit)).and_then(|()| super::distances::check(commit.design())).map_err(|error| {
+    sch_wire::push_hook(commit).and_then(|()| pcb_teardrops::push_hook(commit)).and_then(|()| {
+        super::distances::check(commit.design())?;
+        if let Some(before) = constrained && let Some((_, after)) = &commit.design().board && !std::sync::Arc::ptr_eq(&before, after) {
+            crate::kicad11::length::validate(&before, after).map_err(CommandError::Refused)?;
+        }
+        Ok(())
+    }).map_err(|error| {
         let index = calls.len().saturating_sub(1);
         BatchError { index, command: calls.last().map_or(String::new(), |call| call.command.clone()), error }
     })

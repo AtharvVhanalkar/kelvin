@@ -1,6 +1,6 @@
 # Agent mode and bots
 
-I chose the version with a list of bots and a full conversation. You can open the design beside an answer and see exactly where a change would land. The three scenes use a sample conversation and a real design check, and I’m connecting the live agents now.
+Both approaches built both trial boards with no open connections. One agent used 25,736 tokens and the two-stage team used 52,089, so Projects will show the steps in one conversation. The boards still have warnings, and the trial did not prove stock, simulation or physical operation.
 
 ## One trip through Kelvin
 
@@ -102,3 +102,15 @@ I looked at all four 1440 × 900 light captures in `~/kelvin-build/041/shots/m1/
 - This compares directions. The result is provisional at the other widths and in dark mode. Keyboard travel, restart, closing the design, side-chat continuity, live agent isolation and creation from a first idea still need proof.
 - A separate reader identified failed-save retries, a rename collision, check sessions replacing chats, partial responses and draft replacement on project open. Correct these before relying on recovery. Distance lock review also found split saves and draft recovery problems. The author is correcting those on kelvin-3. The job permission review found lost scope on plugin permission intersection and a helper grant that still needs to be connected.
 - The initial macOS all-target check passed on Offstage. Three later sandbox jobs returned `409 sandbox-closed (credit-exhausted)`. That leaves those changes unverified on macOS. Use Linux for the pending probes. No authorization or credentials travel to a Linux box.
+
+## Milestone 2. One conversation
+
+The owner's clarification takes precedence over the early board-led layout. Default Agent mode shows only bots and chat. The optional drawing opens beside it. The editor keeps its side chat. Neither mode creates a second project or silently accepts work.
+
+Ran the indicator and button supply briefs with Astra 6.3 low, 48,000 total tokens and 120 seconds per approach per board. Both approaches used one Kelvin build and no repairs. The pair used a fresh second context with a JSON handoff. The single runs used 12,776 and 12,960 tokens in 7.88 and 10.60 seconds. The pairs used 25,694 and 26,395 in 16.55 and 23.62 seconds. Each approach preserved all six and nineteen pin contacts, three and five nets, and the specified outline. Four factory package checks passed. The indicator had 18 ERC and five DRC warnings. The button had 33 and nine, including a silkscreen clearance. Disabled checks count as incomplete. One agent gets the steps. Only an explicit second opinion starts another context.
+
+- Reproduce from `~/kelvin-build/041/trial/`. Read `method.txt`, `study.py`, `build.py`, `score.py`, `trial.log`, `score.log` and `logs/trial1.log` in the parent. The models ran locally. Only specifications went to Linux.
+- Linux checked the workspace and passed 20 scoped MCP probes. Restricting permissions and reopening the project keep the selected job. The journal now retries saves and preserves drafts, account identity and partial replies. Linux passed 18 agent bar tests with three ignored. Nine of ten source checks passed with two unused fit functions pending UI integration. See `logs/job-scope.log` and `logs/integration1.log`.
+- The parts plan caught 15 mismatches. The sources probe used example seller data, a real Device library and a generated PDF. Live stock still needs proof. Case intersection found 20 planted failures and cleared 20 controls. Independent solid checks covered 16 placements. The fixed Uno and Adafruit BME280 bring-up image has 123 instructions. No device has been flashed.
+- Distances passed 15 Linux probes before the second recovery fix. KiCad 11 recognized 12 supported demo lengths. The command guard and second recovery patch need a new run. See `distances/`, `fit/`, `sources/` and `k11/` under the same evidence directory.
+- Next connect task copies, independent process lifetimes, conflict decisions and review to the conversation. Then verify creation, accounts, custom bots, schedules, brief, delivery and optional inspection. Scope and delivery checks stay incomplete until tested together.
