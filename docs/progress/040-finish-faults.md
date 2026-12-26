@@ -59,3 +59,17 @@ Run `python3 xtask/router-signals/exam.py generate boards` and then `python3 xta
 On c-3 in /var/tmp/kelvin-040-signals, 10.0.8 saved all 60. The 60 JSON reports contained zero errors, zero opens and 210 lib_footprint_issues warnings. Every pad is embedded and its Coupon library is absent. No settings suppressed warnings.
 
 Place one report per board beside it, e.g. `19-fault.json` with `{"warnings":[{"kind":"branch","nets":["CLK"],"x":30,"y":20}],"rules":{"branch":true}}`. Coordinates are mm. Keep automatic warnings separate from explicit rule verdicts. A synthetic scorer dry run accepted all 30 exact markers. Moving four sites by 10 mm, adding two false warnings on a control and reversing one rule answer returned status 1 with 26 hits, two wrong at worst and one disagreement. No detector has been scored.
+
+## KiCad 11 rule probes
+
+On c-3 use `cd /var/tmp/kelvin-040-signals` and `KICAD_CLI="$PWD/run-k11" python3 xtask/router-signals/exam.py native boards`. The private RC1 image 05a1c65b2170 reports 11.0.0. This writes separate boards/native copies with a single member in SIG_A, a project and an adjacent rule file. Reports end in .drc.json. The 24 booleans in boards/oracle.json are explicit rule answers. True means a violation. Run Kelvin's automatic check on the original 60 and its explicit check on these 24 copies. Put the explicit answer under rules in the matching automatic report, keyed by gap, return_via or branch. Then run `python3 xtask/router-signals/exam.py score boards`. Missing reports or verdicts fail.
+
+| Rule on SIG_A | Faults flagged | Controls flagged | Evidence |
+| --- | ---: | ---: | --- |
+| return_path, In1.Cu GND, 01 to 03 | 3/3 | 0/3 | All three positions exactly match the gap centres |
+| Same rule, 04 to 06 | 3/3 | 3/3 | All six positions match the signal via, including with ground 1 mm away |
+| stub_length max 2 mm, 19 to 24 | 6/6 | 6/6 | 85, 87, 89, 91, 93 and 95 mm versus 80 mm in each control |
+
+Nine controls differ from the automatic expectations. The plane rule sees the clearance hole around the signal via. It does not distinguish the distance to the ground stitch here. For a chain without terminals the stub rule counts the entire member. In separate copies in boundary, replacing only `max 2mm` with `max 80mm` flagged the six longer traces and no controls. This diagnostic does not change the exam.
+
+RC1 accepted a terminal_pad string for each end but dropped both on save for U1.1, U1:1 and pad UUIDs paired with their U2 counterparts. Nested fields and two strings failed to parse. These probes do not establish behaviour for recognized chain terminals. There is no Kelvin agreement result yet.
