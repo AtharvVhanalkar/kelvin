@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-Kelvin now places numbered parts in order, copies the arrangement on the schematic and stretches a board across a line. All five saved examples kept their connections and passed KiCad. Test point suggestions now leave room for each other.
+Kelvin can now use smaller holes where the board allows them, including under the big chip. That cut missing connections from 621 to 358, with no new KiCad errors. The 119 that need exact lengths are still untried, and no measured limit rules them out.
 
 ## Starting point
 
@@ -48,12 +48,17 @@ The first two speed changes with no counters, in `bin/reuse`, reproduced all thr
 | thor base | 2 | 0 | 0 | 143 / 144 | 14.24% | 1187.8 / 1981.5 | be8172e9b6 |
 | vme base | 621 | 0 | 0 | 7 / 42 | 2.19% | 1201.8 / 1493.5 | 9ed266bc5a |
 | vme fixed exits | 473 | 0 | 0 | 7 / 42 | 1.32% | 1197.9 / 1785.1 | 3d51f2508e |
+| vme local via rules, experiment | 358 | 0 | 0 | 7 / 42 | 2.19% | 1209.4 / 1855.2 | 7de7e89744 |
 
 The untouched vme input on c-1 has SHA-256 prefix `a3890732d14e`. The first search connects all planned pad groups before resolving 1,938 clashes. Of 354,094,436 positions explored, 273,787,228 (77%) were on just 91 long searches. The first draft's check found 35 drills outside their size rules, 12 clearance errors, one hole separation error, and 61 pair errors. Those are rejected candidates, not errors left on a saved board. Source in `~/finish/logs/where` on c-1.
 
 The first pad of each signal dictated its hole size everywhere. Under IC14, 324 ordinary and 21 paired pins had no free positions among 47,089. A 0.6 mm hole and ring cannot clear four 0.45 mm pads spaced 0.8 mm apart. The available gap is 0.041 mm where 0.1 mm is required. The rule inside the chip and memory areas allows a 0.4 mm ring with a 0.2 mm drill. The first search with size choice by position found 622 legal grid locations in the chip area, 1,899 clashes, 346,347,865 positions explored, no wrong drill size and four clearance errors. This does not establish a limit on the final number of connections.
 
 The other design runs `board.escape` before the mesh on the same input. It placed 1,658 segments and 565 vias, reducing opens by 227 on its own. The wrapper subtracts its time from the search limit. Compare `runs/fixed-exits` and `runs/by-area` with `runs/base`. Counters and experiment switches live only on the box, in `probe` and `probe2`. The separate timed pair experiment on c-4 is `~/finish/runs/pairs`. It planned 48 pieces on vme and 192 on thor. Do not count pieces as completed pairs.
+
+The local rule design wins over fixed exits by 115 actual connections. In `runs/by-area` the 358 remaining are 124 ordinary signals (88 at IC14), 119 with length rules (69), 48 on names also listed for a skipped pour (12), and 67 on pairs (28). The eight new warnings are for connection width. I inspected the result-faults image, which still shows the cluster between the big chip and both memory chips. The [length bounds](040-finish-bound.md) cover 69 nets and 94 paths. There is enough straight-line distance allowance on all 94. No open connection is yet proved necessary.
+
+Keep the legal hole sizes as part of a routing style. Read the board-wide rule apart from the first pad. Share the grid between nets that have the same local permissions. Use one query per tile where no rule boundary can reach the tile, and test individual points near a boundary. Refill and run the whole guard on every accepted board. This version is `bin/area`. It is a separate run from the measured experiment above.
 
 ## Hand routing
 
@@ -84,4 +89,4 @@ The [pin checks](040-finish-pins.md) cover a stock STM32 symbol, a valid two-fil
 
 ## Next
 
-Check the combined contacts and the rerun of placement. Compare the local-hole runs against fixed exits and the baseline. Trace pair losses through the refill and final check. Replay the app tasks. Native fence follow-up covers imported layouts and fresh edits. No new permanent tests or allowance changes.
+Compare the production local rules to the measured experiment. Trace the remaining opens through the refill and guard, improve pair exits and route the timed memory connections. Review native fences and run the shared checks. The hand-routing, placement and pin changes are on the lead branch. No new permanent tests or allowance changes.

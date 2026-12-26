@@ -579,6 +579,30 @@ impl Spec {
         self.has_rule(&[TrackWidth, ViaDiameter, HoleSize, DiffPairGap])
     }
 
+    pub(super) fn via_rule_sites(&self) -> Vec<V2> {
+        use DrcConstraintType::{HoleSize, ViaDiameter};
+        let local = self.rules.engine.rules.iter().any(|rule| {
+            !rule.is_implicit() && rule.condition.as_ref().is_some_and(DrcRuleCondition::has_geometry_dependent_functions)
+                && [ViaDiameter, HoleSize].iter().any(|&kind| rule.find_constraint(kind).is_some())
+        });
+        if !local || self.exact_positions || self.areas.is_empty() {
+            return Vec::new();
+        }
+        let pads = self.rules.board.footprints.iter().flat_map(|fp| fp.pads.iter().map(|pad| pad.pos));
+        let mut sites = BTreeMap::new();
+        for at in self.areas.iter().map(|area| area.bbox.centre()).chain(pads) {
+            let key = self.key(0, F_CU, at, DUMMY_WIDTH / 2, |_| true);
+            if !key.inside.is_empty() {
+                sites.entry(key.inside).or_insert(at);
+            }
+        }
+        sites.into_values().collect()
+    }
+
+    pub(super) fn uniform_sizes(&self, centre: V2, radius: i32) -> bool {
+        self.key(0, F_CU, centre, radius + DUMMY_WIDTH / 2, |_| true).exactly_at.is_none()
+    }
+
     pub(super) fn has_disallows(&self) -> bool {
         use crate::libeval::drc_rule::{DRC_DISALLOW_TRACKS, DRC_DISALLOW_VIAS};
         !self.anti_track.is_empty() || self.rules.engine.rules.iter().any(|rule| {

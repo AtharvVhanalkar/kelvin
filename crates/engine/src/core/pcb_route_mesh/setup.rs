@@ -58,10 +58,11 @@ impl Survey<'_> {
         tool.use_command_settings();
         let board_least = tool.board_min_track_width();
         let presets = style::preset_vias(self.base, self.inputs.project_file());
+        let sites = spec.via_rule_sites();
         let mut styles = Styles::default();
         for (&net, &at) in self.starts {
             let narrowest: Vec<i32> = layers.iter().map(|&layer| tool.width_rule_min(at, net_handle(net), layer).unwrap_or(0).max(board_least)).collect();
-            let style = Style::of(self.plan, spec, &layers, net, at, &narrowest, &presets);
+            let style = Style::of(self.plan, spec, &layers, net, at, &narrowest, &presets, &sites);
             let index = styles.all.iter().position(|known| *known == style).unwrap_or_else(|| {
                 styles.all.push(style);
                 styles.members.push(Vec::new());

@@ -6,7 +6,7 @@ use crate::pcb::units::mm_to_iu;
 use crate::project::project_file::ProjectFile;
 
 use super::super::pcb_route_auto::Plan;
-use super::super::pcb_route_spec::Spec;
+use super::super::pcb_route_spec::{NOWHERE, Spec};
 
 #[derive(Clone, PartialEq, Debug)]
 pub(super) struct Style {
@@ -16,21 +16,30 @@ pub(super) struct Style {
     pub(super) clearance: Vec<i32>,
     pub(super) via: (i32, i32),
     pub(super) small: (i32, i32),
+    pub(super) local: Vec<bool>,
 }
 
 impl Style {
-    pub(super) fn of(plan: &Plan, spec: &mut Spec, layers: &[PcbLayerId], net: i32, at: V2, narrowest: &[i32], presets: &[(i32, i32)]) -> Style {
+    pub(super) fn of(plan: &Plan, spec: &mut Spec, layers: &[PcbLayerId], net: i32, at: V2, narrowest: &[i32], presets: &[(i32, i32)], sites: &[V2]) -> Style {
         let intent = plan.net_intent(net);
         let sizes: Vec<_> = layers.iter().map(|&layer| spec.sizes(net, layer, at)).collect();
         let width: Vec<i32> = sizes.iter().zip(narrowest).map(|(sizes, &least)| intent.map_or(sizes.width, |intent| intent.width(sizes.width)).max(least)).collect();
         let least = intent.and_then(|intent| intent.min_width_nm).unwrap_or(0);
-        let via = (sizes[0].via_diameter, sizes[0].via_drill);
+        let plain = if sites.is_empty() { sizes[0] } else { spec.sizes(net, layers[0], NOWHERE) };
+        let via = (plain.via_diameter, plain.via_drill);
+        let areas: Vec<_> = sites.iter().map(|&point| {
+            let sizes = spec.sizes(net, layers[0], point);
+            (sizes.via_diameter, sizes.via_drill)
+        }).collect();
+        let small = presets.iter().chain(&areas).copied().filter(|&(size, drill)| size < via.0 && drill <= via.1).min().unwrap_or(via);
+        let local = if small == via || presets.contains(&small) { Vec::new() } else { areas.iter().map(|&size| size == small).collect() };
         Style {
             class: spec.class_name(net),
             neck: width.iter().zip(narrowest).map(|(&width, &rule)| least.max(width / 2).max(rule).min(width)).collect(),
             width,
             clearance: sizes.iter().map(|sizes| sizes.clearance).collect(),
-            small: presets.iter().copied().filter(|&(size, drill)| size < via.0 && drill <= via.1).min().unwrap_or(via),
+            small,
+            local,
             via,
         }
     }
