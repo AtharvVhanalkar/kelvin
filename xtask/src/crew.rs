@@ -32,7 +32,7 @@ fn kelvin() -> Result<PathBuf, String> {
 
 fn setup(root: &Path, quiet: u64) -> Result<Setup, String> {
     let env = std::env::vars().collect();
-    Ok(Setup { agents: vec![agent(root)?], library: root.join("bots"), kelvin: kelvin()?, level: Level::Design, env, most: crew::MOST_PROCESSES, quiet: Duration::from_secs(quiet), on_change: Arc::new(|| {}) })
+    Ok(Setup { agents: vec![agent(root)?], library: root.join("bots"), kelvin: kelvin()?, level: Level::Design, talk: Default::default(), env, most: crew::MOST_PROCESSES, quiet: Duration::from_secs(quiet), on_change: Arc::new(|| {}) })
 }
 
 pub(crate) fn runner(root: &str, quiet: &str) -> ExitCode {

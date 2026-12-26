@@ -129,7 +129,7 @@ impl Engine {
         let session = now.session.as_ref().filter(|(account, _)| *account == agent.key()).map(|(_, session)| session.clone());
         let words = match &session {
             Some(_) => prompt::resumed(&before, member),
-            None => prompt::launch(&before, member, &prompt::About { name: &bot_name, instructions: &instructions, memory: &memory }),
+            None => prompt::launch(&before, member, &prompt::About { name: &bot_name, instructions: &instructions, memory: &memory, talk: self.setup.talk }),
         };
         let project = self.copy_of(&crew, name).map_err(died)?;
         let work = match &project {

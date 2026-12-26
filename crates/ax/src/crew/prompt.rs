@@ -1,6 +1,9 @@
-use super::{Crew, Member, Message, Party, Point};
+use super::{Crew, Member, Message, Party, Point, builds};
+use crate::talk::Talk;
 
 const CLAIMS: &str = "~~~kelvin-checks";
+const HOW: &str = "How to work: a small wish, do it, then check it. Anything with several parts: first have helpers that only read research side by side what decides the design (reference designs, application notes, parts with stock and datasheet page, connectors, size, what usually goes wrong). Write facts as notes with sources, send the plan, start each part when its facts are there, take and check each result, look at the board render and the 3D view yourself, then finish. Call something checked only when a tool or file showed it.";
+const FULL: &str = "The person gave full access: nothing is asked. Send a plan before the first edit. Decide what is best for the finished thing, write each choice that matters as a note with instead, keep going until it is complete and every check passes, and end with what you built, how to use it, and what nobody could check.";
 
 fn who(party: &Party) -> &str {
     match party {
@@ -64,10 +67,20 @@ pub struct About<'a> {
     pub name: &'a str,
     pub instructions: &'a str,
     pub memory: &'a str,
+    pub talk: Talk,
 }
 
 pub fn launch(crew: &Crew, member: &Member, bot: &About) -> String {
     let mut out = format!("You are {} ({} in this crew). {}", bot.name, member.seat.name, bot.instructions);
+    if member.parent.is_none() {
+        out.push_str(&format!("\n\n{}", bot.talk.prompt()));
+        if builds(member.seat.access) {
+            out.push_str(&format!("\n\n{HOW}"));
+            if crew.full() {
+                out.push_str(&format!("\n\n{FULL}"));
+            }
+        }
+    }
     let starter = member.parent.as_deref().unwrap_or("the person");
     if !member.seat.job.is_empty() {
         out.push_str(&format!("\n\nJob from {starter}:\n{}", member.seat.job));
