@@ -45,7 +45,7 @@ fn save(path: &Path, bytes: &[u8]) -> Result<(), String> {
     File::create_new(path).and_then(|mut file| file.write_all(bytes)).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-fn snapshot(project: &Path, output: &Path) -> Result<(Vec<PathBuf>, String), String> {
+fn snapshot(project: &Path, output: Option<&Path>) -> Result<(Vec<PathBuf>, String), String> {
     let mut files = Vec::new();
     let mut digest = String::new();
     for ext in ["kicad_dru", "kicad_pcb", "kicad_pro", "kicad_sch"] {
@@ -77,16 +77,47 @@ fn snapshot(project: &Path, output: &Path) -> Result<(Vec<PathBuf>, String), Str
             }
         }
         let name = path.file_name().and_then(|n| n.to_str()).ok_or("Invalid design filename")?;
-        let dest = output.join(name);
-        save(&dest, &bytes)?;
+        if let Some(output) = output {
+            let dest = output.join(name);
+            save(&dest, &bytes)?;
+            files.push(dest);
+        }
         digest.push_str(&format!("{name}\0{}\n", sha256_hex(&bytes)));
-        files.push(dest);
     }
     Ok((files, sha256_hex(digest.as_bytes())))
 }
 
+pub fn contents(output: &Path) -> Result<String, String> {
+    let mut files = Vec::new();
+    for name in ["", "design", "fab"] {
+        let dir = output.join(name);
+        plain(&dir)?;
+        for entry in fs::read_dir(&dir).map_err(|e| e.to_string())? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            let path = entry.path();
+            let kind = entry.file_type().map_err(|e| e.to_string())?;
+            if kind.is_dir() && name.is_empty() && matches!(entry.file_name().to_str(), Some("design" | "fab")) {
+                continue;
+            }
+            if !kind.is_file() {
+                return Err(format!("Unexpected file in the package. {}", path.display()));
+            }
+            plain(&path)?;
+            let file = entry.file_name().into_string().map_err(|_| "Invalid package filename")?;
+            let bytes = fs::read(&path).map_err(|e| e.to_string())?;
+            files.push((format!("{name}/{file}"), sha256_hex(&bytes)));
+        }
+    }
+    files.sort_unstable();
+    Ok(sha256_hex(&serde_json::to_vec(&files).map_err(|e| e.to_string())?))
+}
+
+pub(crate) fn revision(project: &Path) -> Result<String, String> {
+    snapshot(project, None).map(|(_, digest)| digest)
+}
+
 fn build(project: &Path, output: &Path, bom_csv: &str) -> Result<Receipt, String> {
-    let (files, digest) = snapshot(project, output)?;
+    let (files, digest) = snapshot(project, Some(output))?;
     let saved = output.join(project.file_name().ok_or("Missing project filename")?);
     let engine = Engine::open(&saved).map_err(|e| e.to_string())?;
     let errors = engine.load_errors();

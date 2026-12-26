@@ -23,6 +23,7 @@ pub(super) fn write(project: &Path, root: &Path, engine: &Engine) -> Result<(), 
     });
     let footprints = board.footprints.iter().map(|fp| fp.fpid.format());
     let manager = engine.libraries();
+    let stock = kelvin_engine::project::env_vars::stock_data_dir().ok_or("KiCad stock libraries unavailable")?;
     for (kind, table_type, file, ids) in [
         (
             LibraryKind::Symbol,
@@ -49,13 +50,20 @@ pub(super) fn write(project: &Path, root: &Path, engine: &Engine) -> Result<(), 
                 continue;
             }
             let row = manager.row(kind, nickname).map_err(|e| e.to_string())?;
-            let path = std::path::absolute(&row.path).map_err(|e| e.to_string())?;
+            let (directory, variable) = match kind {
+                LibraryKind::Symbol => ("symbols", "KICAD10_SYMBOL_DIR"),
+                LibraryKind::Footprint => ("footprints", "KICAD10_FOOTPRINT_DIR"),
+            };
+            let folder = stock.join(directory).canonicalize().map_err(|e| e.to_string())?;
+            let library = row.path.canonicalize().map_err(|e| e.to_string())?;
+            let name = library.strip_prefix(folder).map_err(|_| format!("{nickname} does not resolve to its stock library."))?;
+            let name = name.to_str().ok_or("Invalid library filename")?.replace('\\', "/");
             rows.insert(
                 nickname.to_owned(),
                 LibraryTableRow {
                     nickname: row.nickname.clone(),
                     library_type: row.library_type.clone(),
-                    uri: path.to_str().ok_or("Invalid library path")?.to_owned(),
+                    uri: format!("${{{variable}}}/{name}"),
                     options: row.options.clone(),
                     ..Default::default()
                 },

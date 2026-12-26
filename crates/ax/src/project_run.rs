@@ -157,9 +157,18 @@ pub struct Built {
     pub cost_micros: u64,
     pub live_quotes: bool,
     pub findings: Vec<Finding>,
+    #[serde(default)]
+    revision: String,
 }
 
 impl Built {
+    pub fn unchanged(&self, root: &Path) -> Result<(), String> {
+        if self.revision != revision(root)? {
+            return Err("The design or its parts list changed. The checks below refer to the earlier board.".into());
+        }
+        Ok(())
+    }
+
     pub fn passes(&self) -> bool {
         self.live_quotes && self.parts > 0 && self.pins > 0 && self.findings.len() == 7 && self.findings.iter().all(|c| c.problem.is_none())
     }
@@ -172,6 +181,19 @@ fn save(path: &Path, data: &impl Serialize) -> Result<(), String> {
 
 pub fn project(root: &Path) -> PathBuf {
     root.join("design/Board.kicad_pro")
+}
+
+fn revision(root: &Path) -> Result<String, String> {
+    use kelvin_engine::project::backup::sha256_hex;
+    let mut value = crate::package::revision(&project(root))?;
+    for name in ["sym-lib-table", "fp-lib-table", ".kelvin/build/parts.csv", ".kelvin/build/pins.json", ".kelvin/build/brief.json", ".kelvin/build/quotes.json", ".kelvin/build/checks.json"] {
+        let path = root.join("design").join(name);
+        if !path.symlink_metadata().is_ok_and(|meta| meta.is_file()) {
+            return Err(format!("Missing board evidence. {name}"));
+        }
+        value.push_str(&sha256_hex(&fs::read(path).map_err(|e| e.to_string())?));
+    }
+    Ok(sha256_hex(value.as_bytes()))
 }
 
 fn geometry(engine: &Engine, brief: &Brief) -> Result<(), String> {
@@ -225,5 +247,5 @@ pub fn build(root: &Path, brief: &Brief, proposed: Proposal, client: &Fetcher, m
         Finding::from_check("Simulation", report.simulation),
     ];
     Ok(Built { parts: plan.parts.len(), pins: plan.parts.iter().map(|part| part.pins.len()).sum(),
-        cost_micros, live_quotes: !checked.has_saved_quotes, findings })
+        cost_micros, live_quotes: !checked.has_saved_quotes, findings, revision: revision(root)? })
 }
