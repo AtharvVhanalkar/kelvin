@@ -74,7 +74,11 @@ impl Surveyor<'_> {
                         return stubs;
                     }
                     let rays = [(cos, -sin), (-cos, sin), (sin, cos), (-sin, -cos)].map(|toward| Ray { net, from: pad.pos, item, layer, toward });
+                    let before = stubs.len();
                     self.fan(tool, &rays, length, style, walls, &mut stubs);
+                    if stubs.len() == before && (sin.abs() < 1e-9 || cos.abs() < 1e-9) {
+                        self.slots(tool, &rays, length, style, walls, &mut stubs);
+                    }
                 }
             }
         }
@@ -88,6 +92,76 @@ impl Surveyor<'_> {
             self.fan(tool, &rays, TIP_REACH, style, walls, &mut stubs);
         }
         stubs
+    }
+
+    fn slots(&self, tool: &mut RouterTool, rays: &[Ray], length: i32, style: &Style, walls: &Walls, stubs: &mut Vec<Stub>) {
+        let lattice = self.lattice;
+        let Ray { net, layer, from, .. } = rays[0];
+        let owner = u16::try_from(net).unwrap_or(SHUT);
+        let free = |node: u32| [OPEN, owner].contains(&walls.narrowest()[node as usize]);
+        let thin = style.neck[layer] < style.width[layer];
+        let probe = FieldProbe::Track { layer: lattice.layers[layer], width: style.neck[layer] };
+        let mut edges = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
+        tool.visit_obstacle_items(net_handle(net), None, None, None, probe, from, length, &mut |shape, reach, _, _| {
+            let bounds = shape.bbox(reach);
+            for (ray, edges) in rays.iter().zip(&mut edges) {
+                let (near, far, low, high, across) = if ray.toward.0.abs() > 0.5 {
+                    (bounds.left() - from.x, bounds.right() - from.x, bounds.top(), bounds.bottom(), from.y)
+                } else {
+                    (bounds.top() - from.y, bounds.bottom() - from.y, bounds.left(), bounds.right(), from.x)
+                };
+                let (near, far) = if ray.toward.0 + ray.toward.1 > 0.0 { (near, far) } else { (-far, -near) };
+                if near > 0 && low <= across && across <= high {
+                    edges.push((near, true));
+                }
+                if far > 0 && far < length {
+                    edges.push((far, false));
+                }
+            }
+        });
+        for (ray, edges) in rays.iter().zip(edges) {
+            let Some(stop) = edges.iter().filter_map(|&(d, front)| front.then_some(d)).min() else { continue };
+            let Some(back) = edges.iter().filter_map(|&(d, front)| (!front && d <= stop).then_some(d)).max() else { continue };
+            if stop - back >= lattice.pitch {
+                continue;
+            }
+            let distance = (stop + back) / 2;
+            let corner = ray.at(f64::from(distance));
+            let (x, y) = ray.toward;
+            for toward in [(y, -x), (-y, x)] {
+                let turn = Ray { from: corner, toward, ..*ray };
+                let mut candidates = Vec::new();
+                let mut blocked = false;
+                for step in 1..=(length - distance) / lattice.pitch {
+                    let along = f64::from(step * lattice.pitch);
+                    let nodes = turn.beside(lattice, turn.at(along));
+                    if !nodes.into_iter().any(free) {
+                        blocked = true;
+                    } else if blocked {
+                        for node in nodes.into_iter().filter(|&node| free(node)) {
+                            let mut stub = turn.stub(lattice, along, thin, node);
+                            stub.points.insert(0, from);
+                            candidates.push(stub);
+                        }
+                        if candidates.len() >= LONGER * 2 {
+                            break;
+                        }
+                    }
+                }
+                if candidates.is_empty() {
+                    continue;
+                }
+                tool.visit_obstacle_items(net_handle(net), None, None, None, probe, from, length + lattice.pitch * 2, &mut |shape, reach, _, _| {
+                    candidates.retain(|stub| stub.points.windows(2).all(|p| !shape.collide_seg(&Seg::new(p[0], p[1]), reach, None, None)));
+                });
+                for mut stub in candidates.into_iter().take(LONGER) {
+                    let steps = distance / lattice.pitch;
+                    stub.beside.extend((0..steps).map(|step| ray.beside(lattice, ray.at(f64::from(step * lattice.pitch)))));
+                    stub.cost += (distance as u32 * STEP) / lattice.pitch as u32;
+                    stubs.push(stub);
+                }
+            }
+        }
     }
 
     fn fan(&self, tool: &mut RouterTool, rays: &[Ray], length: i32, style: &Style, walls: &Walls, stubs: &mut Vec<Stub>) {
