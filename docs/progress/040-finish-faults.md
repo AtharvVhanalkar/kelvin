@@ -51,3 +51,11 @@ Each row gives ID, signal, fault, x and y in mm, size and optional second signal
 Require kind, exact net set and a point within 1 mm of the site. For a gap accept the missing interval, for coupled tracks the common run on either line. All other sites are points. One hit maximum per row. Every other warning, including repeats, counts against that board. Require all 60 reports, at least 27 hits and at most one wrong warning on each individual input including controls. Separately require identical yes/no answers to KiCad 11 on each applicable return and branch rule and control. Record disagreements even if the aggregate passes. Never infer agreement from an absent or rejected rule.
 
 Next generate the pairs, validate both revisions and score the independent detector.
+
+## KiCad 10 run
+
+Run `python3 xtask/router-signals/exam.py generate boards` and then `python3 xtask/router-signals/exam.py drc boards` in a private scratch copy with KICAD_CLI set. The second command fills ground and saves the boards. Use those copies with their adjacent project files. The six copper layers have 35 µm foil and spacings of 0.15, 0.15, 0.79, 0.15 and 0.15 mm. The unused barrel from In2.Cu to B.Cu spans 1.195 mm between copper centres.
+
+On c-3 in /var/tmp/kelvin-040-signals, 10.0.8 saved all 60. The 60 JSON reports contained zero errors, zero opens and 210 lib_footprint_issues warnings. Every pad is embedded and its Coupon library is absent. No settings suppressed warnings.
+
+Place one report per board beside it, e.g. `19-fault.json` with `{"warnings":[{"kind":"branch","nets":["CLK"],"x":30,"y":20}],"rules":{"branch":true}}`. Coordinates are mm. Keep automatic warnings separate from explicit rule verdicts. A synthetic scorer dry run accepted all 30 exact markers. Moving four sites by 10 mm, adding two false warnings on a control and reversing one rule answer returned status 1 with 26 hits, two wrong at worst and one disagreement. No detector has been scored.
