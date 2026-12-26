@@ -144,6 +144,8 @@ pub struct Launch {
     pub attempt: u32,
     pub pid: u32,
     pub born: u64,
+    #[serde(default)]
+    pub run: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -492,6 +494,9 @@ impl Crew {
                 self.going(&name)?;
                 let (seen, results) = (self.messages.len() as u64, self.results);
                 let member = self.at(&name)?;
+                if member.seat.run.is_empty() {
+                    member.seat.run.clone_from(&launch.run);
+                }
                 member.launch = Some(launch);
                 member.phase = Phase::Working;
                 (member.seen, member.results_seen) = (seen, results);

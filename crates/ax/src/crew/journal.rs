@@ -80,7 +80,7 @@ fn checked(line: &[u8], before: &str) -> Option<(String, String)> {
     (sum_of(before, &body) == sum).then(|| (body, sum.to_owned()))
 }
 
-fn directory(dir: &Path, make: bool) -> io::Result<()> {
+pub(super) fn directory(dir: &Path, make: bool) -> io::Result<()> {
     if make {
         let mut builder = fs::DirBuilder::new();
         #[cfg(unix)]
@@ -157,7 +157,18 @@ impl Journal {
     pub(crate) fn locked(&mut self) -> Result<Guard, Error> {
         let guard = self.lock()?;
         self.read(true)?;
+        if self.broken.is_none() {
+            super::copy::finish(self)?;
+        }
         Ok(guard)
+    }
+
+    pub(crate) fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    pub(super) fn lines(&self) -> u64 {
+        self.lines
     }
 
     pub fn refresh(&mut self) -> Result<bool, Error> {
@@ -231,14 +242,18 @@ impl Journal {
             return Err(Error::ReadOnly(why.clone()));
         }
         let events = decide(&self.crew)?;
+        self.append(at, &events)
+    }
+
+    pub(super) fn append(&mut self, at: u64, events: &[Event]) -> Result<(), Error> {
         if events.is_empty() {
             return Ok(());
         }
         let mut crew = self.crew.clone();
-        for event in &events {
+        for event in events {
             crew.apply(at, event.clone())?;
         }
-        let body = serde_json::to_string(&Line { n: self.lines + 1, at, events: &events }).expect("events serialize");
+        let body = serde_json::to_string(&Line { n: self.lines + 1, at, events }).expect("events serialize");
         let sum = sum_of(&self.sum, &body);
         let line = format!("{}{SUM}{sum}\"}}\n", &body[..body.len() - 1]);
         let path = self.path();
