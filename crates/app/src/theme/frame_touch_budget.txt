@@ -124,6 +124,8 @@ shell/autoplace.rs	whole design	1
 shell/board_display.rs	whole design	1
 shell/board_outputs.rs	file	3
 shell/bom.rs	whole design	2
+shell/bots/programs.rs	file	3
+shell/bots/store.rs	file	11
 shell/checks/datasheets_scene.rs	file	5
 shell/checks/edit.rs	wait	2
 shell/checks/edit.rs	whole design	1
