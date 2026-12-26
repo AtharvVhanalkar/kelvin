@@ -1,4 +1,4 @@
-use kelvin_ax::crew::{Entry, Member, Message, Party};
+use kelvin_ax::crew::{Entry, Member, Message, Party, Phase};
 use rune::{Cursor, El, col, el, row, spacer, text};
 
 use super::super::super::chrome::{Cut, Weight, button};
@@ -102,16 +102,17 @@ fn crew_line(s: &State, chat: &Chat, member: &Member) -> Option<El> {
     } else {
         chat.crew.members().filter(|other| other.seat.name != member.seat.name).collect()
     }.into_iter().filter(|other| busy(&other.phase)).collect();
-    if others.is_empty() { return None; }
+    if others.is_empty() || s.bots.side == Some(Side::Crew) { return None; }
     let bots: Vec<&str> = others.iter().take(MOST_FACES).map(|other| other.seat.bot.as_str()).collect();
     let words = matters(s, chat, &others);
-    let count = format!("{} working", others.len());
+    let working = others.iter().filter(|other| other.phase == Phase::Working).count();
+    let count = if working == 0 { "Waiting".to_owned() } else { format!("{working} working") };
     Some(row().key("bots-crew-line").h(space::PRIMARY_H).gap(step::S2).px(step::S2H).items_center().min_w(0.0).radius(radius::CONTROL)
         .cursor(Cursor::Pointer).hover(c.hover).press(c.pressed).focusable(true).role("button").label(format!("{words}, {count}. Show the crew"))
         .child(thread::faces_of(s, &bots, SMALL_FACE))
         .child(Cut::Tail.text(words).font(ty::LABEL).color(c.ink).max_lines(1).grow(1.0).min_w(0.0))
         .child(text(count).font(ty::LABEL).color(c.ink_muted))
-        .on_press(|s: &mut State| if s.bots.side != Some(Side::Crew) { act::side(s, Side::Crew) }))
+        .on_press(|s: &mut State| act::side(s, Side::Crew)))
 }
 
 pub(super) fn view(s: &State) -> Option<(El, bool)> {
