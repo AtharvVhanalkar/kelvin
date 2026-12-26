@@ -81,7 +81,7 @@ impl Survey<'_> {
             area.merge_point(pad.pos);
         }
         let common = styles.all.iter().zip(&styles.members).filter(|(_, nets)| 20 * nets.len() >= self.starts.len());
-        let unit = common.map(|(style, _)| style.unit()).min().unwrap_or(COARSEST);
+        let unit = common.map(|(style, _)| style.unit).min().unwrap_or(COARSEST);
         let pitch_at = |cells: i32| (unit / cells.max((unit + COARSEST - 1) / COARSEST)).max(FINEST);
         let nodes = |pitch: i32| area.width() / i64::from(pitch) * (area.height() / i64::from(pitch)) * layers.len() as i64;
         let pitch = Some(pitch_at(self.recipe.cells)).filter(|&pitch| nodes(pitch) < MOST_NODES).unwrap_or(pitch_at(FEW_CELLS));

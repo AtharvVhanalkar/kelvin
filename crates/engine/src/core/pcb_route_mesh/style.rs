@@ -11,9 +11,10 @@ use super::super::pcb_route_spec::{NOWHERE, Spec};
 #[derive(Clone, PartialEq, Debug)]
 pub(super) struct Style {
     pub(super) class: String,
+    pub(super) unit: i32,
     pub(super) width: Vec<i32>,
     pub(super) neck: Vec<i32>,
-    pub(super) clearance: Vec<i32>,
+    clearance: Vec<i32>,
     pub(super) via: (i32, i32),
     pub(super) small: (i32, i32),
     pub(super) local: Vec<bool>,
@@ -35,17 +36,14 @@ impl Style {
         let local = if small == via || presets.contains(&small) { Vec::new() } else { areas.iter().map(|&size| size == small).collect() };
         Style {
             class: spec.class_name(net),
+            unit: width.iter().zip(&sizes).map(|(width, size)| width + size.clearance).min().unwrap_or(0),
             neck: width.iter().zip(narrowest).map(|(&width, &rule)| least.max(width / 2).max(rule).min(width)).collect(),
             width,
-            clearance: sizes.iter().map(|sizes| sizes.clearance).collect(),
+            clearance: sizes.iter().zip(layers).map(|(size, &layer)| size.clearance.max(spec.sizes(net, layer, NOWHERE).clearance)).collect(),
             small,
             local,
             via,
         }
-    }
-
-    pub(super) fn unit(&self) -> i32 {
-        self.width.iter().zip(&self.clearance).map(|(width, clearance)| width + clearance).min().unwrap_or(0)
     }
 
     pub(super) fn width_at(&self, layer: usize, thin: bool) -> i32 {

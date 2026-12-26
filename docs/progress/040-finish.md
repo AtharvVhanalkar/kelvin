@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-A stricter spacing check cut the missing connections on vme-wren to 306 from 621. Both counts agree and KiCad found no new error, though it warned about five narrow places. All 12 boards that finished in the earlier open set finished again.
+The new spacing rule left 226 connections open on vme-wren, down from 621. KiCad found seven new warnings about narrow copper and no new errors. Signals with length targets account for 119 of those gaps, and a further 70 belong to pairs that should travel together.
 
 ## Starting point
 
@@ -51,6 +51,9 @@ The first two speed changes with no counters, in `bin/reuse`, reproduced all thr
 | vme local via rules, experiment | 358 | 0 | 0 | 7 / 42 | 2.19% | 1209.4 / 1855.2 | 7de7e89744 |
 | vme local via rules, production | 358 | 0 | 0 | 7 / 42 | 2.19% | 1205.1 / 1715.7 | 7de7e89744 |
 | vme board-wide spacing between new tracks, experiment | 306 | 0 | 0 | 7 / 42 | 2.19% | 1202.3 / 1755.2 | 2bd3ffadc0 |
+| vme board-wide spacing between new tracks, production | 226 | 0 | 0 | 7 / 42 | 2.19% | 1207.8 / 1988.9 | c8a3698eeb |
+| vme spacing with pairs checked in advance | 286 | 0 | 0 | 19 / 42 | 31.96% | 1206.5 / 1907.7 | 278441bbd8 |
+| vme memory first, rejected | 231 | 2 | 0 | 16 / 42 | 25.82% | 1205.8 / 1774.5 | 5784cdddfb |
 | vme local vias and pair planning | 356 | 0 | 0 | 21 / 42 | 36.51% | 1216.9 / 1711.7 | ced030bb5c |
 | vme pairs checked before search | 307 | 0 | 0 | 19 / 42 | 31.96% | 1232.2 / 1754.3 | fc78903ceb |
 | thor pairs checked before search | 9 | 0 | 0 | 142 / 144 | 66.08% | 1191.3 / 1825.4 | 357eebeeb7 |
@@ -71,11 +74,27 @@ The first separate search on the 59 unpaired memory nets under length rules foun
 
 The first complete draft in `runs/area-faults` had 386 clearance findings. Of those, 362 involved two members of the largest style using the 0.1 mm gap allowed beneath the chip. The board requires 0.125 mm elsewhere. Keeping the original grid pitch and using at least the board-wide clearance between new tracks gave zero such findings in the first whole draft in `runs/global`. The saved board has 3,268 vias against 2,966 with local via rules alone. Of the 306 gaps, 119 have length rules, 68 are on pairs and 52 are on names with skipped pours. The input count is 4,651 on the second count. The first counts at least 3,745. Both give 306 left. Repeating the memory trial without clipping geometry kept the same 41 nets and 65 connections in 498.3 seconds.
 
+## Measurements on 26 December
+
+The production spacing change in c-1 `bin/gap` keeps the grid pitch and uses at least the board clearance between two new tracks. It includes the short same-layer connection to filled copper and predates the fold and rail changes. In `runs/gap/vme` both counts found 226 gaps. The second counted 4,651 to start, so 95.14% were joined. No existing pad group broke and no locked copper was lost. Seven new width warnings. A time limit can stop the same search at different saved results. The 80-gap difference from the instrumented run is not an isolated gain from another code change.
+
+| KiCad gaps on vme | Length rule | Pair | Shares a name with skipped fill | Other |
+| --- | ---: | ---: | ---: | ---: |
+| Production spacing | 119 | 70 | 14 | 23 |
+| Spacing and checked pairs | 119 | 42 | 46 | 79 |
+| Memory first, rejected | 54 | 44 | 48 | 85 |
+
+Using the new [short folds](040-finish-tune.md) on all 59 unpaired memory signals kept 51 signals with 85 requested connections after 147.4 seconds. This measures a separate search before the other signals, in `logs/tstage`. The earlier trial in `runs/mixed` used a smaller area for tuning and then a full board check. It kept 65 length connections. The arena caught the two errors in the table. [Repeating the length checks](040-finish-length-oracle.md) showed that KiCad can choose different paths through the same copper, even with byte-identical saved boards. Any new length plan needs to account for those alternatives.
+
+On thor, `runs/gauge` records the distance the judge uses for each pair. Changing no score, I measured the proposed copper before the full search. The original proposal covered 137 pairs and scored 69.92% together by sampling every 0.1 mm or less. Charging more on the layers where the rules spread the halves farther apart gave 141 pairs and 73.98%. This estimate gives unplanned pairs zero. Kept proposals still fall short. See `pairStats.py` and `logs/{pair-plain,tight}` on c-1.
+
 ## Repeating the arena
 
 On c-2, `runs/area-core` used `bin/area` (SHA-256 starts ebb1e5b803), four cores, 1,200 seconds, and the old judge. 18 finished cleanly before the thor result. qa8909 never ran. Kelvin asked for a voltage decision and the arena added the text after the net name to its answer. Only the test runner needs the fix. It still gives the same project-rules answer as before. The app and CLI still require the user's decision. The new `bin/judge2` (520d2b89ed) on the same machine and same prepared input 47a698317 brought all 296 opens to zero in 101.2 seconds. No warnings, errors, broken groups or locked copper lost. The c-1 preparation 94b4011dd differed in 814 UUID lines only. Removing UUIDs for comparison gave the same bytes, SHA-256 prefix 3f60a6e4bacc. Both runs gave the same copper f4b052d51f. The 1-core pic and stickhub copies also matched their 4-core hashes. Ten source checks passed.
 
-On c-2, `runs/area-open` finished all 12 controls on two cores with a 900 second limit. No new errors, broken groups or lost locked copper. See [historical controls](040-finish-comparison.md), [54 earlier open connections](040-finish-open.md) and [pair geometry](040-finish-pair-bound.md). The other eight are in `runs/area-rare`. Sisu has 26 opens, compared with 18 in one earlier run. Check the base binary before attributing a regression.
+On c-2, `runs/area-open` finished all 12 controls on two cores with a 900 second limit. No new errors, broken groups or lost locked copper. See [historical controls](040-finish-comparison.md), [54 earlier open connections](040-finish-open.md) and [pair geometry](040-finish-pair-bound.md). The other eight are in `runs/area-rare`. Both `bin/base` and `bin/area` left 26 opens on Sisu, SHA-256 prefix 999e8b943d. An older run had 18. The seven others had 16 on Apple, three each on Koppar, Neo, Ocellus and Radian, nine on OpenRX, and 557 at the 900 second limit on Zynq. No new errors or broken groups on any. See [local exits](040-finish-obstructions.md).
+
+In `runs/gap-control`, pic, stickhub and cm5 finished with the same hashes as before at 4.1, 22.2 and 262.5 seconds wall, 5.7, 28.9 and 397.6 CPU seconds. In `runs/gap-open`, Falera finished, Koppar and Ocellus each had three gaps and Neo had two, one fewer. Zero new errors or broken groups on all seven. On c-4 the [fresh rail search](040-finish-open.md) closed one of three on Radian in one command. I independently repeated the second-command control on c-2 under `again/gap`. It closed two on Radian and Neo, three on Apple, one on OpenRX, none on Koppar and Ocellus. No new errors. Sisu closed one but the command timed out.
 
 ## Hand routing
 
@@ -112,7 +131,14 @@ The integrated stitching filter passed seven engine and two AX tests. The releas
 | Take all three changes from hunt/autoroute-speed on trust | Identical copper on three controls, 57.1 extra CPU seconds on cm5. The first two on their own won on all three controls. |
 | Check pad attachments only against the stored fill when swapping pins | Deleting the cached polygon, keeping its outline and refilling with KiCad gave zero opens before the swap and one after. The command had saved the broken connection. |
 | Use the first guarded pair trial on every board | Thor regressed from two to nine opens and still ran only 66.08% side by side. Vme improved by 51 over the first local via trial. |
+| Force long routes onto fewer layers only for the first search | c-1 `runs/spread-1`, 327 open after 1,207 s and 1,932 CPU seconds. |
+| Force a coupled trunk even on short jumps | Thor precheck dropped 11 of 192 instead of five, leaving 131 proposals instead of 137. |
+| Extend pair launches to 6 mm and include the timed mates | vme precheck dropped 15 of 53 with 27 proposed pairs. The shorter reach and ordinary mates gave 29. |
+| Ignore all track splitting choices during length checks | Two new errors in `runs/mixed`. The same copper can pass or fail the rule. |
+| Treat every unused chip pin as an obstacle and try four extra directions | Apple rose from 16 gaps to 28 in `runs/solid` on c-2. |
+| Permit the smallest drill on every net | Sisu fell from 26 to 13 gaps, but OpenRX rose from 9 to 11, in `runs/drill` on c-2. |
+| Narrow all power tracks to the board minimum | Koppar finished and Ocellus had one gap. On Koppar, 25.87 mm of the 1.37 mm +5V rail fell to 0.10 mm in `runs/neck`. Try only the trapped contacts. |
 
 ## Next
 
-Check the production spacing change. Trace the remaining opens through the refill and guard, improve pair exits and route the timed memory connections. Verify the same-layer fill change on the full Neo board. The hand-routing, placement, fence and pin changes are on the lead branch. No new permanent tests or allowance increases.
+Keep working on length-safe routing and pairs. Test narrower entrances and smaller drilled holes only on nets that failed to escape. Check the integrated ground repair and more controls. The hand-routing, placement, fence and pin changes are on the lead branch. No new permanent tests or allowance increases.
