@@ -1,6 +1,6 @@
 # Agent mode and bots
 
-Kelvin now checks the requested case before offering the order page on a reopened project. Older boards remain available to inspect without pin evidence. Follow can visit a second sheet and return you to the same drawing and navigation history.
+The bot form now shows the job, access and account together. Open a part on a narrow screen and its name stays with the pins. The two actions that crashed the Linux preview ran 15 times without another crash.
 
 ## One trip through Kelvin
 
@@ -217,3 +217,9 @@ On kelvin-5 I replayed the previous audit and its replacement against the saved 
 I inspected shots/m19/board.png, parts.png, led.png, header.png and small.png. The saved price, quantity and drawing citations are readable in the desktop views. Worst grade C: opening the resistor pins at 540 × 600 scrolled its name and pin table above the viewport. Keep the selected item visible next.
 
 The workspace check passed and all ten source checks passed. In logs/resume19.log the offline Rune replay used Tab and Return to follow a move on pic_sockets.kicad_sch at (96.52, 72.39) mm. Closing inspection restored both cameras and the root sheet, then two Forward and four Back actions hit the expected sheets. This checks navigation, not the electrical result of moving a symbol away from its wires. Next: pin expansion, bot settings, real power and simulation and the sensor inventory.
+
+## Linux settings preview, 26 December
+
+The account picker and Weekly crashed on different runs. In ~/kelvin-build/041/logs/schedule22.log the third attempt stopped in libvulkan.so.1 while wgpu named a command buffer. The installed loader is 1.4.309. Rune now uses the board renderer's Linux workaround for [the loader race](https://github.com/KhronosGroup/Vulkan-Loader/pull/1866): omit debug object names, keep validation. The same scripts passed 12/12 Weekly runs and 3/3 account runs in logs/m23.log. I inspected shots/m23/schedule.png and account.png. They show the form and the menu; the tests used no signed-in account.
+
+The first keyboard replay could not link on kelvin-2 (459 MB free). I left the shared cache alone and moved the replay to kelvin-3. The m24 source check caught a path in a muted label. With the project name in full ink, all ten checks and 18 native captures passed in logs/m25.log. Next: finish the keyboard proof and pin/settings checkpoint. In logs/dc-before.log the original 1 kΩ board again missed power and simulation, 5/7.
