@@ -66,7 +66,7 @@
   const loadTune = globalThis.__loadTune;
   const tuner = lazy(() => loadTune()({ bad }));
   const loadOutline = globalThis.__loadOutline;
-  const edges = lazy(() => loadOutline()({ bad, shown, finite, call, find, apply, hide, setHoles, addedId }));
+  const edges = lazy(() => loadOutline()({ bad, shown, finite, call, find, apply, hide, setHoles, addedId, withPoints }));
   const loadDeck = globalThis.__loadDeck;
   const deck = lazy(() => loadDeck()({ bad }));
   const loadRepeat = globalThis.__loadRepeat;
