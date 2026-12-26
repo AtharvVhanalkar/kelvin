@@ -1,5 +1,9 @@
 import { readFileSync } from 'node:fs';
+import { guideLinks } from './docs-chrome.ts';
+import { comparisonPath } from './src/content/compare.ts';
+import { boards, examples, headline, lead, metrics, multiple, scores } from './src/content/autorouter.ts';
 import { loadEnv, type Plugin } from 'vite';
+import { jobNames, jobs, largestGainFirst, mebibytes, peakJobs, shorter } from './src/ui/jobs.ts';
 
 const REPO = 'https://github.com/hridaya423/kelvin';
 const SPONSOR = 'https://github.com/sponsors/hridaya423';
@@ -35,9 +39,10 @@ const table = (caption: unknown, head: string[], rows: unknown[][]) =>
 
 export function render(c: any, version: string): string {
   if (!c.hero?.h1 || !c.faq?.items?.length) throw new Error('static content: copy.json lost hero.h1 or faq.items');
+  const jetson = peakJobs.filter((row) => row.board === 'jetson-agx-thor-baseboard' && jobs.includes(row.job));
   const downloads = list(
     (c.download?.platforms ?? []).map(
-      (p: any) => `${a(`${REPO}/releases/download/v${version}/${p.file}`, `${p.os} (${p.detail})`)}`,
+      (p: any) => `${a(`${REPO}/releases/download/v${version}/${p.file}`, `Download for ${p.os} (${p.detail})`)}`,
     ),
   );
 
@@ -50,24 +55,21 @@ export function render(c: any, version: string): string {
         table(
           c.speed.race_caption,
           ['Job', 'KiCad 10 (s)', 'Kelvin (s)'],
-          [...c.speed.rows]
-            .sort((a, b) => a.kelvin / a.kicad - b.kelvin / b.kicad)
-            .map((r: any) => [r.job, r.kicad, r.kelvin]),
+          jetson.sort(largestGainFirst(false)).map((r) => [jobNames[r.job], shorter(r.kicad), shorter(r.kelvin)]),
         ),
-        tag('p', c.speed.footnote),
+        tag('p', 'Ten full commands on Windows, each timed three times after a warm-up. The full results separate whole commands, timed steps and estimates.'),
+        a('/speed/', 'All speed and memory benchmarks'),
         `<p>${a(`${REPO}/blob/main/docs/speed/scoreboard.md`, c.speed.link)}</p>`,
       ),
     c.memory &&
       section(
         'memory',
         tag('h2', c.memory.h2),
-        tag('p', c.memory.sub),
+        tag('p', `With the Jetson AGX Thor board open and idle, Kelvin used ${c.memory.pair.kelvin_mb} MiB and KiCad used ${c.memory.pair.kicad_mb} MiB.`),
         table(
-          '',
+          'Peak memory during each command',
           ['Job', 'KiCad 10 (MiB)', 'Kelvin (MiB)'],
-          [c.memory.pair, ...c.memory.rows]
-            .sort((a, b) => a.kelvin_mb / a.kicad_mb - b.kelvin_mb / b.kicad_mb)
-            .map((r: any) => [r.job, r.kicad_mb, r.kelvin_mb]),
+          jetson.sort(largestGainFirst(true)).map((r) => [jobNames[r.job], mebibytes(r.peak.kicad), mebibytes(r.peak.kelvin)]),
         ),
       ),
     c.agents &&
@@ -77,15 +79,34 @@ export function render(c: any, version: string): string {
         tag('p', c.agents.sub),
         list([esc(`${c.agents.stats[0].value}% fewer tokens`), ...c.agents.comparison.map(esc)]),
         `<p>${esc(c.agents.benchmark)} ${a(`${REPO}/blob/main/${c.agents.report}`, c.agents.link)}</p>`,
+        a('/mcp/#tokens', 'Agent benchmark results'),
         a('/mcp/', 'Connect an agent'),
+        a('/ci/', 'Run PCB checks in GitHub Actions'),
         tag('p', c.agents.cli),
       ),
+    section(
+      'autorouter',
+      tag('h2', multiple + headline),
+      tag('p', lead),
+      table(
+        'Connections routed on multilayer boards',
+        ['Board', 'Layers', 'Kelvin', 'Freerouting'],
+        examples.map(({ name, layers, runs }) => [name, layers, ...runs.map(({ percent }) => percent + '%')]),
+      ),
+      table(
+        'All 21 boards, comparing Kelvin 0.2.4 with Freerouting’s best run per board',
+        metrics,
+        scores.map(({ name, finished, average, errors }) => [name, finished + '/' + boards.length, average + '%', errors]),
+      ),
+    ),
     c.views &&
       section(
         'views',
         tag('h2', c.views.h2),
         tag('p', c.views.sub),
-        list((c.views.tabs ?? []).map((t: any) => `${esc(t.name)}: ${esc(t.caption)}`)),
+        list(c.views.tabs.map((t: { name: string; file: string; caption: string }) =>
+          `${a('/board/' + t.file, t.name)} ${esc(t.caption)}`,
+        )),
         tag('p', c.views.stat),
         '<p><img src="/board/board.webp" width="2880" height="1440" loading="lazy" alt="Layout of the Kelvin development board"></p>',
       ),
@@ -95,8 +116,8 @@ export function render(c: any, version: string): string {
         'everything',
         tag('h2', c.everything.h2),
         tag('p', c.everything.sub),
-        a('/manual/from-kicad-and-altium/#import-a-board-or-schematic', 'How to import'),
-        list(Object.entries(c.everything.importers).map(([tool, files]) => esc(tool) + ' ' + tag('code', files))),
+        a('/compare/', 'Compare editors'),
+        list(Object.entries(c.everything.importers).map(([tool, files]) => a(comparisonPath(tool), tool) + ' ' + tag('code', files))),
         tag('p', c.everything.native + ' ' + c.everything.extensions.join(' ')),
         a('/kicad/', 'KiCad compatibility tests'),
       ),
@@ -116,14 +137,6 @@ export function render(c: any, version: string): string {
         downloads,
         ...Object.values(c.download.notes ?? {}).map((n) => tag('p', n)),
       ),
-    `<footer><nav aria-label="Guides">${[
-      a('/manual/', 'Manual'),
-      a('/mcp/', 'MCP server'),
-      a('/kicad/', 'Kelvin vs KiCad'),
-      a('/speed/', 'Speed benchmarks'),
-      a('/ci/', 'GitHub Actions'),
-      a('/llms.txt', 'llms.txt'),
-    ].join(' · ')}</nav>${tag('p', c.legal)}</footer>`,
   ]
     .filter(Boolean)
     .join('')}</main>`;
@@ -142,8 +155,9 @@ export function staticContent(copyPath = 'src/content/copy.json'): Plugin {
       const copy = JSON.parse(readFileSync(copyPath, 'utf8'));
       const marker = '<div id="app"></div>';
       if (!html.includes(marker)) throw new Error(`static content: ${marker} not found in index.html`);
+      const footer = `<footer class="legal"><nav class="legal-guides" aria-label="Guides">${guideLinks.join(' ')}</nav>${tag('p', copy.legal)}</footer>`;
       return {
-        html: html.replace(marker, () => `<div id="app">${render(copy, version)}</div>`),
+        html: html.replace(marker, () => `<div id="app">${render(copy, version)}</div>${footer}`),
         tags: [
           {
             tag: 'script',

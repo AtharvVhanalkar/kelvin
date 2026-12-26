@@ -2,10 +2,11 @@
 
 use std::collections::BTreeSet;
 
+use crate::io_error::IoError;
 use super::binary_parser::AltiumBinaryParser;
 use super::parser_pcb::{ABoard6LayerStackup, ALTIUM_NET_UNCONNECTED, AltiumConnectStyle, AltiumPolygonHatchstyle, AltiumRuleKind, AltiumUnit, AltiumVertice, altium_layer_from_name, altium_parse_polygons, altium_versioned_layer, no_props, parsed, read_altium_stackup_from_properties, unique_layer_names};
 use super::props_utils::{Props, read_bool, read_double, read_int, read_kicad_unit, read_string, read_unicode_string};
-use super::{AltiumError, Log};
+use super::Log;
 use crate::geom::vector2d::V2;
 
 #[derive(Debug, Clone)]
@@ -16,7 +17,7 @@ pub struct ALibrary {
 }
 
 impl ALibrary {
-    pub fn read(reader: &mut AltiumBinaryParser, log: &mut Log) -> Result<ALibrary, AltiumError> {
+    pub fn read(reader: &mut AltiumBinaryParser, log: &mut Log) -> Result<ALibrary, IoError> {
         let props = reader.read_properties();
         no_props(&props, "Library stream has no properties!")?;
         let layercount = read_int(&props, "LAYERSETSCOUNT", 1) + 1;
@@ -40,7 +41,7 @@ pub struct ABoard6 {
 }
 
 impl ABoard6 {
-    pub fn read(reader: &mut AltiumBinaryParser, log: &mut Log) -> Result<ABoard6, AltiumError> {
+    pub fn read(reader: &mut AltiumBinaryParser, log: &mut Log) -> Result<ABoard6, IoError> {
         let props = reader.read_properties();
         no_props(&props, "Board6 stream has no properties!")?;
         let board = ABoard6::from_props(&props, log);
@@ -71,7 +72,7 @@ pub struct AClass6 {
 }
 
 impl AClass6 {
-    pub fn read(reader: &mut AltiumBinaryParser) -> Result<AClass6, AltiumError> {
+    pub fn read(reader: &mut AltiumBinaryParser) -> Result<AClass6, IoError> {
         let props = reader.read_properties();
         no_props(&props, "Classes6 stream has no properties!")?;
         let mut names = Vec::new();
@@ -112,7 +113,7 @@ pub struct AComponent6 {
 }
 
 impl AComponent6 {
-    pub fn read(reader: &mut AltiumBinaryParser, log: &mut Log) -> Result<AComponent6, AltiumError> {
+    pub fn read(reader: &mut AltiumBinaryParser, log: &mut Log) -> Result<AComponent6, IoError> {
         let props = reader.read_properties();
         no_props(&props, "Components6 stream has no props")?;
         let component = AComponent6::from_props(&props, log);
@@ -171,7 +172,7 @@ pub struct ADimension6 {
 }
 
 impl ADimension6 {
-    pub fn read(reader: &mut AltiumBinaryParser, log: &mut Log) -> Result<ADimension6, AltiumError> {
+    pub fn read(reader: &mut AltiumBinaryParser, log: &mut Log) -> Result<ADimension6, IoError> {
         reader.skip(2);
         let props = reader.read_properties();
         no_props(&props, "Dimensions6 stream has no props")?;
@@ -236,7 +237,7 @@ pub struct AModel {
 }
 
 impl AModel {
-    pub fn read(reader: &mut AltiumBinaryParser) -> Result<AModel, AltiumError> {
+    pub fn read(reader: &mut AltiumBinaryParser) -> Result<AModel, IoError> {
         let props = reader.read_properties();
         no_props(&props, "Model stream has no properties!")?;
         let model = AModel {
@@ -258,7 +259,7 @@ pub struct ANet6 {
 }
 
 impl ANet6 {
-    pub fn read(reader: &mut AltiumBinaryParser) -> Result<ANet6, AltiumError> {
+    pub fn read(reader: &mut AltiumBinaryParser) -> Result<ANet6, IoError> {
         let props = reader.read_properties();
         no_props(&props, "Nets6 stream has no properties")?;
         let net = ANet6::from_props(&props);
@@ -289,7 +290,7 @@ pub struct APolygon6 {
 }
 
 impl APolygon6 {
-    pub fn read(reader: &mut AltiumBinaryParser, log: &mut Log) -> Result<APolygon6, AltiumError> {
+    pub fn read(reader: &mut AltiumBinaryParser, log: &mut Log) -> Result<APolygon6, IoError> {
         let props = reader.read_properties();
         no_props(&props, "Polygons6 stream has no properties")?;
         let polygon = APolygon6::from_props(&props, log);
@@ -387,7 +388,7 @@ impl Default for ARule6 {
 }
 
 impl ARule6 {
-    pub fn read(reader: &mut AltiumBinaryParser) -> Result<ARule6, AltiumError> {
+    pub fn read(reader: &mut AltiumBinaryParser) -> Result<ARule6, IoError> {
         reader.skip(2);
         let props = reader.read_properties();
         no_props(&props, "Rules6 stream has no props")?;
@@ -487,7 +488,7 @@ pub struct ASmartUnion6 {
 }
 
 impl ASmartUnion6 {
-    pub fn read(reader: &mut AltiumBinaryParser) -> Result<ASmartUnion6, AltiumError> {
+    pub fn read(reader: &mut AltiumBinaryParser) -> Result<ASmartUnion6, IoError> {
         let props = reader.read_properties();
         no_props(&props, "SmartUnions stream has no props")?;
         let unit = |key: &str| read_kicad_unit(&props, key, "0mil");

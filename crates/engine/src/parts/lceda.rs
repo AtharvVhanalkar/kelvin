@@ -638,7 +638,7 @@ fn build_device_symbol(fetcher: &Fetcher, row: &DeviceRow) -> Result<(LibSymbol,
     let attributes_value = row.raw.get("attributes").cloned().unwrap_or(Value::Null);
     let attributes = attributes_value.as_object().map(any_map_to_string_map).unwrap_or_default();
     let lines = fetch_lines(fetcher, row.raw.get("symbol_info"), &format!("the symbol of {}", row.number))?;
-    let parsed = SchParser::default().parse_symbol(&lines, &attributes).map_err(|error| PartError::BadResponse { what: format!("the symbol of {}", row.number), message: error.0 })?;
+    let parsed = SchParser::default().parse_symbol(&lines, &attributes).map_err(|error| PartError::BadResponse { what: format!("the symbol of {}", row.number), message: error.to_string() })?;
     Ok((parsed.lib_symbol, attributes))
 }
 
@@ -650,7 +650,7 @@ fn build_footprint_from_info(fetcher: &Fetcher, info: &Value, what: &str) -> Res
         if display.is_empty() { field_text(info.get("title")) } else { display }
     };
     let title = if title.is_empty() { uuid.clone() } else { title };
-    let mut footprint = parse_footprint(&json!({}), &uuid, &lines).map_err(|error| PartError::BadResponse { what: what.to_string(), message: error.0 })?;
+    let mut footprint = parse_footprint(&json!({}), &uuid, &lines).map_err(|error| PartError::BadResponse { what: what.to_string(), message: error.to_string() })?;
     let reference = reference_field(&mut footprint);
     if reference.text.base.text.contains('?') || reference.text.base.text.is_empty() {
         reference.text.base.text = "REF**".to_string();

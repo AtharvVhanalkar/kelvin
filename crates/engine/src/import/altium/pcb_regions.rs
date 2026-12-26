@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/altium/altium_pcb.cpp: the Polygons6, ShapeBasedRegions6 and Regions6 streams.
 
+use crate::io_error::IoError;
 use crate::geom::corner_strategy::CornerStrategy;
 use crate::geom::shape::ARC_HIGH_DEF;
 use crate::geom::shape_line_chain::ShapeLineChain;
@@ -22,7 +23,6 @@ use super::pcb::{
     file_chain, file_poly_set, is_altium_layer_a_plane, set_poly_shape, shape_line_chain_from_altium_vertices, AltiumPcb, CopperFallback,
 };
 use super::pcb_primitives::add_primitive_poly;
-use super::AltiumError;
 
 fn region_kind_number(kind: AltiumRegionKind) -> i32 {
     match kind {
@@ -71,7 +71,7 @@ fn zone_bbox(zone: &Zone) -> crate::geom::box2::Box2I {
 }
 
 impl AltiumPcb<'_> {
-    pub(super) fn parse_polygons6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), AltiumError> {
+    pub(super) fn parse_polygons6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), IoError> {
         while reader.get_remaining_bytes() >= 4 {
             let elem = APolygon6::read(reader, &mut self.log)?;
             self.drain_log();
@@ -80,7 +80,7 @@ impl AltiumPcb<'_> {
         reader.expect_fully_parsed("Polygons6")
     }
 
-    pub(super) fn apply_polygon6(&mut self, elem: &APolygon6) -> Result<(), AltiumError> {
+    pub(super) fn apply_polygon6(&mut self, elem: &APolygon6) -> Result<(), IoError> {
             if elem.discarded_vertices > 0 {
                 let layer_name = self.board.layer_name(self.get_kicad_layer(elem.layer));
                 self.report(
@@ -177,7 +177,7 @@ impl AltiumPcb<'_> {
             Ok(())
     }
 
-    pub(super) fn parse_shape_based_regions6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), AltiumError> {
+    pub(super) fn parse_shape_based_regions6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), IoError> {
         let mut primitive_index = 0;
         while reader.get_remaining_bytes() >= 4 {
             let elem = ARegion6::read(reader, true, &mut self.log)?;
@@ -188,7 +188,7 @@ impl AltiumPcb<'_> {
         reader.expect_fully_parsed("ShapeBasedRegions6")
     }
 
-    pub(super) fn apply_shape_region6(&mut self, elem: &ARegion6, primitive_index: i32) -> Result<(), AltiumError> {
+    pub(super) fn apply_shape_region6(&mut self, elem: &ARegion6, primitive_index: i32) -> Result<(), IoError> {
             if elem.component == ALTIUM_COMPONENT_NONE || elem.kind == AltiumRegionKind::BoardCutout {
                 self.convert_shape_based_regions6_to_board_item(&elem, primitive_index)?;
             } else if elem.kind == AltiumRegionKind::Copper
@@ -232,7 +232,7 @@ impl AltiumPcb<'_> {
         Some(zone)
     }
 
-    fn convert_shape_based_regions6_to_board_item(&mut self, elem: &ARegion6, primitive_index: i32) -> Result<(), AltiumError> {
+    fn convert_shape_based_regions6_to_board_item(&mut self, elem: &ARegion6, primitive_index: i32) -> Result<(), IoError> {
         if elem.kind == AltiumRegionKind::BoardCutout {
             self.helper_create_board_outline(&elem.outline);
         } else if elem.kind == AltiumRegionKind::PolygonCutout || elem.is_keepout {
@@ -306,7 +306,7 @@ impl AltiumPcb<'_> {
         footprint: usize,
         elem: &ARegion6,
         primitive_index: i32,
-    ) -> Result<(), AltiumError> {
+    ) -> Result<(), IoError> {
         if elem.kind == AltiumRegionKind::PolygonCutout || elem.is_keepout {
             if let Some(zone) = self.region_keepout_zone(elem) {
                 self.board.footprints[footprint].zones.push(zone);
@@ -363,7 +363,7 @@ impl AltiumPcb<'_> {
         elem: &ARegion6,
         layer: PcbLayerId,
         primitive_index: i32,
-    ) -> Result<(), AltiumError> {
+    ) -> Result<(), IoError> {
         let Some(poly_set) = region_poly_set(elem) else { return Ok(()) };
         let mut shape = poly_shape(&poly_set, true, Stroke::new(0, LineStyle::Default));
         shape.set_layer(layer);
@@ -394,7 +394,7 @@ impl AltiumPcb<'_> {
         elem: &ARegion6,
         layer: PcbLayerId,
         primitive_index: i32,
-    ) -> Result<(), AltiumError> {
+    ) -> Result<(), IoError> {
         let Some(poly_set) = region_poly_set(elem) else { return Ok(()) };
         if layer != F_CU && layer != B_CU {
             let mut shape = poly_shape(&poly_set, true, Stroke::new(0, LineStyle::Default));
@@ -414,7 +414,7 @@ impl AltiumPcb<'_> {
         pad.pos = anchor_pos;
         pad.net = self.get_net_code(elem.net)?;
         pad.set_orientation(ANGLE_0);
-        let mut shape_polys = poly_set.clone();
+        let mut shape_polys = poly_set;
         shape_polys.move_by(V2::new(-anchor_pos.x, -anchor_pos.y));
         add_primitive_poly(&mut pad, F_CU, &shape_polys, 0, true);
         if let Some(info) = self
@@ -441,7 +441,7 @@ impl AltiumPcb<'_> {
         Ok(())
     }
 
-    pub(super) fn parse_regions6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), AltiumError> {
+    pub(super) fn parse_regions6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), IoError> {
         while reader.get_remaining_bytes() >= 4 {
             let elem = ARegion6::read(reader, false, &mut self.log)?;
             self.drain_log();
@@ -450,12 +450,12 @@ impl AltiumPcb<'_> {
         reader.expect_fully_parsed("Regions6")
     }
 
-    pub(super) fn apply_region6(&mut self, elem: &ARegion6) -> Result<(), AltiumError> {
+    pub(super) fn apply_region6(&mut self, elem: &ARegion6) -> Result<(), IoError> {
             if elem.polygon == ALTIUM_POLYGON_NONE {
                 return Ok(());
             }
             if self.polygons.len() <= elem.polygon as usize {
-                return Err(AltiumError(format!(
+                return Err(IoError::new(format!(
                     "Region stream tries to access polygon id {} of {} existing polygons.",
                     elem.polygon,
                     self.polygons.len()

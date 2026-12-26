@@ -167,6 +167,9 @@
 .doc .tab-list button {
   letter-spacing: -0.02em;
 }
+.guide-figure img {
+  height: auto;
+}
 .guide-figure a:hover {
   color: var(--copper);
 }
@@ -308,6 +311,40 @@
 .all-results {
   max-height: clamp(370px, 60svh, 620px);
 }
+html:not(.js) :is(.benchmark-tools, .format-search, .find-doc, .doc-tabs .tab-list, [data-widget]),
+.js:not([data-ready]) .tab-panel + .tab-panel,
+.js:not([data-ready]) .all-results table:nth-of-type(2),
+.js:not([data-ready]) .all-results tr[data-kind]:not([data-kind="process"]) {
+  display: none;
+}
+.js [data-widget='from-kicad-and-altium']:empty {
+  height: 440px;
+}
+.js [data-widget='keyboard-shortcuts']:empty {
+  height: 750px;
+}
+.js [data-widget='command-line']:empty {
+  height: 290px;
+}
+#results {
+  margin-top: 42px;
+}
+#benchmarks {
+  margin-top: 12px;
+}
+#benchmarks details + p,
+.doc .spec + p {
+  margin-top: 18px;
+}
+.doc-tabs .term pre code,
+.term[data-name="check MCP connection"] pre code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.benchmark-count {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
 .all-results table {
   font-variant-numeric: tabular-nums;
   width: 100%;
@@ -410,9 +447,6 @@
   display: flex;
   border-radius: 0;
   border-bottom: 1px solid var(--hair);
-}
-.doc .tab-list .tab-chip {
-  display: none;
 }
 .doc .tab-list button {
   border-radius: 0;
@@ -526,6 +560,7 @@
   body:has(.doc-side:popover-open) .docs-menu {
     color: var(--copper);
   }
+  .js:not([data-ready]) .doc-side:not([popover]),
   .doc-side[popover]:not(:popover-open) {
     display: none;
   }
@@ -678,7 +713,7 @@
   .all-results thead th {
     white-space: nowrap;
   }
-  .metric-unit {
+  .js .metric-unit {
     display: none;
   }
 
@@ -825,5 +860,175 @@
   }
   .benchmark-tools select:not(:first-child) {
     grid-column: 1/-1;
+  }
+}
+
+.js:not([data-ready]) .format-search {
+  visibility: hidden;
+}
+
+.format-search {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  margin-top: 34px;
+  font-size: var(--t-s);
+  font-weight: 540;
+}
+
+.format-search output {
+  grid-area: 1 / 2;
+  font-weight: 400;
+  color: var(--ink-2);
+}
+
+.format-search input {
+  grid-column: 1 / -1;
+  min-width: 0;
+  appearance: auto;
+  padding: 13px 15px;
+  border-radius: 9px;
+  border: 1px solid #bcbab7;
+  background: var(--tile);
+  color: var(--ink);
+  font: 400 16px/1.35 var(--sans);
+}
+
+#editors {
+  max-width: none;
+  margin-top: 22px;
+}
+
+#editors li {
+  border-bottom: 1px solid var(--hair);
+}
+
+#editors a {
+  display: grid;
+  align-items: baseline;
+  grid-template-columns: 34% 1fr;
+  gap: 4px 12px;
+  padding-block: 17px;
+  text-decoration: none;
+}
+
+#editors strong {
+  font-size: var(--t-l);
+  font-weight: 550;
+  letter-spacing: -0.035em;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: var(--hair);
+  text-underline-offset: 4px;
+}
+
+#editors code {
+  font: 500 14px/1.6 var(--mono);
+  padding: 0;
+  background: none;
+  color: var(--copper);
+}
+
+#editors span {
+  grid-column: 2;
+  font-size: var(--t-s);
+  color: var(--ink-2);
+}
+
+#files-by-editor + .table-wrap th a,
+#editors a:is(:hover, :focus-visible) strong {
+  text-decoration: underline;
+  text-decoration-color: rgba(176, 84, 32, 0.5);
+  text-underline-offset: 3px;
+}
+
+.comparison ol {
+  padding-left: 1.4em;
+  margin-block: 18px;
+}
+
+.comparison ol li + li {
+  margin-top: 12px;
+}
+
+.comparison ol li::marker {
+  color: var(--copper);
+  font-weight: 550;
+}
+
+.comparison .dt {
+  min-width: 0;
+  table-layout: fixed;
+}
+
+.comparison .dt :is(th, td) {
+  width: 40%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.comparison .dt th:first-child {
+  width: 20%;
+}
+
+.comparison .dt th:last-child {
+  color: var(--copper);
+}
+
+.comparison .dt :last-child:is(td, th) {
+  padding-right: 0;
+}
+
+@media (max-width: 660px) {
+  #editors a {
+    grid-template-columns: 1fr;
+    gap: 2px;
+    padding-block: 15px;
+  }
+
+  #editors span {
+    grid-column: 1;
+    margin-top: 4px;
+  }
+
+  .comparison .dt,
+  .comparison .dt :is(thead, tbody) {
+    display: block;
+  }
+
+  .comparison .dt tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 18px;
+    border-bottom: 1px solid var(--hair);
+  }
+
+  .comparison .dt tr :is(th, td) {
+    width: auto;
+    border: 0;
+    padding: 4px 0 14px;
+  }
+
+  .comparison .dt tr th:first-child {
+    grid-column: 1 / -1;
+    width: auto;
+    padding: 14px 0 0;
+    font-weight: 600;
+  }
+
+  .comparison .dt thead tr {
+    border-color: var(--ink);
+  }
+
+  .comparison .dt thead tr th:first-child {
+    padding: 0 0 8px;
+    font-size: var(--t-m);
+    color: var(--ink);
+  }
+}
+
+@media print {
+  .format-search {
+    display: none;
   }
 }

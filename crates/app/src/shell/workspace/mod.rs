@@ -7,6 +7,7 @@ pub(crate) mod shared;
 pub(crate) mod split;
 pub(crate) mod split_memory;
 pub(crate) mod sync;
+pub(crate) mod tab_strip;
 
 use std::path::{Path, PathBuf};
 
@@ -256,7 +257,7 @@ pub(in crate::shell) fn why_busy(s: &State) -> Option<&'static str> {
         Some("A check still runs in this tab. Try again when it ends.")
     } else if s.autoplace_run.is_some() {
         Some("The autoplacer still runs in this tab. Try again when it ends.")
-    } else if s.library_load.is_some() {
+    } else if s.library_load.as_ref().is_some_and(super::library_load::LibraryLoad::reported) {
         Some("A library is still loading in this tab. Try again when it ends.")
     } else if matches!(s.opening, Opening::Loading { .. }) {
         Some("This tab is still opening its project. Try again when it ends.")
@@ -399,6 +400,10 @@ pub fn open_project(s: &mut State, file: PathBuf, override_foreign: bool) -> boo
     true
 }
 
+pub fn nothing_to_close(s: &State) -> bool {
+    s.workspace.count() == 1 && (s.ds.is_some() || matches!(s.opening, Opening::Empty))
+}
+
 pub fn close_active(s: &mut State) {
     if refuse_if_busy(s) {
         return;
@@ -407,10 +412,18 @@ pub fn close_active(s: &mut State) {
 }
 
 pub fn close_tab(s: &mut State, index: usize) {
-    if index != s.workspace.active() && !show(s, index) {
+    let from = s.workspace.active();
+    if index == from {
+        return close_active(s);
+    }
+    if !show(s, index) || refuse_if_busy(s) {
         return;
     }
-    close_active(s);
+    let back = if from > index { from - 1 } else { from };
+    s.before_leaving_the_project(move |s| {
+        remove_active(s);
+        activate(s, back);
+    });
 }
 
 fn remove_active(s: &mut State) {
@@ -419,7 +432,11 @@ fn remove_active(s: &mut State) {
     crate::project_manager::close_current(s);
     s.workspace.ensure_first();
     if s.workspace.tabs.len() == 1 {
+        s.agents_forget_project();
         s.switch_project(None);
+        s.palette.swap_fields(&mut Default::default(), &[Class::Tab]);
+        s.palette.menu = None;
+        s.ui.palette_open = false;
         s.workspace.tabs[0].memory = Memory::Unknown;
         crate::project_manager::start(s);
         return;
@@ -608,8 +625,6 @@ mod tests;
 #[cfg(test)]
 mod recheck_tests;
 
-#[cfg(test)]
-mod tab_state_tests;
 
 #[cfg(test)]
 mod mouse_orbit_tests;

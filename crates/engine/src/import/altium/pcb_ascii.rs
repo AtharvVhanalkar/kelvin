@@ -8,7 +8,8 @@ use super::parser_pcb_props::{ABoard6, AComponent6, ANet6, APolygon6, ARule6};
 use super::parser_pcb_records::{AArc6, APad6, APad6SizeAndShape, ARegion6, AText6, ATrack6, AVia6, StrokeFontType};
 use super::pcb::AltiumPcb;
 use super::props_utils::{Props, convert_to_kicad_unit, read_bool, read_double, read_int, read_string, stream_double, to_c_double};
-use super::{AltiumError, Log};
+use crate::io_error::IoError;
+use super::Log;
 use crate::geom::V2;
 
 pub fn is_ascii_pcb(bytes: &[u8]) -> bool {
@@ -16,7 +17,7 @@ pub fn is_ascii_pcb(bytes: &[u8]) -> bool {
     bytes[start..].starts_with(b"|RECORD=")
 }
 
-pub fn parse_ascii_pcb(bytes: &[u8], pcb: &mut AltiumPcb<'_>) -> Result<(), AltiumError> {
+pub fn parse_ascii_pcb(bytes: &[u8], pcb: &mut AltiumPcb<'_>) -> Result<(), IoError> {
     let mut reader = AltiumAsciiParser::new(bytes);
     let mut board: Option<ABoard6> = None;
     let mut components: Vec<AComponent6> = Vec::new();
@@ -49,9 +50,9 @@ pub fn parse_ascii_pcb(bytes: &[u8], pcb: &mut AltiumPcb<'_>) -> Result<(), Alti
         }
     }
     if reader.has_parsing_error() {
-        return Err(AltiumError("the ASCII PcbDoc could not be parsed".into()));
+        return Err(IoError::new("the ASCII PcbDoc could not be parsed"));
     }
-    let Some(mut board) = board else { return Err(AltiumError("the ASCII PcbDoc has no Board record".into())) };
+    let Some(mut board) = board else { return Err(IoError::new("the ASCII PcbDoc has no Board record")) };
     pcb.apply_board6(&mut board)?;
     for component in &components {
         pcb.push_component(component);
@@ -164,7 +165,7 @@ fn arc_from_props(props: &Props, log: &mut Log) -> AArc6 {
         radius: read_len(props, "RADIUS", "0mil") as u32,
         startangle: read_double(props, "STARTANGLE", 0.0),
         endangle: read_double(props, "ENDANGLE", 0.0),
-        width: read_len(props, "WIDTH", "0mil") as u32,
+        width: read_len(props, "WIDTH", "0mil"),
     }
 }
 
@@ -198,7 +199,7 @@ fn pad_from_props(props: &Props, log: &mut Log) -> APad6 {
     }
     let holerotation = read_double(props, "HOLEROTATION", 0.0);
     let holeshape = read_int(props, "HOLETYPE", i32::from(pad_hole_shape::ROUND)) as u8;
-    let slotsize = read_len(props, "HOLEWIDTH", "0mil") as u32;
+    let slotsize = read_len(props, "HOLEWIDTH", "0mil");
     let size_and_shape = Some(Box::new(APad6SizeAndShape {
         holeshape,
         slotsize,
@@ -225,7 +226,7 @@ fn pad_from_props(props: &Props, log: &mut Log) -> APad6 {
         topsize: size,
         midsize: size,
         botsize: size,
-        holesize: read_len(props, "HOLESIZE", "0mil") as u32,
+        holesize: read_len(props, "HOLESIZE", "0mil"),
         topshape,
         midshape: topshape,
         botshape: topshape,
@@ -257,8 +258,8 @@ fn via_from_props(props: &Props, log: &mut Log) -> AVia6 {
         position: V2::new(read_len(props, "X", "0mil"), -read_len(props, "Y", "0mil")),
         pos_tolerance: 2147483640,
         neg_tolerance: 2147483640,
-        diameter: read_len(props, "DIAMETER", "0mil") as u32,
-        holesize: read_len(props, "HOLESIZE", "0mil") as u32,
+        diameter: read_len(props, "DIAMETER", "0mil"),
+        holesize: read_len(props, "HOLESIZE", "0mil"),
         thermal_relief_airgap: 0,
         thermal_relief_conductorcount: 0,
         thermal_relief_conductorwidth: 0,
@@ -300,7 +301,7 @@ fn track_from_props(props: &Props, log: &mut Log) -> ATrack6 {
         unionindex: read_int(props, "UNIONINDEX", 0) as u32,
         start: V2::new(read_len(props, "X1", "0mil"), -read_len(props, "Y1", "0mil")),
         end: V2::new(read_len(props, "X2", "0mil"), -read_len(props, "Y2", "0mil")),
-        width: read_len(props, "WIDTH", "0mil") as u32,
+        width: read_len(props, "WIDTH", "0mil"),
     }
 }
 
@@ -314,9 +315,9 @@ fn text_from_props(props: &Props, log: &mut Log) -> AText6 {
         layer,
         component: component_of(props),
         position: V2::new(read_len(props, "X", "0mil"), -read_len(props, "Y", "0mil")),
-        height: read_len(props, "HEIGHT", "0mil") as u32,
+        height: read_len(props, "HEIGHT", "0mil"),
         rotation: read_double(props, "ROTATION", 0.0),
-        strokewidth: read_len(props, "WIDTH", "0mil") as u32,
+        strokewidth: read_len(props, "WIDTH", "0mil"),
         strokefonttype: StrokeFontType::Default,
         is_bold: read_bool(props, "BOLD", false),
         is_italic: read_bool(props, "ITALIC", false),
@@ -326,10 +327,10 @@ fn text_from_props(props: &Props, log: &mut Log) -> AText6 {
         is_frame: read_bool(props, "USEINVERTEDRECTANGLE", false),
         is_offset_border: false,
         is_justification_valid: props.contains_key(justify),
-        margin_border_width: read_len(props, "INVERTEDTTTEXTBORDER", "0mil") as u32,
-        textbox_rect_width: read_len(props, "INVRECTWIDTH", "0mil") as u32,
-        textbox_rect_height: read_len(props, "INVRECTHEIGHT", "0mil") as u32,
-        text_offset_width: read_len(props, "TTFOFFSETFROMINVERTEDRECT", "0mil") as u32,
+        margin_border_width: read_len(props, "INVERTEDTTTEXTBORDER", "0mil"),
+        textbox_rect_width: read_len(props, "INVRECTWIDTH", "0mil"),
+        textbox_rect_height: read_len(props, "INVRECTHEIGHT", "0mil"),
+        text_offset_width: read_len(props, "TTFOFFSETFROMINVERTEDRECT", "0mil"),
         textbox_rect_justification: read_int(props, justify, text_position::CENTER_CENTER),
         widestring_index: 0,
         is_comment: read_bool(props, "COMMENT", false),

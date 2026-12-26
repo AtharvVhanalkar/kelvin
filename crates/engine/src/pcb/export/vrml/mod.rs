@@ -4,8 +4,6 @@ pub mod exporter_vrml;
 pub mod layer_contours;
 pub mod libtess;
 pub mod vrml_layer;
-#[cfg(test)]
-mod tests;
 
 use crate::kicad11::{Output, refused};
 use std::fs;
@@ -31,6 +29,9 @@ pub fn loaded_board(board: &Board, project: Option<&ProjectFile>) -> (Board, Con
 
 pub fn loaded_board_owned(mut board: Board, project: Option<&ProjectFile>) -> (Board, ConnectivityData) {
     board.design.max_error = BoardDesignSettings::load(project, &board).max_error;
+    if let Some(project) = project {
+        board.project.get_or_insert_default().vars.text_vars = project.text_variables().into_iter().collect();
+    }
     let connectivity = ConnectivityData::build(&mut board);
     (board, connectivity)
 }

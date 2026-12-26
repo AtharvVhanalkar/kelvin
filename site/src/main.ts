@@ -9,6 +9,7 @@ import './styles/polish.css';
 import './styles/cta.css';
 import './styles/copper.css';
 import './styles/performance.css';
+import './styles/autorouter.css';
 import './styles/views.css';
 import copy from './content/copy.json';
 import { buildIntro, initIntro } from './ui/intro';
@@ -18,6 +19,7 @@ import { watchSections } from './ui/thermo';
 import { buildHero } from './ui/hero';
 import { buildSpeed } from './ui/speed';
 import { buildAgents } from './ui/agents';
+import { buildAutorouter } from './ui/autorouter';
 import { buildViews } from './ui/views';
 import { buildEverything } from './ui/everything';
 import { buildPalette } from './ui/palette';
@@ -34,6 +36,7 @@ main.append(
   buildHero(),
   buildSpeed(),
   buildAgents(),
+  buildAutorouter(),
   buildViews(),
   buildPalette(),
   buildEverything(),
@@ -41,28 +44,7 @@ main.append(
   buildFaq(),
   buildDownload(),
 );
-const legal = document.createElement('footer');
-legal.className = 'legal';
-const guideNav = document.createElement('nav');
-guideNav.className = 'legal-guides';
-guideNav.setAttribute('aria-label', 'Guides');
-for (const [href, label] of [
-  ['/manual/', 'Manual'],
-  ['/mcp/', 'MCP server'],
-  ['/kicad/', 'Kelvin vs KiCad'],
-  ['/speed/', 'Speed and memory'],
-  ['/ci/', 'GitHub Actions'],
-  ['/llms.txt', 'llms.txt'],
-]) {
-  const link = document.createElement('a');
-  link.href = href;
-  link.textContent = label;
-  guideNav.append(link);
-}
-const legalText = document.createElement('p');
-legalText.textContent = copy.legal;
-legal.append(guideNav, legalText);
-app.replaceChildren(buildIntro(), buildNav(), main, legal);
+app.replaceChildren(buildIntro(), buildNav(), main);
 watchSections();
 trackSections(main.querySelectorAll(':scope > section[id]'));
 

@@ -38,13 +38,14 @@
 
 ## Download
 
-Kelvin opens and saves KiCad 10 files directly. Bring your shortcuts, colors and libraries with you, or start with one of the two included boards.
+Kelvin [opens and saves KiCad 10 files directly](https://trykelvin.app/kicad/#compatibility). You can also [import boards and schematics from 14 other tools](https://trykelvin.app/manual/from-kicad-and-altium/#import-a-board-or-schematic). [Find your editor or file extension](https://trykelvin.app/compare/) to see what to export and how to check the result.
 
-| Kelvin 0.2.3 beta | Size |
+| Kelvin 0.2.5 beta | Size |
 | --- | ---: |
-| **[macOS (DMG)](https://github.com/hridaya423/kelvin/releases/download/v0.2.3/Kelvin-macos-arm64.dmg)** · Notarized<br>11+ · Apple silicon | 144.2 MB |
-| **[Windows (EXE)](https://github.com/hridaya423/kelvin/releases/download/v0.2.3/Kelvin-windows-x64.exe)** · Unsigned<br>10 or 11 · x64 | 101.9 MB |
-| **[Linux (tar.xz)](https://github.com/hridaya423/kelvin/releases/download/v0.2.3/Kelvin-linux-x86_64.tar.xz)** · Unsigned<br>x86_64 · glibc 2.35+ | 106.6 MB |
+| **[macOS (DMG)](https://github.com/hridaya423/kelvin/releases/download/v0.2.5/Kelvin-macos-arm64.dmg)** · Notarized<br>11+ · Apple silicon | 140.8 MB |
+| **[Windows (EXE)](https://github.com/hridaya423/kelvin/releases/download/v0.2.5/Kelvin-windows-x64.exe)** · Unsigned<br>10 or 11 · x64 | 108.2 MB |
+| **[Linux (tar.xz)](https://github.com/hridaya423/kelvin/releases/download/v0.2.5/Kelvin-linux-x86_64.tar.xz)** · Unsigned<br>x86_64 · glibc 2.35+ | 109.0 MB |
+| **[Linux (AppImage)](https://github.com/hridaya423/kelvin/releases/download/v0.2.5/Kelvin-linux-x86_64.AppImage)** · Unsigned<br>One file · no automatic updates | 147.1 MB |
 
 On Arch Linux, you can also install [`kelvin-bin` from the AUR](https://aur.archlinux.org/packages/kelvin-bin), a community package of the Linux build.
 
@@ -53,13 +54,13 @@ On Arch Linux, you can also install [`kelvin-bin` from the AUR](https://aur.arch
 
 - **Mac** · Drag Kelvin to Applications. Apple has notarized both the signed app and disk image.
 - **Windows** · Extract the files and run `Kelvin.exe`.
-- **Linux** · Extract the archive and run `Kelvin/kelvin`. Simulation works out of the box: the package carries ngspice.
+- **Linux** · Extract the archive and run `Kelvin/kelvin`, or make the AppImage executable and run it. Simulation works out of the box: the package carries ngspice.
 
 </details>
 
-From 0.2.1 on, Kelvin [updates itself](https://trykelvin.app/manual/window/#updates). If you have 0.2.0, or if 0.2.1 quits when you open it, download 0.2.3 once.
+From 0.2.1 on, Kelvin [updates itself](https://trykelvin.app/manual/window/#updates). If you have 0.2.0, or if 0.2.1 quits when you open it, download 0.2.5 once.
 
-[Release notes](https://github.com/hridaya423/kelvin/releases/tag/v0.2.3) · [Known limits](docs/release/0.2.0-notes.md) · [SHA-256](https://github.com/hridaya423/kelvin/releases/download/v0.2.3/SHA256SUMS)
+[Release notes](https://github.com/hridaya423/kelvin/releases/tag/v0.2.5) · [Known limits](docs/release/0.2.0-notes.md) · [SHA-256](https://github.com/hridaya423/kelvin/releases/download/v0.2.5/SHA256SUMS)
 
 > [!WARNING]
 > Open a **copy** of your project in the beta. Kelvin reads and writes KiCad files, and the two editors can report different violations. [Check the differences](docs/deviations.md) before fabrication.
@@ -79,7 +80,7 @@ Press **⌘K** on Mac or **Ctrl+K** on Windows and Linux. Search for a part like
 
 ### Route with the 3D view open
 
-Split the window to keep the assembled board in sight. As you route, read the length and estimated impedance beside the trace. For a group of nets, [run the autorouter](docs/release/0.2.0-router.md) in the background and choose which routes to keep.
+Split the window to keep the assembled board in sight. As you route, read the length and estimated impedance beside the trace. For a group of nets, [run the autorouter](docs/release/0.2.4-router.md) in the background and choose which routes to keep.
 
 <p align="center">
   <a href=".github/assets/routing.png"><img width="49%" src=".github/assets/trace.png" alt="A live routing readout shows trace length, width, total net length and impedance"></a>
@@ -109,7 +110,7 @@ The unmodified PIC programmer has zero design rule violations and zero unconnect
 
 ## Agents
 
-Work on the open board with Claude Code, Codex or another connected agent. Press **⌘J** on Mac or **Ctrl+J** on Windows and Linux. In **Review** mode, you approve each proposed change before Kelvin applies it.
+Work on the open board with Claude Code, Codex, OpenCode or another agent. Press **⌘J** on Mac or **Ctrl+J** on Windows and Linux. In **Review** mode, you approve each proposed change before Kelvin applies it.
 
 ![Review panel showing a proposed change to U1’s Do not populate setting from No to Yes, with Reject and Accept controls.](.github/assets/review.png)
 
@@ -118,9 +119,9 @@ Work on the open board with Claude Code, Codex or another connected agent. Press
 Run Kelvin as a local [MCP server](docs/ax/mcp.md) to let an agent edit a project, run checks and render the result from your terminal.
 
 <details>
-<summary><strong>Connect Claude Code, Codex, Cursor or another MCP client</strong></summary>
+<summary><strong>Connect Claude Code, Codex, Cursor, OpenCode or another MCP client</strong></summary>
 
-Find the bundled CLI. The installer leaves your `PATH` unchanged. Check it with `kelvin version`, which prints `0.2.3`.
+Find the bundled CLI. The installer leaves your `PATH` unchanged. Check it with `kelvin version`, which prints `0.2.5`.
 
 | Platform | Executable |
 | --- | --- |
@@ -134,7 +135,7 @@ For Claude Code on macOS, run this once.
 /Applications/Kelvin.app/Contents/MacOS/kelvin ax setup --install claude-code
 ```
 
-For Codex, Cursor or Droid, replace `claude-code` with `codex`, `cursor` or `droid`. Under `approval_policy = "never"`, Codex 0.177 blocks MCP tools that are not marked safe; Kelvin 0.2.1 and later mark `open`, `do` and `render` as non-destructive and closed-world. On 0.2.0, or to approve every Kelvin tool, add `default_tools_approval_mode = "approve"` under `[mcp_servers.kelvin]` in `~/.codex/config.toml`. For a client with a JSON configuration, substitute the executable path below.
+For Codex, Cursor, Droid or OpenCode, replace `claude-code` with `codex`, `cursor`, `droid` or `opencode`. Under `approval_policy = "never"`, Codex 0.177 blocks MCP tools that are not marked safe; Kelvin 0.2.1 and later mark `open`, `do` and `render` as non-destructive and closed-world. On 0.2.0, or to approve every Kelvin tool, add `default_tools_approval_mode = "approve"` under `[mcp_servers.kelvin]` in `~/.codex/config.toml`. For a client with a JSON configuration, substitute the executable path below.
 
 ```json
 {
@@ -146,13 +147,15 @@ For Codex, Cursor or Droid, replace `claude-code` with `codex`, `cursor` or `dro
 
 The server speaks MCP 2025-06-18 over stdio, one JSON-RPC message per line. Start it in the project folder: `do {path:"."}` opens that project.
 
-Use `kelvin mcp` for project files. Use `kelvin mcp --attach` for the design open in the app on local port 47913. The default tools are `open`, `search`, `do`, and `render`. Use `kelvin mcp --full-tools` to list all 690 tools individually.
+Use `kelvin mcp` for project files. Use `kelvin mcp --attach` for the design open in the app on local port 47913. The default tools are `open`, `search`, `do`, and `render`.
 
-[Agent commands](docs/ax/mcp.md) · [Routing example](docs/ax/autoroute.md) · [Long jobs](docs/ax/long-jobs.md)
+For individual commands in file mode, run `kelvin mcp --full-tools`. The server returns up to 32 tools per page by default. Pass each `nextCursor` as `cursor` to the next `tools/list` request until the server omits it.
+
+[MCP setup by client](https://trykelvin.app/mcp/) · [Agent commands](docs/ax/mcp.md) · [Routing example](docs/ax/autoroute.md) · [Long jobs](docs/ax/long-jobs.md)
 
 </details>
 
-Claude Sonnet 5.5 completed the [same eight PCB tasks](docs/ax/agent-tokens.md) with both Kelvin and KiCad. It used **56.3% fewer tokens in total** with Kelvin. Two board designs accounted for 75% of the savings. KiCad used fewer tokens on two tasks.
+Claude Sonnet 5.5 completed the [same eight PCB tasks](docs/ax/agent-tokens.md) with both Kelvin and KiCad. With Kelvin 0.2.5 it used **78.4% fewer tokens in total**, took 2m 3s instead of 13m 23s and cost $0.42 instead of $2.12. Two board designs accounted for 81% of the token savings. KiCad used fewer tokens on two tasks. Each tool ran each task once, KiCad on 17 December and Kelvin on 25 December 2026.
 
 ## Speed
 
@@ -176,7 +179,7 @@ We compared a Kelvin performance build with KiCad 10.0.8 on Windows using an Int
 
 </details>
 
-[All timings](docs/speed/scoreboard.md) · [Raw data](docs/speed/scoreboard.json) · [Method and limits](docs/speed/README.md#how-to-interpret-this-run)
+[Compare speed and memory](https://trykelvin.app/speed/) · [All timings](docs/speed/scoreboard.md) · [Raw data](docs/speed/scoreboard.json) · [Method and limits](docs/speed/README.md#how-to-interpret-this-run)
 
 [Report a slowdown](https://github.com/hridaya423/kelvin/issues/new?template=performance.yml). Include the operation, hardware and timings. A public demo or a stripped-down example is enough.
 
@@ -190,6 +193,6 @@ Kelvin ports KiCad 10.0.8 to Rust and uses wgpu for the canvas. The CLI accepts 
 
 ## License
 
-[GPL-3.0-or-later](LICENSE). The screenshots show [KiCad’s PIC programmer demo](https://gitlab.com/kicad/code/kicad/-/tree/10.0.8/demos/pic_programmer) under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+Kelvin is [free for personal and commercial use](https://trykelvin.app/pricing/) under the [GPL-3.0-or-later](LICENSE). The screenshots show [KiCad’s PIC programmer demo](https://gitlab.com/kicad/code/kicad/-/tree/10.0.8/demos/pic_programmer) under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 
 Kelvin is a working name for an independent project. KiCad® is a registered trademark of LF Projects, LLC. Neither KiCad nor LF Projects endorses Kelvin.

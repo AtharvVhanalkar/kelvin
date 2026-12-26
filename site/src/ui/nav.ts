@@ -37,17 +37,17 @@ export function fillStars(a: HTMLAnchorElement): void {
   void release().then((r) => {
     if (r?.stars == null || r.stars < STARS_SHOWN_FROM) return;
     count.textContent = compact.format(r.stars).toLowerCase();
-    a.setAttribute('aria-label', `${copy.nav.github}, ${count.textContent}`);
+    a.setAttribute('aria-label', `${copy.nav.github} ${count.textContent} on GitHub`);
     stars.classList.add('is-here');
   });
 }
 
 function star(): HTMLAnchorElement {
   const a = link('nav-pill nav-star', REPO, '');
-  a.setAttribute('aria-label', copy.nav.github);
+  a.setAttribute('aria-label', `${copy.nav.github} on GitHub`);
   const stars = el('span', 'nav-count');
   stars.append(el('span', '', ''));
-  a.append(svg(line(ICONS.star)), el('span', 'nav-pill-name', copy.nav.github), stars);
+  a.append(svg(line(ICONS.star)), el('span', 'nav-pill-name', copy.nav.github), ' ', stars);
   fillStars(a);
   return a;
 }
@@ -111,6 +111,11 @@ export function buildNav(): HTMLElement {
 }
 
 export function wireNav(header: HTMLElement): void {
+  if (location.hash) {
+    const root = document.documentElement;
+    root.style.scrollBehavior = 'auto';
+    addEventListener('pageshow', () => requestAnimationFrame(() => root.style.removeProperty('scroll-behavior')), { once: true });
+  }
   let jumping = 0;
   header.addEventListener('click', (e) => {
     if (!(e.target as Element).closest('a[href^="#"]')) return;

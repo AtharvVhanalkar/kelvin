@@ -12,6 +12,7 @@ export const PAGES = [
   { file: 'window.md', slug: 'window', label: 'The window', sub: 'Views, split view, search' },
   { file: 'schematic.md', slug: 'schematic', label: 'Schematic editing', sub: 'Place, wire, annotate' },
   { file: 'board.md', slug: 'board', label: 'Board and routing', sub: 'Place, route, fill, tune' },
+  { file: '3d.md', slug: '3d', label: '3D view', sub: 'Studio stills and lighting' },
   { file: 'checks.md', slug: 'checks', label: 'Checks', sub: 'DRC, ERC and parity' },
   { file: 'fabrication.md', slug: 'fabrication', label: 'Fabrication output', sub: 'Gerbers, fab bundle, 3D' },
   { file: 'ai.md', slug: 'ai', label: 'Working with AI', sub: 'Agent bar, MCP, command line' },
@@ -60,6 +61,10 @@ function marked() {
         const external = /^https?:/.test(to);
         return `<a href="${esc(to)}"${title ? ` title="${esc(title)}"` : ''}${external ? ' rel="noopener"' : ''}>${this.parser.parseInline(tokens)}</a>`;
       },
+      paragraph({ tokens }) {
+        if (tokens.length === 1 && tokens[0].type === 'image') return this.parser.parseInline(tokens) + '\n';
+        return false;
+      },
       image({ href, text }) {
         const src = href.startsWith('images/') ? `${BASE}${href}` : href;
         return `<figure class="shot"><div class="shot-frame"><img src="${esc(src)}" alt="${esc(text)}" width="1440" height="900" loading="lazy" /></div><figcaption>${esc(text)}</figcaption></figure>`;
@@ -85,28 +90,51 @@ function marked() {
   });
 }
 
-function describe(html) {
-  const lead = html.match(/<p>([\s\S]*?)<\/p>/)?.[1] ?? '';
-  const text = lead.replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim();
-  if (text.length <= 158) return text;
-  return `${text.slice(0, 155).replace(/\s+\S*$/, '')}...`;
-}
+const searchCopy = {
+  '': ['Kelvin PCB manual | Installation and first board',
+    'Download Kelvin, open the PIC programmer demo and find step-by-step guides for PCB layout, schematics, design checks, fabrication and AI agents.'],
+  window: ['The Kelvin PCB workspace | Views and split screen',
+    'Switch between schematic, board, 3D, Gerber, footprint and symbol views. Learn how selection, split view, search and the command palette work in Kelvin.'],
+  schematic: ['Schematic editor | Symbols, wires and labels in Kelvin',
+    'Build a schematic in Kelvin. Place symbols, connect wires and buses, label nets, annotate parts and run electrical rule checks.'],
+  board: ['PCB layout and routing | Kelvin manual',
+    'Place footprints, route tracks, tune lengths and fill copper zones. Learn when to use interactive routing and how to review an autorouter preview.'],
+  '3d': ['PCB 3D viewer and studio stills | Kelvin manual',
+    'View a board in 3D, set the lighting and capture studio stills of the whole board or one chip, in the app or from the command line.'],
+  checks: ['PCB design and electrical rule checks | Kelvin DRC and ERC',
+    'Run DRC on a board or ERC on a schematic. Find violations on the canvas and compare results with KiCad before you send a design to fabrication.'],
+  fabrication: ['Gerber, drill and PCB fabrication files | Kelvin manual',
+    'Export Gerbers, drill files, a bill of materials and placement data from Kelvin. Inspect the layers before sending the board to a manufacturer.'],
+  ai: ['Review AI edits to a PCB | Kelvin agent controls',
+    'Connect an agent to an open board, choose a review mode and accept, reject or undo proposed edits. Learn what an agent can change on disk.'],
+  'from-kicad-and-altium': ['Import Altium, EAGLE and EasyEDA files | Kelvin PCB',
+    'Check the exact board and schematic extensions Kelvin can import from 14 tools, how to save in KiCad format and which files open directly.'],
+  'keyboard-shortcuts': ['PCB editor keyboard shortcuts | Kelvin for Mac, Windows and Linux',
+    'Find shortcuts for schematic editing, board layout and routing by key or action. Compare Kelvin and KiCad key bindings on macOS, Windows and Linux.'],
+  'command-line': ['Kelvin CLI reference | PCB checks, exports and automation',
+    'Look up Kelvin commands and flags for KiCad projects. Run DRC and ERC, export Gerbers, compare designs and script PCB workflows from a terminal.'],
+};
 
 export function render(page) {
   const source = readFileSync(join(SOURCE, page.file), 'utf8');
+  const [title, description] = searchCopy[page.slug];
+  return renderDocument(source, title, description, `docs/manual/${page.file}`,
+    `${hrefOf(page.slug)}index.md`);
+}
+
+export function renderDocument(source, title, description, file, alternate) {
   const html = marked().parse(source);
-  const h1 = html.match(/<h1 id="[^"]*">([\s\S]*?)<\/h1>/);
-  if (!h1) throw new Error(`manual: ${page.file} has no title`);
-  const title = h1[1].replace(/<[^>]+>/g, '');
+  if (!/<h1 id="[^"]*">/.test(html)) throw new Error(`${file} has no title`);
+  const generator = file.startsWith('docs/manual/') ? 'manual' : 'compare';
   const body = html.replace(/(<\/h1>\n)<p>/, '$1<p class="doc-lead">').replace(/<h1 id="[^"]*">/, '<h1>');
-  const description = describe(html);
   return `<!doctype html>
-<!-- Generated by site/scripts/manual.mjs from docs/manual/${page.file}. Edit the Markdown file, then run pnpm manual. -->
+<!-- Generated by site/scripts/${generator}.mjs from ${file}. Edit the Markdown file, then run pnpm ${generator}. -->
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>${esc(title)} | Kelvin</title>
+    <title>${esc(title)}</title>
+    <link rel="alternate" type="text/markdown" href="${esc(alternate)}" title="Read this chapter in Markdown" />
     <meta name="description" content="${esc(description)}" />
     <style>html { background: #ededee; }</style>
     <script type="module" src="/src/docs/main.ts"></script>
@@ -129,7 +157,7 @@ export function build() {
   const ids = new Map(PAGES.map((p) => [hrefOf(p.slug), new Set([...files.get(join('manual', p.slug, 'index.html')).matchAll(/ id="([^"]+)"/g)].map((m) => m[1]))]));
   for (const page of PAGES) {
     const html = files.get(join('manual', page.slug, 'index.html'));
-    for (const [, target, anchor] of html.matchAll(/href="(\/manual\/[^"#]*|)(?:#([^"]*))?"/g)) {
+    for (const [, target, anchor] of html.matchAll(/<a href="(\/manual\/[^"#]*|)(?:#([^"]*))?"/g)) {
       const at = target || hrefOf(page.slug);
       if (!ids.has(at)) throw new Error(`manual: ${page.file} links to ${at}, which is no page`);
       if (anchor && !ids.get(at).has(anchor)) throw new Error(`manual: ${page.file} links to ${at}#${anchor}, which is no heading`);
