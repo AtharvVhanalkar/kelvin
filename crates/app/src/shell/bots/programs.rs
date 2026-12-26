@@ -51,6 +51,9 @@ fn list(config: &Path, dirs: &[std::path::PathBuf]) -> (Vec<Agent>, Option<Strin
 
 pub(super) fn allow(desk: &mut Desk, key: &str) {
     desk.store.layout.allowed.insert(key.to_owned());
+    if let Some(feed) = &desk.feed {
+        feed.allowed(&desk.store.layout.allowed);
+    }
     if let Some(account) = desk.accounts.iter_mut().find(|account| account.key == key) {
         account.allowed = true;
     }

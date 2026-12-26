@@ -192,6 +192,11 @@ fn crew_line(s: &State, chat: &Chat, member: &Member) -> Option<El> {
         .on_press(|s: &mut State| act::side(s, Side::Crew)))
 }
 
+fn elsewhere(s: &State) -> El {
+    row().key("bots-elsewhere").h(space::PRIMARY_H).px(step::S2H).items_center().min_w(0.0).role("status")
+        .child(Cut::Tail.text("Another Kelvin window runs your bots.").font(ty::LABEL).color(s.theme.c.ink_muted).max_lines(1).grow(1.0).min_w(0.0))
+}
+
 pub(super) fn view(s: &State) -> Option<(El, bool)> {
     let chat = s.bots.chat()?;
     if let Some(message) = asked(s) {
@@ -201,5 +206,8 @@ pub(super) fn view(s: &State) -> Option<(El, bool)> {
         return Some((held(s, chat), true));
     }
     let Here::Chat { .. } = s.bots.here else { return None };
+    if s.bots.elsewhere {
+        return Some((elsewhere(s), false));
+    }
     crew_line(s, chat, s.bots.member()?).map(|line| (line, false))
 }

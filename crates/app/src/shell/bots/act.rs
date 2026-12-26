@@ -2,9 +2,10 @@ use std::path::PathBuf;
 
 use kelvin_ax::access::Job;
 use kelvin_ax::bots::{Bot, Mate, Model, Schedule, Standing};
-use kelvin_ax::crew::{Crew, Event, Message, Party, Phase, Seat};
+use kelvin_ax::crew::{self, Crew, Event, Journal, Message, Party, Phase, Seat};
 use rune::{TextEdit, Tx};
 
+use super::running::{self, Op};
 use super::{Chat, Here, Side, State, now, programs, store};
 
 fn chat(s: &mut State) -> Option<&mut Chat> {
@@ -16,9 +17,21 @@ fn chat(s: &mut State) -> Option<&mut Chat> {
 fn record(s: &mut State, event: Event) {
     let at = now();
     let Some(chat) = chat(s) else { return };
-    if let Err(fault) = chat.apply(at, event) {
+    if let Err(fault) = chat.crew.apply(at, event) {
         s.bots.problem = Some(format!("Kelvin could not do that. {fault}"));
     }
+}
+
+fn running(s: &mut State) -> Option<(String, &running::Feed)> {
+    running::start(&mut s.bots, s.waker.clone());
+    let id = chat(s)?.id.clone();
+    Some((id, s.bots.feed.as_ref()?))
+}
+
+fn perform(s: &mut State, op: Op) -> bool {
+    let Some((id, feed)) = running(s) else { return false };
+    feed.act(&id, op);
+    true
 }
 
 pub(super) fn add_bot(s: &mut State, name: String, project: PathBuf) -> String {
@@ -97,9 +110,19 @@ pub(super) fn open_member(s: &mut State, name: &str) {
     go(s, here);
 }
 
-fn say(s: &mut State, to: Party, text: String, answers: Option<u64>, on_behalf: Option<String>) {
+fn say(s: &mut State, to: Party, text: String, answers: Option<u64>) {
     let Some(number) = chat(s).map(|chat| chat.crew.messages().len() as u64 + 1) else { return };
-    record(s, Event::Said(Message { number, from: Party::Person, to, text, ask: false, answers, about: Vec::new(), choices: Vec::new(), why: String::new(), on_behalf, passed: None }));
+    let op = match (answers, &to) {
+        (Some(number), _) => Op::Answer { number, text: text.clone() },
+        (None, Party::Bot(name)) => Op::Say { to: name.clone(), text: text.clone() },
+        _ => return,
+    };
+    if let Some(chat) = chat(s) {
+        chat.held = false;
+    }
+    if !perform(s, op) {
+        record(s, Event::Said(Message { number, from: Party::Person, to, text, ask: false, answers, about: Vec::new(), choices: Vec::new(), why: String::new(), on_behalf: None, passed: None }));
+    }
 }
 
 pub(super) fn send(s: &mut State) {
@@ -122,7 +145,7 @@ pub(super) fn send(s: &mut State) {
     s.bots.edit = TextEdit::default();
     match question(s) {
         Some(number) => answer(s, number, &text),
-        None => say(s, to, text, None, None),
+        None => say(s, to, text, None),
     }
 }
 
@@ -132,20 +155,37 @@ fn start(s: &mut State, bot: &str, project: Option<PathBuf>, text: String) {
         s.bots.problem = Some(format!("{} has no permission yet. Set it on the bot's page.", s.bots.name(bot)));
         return;
     };
-    let at = now();
     let projects = projects(s);
     let seat = Seat::lead(known, &s.bots.bots, access, s.bots.model.clone(), project.clone(), projects);
-    let id = format!("chat-{}", kelvin_engine::kiid::Kiid::random());
-    let title = text.lines().next().unwrap_or_default().to_owned();
-    let mut chat = Chat { id: id.clone(), bot: bot.to_owned(), name: s.bots.name(bot).to_owned(), project, title, crew: Crew::default(), draft: String::new(), unread: false, held: false, log: Vec::new() };
-    if let Err(fault) = chat.apply(at, Event::Opened { seat }) {
-        s.bots.problem = Some(format!("Kelvin could not do that. {fault}"));
-        return;
-    }
+    let work = s.bots.store.home.as_ref().map(|home| home.work.clone());
+    let made = match &work {
+        Some(work) => crew::start(work, seat, &text).and_then(|id| Journal::open(&crew::crews(work).join(&id)).map(|journal| (id, journal.crew().clone())).map_err(|error| error.to_string())),
+        None => scene_crew(seat, &text),
+    };
+    let (id, crew) = match made {
+        Ok(made) => made,
+        Err(problem) => {
+            s.bots.problem = Some(format!("Kelvin could not do that. {problem}"));
+            return;
+        }
+    };
     s.bots.edit = TextEdit::default();
+    let chat = Chat { id: id.clone(), bot: bot.to_owned(), name: s.bots.name(bot).to_owned(), project, title: running::title(&crew), crew, draft: String::new(), unread: false, held: false };
     s.bots.chats.push(chat);
+    running::start(&mut s.bots, s.waker.clone());
+    if let Some(feed) = &s.bots.feed {
+        feed.wake();
+    }
     go(s, Here::Chat { chat: id, member: "lead".into() });
-    say(s, Party::Bot("lead".into()), text, None, None);
+}
+
+fn scene_crew(seat: Seat, text: &str) -> Result<(String, Crew), String> {
+    let mut crew = Crew::default();
+    let message = Message { number: 1, from: Party::Person, to: Party::Bot("lead".into()), text: text.to_owned(), ask: false, answers: None, about: Vec::new(), choices: Vec::new(), why: String::new(), on_behalf: None, passed: None };
+    for event in [Event::Opened { seat }, Event::Said(message)] {
+        crew.apply(now(), event).map_err(|fault| fault.to_string())?;
+    }
+    Ok((format!("chat-{}", kelvin_engine::kiid::Kiid::random()), crew))
 }
 
 fn projects(s: &State) -> Vec<PathBuf> {
@@ -177,7 +217,7 @@ pub(super) fn use_version(s: &mut State, bot: &str, key: &str, instructions: Str
 }
 
 pub(super) fn retry(s: &mut State, name: &str) {
-    say(s, Party::Bot(name.to_owned()), "Try again".into(), None, None);
+    say(s, Party::Bot(name.to_owned()), "Try again".into(), None);
 }
 
 pub(super) fn attach(_: &mut State, tx: &mut Tx) {
@@ -202,20 +242,17 @@ pub(super) fn question(s: &State) -> Option<u64> {
 }
 
 pub(super) fn answer(s: &mut State, number: u64, text: &str) {
-    let Some(asked) = s.bots.chat().and_then(|chat| chat.crew.message(number)).cloned() else { return };
-    let behalf = match &asked.to {
-        Party::Bot(name) => Some(name.clone()),
-        _ => None,
-    };
-    say(s, asked.from, text.to_owned(), Some(number), behalf);
+    let Some(asked) = s.bots.chat().and_then(|chat| chat.crew.message(number)).map(|asked| asked.from.clone()) else { return };
+    say(s, asked, text.to_owned(), Some(number));
 }
 
 pub(super) fn explain(s: &mut State, number: u64, words: &str) {
-    let Some(asked) = s.bots.chat().and_then(|chat| chat.crew.message(number)).cloned() else { return };
-    say(s, asked.from, words.to_owned(), None, None);
+    let Some(asked) = s.bots.chat().and_then(|chat| chat.crew.message(number)).map(|asked| asked.from.clone()) else { return };
+    say(s, asked, words.to_owned(), None);
 }
 
 pub(super) fn stop(s: &mut State, name: &str) {
+    if perform(s, Op::Stop(name.to_owned())) { return; }
     let Some(chat) = s.bots.chat() else { return };
     let names: Vec<String> = chat.crew.member(name).into_iter().chain(chat.crew.below(name))
         .filter(|member| super::busy(&member.phase)).map(|member| member.seat.name.clone()).collect();
@@ -225,24 +262,37 @@ pub(super) fn stop(s: &mut State, name: &str) {
 }
 
 pub(super) fn again(s: &mut State, name: &str) {
+    if s.bots.store.home.is_some() {
+        return say(s, Party::Bot(name.to_owned()), "Continue".into(), None);
+    }
     let Some(mut launch) = s.bots.chat().and_then(|chat| chat.crew.member(name)).and_then(|member| member.launch.clone()) else { return };
     launch.attempt += 1;
     record(s, Event::Launched { name: name.to_owned(), launch });
 }
 
 pub(super) fn resume(s: &mut State) {
-    if let Some(chat) = chat(s) { chat.held = false; }
+    let Some(chat) = chat(s) else { return };
+    chat.held = false;
+    if let Some((id, feed)) = running(s) {
+        feed.resume(&id);
+    }
 }
 
 pub(super) fn leave(s: &mut State) {
-    resume(s);
+    if let Some(chat) = chat(s) { chat.held = false; }
+    if perform(s, Op::Leave) { return; }
     let Some(lead) = s.bots.chat().map(lead) else { return };
     stop(s, &lead);
 }
 
 pub(super) fn choose_model(s: &mut State, model: Model) {
     match &s.bots.here {
-        Here::Chat { member, .. } => record(s, Event::Chose { name: member.clone(), model }),
+        Here::Chat { member, .. } => {
+            let name = member.clone();
+            if !perform(s, Op::Choose { name: name.clone(), model: model.clone() }) {
+                record(s, Event::Chose { name, model });
+            }
+        }
         _ => s.bots.model = model,
     }
 }

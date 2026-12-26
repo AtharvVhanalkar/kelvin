@@ -9,6 +9,7 @@ mod page;
 mod picker;
 mod places;
 mod programs;
+mod running;
 pub(super) mod scenes;
 mod store;
 mod thread;
@@ -17,7 +18,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use kelvin_ax::bots::{Bot, Model};
-use kelvin_ax::crew::{Crew, Event, Fault, Member, Phase};
+use kelvin_ax::crew::{Crew, Member, Phase};
 use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx, col, el, row};
 
 use super::State;
@@ -95,15 +96,6 @@ pub struct Chat {
     pub draft: String,
     pub unread: bool,
     pub held: bool,
-    pub log: Vec<(u64, Event)>,
-}
-
-impl Chat {
-    fn apply(&mut self, at: u64, event: Event) -> Result<(), Fault> {
-        self.crew.apply(at, event.clone())?;
-        self.log.push((at, event));
-        Ok(())
-    }
 }
 
 struct Back {
@@ -133,6 +125,8 @@ pub struct Desk {
     pub picker: picker::Own,
     pub places: places::Own,
     pub problem: Option<String>,
+    pub elsewhere: bool,
+    feed: Option<running::Feed>,
     back: Option<Back>,
     store: store::Own,
     found: programs::Own,
@@ -276,7 +270,12 @@ pub(super) fn poll(s: &mut State) -> bool {
         leave(s);
         return true;
     }
-    let heard = programs::poll(&mut s.bots);
+    if !crate::ai_switch::agent_mode(s) {
+        s.bots.feed = None;
+    } else {
+        running::start(&mut s.bots, s.waker.clone());
+    }
+    let heard = programs::poll(&mut s.bots) | running::poll(s);
     store::sync(&mut s.bots);
     heard
 }
