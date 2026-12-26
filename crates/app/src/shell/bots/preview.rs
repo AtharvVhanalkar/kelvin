@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -6,6 +6,7 @@ use kelvin_app::canvas;
 use kelvin_ax::{attach::activity, crew};
 use kelvin_engine::core::{Design, DocId, Engine, Item, pcb_item, sch_item};
 use kelvin_engine::geom::V2;
+use kelvin_engine::kiid::Kiid;
 use kelvin_render::Scene;
 use rune::{El, Pixels};
 
@@ -21,6 +22,7 @@ pub(super) struct Own {
     reading: rune::Latest<Update>,
     copies: Copies,
     slots: Option<usize>,
+    lit: Option<Instant>,
     shown: Option<String>,
     documents: [String; 2],
     pub edits: BTreeMap<String, Edit>,
@@ -67,8 +69,10 @@ fn modified(path: &Path) -> Option<SystemTime> {
     path.metadata().ok()?.modified().ok()
 }
 
-fn changed(before: &Design, after: &Design, root: &Path) -> Option<Edit> {
+fn changed(before: &Design, after: &Design, root: &Path, affected: &mut HashSet<Kiid>) -> Option<Edit> {
     let mark = activity::read(root).ok().flatten();
+    let mut marked = None;
+    let mut removed = None;
     let mut last = None;
     let mut zone = None;
     for doc in after.documents().into_iter().filter(|doc| matches!(doc, DocId::Board | DocId::Screen(_))) {
@@ -77,6 +81,7 @@ fn changed(before: &Design, after: &Design, root: &Path) -> Option<Edit> {
         for (slot, id, kind) in after.entries(doc) {
             let item = after.get(doc, slot);
             if before.locate(old, id).is_some_and(|slot| before.get(old, slot) == item) { continue; }
+            affected.insert(id);
             let (at, label) = match item {
                 Item::Board(item) => (pcb_item::position(item.as_ref()), pcb_item::label(item.as_ref(), after.pcb())),
                 Item::Sch(item) => (sch_item::position(&item), sch_item::label(&item, None)),
@@ -84,12 +89,28 @@ fn changed(before: &Design, after: &Design, root: &Path) -> Option<Edit> {
             let Some(at) = at else { continue };
             let edit = Edit { document: document.clone(), at, label, when: Instant::now() };
             if mark.as_ref().is_some_and(|location| location.document == document && location.id == id.to_string()) {
-                return Some(edit);
+                marked = Some(edit);
+            } else if kind == "zone" {
+                zone = Some(edit);
+            } else {
+                last = Some(edit);
             }
-            if kind == "zone" { zone = Some(edit); } else { last = Some(edit); }
+        }
+        if last.is_none() && marked.is_none() {
+            for (slot, id, kind) in before.entries(old) {
+                if after.locate(doc, id).is_some() { continue; }
+                let at = match before.get(old, slot) {
+                    Item::Board(item) => pcb_item::position(item.as_ref()),
+                    Item::Sch(item) => sch_item::position(&item),
+                };
+                if let Some(at) = at {
+                    removed = Some(Edit { document: document.clone(), at, label: format!("Removed {kind}"), when: Instant::now() });
+                    break;
+                }
+            }
         }
     }
-    last.or(zone)
+    marked.or(last).or(removed).or(zone)
 }
 
 struct Request {
@@ -123,14 +144,30 @@ fn reload(request: Request) -> Update {
             continue;
         }
         let started = SystemTime::now();
+        let mut compare = |design: &Design| {
+            let mut affected = HashSet::new();
+            if working && dirty && file.starts_with(&root) && let Some(old) = old {
+                let edit = changed(old.engine.design(), design, &root, &mut affected);
+                update.edits.insert(name.clone(), edit);
+            }
+            affected
+        };
         let engine = if show {
             let Ok(opened) = open::open(&file, look.take().unwrap(), None) else {
                 if let Some(copy) = previous { update.copies.insert(task, copy); }
                 continue;
             };
             let design = opened.engine.design();
-            let board = opened.pcb.map(|(pcb, scene)| Drawing { document: design.name(DocId::Board), scene, extent: pcb.extent });
-            let sheet = opened.sheets.zip(opened.sheet_scene).map(|(sheets, scene)| {
+            let affected = compare(design);
+            let board = opened.pcb.map(|(mut pcb, mut scene)| {
+                if !affected.is_empty() { pcb.emphasize(&mut scene, &affected, &[], false); }
+                Drawing { document: design.name(DocId::Board), scene, extent: pcb.extent }
+            });
+            let sheet = opened.sheets.zip(opened.sheet_scene).map(|(sheets, mut scene)| {
+                if !affected.is_empty() {
+                    sheets.emphasize(&mut scene, &affected, &[]);
+                    scene.dim_normal = false;
+                }
                 let doc = DocId::Screen(design.schematic().hierarchy[sheets.current].screen);
                 Drawing { document: design.name(doc), scene, extent: (V2::ZERO, sheets.page_size) }
             });
@@ -141,12 +178,10 @@ fn reload(request: Request) -> Update {
                 if let Some(copy) = previous { update.copies.insert(task, copy); }
                 continue;
             };
+            compare(engine.design());
             engine
         };
         let design = engine.design();
-        if working && dirty && file.starts_with(&root) && let Some(old) = old {
-            update.edits.insert(name, changed(old.engine.design(), design, &root));
-        }
         let files = std::iter::once(file.as_path()).chain(design.documents().into_iter().map(|doc| design.file(doc)))
             .map(|path| (path.to_owned(), modified(path).filter(|time| *time < started))).collect();
         update.copies.insert(task, CopyState { engine, files, drawn: show });
@@ -225,6 +260,9 @@ pub(super) fn poll(s: &mut State) -> bool {
         let own = &mut s.bots.preview;
         own.copies = update.copies;
         refresh = !update.edits.is_empty();
+        if update.selected == selected && update.drawings.is_some() {
+            own.lit = update.edits.contains_key(&selected).then(Instant::now);
+        }
         for (name, edit) in update.edits {
             if let Some(edit) = edit {
                 own.edits.insert(name, edit);
@@ -255,7 +293,13 @@ pub(super) fn poll(s: &mut State) -> bool {
             }
         }
     }
-    let edits = &mut s.bots.preview.edits;
+    let own = &mut s.bots.preview;
+    if own.lit.is_some_and(|start| start.elapsed() >= Duration::from_secs(2)) && let Some(index) = own.slots {
+        own.lit = None;
+        for canvas in &mut s.canvases[index..index + 2] { canvas.scene.clear_emphasis(); }
+        refresh = true;
+    }
+    let edits = &mut own.edits;
     let count = edits.len();
     edits.retain(|_, edit| edit.when.elapsed() < Duration::from_secs(6));
     refresh |= count != edits.len();
