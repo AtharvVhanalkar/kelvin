@@ -703,6 +703,17 @@ kelvin.apply("board_stackup.set", {copper_layers: 4,
 kelvin.apply("predefined_sizes.set", {via_dimensions: [{diameter_mm: 1.1, drill_mm: 0.55}]});
 ```
 
+## Reuse before drawing
+
+Search LCSC and import before drawing; `kelvin.lib.create` is for a part that is not sold. Both commands need `KELVIN_LEVEL=all`, since `part.search` and `part.import` are refused below level `all`.
+
+```
+KELVIN_LEVEL=all kelvin parts search "raspberry pi pico" --limit 5 --json
+KELVIN_LEVEL=all kelvin parts import C7203002 C783414 --project . --json
+```
+
+The part number decides the pin numbering: read `kelvin.find({kind:"pin",ref:"U1"})` before wiring (C7203002 is the Pico module, its pin 21 is GP16), and measure `kelvin.find({kind:"pad",ref:"U1"})` before placing a module footprint that may be longer than expected. For a passive keep `Device:R` or `Device:C` and put the LCSC number in a field the BOM reads (`LCSC Part #`, `LCSC Part`, `LCSC`).
+
 ## New library part
 
 For a new project, use the package dimensions in mm. This call generates, checks and registers a linked pair in `kelvin-parts`. It writes the library and tables immediately. Add `picture:true` to include an image. Use `preview:true` on the enclosing `do` to see the pair without writing. For an existing library replace `register:true, brief:true` with `library:"Local"` and use the normal checked save.
