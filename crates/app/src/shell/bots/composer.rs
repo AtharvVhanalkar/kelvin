@@ -39,7 +39,11 @@ fn options(s: &State) -> Vec<String> {
     if s.bots.thread.mentions.dismissed.as_ref() == Some(draft) { return Vec::new(); }
     let Some((_, rest)) = typed(draft) else { return Vec::new() };
     let rest = rest.to_lowercase();
-    s.bots.order.iter().filter(|id| s.bots.name(id).to_lowercase().starts_with(&rest)).cloned().collect()
+    let own = match &s.bots.here {
+        Here::New { bot, .. } => Some(bot.as_str()),
+        _ => s.bots.member().map(|member| member.seat.bot.as_str()),
+    };
+    s.bots.order.iter().filter(|id| Some(id.as_str()) != own && s.bots.name(id).to_lowercase().starts_with(&rest)).cloned().collect()
 }
 
 fn insert(s: &mut State, tx: &mut Tx, bot: &str) {
@@ -175,7 +179,7 @@ pub(super) fn view(s: &State, width: f32) -> El {
         .role("button").label("Add a project").help("Add a project").on_press_tx(act::attach);
     let mention = row().key("bots-at").size(space::ICON_BUTTON, space::ICON_BUTTON).items_center().justify_center().radius(radius::FULL)
         .cursor(Cursor::Pointer).hover(c.hover).press(c.pressed).focusable(true).role("button").label("Mention a bot").help("Mention a bot")
-        .child(text("@").font(ty::CONTACT).color(c.ink))
+        .child(text("@").font(ty::CONTACT).color(c.ink_muted))
         .on_press_tx(choose_mention);
     let linked = connected(s);
     let tools = row().min_w(0.0).items_center().gap(step::S1)

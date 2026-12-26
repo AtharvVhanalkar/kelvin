@@ -1,5 +1,7 @@
 mod entries;
 
+pub(super) use entries::items;
+
 use std::collections::BTreeSet;
 
 use kelvin_ax::crew::{Member, Phase};

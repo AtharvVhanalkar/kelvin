@@ -77,7 +77,7 @@ fn show_item(s: &mut State, label: &str) {
     s.cross_probe(true);
 }
 
-fn items(s: &State, key: &str, about: &[Pointer]) -> Option<El> {
+pub(in super::super) fn items(s: &State, key: &str, about: &[Pointer]) -> Option<El> {
     if about.is_empty() { return None; }
     let c = &s.theme.c;
     Some(row().flex_wrap().gap(step::S2).children(about.iter().enumerate().map(|(index, item)| {
@@ -170,8 +170,8 @@ fn did(s: &State, member: &Member, first: usize, steps: &[&str], live: bool) -> 
     let more = (earlier > 0).then(|| format!("and {earlier} more step{}", if earlier == 1 { "" } else { "s" }));
     let line = row().key(format!("bots-did-{first}")).gap(step::S2).items_center().min_h(space::ICON_BUTTON).px(step::S1H).mx(-step::S1H).min_w(0.0)
         .children(live.then(|| faces::alive(s, &member.seat.bot, MARK)))
-        .child(Cut::Tail.text(newest).font(ty::LABEL).color(if live { c.ink } else { c.ink_muted }).max_lines(1).shrink().min_w(0.0))
-        .children(more.clone().map(|more| text(more).font(ty::LABEL).color(c.ink_muted).max_lines(1)))
+        .child(Cut::Tail.text(if open { format!("{} steps", steps.len()) } else { newest.to_owned() }).font(ty::LABEL).color(if live { c.ink } else { c.ink_muted }).max_lines(1).shrink().min_w(0.0))
+        .children(more.clone().filter(|_| !open).map(|more| text(more).font(ty::LABEL).color(c.ink_muted).max_lines(1)))
         .children(more.is_some().then(|| disclosure(c, open)));
     let line = match more {
         Some(more) => line.radius(radius::ROW).cursor(Cursor::Pointer).hover(c.hover).press(c.pressed).focusable(true).role("button")
@@ -182,7 +182,7 @@ fn did(s: &State, member: &Member, first: usize, steps: &[&str], live: bool) -> 
         None => line.role("status").label(newest.to_owned()),
     };
     let trace = open.then(|| col().key(format!("bots-steps-{first}")).ml(step::HALF).pl(step::S3).border_sides([0.0, 0.0, 0.0, 1.0], c.rule)
-        .children(steps[..earlier].iter().map(|words| row().gap(step::S2).items_center().min_h(space::FIELD_H).min_w(0.0)
+        .children(steps.iter().map(|words| row().gap(step::S2).items_center().min_h(space::FIELD_H).min_w(0.0)
             .child(el().size(PAD_DOT, PAD_DOT).radius(radius::FULL).fill(c.ink_muted).a11y_hidden().ml(-(step::S3 + PAD_DOT / 2.0 + 0.5)))
             .child(text(*words).font(ty::LABEL).color(c.ink_muted).wrap_anywhere().selectable(true).grow(1.0).min_w(0.0)))));
     Block { voice: Voice::Trace, el: col().min_w(0.0).child(row().min_w(0.0).child(line)).children(trace) }

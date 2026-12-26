@@ -39,7 +39,6 @@ fn question(s: &State, chat: &Chat, message: &Message) -> El {
         .child(text("needs a decision").font(ty::LABEL).color(c.ink_muted).max_lines(1))
         .child(spacer())
         .children((waiting > 0).then(|| text(format!("{waiting} more")).font(ty::LABEL).color(c.ink_muted)));
-    let about: Vec<&str> = message.about.iter().map(|item| item.label()).collect();
     let number = message.number;
     let choices = message.choices.iter().enumerate().map(|(index, choice)| {
         let answer = choice.clone();
@@ -55,7 +54,7 @@ fn question(s: &State, chat: &Chat, message: &Message) -> El {
         .role("region").label("A decision is needed")
         .child(head)
         .child(text(&message.text).font(ty::MESSAGE).color(c.ink).wrap_anywhere().selectable(true))
-        .children((!about.is_empty()).then(|| text(about.join("  ")).font(ty::MONO).color(c.ink_muted).wrap()))
+        .children(thread::items(s, "bots-question", &message.about))
         .child(col().gap(step::S1).children(choices))
 }
 
