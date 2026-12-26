@@ -30,6 +30,8 @@ pub struct Bot {
     pub model: String,
     pub effort: String,
     pub schedule: Schedule,
+    #[serde(default)]
+    pub project: Option<PathBuf>,
     pub crew_trigger: String,
 }
 
@@ -45,6 +47,10 @@ struct Shared {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Runs {
+    #[serde(default)]
+    project: Option<PathBuf>,
+    #[serde(default)]
+    account: Option<String>,
     weekly: Option<u64>,
     commit: Option<String>,
 }
@@ -242,9 +248,46 @@ impl Library {
         bot.validate()?;
         let path = self.path(&bot.id, "bot.json")?;
         if check_path(&path)? {
-            self.load(&bot.id)?;
+            let prev = self.load(&bot.id)?;
+            if prev.schedule != bot.schedule || prev.project != bot.project || prev.account != bot.account {
+                self.write_private(&self.path(&bot.id, "runs.json")?, b"{}", JSON_LIMIT)?;
+            }
         }
         self.write_private(&path, &serde_json::to_vec_pretty(bot)?, JSON_LIMIT)
+    }
+
+    pub fn update(&self, bot: &Bot, memory: (&str, &str), log: (&str, &str)) -> io::Result<()> {
+        bot.validate()?;
+        let id = &bot.id;
+        let change_memory = memory.0 != memory.1;
+        let change_log = log.0 != log.1;
+        require(memory.1.len() <= TEXT_LIMIT && log.1.len() <= TEXT_LIMIT, "bot file too large")?;
+        if change_memory {
+            require(self.memory(id)? == memory.0, "Memory changed. Reopen the bot before editing it.")?;
+        }
+        if change_log {
+            require(self.log(id)? == log.0, "Activity changed. Reopen the bot to see its latest run.")?;
+        }
+        if change_memory {
+            if memory.1.is_empty() { self.clear_memory(id)?; } else { self.write_memory(id, memory.1)?; }
+        }
+        let mut wrote_log = false;
+        let commit = (|| {
+            if change_log {
+                if log.1.is_empty() { self.clear_log(id)?; } else { self.write_log(id, log.1)?; }
+                wrote_log = true;
+            }
+            self.save(bot)
+        })();
+        if let Err(error) = commit {
+            let restore_memory = if change_memory { self.write_memory(id, memory.0) } else { Ok(()) };
+            let restore_log = if wrote_log { self.write_log(id, log.0) } else { Ok(()) };
+            if let Err(restore) = restore_memory.and(restore_log) {
+                return Err(io::Error::other(format!("Saving failed ({error}). Could not restore the previous settings ({restore}).")));
+            }
+            return Err(error);
+        }
+        Ok(())
     }
 
     pub fn remove(&self, id: &str) -> io::Result<()> {
@@ -259,6 +302,7 @@ impl Library {
             grant: None,
             account: None,
             schedule: Schedule::Manual,
+            project: None,
             crew_trigger: String::new(),
             ..bot.clone()
         })
@@ -298,6 +342,7 @@ impl Library {
             model: String::new(),
             effort: String::new(),
             schedule: Schedule::Manual,
+            project: None,
             crew_trigger: String::new(),
         };
         bot.validate()?;
@@ -338,7 +383,7 @@ impl Library {
         if !check_path(&path)? {
             return Ok(Runs::default());
         }
-        Ok(serde_json::from_str(&read(&path, 1024)?)?)
+        Ok(serde_json::from_str(&read(&path, JSON_LIMIT)?)?)
     }
 
     pub fn due(&self, bot: &Bot, now: u64, commit: Option<&str>) -> io::Result<bool> {
@@ -347,16 +392,23 @@ impl Library {
             return Ok(false);
         }
         let runs = self.runs(&bot.id)?;
+        if runs.project != bot.project || runs.account != bot.account
+            || bot.schedule == Schedule::Weekly && runs.weekly.is_none()
+            || bot.schedule == Schedule::AfterCommit && runs.commit.is_none()
+        {
+            self.mark_run(bot, now, commit)?;
+            return Ok(false);
+        }
         Ok(match bot.schedule {
             Schedule::Manual => false,
-            Schedule::Weekly => runs.weekly.is_none_or(|last| now.saturating_sub(last) >= 604800),
+            Schedule::Weekly => runs.weekly.is_some_and(|last| now.saturating_sub(last) >= 604800),
             Schedule::AfterCommit => commit.is_some_and(|id| valid_commit(id) && runs.commit.as_deref() != Some(id)),
         })
     }
 
     pub fn mark_run(&self, bot: &Bot, now: u64, commit: Option<&str>) -> io::Result<()> {
         bot.validate()?;
-        let mut runs = self.runs(&bot.id)?;
+        let mut runs = Runs { project: bot.project.clone(), account: bot.account.clone(), ..Runs::default() };
         match bot.schedule {
             Schedule::Manual => return Ok(()),
             Schedule::Weekly => runs.weekly = Some(now),
@@ -365,7 +417,7 @@ impl Library {
                 runs.commit = commit.map(str::to_owned);
             }
         }
-        self.write_private(&self.path(&bot.id, "runs.json")?, &serde_json::to_vec(&runs)?, 1024)
+        self.write_private(&self.path(&bot.id, "runs.json")?, &serde_json::to_vec(&runs)?, JSON_LIMIT)
     }
 }
 

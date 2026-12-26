@@ -148,14 +148,14 @@ fn conflicts(s: &State, choices: &Choices) -> Option<El> {
     let version = |key: &str, label: &str, value: &str, side| {
         let label = label.to_owned();
         col().gap(step::S1).min_w(0.0)
-            .child(text(value).font(ty::MONO).color(c.ink_muted).wrap_anywhere())
+            .child(text(value).font(ty::MONO).color(c.ink).wrap_anywhere())
             .child(row().child(button(&s.theme.kit, key, &label, Weight::Secondary).on_press(move |s: &mut State| choose(s, side))))
     };
     let heading = format!("{} changed in both copies", clash.name);
     let progress = format!("{}  ·  {} remaining", path.display(), choices.conflicts.len());
     Some(col().key("bot-conflict").min_w(0.0).gap(step::S3)
         .child(text(heading).font(ty::CONTACT).color(c.ink).wrap_anywhere())
-        .child(text(progress).font(ty::LABEL).color(c.ink_muted).wrap_anywhere())
+        .child(text(progress).font(ty::LABEL).color(c.ink).wrap_anywhere())
         .child(version("bot-keep-mine", "Keep my edit", &ours, Side::Ours))
         .child(version("bot-keep-task", "Use the bot’s edit", &theirs, Side::Theirs)))
 }
@@ -164,7 +164,7 @@ pub(in crate::shell::agentbar) fn result(s: &State) -> Option<El> {
     let bar = &s.agent_bar;
     let record = bar.history.active.task.as_ref()?;
     let c = &s.theme.c;
-    let status = |words| text(words).font(ty::LABEL).color(c.ink_muted);
+    let status = |words| text(words).font(ty::LABEL).color(c.ink);
     match record.stage {
         Stage::Review if bar.reviewing() => Some(status("Applying the changes…")),
         Stage::Review => {

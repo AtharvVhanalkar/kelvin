@@ -346,13 +346,12 @@ impl Agent {
         let mut program = self.program.clone();
         let args = match self.like {
             Like::Claude => {
-                let mut args = words(&["-p", "--output-format", "stream-json", "--verbose"]);
-                if token.is_some() {
+                let mut args = if token.is_some() {
                     stdin = user_line(ask.prompt);
-                    args.extend(words(&["--input-format", "stream-json", "--setting-sources", "user"]));
+                    words(&["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--setting-sources", "user"])
                 } else {
-                    args.extend(words(&["--setting-sources", "", "--settings", r#"{"disableAllHooks":true}"#]));
-                }
+                    words(&["-p", "--output-format", "stream-json", "--verbose", "--setting-sources", "", "--settings", r#"{"disableAllHooks":true}"#])
+                };
                 args.extend(words(&["--mcp-config", &mcp_config, "--strict-mcp-config", "--tools", if ask.search { "WebSearch" } else { "" }, "--allowedTools", if ask.search { "mcp__kelvin,WebSearch" } else { "mcp__kelvin" }, "--append-system-prompt", instructions]));
                 ask.choice.append(self.like, &mut args);
                 if let Some(session) = session {

@@ -64,6 +64,7 @@ impl Bot {
             requested: self.scope(),
             grant: Some(self.scope()),
             schedule: Schedule::Manual,
+            project: None,
             crew_trigger: String::new(),
         })
     }
@@ -127,16 +128,22 @@ impl Bar {
         matching.map(|(_, bot)| Some(bot)).ok_or_else(|| "Choose a bot from the list after @.".into())
     }
 
-    pub(super) fn assignment(&self, prompt: &str) -> Result<Assignment, String> {
-        let current = self.history.active.bot;
-        let bot = self.mention(prompt)?.unwrap_or(current);
+    pub(super) fn assignment(&self, prompt: &str, scheduled: Option<Bot>) -> Result<Assignment, String> {
+        let current = scheduled.unwrap_or(self.history.active.bot);
+        let bot = match scheduled {
+            Some(bot) => bot,
+            None => self.mention(prompt)?.unwrap_or(current),
+        };
         let profile = bot.profile(self)?;
         let mut job = scope(bot, &profile)?;
         let helper = bot != current;
         if helper {
             job = scope(current, &current.profile(self)?)?.narrow(job);
         }
-        let key = profile.account.as_ref().filter(|_| helper);
+        let key = profile.account.as_ref().filter(|_| helper || scheduled.is_some());
+        if scheduled.is_some() && key.is_none() {
+            return Err(format!("Choose an account for {} before scheduling.", profile.name));
+        }
         let agent = match key {
             Some(key) => self.agents.iter().find(|agent| agent.key() == *key),
             None => self.agent(),

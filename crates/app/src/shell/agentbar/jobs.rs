@@ -34,7 +34,7 @@ pub(super) enum Stage {
 pub(super) struct Record {
     run: String,
     request: String,
-    bot: Bot,
+    pub(super) bot: Bot,
     job: Job,
     pub stage: Stage,
 }
@@ -54,6 +54,7 @@ struct Live {
     cancelled: Arc<AtomicBool>,
     failure: Option<String>,
     reader_done: bool,
+    scheduled: Option<(kelvin_ax::bots::Bot, Option<String>)>,
 }
 
 impl Drop for Live {
@@ -172,15 +173,27 @@ pub(super) fn send(s: &mut State, prompt: &str, shown: &str) -> bool {
 }
 
 fn start(s: &mut State, source: Source, prompt: &str, shown: &str) -> Result<(), String> {
+    submit(s, source, prompt, shown, None)
+}
+
+pub(super) fn scheduled(s: &mut State, bot: Bot, when: &str, profile: kelvin_ax::bots::Bot, commit: Option<String>) -> Result<(), String> {
+    let engine = s.engine.as_ref().ok_or("The scheduled project closed.")?;
+    let source = Source::Design(Capture::new(engine));
+    submit(s, source, "Perform your saved job on the open design and report the result.", when, Some((bot, profile, commit)))
+}
+
+fn submit(s: &mut State, source: Source, prompt: &str, shown: &str, routine: Option<(Bot, kelvin_ax::bots::Bot, Option<String>)>) -> Result<(), String> {
+    let scheduled = routine.as_ref().map(|r| r.0);
     let bar = &mut s.agent_bar;
-    if bar.busy() {
+    if scheduled.is_none() && bar.busy() {
         return Err("This task is already running.".into());
     }
-    let chat = &bar.history.active;
+    let mut automatic = scheduled.map(|bot| Conversation { bot, id: bar.history.next_id(), ..Default::default() });
+    let chat = automatic.as_ref().unwrap_or(&bar.history.active);
     if chat.task.as_ref().is_some_and(|task| task.stage == Stage::Review) {
         return Err("Review the changes or start a new conversation to keep them for later.".into());
     }
-    let super::profiles::Assignment { bot, agent, choice, job, instructions, memory } = bar.assignment(prompt)?;
+    let super::profiles::Assignment { bot, agent, choice, job, instructions, memory } = bar.assignment(prompt, scheduled)?;
     let home = bar.home.clone().ok_or("Reopen Agent mode to load your account.")?;
     let id = chat.id;
     let design = !matches!(source, Source::Idea);
@@ -193,21 +206,33 @@ fn start(s: &mut State, source: Source, prompt: &str, shown: &str) -> Result<(),
     let folder = Folder::new(&home.work, &run)?;
     let child = folder.clone();
     let name = if bot == chat.bot { agent.name.clone() } else { format!("{} · {}", bot.title(bar), agent.name) };
-    let prompt = context(chat, prompt, bot.title(bar), &instructions, &memory, bot == Bot::Reviewer && bot != chat.bot);
+    let separate = bot != chat.bot && (bot == Bot::Reviewer || bar.agent().is_none_or(|current| current.key() != agent.key()));
+    let prompt = context(chat, prompt, bot.title(bar), &instructions, &memory, separate);
+    let chat = if let Some(auto) = automatic.as_mut() {
+        auto.account = Some(agent.key());
+        auto.agent = Some(agent.name.clone());
+        auto.choices.insert(agent.session_key(), choice.clone());
+        auto
+    } else {
+        bar.select_account();
+        bar.expanded_steps.clear();
+        bar.save.clear();
+        bar.problem = None;
+        &mut bar.history.active
+    };
     let request = Request { agent, choice, job, level, home, source, prompt };
-    bar.select_account();
-    bar.expanded_steps.clear();
-    bar.save.clear();
-    bar.problem = None;
-    bar.history.active.task = Some(Record { run: run.clone(), request: shown.to_owned(), bot, job, stage: Stage::InProgress });
+    chat.task = Some(Record { run: run.clone(), request: shown.to_owned(), bot, job, stage: Stage::InProgress });
     let step = if design { "Preparing a private copy" } else { "Starting the conversation" };
-    bar.history.active.turns.push(Turn { agent: name, prompt: shown.to_owned(), steps: vec![step.into()], reply: String::new(), outcome: Outcome::Running, scripts: Vec::new() });
+    chat.turns.push(Turn { agent: name, prompt: shown.to_owned(), steps: vec![step.into()], reply: String::new(), outcome: Outcome::Running, scripts: Vec::new() });
+    if let Some(chat) = automatic {
+        bar.history.saved.push(chat);
+    }
     bar.save();
     let cancelled = Arc::new(AtomicBool::new(false));
     let stop = cancelled.clone();
     let wake = s.waker.clone();
     let receive = background(wake.clone(), move || request.launch(&run, &child, &stop, wake));
-    bar.jobs.live.insert(id, Live { started: s.ui.now, phase: Phase::Preparing(receive), folder, job, design, cancelled, failure: None, reader_done: false });
+    bar.jobs.live.insert(id, Live { started: s.ui.now, phase: Phase::Preparing(receive), folder, job, design, cancelled, failure: None, reader_done: false, scheduled: routine.map(|(_, profile, commit)| (profile, commit)) });
     if !bar.sent {
         bar.sent = true;
         crate::ledger::record(crate::ledger::Event::Agent { stage: "first_message".into() });
@@ -276,6 +301,27 @@ impl Live {
     }
 }
 
+fn log(library: &kelvin_ax::bots::Library, bot: Bot, turn: &Turn, stage: Stage) -> Result<(), String> {
+    if bot == Bot::Assistant { return Ok(()) }
+    let id = bot.id();
+    let mut log = library.log(&id).map_err(|e| e.to_string())?;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+    let (year, month, day) = kelvin_engine::drawing_sheet::civil_from_days((now / 86400) as i64);
+    let hour = now / 3600 % 24;
+    let minute = now / 60 % 60;
+    let state = match stage {
+        Stage::Review => "Ready for review",
+        Stage::Interrupted => "Stopped",
+        Stage::Accepted => "Accepted",
+        Stage::Discarded => "Discarded",
+        _ => "Answered",
+    };
+    if !log.is_empty() && !log.ends_with('\n') { log.push('\n'); }
+    let title: String = turn.prompt.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(160).collect();
+    log.push_str(&format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02} UTC · {state} · {title}\n"));
+    library.write_log(&id, &log).map_err(|e| e.to_string())
+}
+
 pub(super) fn poll(s: &mut State) -> bool {
     let bar = &mut s.agent_bar;
     let mut changed = false;
@@ -285,6 +331,12 @@ pub(super) fn poll(s: &mut State) -> bool {
         let Some(run) = bar.jobs.live.get_mut(&chat.id) else { continue };
         let Some(turn) = chat.turns.last_mut() else { continue };
         let result = run.read(turn, s.waker.clone(), &mut changed);
+        if matches!(run.phase, Phase::Running(_)) && let Some((profile, commit)) = run.scheduled.take() && let Some(home) = &bar.home {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+            if let Err(error) = home.library().mark_run(&profile, now, commit.as_deref()) {
+                bar.problem = Some(format!("The bot started but could not save its schedule. {error}"));
+            }
+        }
         let (stage, outcome) = match result {
             Ok(None) => continue,
             Ok(Some(Stage::Answer)) if turn.reply.is_empty() => (Stage::Interrupted, Outcome::Failed("The agent stopped without an answer.".into())),
@@ -303,6 +355,9 @@ pub(super) fn poll(s: &mut State) -> bool {
         }
         if let Some(task) = &mut chat.task {
             task.stage = stage;
+            if let Some(home) = &bar.home && let Err(error) = log(&home.library(), task.bot, turn, stage) {
+                bar.problem = Some(format!("Could not save the bot’s activity. {error}"));
+            }
         }
         bar.jobs.live.remove(&chat.id);
         save = true;

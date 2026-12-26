@@ -86,6 +86,7 @@ fn begin(s: &mut State, origin: Origin, shared: Option<Profile>) -> Result<(), S
             model: String::new(),
             effort: String::new(),
             schedule: Schedule::Manual,
+            project: None,
             crew_trigger: String::new(),
         },
     };
@@ -147,27 +148,13 @@ fn save(s: &mut State) -> Result<(), String> {
     if s.agent_bar.bots().any(|other| other != bot && other.title(&s.agent_bar).to_lowercase() == item.name.to_lowercase()) {
         return Err("Another bot has this name. Pick a name you can use with @.".into());
     }
-    if item.schedule != Schedule::Manual && (s.agent_bar.project.is_none() || item.account.is_none()) {
+    if item.schedule != Schedule::Manual && (item.project.is_none() || item.account.is_none()) {
         return Err("Open a project and choose an account before scheduling a run.".into());
     }
-    let library = library(s);
-    if f.memory.text != f.original_memory {
-        if f.memory.text.is_empty() {
-            library.clear_memory(&item.id)
-        } else {
-            library.write_memory(&item.id, &f.memory.text)
-        }.map_err(|e| e.to_string())?;
-    }
-    if f.log.text != f.original_log {
-        if f.log.text.is_empty() {
-            library.clear_log(&item.id)
-        } else {
-            library.write_log(&item.id, &f.log.text)
-        }.map_err(|e| e.to_string())?;
-    }
-    library.save(&item).map_err(|e| e.to_string())?;
+    library(s).update(&item, (&f.original_memory, &f.memory.text), (&f.original_log, &f.log.text)).map_err(|e| e.to_string())?;
     let fresh = f.origin != Origin::Edit;
     s.agent_bar.reload_bots();
+    super::super::routines::refresh(s);
     editing(s).form = None;
     editing(s).pane = Pane::Conversation;
     if fresh {
@@ -295,7 +282,7 @@ fn access(s: &State) -> El {
     col().gap(step::S2)
         .child(row().items_center().flex_wrap().gap(step::S2)
             .child(text("Can change").font(ty::BODY_MEDIUM).color(c.ink)).child(spacer()).child(change))
-        .children((f.origin == Origin::Shared).then(|| text(format!("This shared bot asks for {}. It has no account or memory.", access_name(f.item.requested).to_lowercase())).font(ty::BODY).color(c.ink_muted).wrap()))
+        .children((f.origin == Origin::Shared).then(|| text(format!("This shared bot asks for {}. It has no account or memory.", access_name(f.item.requested).to_lowercase())).font(ty::BODY).color(c.ink).wrap()))
         .children(f.access.then_some(allowed))
 }
 
@@ -315,7 +302,7 @@ fn job(s: &State) -> El {
         .child(row().gap(step::S2).items_center().flex_wrap()
             .child(text("Default account").font(ty::BODY_MEDIUM).color(c.ink))
             .child(spacer())
-            .child(text(format!("{account_name}{model}")).font(ty::BODY).color(c.ink_muted).wrap_anywhere().shrink().min_w(0.0))
+            .child(text(format!("{account_name}{model}")).font(ty::BODY).color(c.ink).wrap_anywhere().shrink().min_w(0.0))
             .children((!same && s.agent_bar.agent().is_some()).then(|| button(kit, "bot-use-current", "Use this chat’s settings", Weight::Secondary)
                 .on_press(|s: &mut State| {
                     let mut item = form(s).item.clone();
@@ -326,11 +313,20 @@ fn job(s: &State) -> El {
             .child(text("Run").font(ty::BODY_MEDIUM).color(c.ink))
             .child(row().gap(step::S2).flex_wrap().children(run.into_iter().enumerate().map(|(index, (schedule, title))| {
                 button(kit, format!("bot-schedule-{index}"), title, Weight::of(f.item.schedule == schedule))
-                    .on_press(move |s: &mut State| draft(s).item.schedule = schedule)
+                    .on_press(move |s: &mut State| {
+                        let project = s.agent_bar.project.clone();
+                        let item = &mut draft(s).item;
+                        item.schedule = schedule;
+                        if schedule == Schedule::Manual {
+                            item.project = None;
+                        } else if item.project.is_none() {
+                            item.project = project;
+                        }
+                    })
             })))
             .children((f.item.schedule != Schedule::Manual).then(|| {
-                let project = s.agent_bar.project.as_ref().and_then(|p| p.file_stem()).and_then(|p| p.to_str()).unwrap_or("this project");
-                text(format!("Runs on the selected account while {project} is open in Kelvin.")).font(ty::LABEL).color(c.ink_muted).wrap_anywhere()
+                let project = f.item.project.as_ref().and_then(|p| p.file_stem()).and_then(|p| p.to_str()).unwrap_or("this project");
+                text(format!("Runs on the selected account while {project} is open in Kelvin.")).font(ty::LABEL).color(c.ink).wrap_anywhere()
             })))
 }
 
