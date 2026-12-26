@@ -15,6 +15,7 @@ pub(in crate::shell) enum Bot {
     Reviewer,
     Case,
     Firmware,
+    Custom([u8; 16]),
 }
 
 macro_rules! face {
@@ -48,8 +49,12 @@ face!(FIRMWARE, "firmware",
     r#"<rect x="1" y="4" width="30" height="24" rx="8"/>"#,
     r#"<path d="M8 11.5L13 16L8 20.5M17 20.5H23"/>"#);
 
+face!(CUSTOM, "custom",
+    r#"<path d="M10 2H22L30 10V22L22 30H10L2 22V10Z"/>"#,
+    r#"<circle cx="10.5" cy="11" r="2.5"/><circle cx="21.5" cy="21" r="2.5"/><path d="M13 11H17L21.5 15.5V18.5M10.5 16V21H15"/>"#);
+
 impl Bot {
-    pub(super) const STOCK: [Bot; 7] = [Self::Projects, Self::Schematic, Self::Parts, Self::Layout, Self::Reviewer, Self::Case, Self::Firmware];
+    pub(in crate::shell::agentbar) const STOCK: [Bot; 7] = [Self::Projects, Self::Schematic, Self::Parts, Self::Layout, Self::Reviewer, Self::Case, Self::Firmware];
 
     pub(in crate::shell::agentbar) fn name(self) -> &'static str {
         match self {
@@ -61,6 +66,7 @@ impl Bot {
             Self::Reviewer => "Reviewer",
             Self::Case => "Case",
             Self::Firmware => "Firmware",
+            Self::Custom(_) => "Custom bot",
         }
     }
 
@@ -74,6 +80,7 @@ impl Bot {
             Self::Reviewer => "Get a second opinion",
             Self::Case => "Design a case around the board",
             Self::Firmware => "Write the first hardware test",
+            Self::Custom(_) => "Your own bot",
         }
     }
 
@@ -86,6 +93,7 @@ impl Bot {
             Self::Reviewer => (&REVIEWER, 4),
             Self::Case => (&CASE, 5),
             Self::Firmware => (&FIRMWARE, 6),
+            Self::Custom(id) => (&CUSTOM, usize::from(id[0]) % 7),
         };
         rune::el().size(size, size).a11y_hidden()
             .child(icon(&mark.0, size).color(marks::bot(index)))

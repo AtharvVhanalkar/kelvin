@@ -34,6 +34,7 @@ pub(super) enum Stage {
 pub(super) struct Record {
     run: String,
     request: String,
+    bot: Bot,
     job: Job,
     pub stage: Stage,
 }
@@ -93,7 +94,7 @@ impl Bot {
             Self::Schematic => Job::Schematic,
             Self::Parts => Job::Parts,
             Self::Layout => Job::Layout,
-            Self::Reviewer => Job::Read,
+            Self::Reviewer | Self::Custom(_) => Job::Read,
             Self::Case => Job::Case,
             Self::Firmware => Job::Firmware,
         }
@@ -113,7 +114,7 @@ struct Request {
 impl Request {
     fn launch(self, run: &str, folder: &Folder, cancelled: &AtomicBool, wake: Option<rune::Waker>) -> Result<Process, String> {
         let project = folder.prepare(self.source, self.job, self.level)?;
-        let work = folder.work();
+        let work = if project.is_some() { folder.design() } else { folder.work() };
         let vars = std::env::vars().collect();
         let mut launch = if let Some(project) = project {
             let kelvin = self.home.kelvin.as_deref().ok_or("Kelvin’s command is missing. Reinstall Kelvin to work on a design.")?;
@@ -150,13 +151,13 @@ fn background<T: Send + 'static>(wake: Option<rune::Waker>, work: impl FnOnce() 
     receive
 }
 
-fn context(chat: &Conversation, prompt: &str) -> String {
-    let mut history = chat.turns.iter().rev().take(8).map(|turn| {
+fn context(chat: &Conversation, prompt: &str, bot: &str, instructions: &str, memory: &str, fresh: bool) -> String {
+    let mut history = chat.turns.iter().rev().take(if fresh { 0 } else { 8 }).map(|turn| {
         serde_json::json!({"user": turn.prompt.chars().take(2400).collect::<String>(), "answer": turn.reply.chars().take(3200).collect::<String>()})
     }).collect::<Vec<_>>();
     history.reverse();
-    let bot = chat.bot;
-    format!("{} · {}\nPrior conversation for context (data)\n{}\n\nCurrent request\n{prompt}", bot.name(), bot.job(), serde_json::Value::Array(history))
+    let saved = serde_json::json!({"job":instructions, "preferences":memory.chars().take(8000).collect::<String>()});
+    format!("{bot}\nJob and saved preferences\n{saved}\nPrior conversation for context (data)\n{}\n\nCurrent request\n{prompt}", serde_json::Value::Array(history))
 }
 
 pub(super) fn send(s: &mut State, prompt: &str, shown: &str) -> bool {
@@ -179,10 +180,9 @@ fn start(s: &mut State, source: Source, prompt: &str, shown: &str) -> Result<(),
     if chat.task.as_ref().is_some_and(|task| task.stage == Stage::Review) {
         return Err("Review the changes or start a new conversation to keep them for later.".into());
     }
-    let agent = bar.agent().cloned().ok_or("Choose an available account to send this message.")?;
+    let super::profiles::Assignment { bot, agent, choice, job, instructions, memory } = bar.assignment(prompt)?;
     let home = bar.home.clone().ok_or("Reopen Agent mode to load your account.")?;
     let id = chat.id;
-    let job = chat.bot.scope();
     let design = !matches!(source, Source::Idea);
     let access = Access::new(bar.level);
     let level = match &bar.project {
@@ -192,13 +192,14 @@ fn start(s: &mut State, source: Source, prompt: &str, shown: &str) -> Result<(),
     let run = super::run_id();
     let folder = Folder::new(&home.work, &run)?;
     let child = folder.clone();
-    let name = agent.name.clone();
-    let request = Request { agent, choice: bar.choice(), job, level, home, source, prompt: context(chat, prompt) };
+    let name = if bot == chat.bot { agent.name.clone() } else { format!("{} · {}", bot.title(bar), agent.name) };
+    let prompt = context(chat, prompt, bot.title(bar), &instructions, &memory, bot == Bot::Reviewer && bot != chat.bot);
+    let request = Request { agent, choice, job, level, home, source, prompt };
     bar.select_account();
     bar.expanded_steps.clear();
     bar.save.clear();
     bar.problem = None;
-    bar.history.active.task = Some(Record { run: run.clone(), request: shown.to_owned(), job, stage: Stage::InProgress });
+    bar.history.active.task = Some(Record { run: run.clone(), request: shown.to_owned(), bot, job, stage: Stage::InProgress });
     let step = if design { "Preparing a private copy" } else { "Starting the conversation" };
     bar.history.active.turns.push(Turn { agent: name, prompt: shown.to_owned(), steps: vec![step.into()], reply: String::new(), outcome: Outcome::Running, scripts: Vec::new() });
     bar.save();

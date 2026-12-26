@@ -87,7 +87,7 @@ fn prepare(s: &mut State) -> Result<(), String> {
         }
         Prepared::Ready(parked) => {
             let session = (u64::from_str_radix(&run[..16], 16).map_err(|e| e.to_string())? >> 2) | (1 << 62);
-            let name = chat.bot.name().to_owned();
+            let name = record.bot.title(bar).to_owned();
             let lines = changes.proposed.iter().filter(|(path, text)| changes.original.get(*path) != Some(*text))
                 .map(|(path, _)| format!("Update {}", path.display())).collect();
             bar.jobs.review.pending = Some(Pending { session, run, revision });
@@ -132,6 +132,7 @@ fn second_opinion(s: &mut State) {
         return;
     }
     s.agent_bar.history.active.bot = Bot::Reviewer;
+    s.agent_bar.bot_defaults(Bot::Reviewer);
     let prompt = format!("Check the proposed design against the request below. Identify concrete defects with the affected item and the missing evidence. State which checks you ran.\n\nReference data\n{}", serde_json::json!({"request":request}));
     let shown = format!("Review this proposed change\n\n{request}");
     if let Err(problem) = super::start(s, Source::Proposal(record), &prompt, &shown) {

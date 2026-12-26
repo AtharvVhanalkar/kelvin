@@ -191,7 +191,7 @@ pub(super) fn input(s: &State) -> El {
     let bar = &s.agent_bar;
     let name = bar.agent().map_or("the agent", |agent| agent.name.as_str());
     let bots = super::tasks::shown(s);
-    let hint = if bots { format!("Message {}", bar.history.active.bot.name()) } else { "Ask about this design…".to_owned() };
+    let hint = if bots { format!("Message {}", bar.history.active.bot.title(bar)) } else { "Ask about this design…".to_owned() };
     let field = text_input(&bar.edit, if bots { ty::MESSAGE } else { ty::BODY })
         .color(c.ink)
         .key("agent-input")

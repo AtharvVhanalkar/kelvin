@@ -8,6 +8,7 @@ mod line;
 mod menus;
 mod models;
 mod place;
+mod profiles;
 mod review;
 pub mod run;
 mod save;
@@ -105,6 +106,7 @@ pub struct Bar {
     docked: bool,
     workspace: Option<tasks::Workspace>,
     jobs: jobs::Pool,
+    profiles: profiles::Profiles,
     chat_width: f32,
     scrolled_up: bool,
     expanded_steps: std::collections::HashSet<usize>,
@@ -227,6 +229,7 @@ impl Bar {
         if self.problem.is_none() {
             self.problem = withheld.map(str::to_owned);
         }
+        self.reload_bots();
         self.remember_agent();
     }
 
@@ -734,7 +737,7 @@ pub fn poll(s: &mut State) -> bool {
     if s.agent_bar.open && s.agent_bar.project.is_none() && s.agent_bar.home.is_some() && s.agent_bar.history.active.turns.is_empty() && s.engine.is_some() {
         follow_project(s);
     }
-    let listed = hear_models(s) | jobs::poll(s);
+    let listed = hear_models(s) | jobs::poll(s) | tasks::logins::poll(s);
     let bar = &mut s.agent_bar;
     if bar.open && bar.journal.loaded && bar.history.active.draft != bar.edit.text {
         bar.history.active.draft.clone_from(&bar.edit.text);

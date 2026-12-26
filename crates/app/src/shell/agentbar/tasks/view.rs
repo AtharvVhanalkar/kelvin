@@ -24,7 +24,9 @@ fn head(s: &State, width: f32, left: f32, leading: f32) -> El {
     let title = match work(s).pane {
         Pane::History => "All conversations",
         Pane::Bots => "Choose a bot",
-        Pane::Details | Pane::Conversation => bot.name(),
+        Pane::Settings => super::settings::title(s),
+        Pane::Accounts => "Accounts",
+        Pane::Details | Pane::Conversation => bot.title(&s.agent_bar),
     };
     let compact = left == 0.0;
     let preview = work(s).inspection.is_some();
@@ -32,7 +34,7 @@ fn head(s: &State, width: f32, left: f32, leading: f32) -> El {
     let face = row().key("bot-heading").gap(step::S2).items_center().min_w(0.0).shrink()
         .h(space::CONTROL).px(step::S1H).radius(radius::BUTTON).hover(c.hover).press(c.pressed)
         .cursor(Cursor::Pointer).focusable(true).role("button")
-        .label(if back { "Back to conversation".to_owned() } else { format!("About {}", bot.name()) })
+        .label(if back { "Back to conversation".to_owned() } else { format!("About {}", bot.title(&s.agent_bar)) })
         .child(if back { icon(&icons::BACK, 16.0).color(c.ink) } else { bot.face(26.0) })
         .child(Cut::Tail.text(title).font(ty::CONTACT).color(c.ink).max_lines(1).min_w(0.0).shrink())
         .children((!back).then(|| icon(&icons::CHEVRON_DOWN, 14.0).color(c.ink_muted)))
@@ -61,6 +63,7 @@ pub(in crate::shell::agentbar) fn welcome(s: &State) -> El {
         Bot::Case => "Where will the board live?",
         Bot::Firmware => "What should happen at power-up?",
         Bot::Assistant => "What would you like to know?",
+        Bot::Custom(_) => "What do you need help with?",
     };
     col().key("chat-empty").grow(1.0).min_h(0.0).justify_center().items_center().gap(step::S4)
         .child(bot.face(54.0))
@@ -72,11 +75,12 @@ fn details(s: &State) -> El {
     let bot = s.agent_bar.history.active.bot;
     col().key("bot-details").grow(1.0).padding(step::S6).items_center().gap(step::S3)
         .child(bot.face(52.0))
-        .child(text(bot.name()).font(ty::HEADING).color(c.ink))
-        .child(text(bot.job()).font(ty::BODY).color(c.ink_muted))
+        .child(text(bot.title(&s.agent_bar)).font(ty::HEADING).color(c.ink))
+        .child(text(bot.summary(&s.agent_bar)).font(ty::BODY).color(c.ink_muted))
         .child(button(&s.theme.kit, "bot-write", "New conversation", Weight::Secondary)
             .on_press(move |s: &mut State| open(s, None, bot)))
-        .child(roster::history(s, &bot.name().to_lowercase()))
+        .child(super::settings::actions(s))
+        .child(roster::history(s, &bot.title(&s.agent_bar).to_lowercase()))
 }
 
 fn conversation(s: &State, width: f32, height: f32) -> El {
@@ -86,7 +90,11 @@ fn conversation(s: &State, width: f32, height: f32) -> El {
     let room = (height - BAR_H - 140.0).max(100.0);
     let popover = place::popover(s, line, inner, room).map(|menu| el().h(0.0).child(menu.pin(Some(0.0), None, Some(0.0), Some(step::S2))));
     let foot = match line {
-        Line::NoAgent => chat::no_agent(s),
+        Line::NoAgent => col().gap(step::S2)
+            .child(row().items_center().gap(step::S2)
+                .child(text("Connect an agent to send your draft.").font(ty::LABEL).color(s.theme.c.ink_muted).wrap().grow(1.0).min_w(0.0))
+                .child(button(&s.theme.kit, "bot-connect", "Connect", Weight::Secondary).on_press(super::logins::open)))
+            .child(chat::composer(s, false)),
         Line::Review => chat::composer(s, s.agent_bar.busy()),
         _ => chat::composer(s, line == Line::Working),
     };
@@ -127,6 +135,8 @@ pub(in crate::shell) fn root(s: &State, cx: &Cx<State>, frame: &Frame) -> El {
         Pane::History => roster::history(s, ""),
         Pane::Bots => roster::bots(s, false),
         Pane::Details => details(s),
+        Pane::Settings => super::settings::view(s),
+        Pane::Accounts => super::logins::view(s),
     };
     let chat = col().key("bot-window").pin(Some(left), Some(0.0), preview.map(|x| width - x).or(Some(0.0)), Some(0.0))
         .fill(c.raised).clip_rounded(0.0)

@@ -8,11 +8,14 @@ use super::super::{Line, glyph, line};
 use super::{Bot, Direction, Pane, editing, open, open_bot, show, title, work};
 use crate::theme::{radius, space, step, text as ty};
 
-fn summary(chat: &Conversation) -> String {
+fn summary(s: &State, chat: &Conversation) -> String {
+    if chat.task.as_ref().is_some_and(|task| task.stage == super::super::jobs::Stage::Review) {
+        return "Review a proposed change".into();
+    }
     if !chat.draft.is_empty() {
         return format!("Draft · {}", chat.draft.trim());
     }
-    let Some(last) = chat.turns.last() else { return chat.bot.job().to_owned() };
+    let Some(last) = chat.turns.last() else { return chat.bot.summary(&s.agent_bar).to_owned() };
     match &last.outcome {
         Outcome::Running => last.steps.last().cloned().unwrap_or_else(|| "Working…".into()),
         Outcome::Failed(reason) => reason.clone(),
@@ -34,15 +37,16 @@ fn card(s: &State, bot: Bot, chat: Option<&Conversation>, named: bool, small: bo
     let c = &s.theme.c;
     let selected = chat.is_some_and(|chat| chat.id == s.agent_bar.history.active.id);
     let id = chat.map(|c| c.id);
-    let key = if named { format!("bot-{}", bot.name()) } else { format!("task-{}", id.unwrap_or(0)) };
-    let name = if named { bot.name() } else { chat.map_or(bot.name(), title) };
-    let attention = selected && line::of(s) == Line::Review;
+    let key = if named { format!("bot-{}", if matches!(bot, Bot::Custom(_)) { bot.id() } else { bot.name().into() }) } else { format!("task-{}", id.unwrap_or(0)) };
+    let display = bot.title(&s.agent_bar);
+    let name = if named { display } else { chat.map_or(display, title) };
+    let attention = selected && line::of(s) == Line::Review || chat.is_some_and(|chat| chat.task.as_ref().is_some_and(|task| task.stage == super::super::jobs::Stage::Review));
     let preview = if attention {
         "Review a proposed change".into()
     } else if named {
-        chat.map(summary).unwrap_or_else(|| bot.job().to_owned())
+        chat.map(|chat| summary(s, chat)).unwrap_or_else(|| bot.summary(&s.agent_bar).to_owned())
     } else {
-        bot.name().into()
+        display.into()
     };
     let label = format!("{name}. {preview}");
     let body = row().key(key).h(if small { 48.0 } else { 60.0 }).items_center().min_w(0.0)
@@ -74,13 +78,13 @@ fn search(s: &State) -> El {
             .role("button").label("Clear search").help("Clear search").on_press(|s: &mut State| editing(s).query = TextEdit::default())))
 }
 
-fn matches(chat: &Conversation, query: &str) -> bool {
-    chat.bot.name().to_lowercase().contains(query) || chat.draft.to_lowercase().contains(query)
+fn matches(s: &State, chat: &Conversation, query: &str) -> bool {
+    chat.bot.title(&s.agent_bar).to_lowercase().contains(query) || chat.draft.to_lowercase().contains(query)
         || chat.turns.iter().any(|turn| turn.prompt.to_lowercase().contains(query) || turn.reply.to_lowercase().contains(query))
 }
 
 pub(super) fn history(s: &State, query: &str) -> El {
-    let mut chats: Vec<_> = s.agent_bar.history.chats().filter(|c| matches(c, query)).collect();
+    let mut chats: Vec<_> = s.agent_bar.history.chats().filter(|c| matches(s, c, query)).collect();
     chats.sort_unstable_by_key(|c| std::cmp::Reverse(c.id));
     let status = if query.is_empty() { "No conversations yet" } else { "No matching conversations" };
     scrolled(col().key("bot-history").min_w(0.0).min_h(0.0).grow(1.0).gap(step::HALF))
@@ -91,7 +95,7 @@ pub(super) fn history(s: &State, query: &str) -> El {
 pub(super) fn bots(s: &State, small: bool) -> El {
     let list = scrolled(col().key("bot-contacts").min_w(0.0).min_h(0.0).grow(1.0).gap(step::HALF));
     let has_quick = s.agent_bar.history.chats().any(|c| c.bot == Bot::Assistant && (!c.turns.is_empty() || !c.draft.is_empty()));
-    list.children(Bot::STOCK.into_iter().chain(has_quick.then_some(Bot::Assistant)).map(|bot| card(s, bot, latest(s, bot), true, small)))
+    list.children(s.agent_bar.bots().chain(has_quick.then_some(Bot::Assistant)).map(|bot| card(s, bot, latest(s, bot), true, small)))
 }
 
 pub(super) fn strip(s: &State, names: bool) -> El {
@@ -120,8 +124,8 @@ pub(super) fn sidebar(s: &State, width: f32, leading: f32) -> El {
         .role("button").label("Toggle bot names").help("Toggle bot names")
         .on_press(|s: &mut State| editing(s).collapsed = !work(s).collapsed);
     let add = icon_button(c, "bots-add".into(), &icons::PLUS, space::ICON_BUTTON, false)
-        .role("button").label("Start a conversation").help("Start a conversation")
-        .on_press(|s: &mut State| show(s, Pane::Bots));
+        .role("button").label("Create a bot").help("Create a bot")
+        .on_press(super::settings::create);
     let head = row().h(super::super::super::frame::BAR_H).pl(leading.max(step::S4)).pr(step::S3).items_center().window_drag();
     let head = if small {
         head.justify_center().child(toggle)
@@ -133,6 +137,7 @@ pub(super) fn sidebar(s: &State, width: f32, leading: f32) -> El {
     } else {
         bots(s, small)
     };
+    let accounts = super::view::soft(s, "bot-accounts", &icons::PLUGIN, "Accounts", !small).on_press(super::logins::open);
     let history = super::view::soft(s, "bot-past", &glyph::HISTORY, "All conversations", !small).on_press(|s: &mut State| show(s, Pane::History));
     col().key("bots").pin(Some(0.0), Some(0.0), None, Some(0.0)).w(width).fill(c.ground)
         .border_sides([0.0, 0.5, 0.0, 0.0], c.rule).clip_rounded(0.0)
@@ -140,5 +145,5 @@ pub(super) fn sidebar(s: &State, width: f32, leading: f32) -> El {
         .children((!small).then(|| search(s)))
         .children(journal.then(|| row().pt(step::S3).justify_center().child(strip(s, false))))
         .child(col().min_h(0.0).min_w(0.0).grow(1.0).px(step::S2).pt(step::S3).child(contents))
-        .child(col().padding(step::S3).gap(step::S1).child(history).child(super::switch(s, !small)))
+        .child(col().padding(step::S3).gap(step::S1).child(history).child(accounts).child(super::switch(s, !small)))
 }

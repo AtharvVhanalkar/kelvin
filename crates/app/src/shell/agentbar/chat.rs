@@ -211,7 +211,7 @@ pub(super) fn thread(s: &State, line: Line) -> El {
     let list = col().key("chat-thread").grow(1.0).min_h(0.0).min_w(0.0).px(step::S4).py(step::S4).gap(step::S6)
         .scroll(ScrollSpec { stick_bottom: true }).scroll_edge_fade(EDGE_FADE).focusable(true).role("region").label("Conversation")
         .on_at_bottom(|s: &mut State, at| s.agent_bar.scrolled_up = !at)
-        .children((turns.is_empty() && line == Line::Ask).then(|| if bot { tasks::welcome(s) } else { empty(s) }))
+        .children((turns.is_empty() && (line == Line::Ask || bot && line == Line::NoAgent)).then(|| if bot { tasks::welcome(s) } else { empty(s) }))
         .children((0..turns.len()).map(|index| entry(s, index, mixed && (index == 0 || turns[index - 1].agent != turns[index].agent), &style)))
         .children((line != Line::Review).then(|| super::jobs::result(s)).flatten())
         .children((bot && line == Line::Review).then(|| super::review::result(s)))
@@ -248,7 +248,13 @@ fn agent_button(s: &State) -> El {
         .child(Cut::Tail.text(name).font(ty::LABEL).color(c.ink).max_lines(1).shrink().min_w(0.0))
         .children(effort.map(|effort| text(effort).font(ty::LABEL).color(c.ink_muted).max_lines(1)))
         .child(icon(&icons::CHEVRON_DOWN, 12.0).color(c.ink_muted))
-        .on_press(|s: &mut State| super::toggle_menu(s, Menu::Provider))
+        .on_press(|s: &mut State| {
+            if tasks::shown(s) && s.agent_bar.agents.is_empty() {
+                tasks::logins::open(s);
+            } else {
+                super::toggle_menu(s, Menu::Provider);
+            }
+        })
 }
 
 pub(super) fn composer(s: &State, working: bool) -> El {

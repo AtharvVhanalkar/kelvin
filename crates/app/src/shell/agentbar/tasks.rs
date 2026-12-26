@@ -1,5 +1,7 @@
 mod faces;
+pub(super) mod logins;
 mod roster;
+mod settings;
 mod view;
 
 use rune::{Color, Cursor, El, Key, KeyEvent, TextEdit, Tx, icon, row, text};
@@ -27,6 +29,8 @@ enum Pane {
     History,
     Bots,
     Details,
+    Settings,
+    Accounts,
 }
 
 struct Inspection {
@@ -42,6 +46,8 @@ pub(super) struct Workspace {
     inspection: Option<Inspection>,
     collapsed: bool,
     query: TextEdit,
+    form: Option<settings::Form>,
+    accounts: logins::Accounts,
 }
 
 pub(in crate::shell) fn shown(s: &State) -> bool {
@@ -63,10 +69,12 @@ pub(super) fn enter(s: &mut State, direction: Direction) {
         s.agent_bar.scan();
     }
     super::follow_project(s);
+    s.agent_bar.reload_bots();
     let bar = &mut s.agent_bar;
-    bar.workspace = Some(Workspace { direction, was_open, was_docked, pane: Pane::Conversation, inspection: None, collapsed: false, query: TextEdit::default() });
+    bar.workspace = Some(Workspace { direction, was_open, was_docked, pane: Pane::Conversation, inspection: None, collapsed: false, query: TextEdit::default(), form: None, accounts: Default::default() });
     if bar.history.active.bot == Bot::Assistant && bar.history.active.turns.is_empty() && bar.edit.text.is_empty() {
         bar.history.active.bot = Bot::Projects;
+        bar.bot_defaults(Bot::Projects);
     }
     bar.open = true;
     bar.menu = None;
@@ -189,6 +197,7 @@ fn open(s: &mut State, id: Option<u64>, bot: Bot) {
         super::select_chat(s, id);
         if id.is_none() {
             s.agent_bar.history.active.bot = bot;
+            s.agent_bar.bot_defaults(bot);
             s.agent_bar.save();
         }
     }
@@ -233,7 +242,7 @@ pub(in crate::shell) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> boo
         s.run(action);
         return true;
     }
-    if let Key::Text(value) = &ev.key && !ev.mods.alt && !ev.mods.ctrl && !ev.mods.cmd && work(s).pane == Pane::Conversation && line::of(s) == Line::Ask {
+    if let Key::Text(value) = &ev.key && !ev.mods.alt && !ev.mods.ctrl && !ev.mods.cmd && work(s).pane == Pane::Conversation && matches!(line::of(s), Line::Ask | Line::NoAgent) {
         s.agent_bar.edit.paste(value);
         tx.focus("agent-input", false);
         return true;

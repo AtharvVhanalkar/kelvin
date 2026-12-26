@@ -1,6 +1,6 @@
 # Agent mode and bots
 
-Both approaches built both trial boards with no open connections. One agent used 25,736 tokens and the two-stage team used 52,089, so Projects will show the steps in one conversation. The boards still have warnings, and the trial did not prove stock, simulation or physical operation.
+The checked pin plan produced a new board that Kelvin reopened and verified. All four trial packages include a drawing, nine Gerber files and two drill files. The trials used sample prices and some checks were disabled, so the boards still need review before ordering.
 
 ## One trip through Kelvin
 
@@ -114,3 +114,11 @@ Ran the indicator and button supply briefs with Astra 6.3 low, 48,000 total toke
 - The parts plan caught 15 mismatches. The sources probe used example seller data, a real Device library and a generated PDF. Live stock still needs proof. Case intersection found 20 planted failures and cleared 20 controls. Independent solid checks covered 16 placements. The fixed Uno and Adafruit BME280 bring-up image has 123 instructions. No device has been flashed.
 - Distances passed 15 Linux probes before the second recovery fix. KiCad 11 recognized 12 supported demo lengths. The command guard and second recovery patch need a new run. See `distances/`, `fit/`, `sources/` and `k11/` under the same evidence directory.
 - Next connect task copies, independent process lifetimes, conflict decisions and review to the conversation. Then verify creation, accounts, custom bots, schedules, brief, delivery and optional inspection. Scope and delivery checks stay incomplete until tested together.
+
+## Milestone 3. Private work and checked files
+
+- Linux checked all targets through the first private-run integration. A bot starts on a snapshot of the drawing in memory, with its project limit and job. Its process has no editor token. The open drawing gets a proposed merge only after Review changes. The receipt comes from Kelvin applying the parked transaction. A changed revision clears conflict choices. A stale preview is now released. Reviewer gets a separate copy and the original request as data. Run current end-to-end proof in `~/kelvin-build/041/conversation-proof` with `--bin kelvin-app`, not the library. The fake executable only transports messages and launches Kelvin MCP.
+- Linux `logs/integration3.log` passed the bot library probe, a two-connector planned board with four pin assignments and the source fixture checks. Both `integration3.log` and `distance4.log` passed 39 save, recovery and held-distance tests. The latter includes Keep Both and distance-only recovery. The fault-injection test restores sources in a finally block.
+- `logs/integration4.log` passed all four factory receipts, the refusal cases, the board checks report probe and the workspace build. The package fixture supplies example CSV. The disabled ERC, DRC and parity checks are unavailable. Source checks passed eight of ten with five unused APIs and the file-touch count now lower after the autosave fix. Lower the budget to four. Use the APIs as the UI is wired.
+- In progress, with final evidence still pending, are named bot profiles, shared files, per-bot grants and memory, mid-chat accounts, saved history and the @ picker. An unrecognized login stays unavailable. A bare launch with AI enabled starts in Contacts after onboarding. A file launch opens the editor as usual. Press F9 from either. Agent mode now has its own accounts page and full-height creation flow.
+- Continue with visual inspections in `shots/m3`, independent task replay, scheduling bound to one project, and brief approval through checks. Bring the case, firmware, distances and proof of actual purchased parts to the same conversation. No hardware transfer, purchase or publication is authorized.

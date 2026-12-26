@@ -18,7 +18,7 @@ fn agent(like: Like, name: &str) -> Agent {
 
 fn opened(s: &mut State, agents: Vec<Agent>) {
     let store = std::env::temp_dir().join(format!("kelvin-agent-scene-{}", std::process::id()));
-    s.agent_bar.home = Some(Home { store, dirs: Vec::new(), config: std::env::temp_dir().join("kelvin-agent-scene-none.json"), ..Home::of_this_computer() });
+    s.agent_bar.home = Some(Home { config: store.join("agents.json"), work: store.join("work"), store, dirs: Vec::new(), kelvin: None });
     toggle(s);
     s.agent_bar.agents = agents;
     s.agent_bar.chosen = 0;
@@ -512,4 +512,15 @@ pub fn tasks_journal(s: &mut State) {
 
 pub fn tasks_focus(s: &mut State) {
     tasks(s, super::tasks::Direction::Focus);
+}
+
+pub fn tasks_idea(s: &mut State) {
+    opened(s, vec![agent(Like::Claude, "Claude"), agent(Like::Codex, "Codex"), agent(Like::Codex, "Codex · Work"), agent(Like::OpenCode, "OpenCode")]);
+    super::tasks::enter(s, super::tasks::Direction::Contacts);
+}
+
+pub fn tasks_disconnected(s: &mut State) {
+    opened(s, Vec::new());
+    super::tasks::enter(s, super::tasks::Direction::Contacts);
+    s.agent_bar.edit = rune::TextEdit::new("I want a tiny weather sensor.");
 }

@@ -55,7 +55,7 @@ pub(super) fn provider(s: &State, width: f32) -> El {
     let running = bar.busy();
     let mut menu = card(c, "agent-provider-menu", width);
     if running {
-        menu = menu.child(item(c, "agent-menu-stop", icon(&icons::STOP, 14.0).color(c.ink), "Stop the run", Some("Ends the work of every agent. A change waiting for review is dropped."), false).on_press(|s: &mut State| {
+        menu = menu.child(item(c, "agent-menu-stop", icon(&icons::STOP, 14.0).color(c.ink), "Stop the run", Some(if bar.private_run() { "Stops this task. Other conversations keep running." } else { "Stops the open editor session." }), false).on_press(|s: &mut State| {
             s.agent_bar.menu = None;
             s.run(Action::StopAgent);
         }));
@@ -95,6 +95,16 @@ pub(super) fn provider(s: &State, width: f32) -> El {
     }
     let lead = |glyph: &'static rune::Icon| icon(glyph, 14.0).color(c.ink_muted);
     menu = menu.child(rule(c));
+    if super::tasks::shown(s) {
+        if s.engine.is_some() {
+            menu = menu.child(item(c, "agent-menu-chat", lead(&super::glyph::CHAT), "Open editor with chat", None, false).on_press(|s: &mut State| {
+                super::tasks::toggle(s);
+                s.agent_bar.open = true;
+                super::chat::move_to(s, true);
+            }));
+        }
+        return menu.child(item(c, "agent-menu-accounts", lead(&icons::PLUGIN), "Manage accounts", None, false).on_press(super::tasks::logins::open));
+    }
     let docked = super::chat::shown(s);
     if !docked {
         menu = menu.child(item(c, "agent-menu-chat", lead(&super::glyph::CHAT), "Chat sidebar", None, false).on_press(|s: &mut State| super::chat::move_to(s, true)));
