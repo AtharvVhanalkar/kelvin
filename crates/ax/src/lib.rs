@@ -20,6 +20,7 @@ pub mod factory_drawing;
 pub mod firmware;
 pub mod ibom;
 pub mod merge;
+pub mod package;
 pub mod parts;
 pub mod plot;
 pub mod plugin;
