@@ -191,7 +191,8 @@ fn say(value: Value) {
 fn counted(root: &Path) -> Result<(), String> {
     let running = root.join("running");
     std::fs::write(running.join(std::process::id().to_string()), "").map_err(|error| error.to_string())?;
-    let alive = std::fs::read_dir(&running).map_or(0, |entries| entries.flatten().filter(|entry| Path::new("/proc").join(entry.file_name()).exists()).count());
+    let listed: Vec<u32> = std::fs::read_dir(&running).into_iter().flatten().flatten().filter_map(|entry| entry.file_name().to_str()?.parse().ok()).collect();
+    let alive = super::processes(&listed).len();
     note(root, "peak.log", &alive.to_string());
     Ok(())
 }

@@ -7,7 +7,7 @@ use kelvin_ax::access::Job;
 use kelvin_ax::crew::{self, Cause, Party, Phase, Teammate};
 use serde_json::{Value, json};
 
-use super::{World, board_in, kelvin};
+use super::{World, board_in, kelvin, processes};
 
 const WORKERS: usize = 8;
 
@@ -122,11 +122,11 @@ impl Dice {
 }
 
 fn pids(world: &World, role: &str) -> Vec<u32> {
-    let mut found: Vec<u32> = std::fs::read_dir(world.root.join("pids")).into_iter().flatten().flatten()
+    let listed: Vec<u32> = std::fs::read_dir(world.root.join("pids")).into_iter().flatten().flatten()
         .filter(|entry| std::fs::read_to_string(entry.path()).is_ok_and(|text| text == role))
         .filter_map(|entry| entry.file_name().to_str()?.parse().ok())
-        .filter(|pid: &u32| std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| !stat.contains(") Z")))
         .collect();
+    let mut found: Vec<u32> = processes(&listed).into_iter().filter(|&(_, zombie)| !zombie).map(|(pid, _)| pid).collect();
     found.sort_unstable();
     found
 }
