@@ -89,7 +89,7 @@ impl Level {
         if self >= Level::All {
             list.extend([Network, ProgramsOpen]);
         }
-        Permissions { list, level: Some(self) }
+        Permissions { list, level: Some(self), task: None }
     }
 
     pub fn require(self, needed: Level, target: &str) -> Result<(), Failure> {
@@ -111,10 +111,79 @@ impl Level {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Job {
+    Read,
+    Brief,
+    Schematic,
+    Parts,
+    Layout,
+    Case,
+    Firmware,
+    Design,
+}
+
+impl Job {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Read => "read",
+            Self::Brief => "brief",
+            Self::Schematic => "schematic",
+            Self::Parts => "parts",
+            Self::Layout => "layout",
+            Self::Case => "case",
+            Self::Firmware => "firmware",
+            Self::Design => "design",
+        }
+    }
+
+    pub fn parse(word: &str) -> Result<Self, String> {
+        Self::deserialize(Value::String(word.to_owned())).map_err(|error| format!("invalid job: {error}"))
+    }
+
+    pub fn narrow(self, helper: Self) -> Self {
+        match (self, helper) {
+            (Self::Design, Self::Schematic | Self::Layout) => helper,
+            (Self::Schematic | Self::Layout, Self::Design) => self,
+            _ if self == helper => self,
+            _ => Self::Read,
+        }
+    }
+
+    pub fn folder(self) -> Option<&'static str> {
+        match self {
+            Self::Parts => Some(".kelvin/parts"),
+            Self::Brief => Some(".kelvin/brief"),
+            Self::Case => Some("case"),
+            Self::Firmware => Some("firmware"),
+            _ => None,
+        }
+    }
+
+    pub fn allows_document(self, doc: kelvin_engine::core::DocId) -> bool {
+        use kelvin_engine::core::DocId;
+        match doc {
+            DocId::Board => matches!(self, Self::Layout | Self::Design),
+            DocId::Screen(_) => matches!(self, Self::Schematic | Self::Design),
+            _ => false,
+        }
+    }
+
+    pub fn ceiling(self) -> Level {
+        match self {
+            Self::Read => Level::Read,
+            Self::Layout | Self::Schematic | Self::Design => Level::Design,
+            _ => Level::Project,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Caller {
     User,
     Server(Level),
+    Task(Level, Job),
     Attached(Level),
 }
 
@@ -122,6 +191,7 @@ impl Caller {
     pub fn level(self) -> Level {
         match self {
             Caller::User => Level::All,
+            Caller::Task(level, job) => level.min(job.ceiling()),
             Caller::Server(level) | Caller::Attached(level) => level,
         }
     }
@@ -129,11 +199,25 @@ impl Caller {
     pub fn permissions(self) -> Permissions {
         match self {
             Caller::User => Permissions::all(),
+            Caller::Task(_, job) => {
+                let mut permissions = self.level().permissions();
+                permissions.task = Some(job);
+                permissions.list.retain(|permission| match permission {
+                    Permission::BoardWrite => matches!(job, Job::Layout | Job::Design),
+                    Permission::SchematicWrite => matches!(job, Job::Schematic | Job::Design),
+                    Permission::ProjectWrite | Permission::FilesWrite => false,
+                    _ => true,
+                });
+                permissions
+            }
             Caller::Server(level) | Caller::Attached(level) => level.permissions(),
         }
     }
 
     pub(crate) fn plugin_permissions(self, listed: &[Permission]) -> Permissions {
+        if matches!(self, Caller::Task(..)) {
+            return Permissions::of(listed).within(&self.permissions());
+        }
         match self.level() {
             Level::All => Permissions::of(listed),
             level => Permissions::of(listed).within(&level.permissions()),
@@ -153,6 +237,7 @@ pub fn level_for(op: &Operation, args: &Value) -> Level {
 pub struct Permissions {
     list: Vec<Permission>,
     level: Option<Level>,
+    pub(crate) task: Option<Job>,
 }
 
 impl Permissions {
@@ -162,7 +247,7 @@ impl Permissions {
     }
 
     pub fn of(list: &[Permission]) -> Permissions {
-        Permissions { list: list.to_vec(), level: None }
+        Permissions { list: list.to_vec(), level: None, task: None }
     }
 
     pub fn level(&self) -> Option<Level> {
@@ -174,7 +259,7 @@ impl Permissions {
     }
 
     pub fn within(&self, outer: &Permissions) -> Permissions {
-        Permissions { list: self.list.iter().copied().filter(|permission| outer.has(*permission)).collect(), level: outer.level.or(self.level) }
+        Permissions { list: self.list.iter().copied().filter(|permission| outer.has(*permission)).collect(), level: outer.level.or(self.level), task: None }
     }
 
     pub fn has(&self, wanted: Permission) -> bool {
@@ -213,6 +298,9 @@ impl Permissions {
     }
 
     fn denied(&self, target: &str, needed: Permission) -> Failure {
+        if let Some(job) = self.task {
+            return Failure::new("permission denied", target, format!("{} job lacks {}", job.name(), needed.name()), "stay within the assigned job and level");
+        }
         let by_level = self.level.and_then(|level| {
             let lowest = Level::EVERY.into_iter().find(|lowest| lowest.permissions().has(needed))?;
             level.require(lowest, target).err()

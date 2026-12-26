@@ -439,6 +439,15 @@ impl Host<'_> {
 
     fn dispatch(&mut self, op: &str, args: Value) -> Result<Value, Failure> {
         let permissions = &self.state.permissions;
+        if let Some(job) = permissions.task {
+            if op == "file_write" && let Some(folder) = job.folder() {
+                permissions.level().expect("task level").require(Level::Project, "kelvin.write")?;
+                return crate::files::task_write(self.engine, &self.state.reach, &mut self.state.outputs, folder, parse(op, args)?);
+            }
+            if matches!(op, "sim_run" | "import" | "part_import" | "plugins" | "plugin" | "editor_sheet") {
+                return Err(Failure::new("unsupported in a task", op, job.name(), "use the open task design"));
+            }
+        }
         if let Some((_, target, needed)) = NEEDS.iter().find(|(name, ..)| *name == op) {
             for needed in *needed {
                 if op == "sim_run" && *needed == OPENS_PROGRAMS && permissions.simulates_strictly() {
@@ -462,7 +471,7 @@ impl Host<'_> {
             let here = Engine::in_folder(folder);
             return match op {
                 "file_list" => crate::files::list(&here, parse(op, args)?),
-                "file_read" => crate::files::read(&here, parse(op, args)?),
+                "file_read" => crate::files::read(&here, None, parse(op, args)?),
                 "conflicts" => crate::conflicts::conflicts(&here, permissions, &self.state.reach, &mut self.state.outputs, parse(op, args)?),
                 _ => datasheet::datasheet(&here, &self.state.reach, &mut self.state.datasheets.pages, permissions, parse(op, args)?),
             };
@@ -551,7 +560,7 @@ impl Host<'_> {
                 stitch::pours(self.engine, &net)
             }
             "file_write" => crate::files::write(self.engine, &self.state.reach, &mut self.state.outputs, parse(op, args)?),
-            "file_read" => crate::files::read(self.engine, parse(op, args)?),
+            "file_read" => crate::files::read(self.engine, permissions.task.and_then(policy::Job::folder), parse(op, args)?),
             "file_list" => crate::files::list(self.engine, parse(op, args)?),
             "conflicts" => crate::conflicts::conflicts(self.engine, permissions, &self.state.reach, &mut self.state.outputs, parse(op, args)?),
             "diff" => crate::insight::diff(self.engine, parse(op, args)?),
