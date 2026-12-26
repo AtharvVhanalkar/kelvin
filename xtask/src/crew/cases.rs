@@ -258,9 +258,17 @@ fn part(name: &str, bot: &str) -> Value {
     json!({"name": name, "does": format!("Do {name}."), "bot": bot, "done": ["Done"]})
 }
 
+fn populated(world: &World) -> Result<(), String> {
+    let board = super::BOARD.replace("TRACK", &super::NARROW.replace("0.05", "0.25"));
+    std::fs::write(world.root.join("project/p.kicad_pcb"), board).map_err(|error| error.to_string())
+}
+
 fn repaired(base: &Path, name: &str, broken: bool, parts: Vec<Value>, rest: Vec<Value>) -> Result<World, String> {
     let steps: Vec<Value> = std::iter::once(json!({"crew": {"plan": {"goal": "A sound board", "gets": ["A board"], "parts": parts}}})).chain(rest).collect();
     let world = World::new(base, name, broken, &scripts(vec![("lead", Value::Array(steps))]))?;
+    if !broken {
+        populated(&world)?;
+    }
     world.begin(team(1), Vec::new(), true)?;
     finish(world.run(60)?)?;
     Ok(world)
@@ -279,6 +287,43 @@ fn ending(world: &World, start: &str) -> Result<(Phase, u32, Vec<String>, String
 
 fn repair(base: &Path) -> Outcome {
     let turn = json!({"turn": "Done."});
+    let mut wrong = Vec::new();
+    for (case, full, expected) in [
+        ("empty", true, "missing or empty"),
+        ("missing", false, "no kicad_pcb"),
+        ("approved-drc", false, "Short: drc"),
+        ("approved-part", false, "parts not reached: light"),
+        ("unknown", true, "unknown: check did not run"),
+        ("deliverable", false, "No deliverable specified"),
+        ("approved", false, ""),
+    ] {
+        let bot = if case == "approved-part" { "layout" } else { "projects" };
+        let gets = if case == "deliverable" { vec![] } else { vec!["A board"] };
+        let plan = json!({"goal": "A lamp", "gets": gets, "parts": [part("light", bot)]});
+        let list = scripts(vec![("lead", json!([{"crew": {"plan": plan}}, {"turn": "Planned."}, {"end": "Ready."}]))]);
+        let world = World::new(base, case, case == "approved-drc", &list)?;
+        if !matches!(case, "empty" | "approved-drc") {
+            populated(&world)?;
+        }
+        let checks = if case == "unknown" { vec!["unknown".to_owned()] } else { Vec::new() };
+        let id = world.begin(team(1), checks, full)?;
+        finish(world.run(60)?)?;
+        if !full {
+            if case == "missing" {
+                let crew = world.crew()?.crew;
+                let task = world.work().join("tasks").join(&crew.lead().ok_or("no lead")?.seat.run);
+                std::fs::remove_file(board_in(&task.join("design")).ok_or("no board")?).map_err(|error| error.to_string())?;
+            }
+            crew::agree(&world.work(), &id)?;
+            finish(world.run(60)?)?;
+        }
+        let (phase, _, _, said) = ending(&world, "")?;
+        let wanted = if expected.is_empty() { Phase::Done } else { Phase::Short };
+        if phase != wanted || !said.contains(expected) {
+            wrong.push(format!("{case}: {phase:?} {said}"));
+        }
+    }
+    require(wrong.is_empty(), &wrong.join(", "))?;
     let mend = json!({"do": "kelvin.patch(\"22222222-2222-2222-2222-222222222222\",{width:0.25})"});
     let mine = || vec![part("fix", "projects")];
     let world = repaired(base, "repair", true, mine(), vec![turn.clone(), turn.clone(), turn.clone(), mend, json!({"end": "Done."})])?;
@@ -292,11 +337,11 @@ fn repair(base: &Path) -> Outcome {
     let (phase, launches, back, said) = ending(&world, "Parts of the plan")?;
     require(phase == Phase::Short && launches == 2 && back.len() == 1 && back[0].contains(": other.") && said.contains("parts not reached: other"), &format!("parts: {phase:?} after {launches} launches, {back:?}, {said}"))?;
     let world = World::new(base, "repair-question", true, &scripts(vec![("lead", json!([{"end": "It has two layers."}]))]))?;
-    world.begin(team(1), Vec::new(), true)?;
+    world.open(None, team(1), Vec::new(), true)?;
     finish(world.run(60)?)?;
     let (phase, launches, back, _) = ending(&world, "Kelvin's check failed")?;
     require(phase == Phase::Done && launches == 1 && back.is_empty(), &format!("a question: {phase:?} after {launches} launches, {back:?}"))?;
-    Ok("mended after 3 failures; short after 8 returns; an open part sent back once; a question repairs nothing".to_owned())
+    Ok("6 incomplete plans stopped, approved board passed, mended after 3 failures, short after 8 returns, question without a project passed".to_owned())
 }
 
 fn agree(base: &Path) -> Outcome {
@@ -312,7 +357,7 @@ fn agree(base: &Path) -> Outcome {
             {"crew": {"plan": fact}}, {"crew": {"start": [{"name": "p", "part": "power"}]}}, {"wait": ["p"]},
             {"crew": {"plan": goal}}, refused("q", "light"), {"end": "Asked again."}
         ])),
-        ("p", json!([{"end": "Drawn."}])),
+        ("p", json!([{"turn": "Drawn."}, {"edit": "POWER"}, {"end": "Drawn.~~~kelvin-checks\n[[1,true,\"Added the label\"]]\n~~~"}])),
     ]);
     let world = World::new(base, "agree", false, &list)?;
     let id = world.start(team(1), Vec::new())?;
@@ -321,7 +366,7 @@ fn agree(base: &Path) -> Outcome {
     finish(world.run(60)?)?;
     let log = world.lines("refused.log");
     let crew = world.crew()?.crew;
-    let built = crew.member("p").is_some_and(|member| member.phase == Phase::Done);
+    let built = crew.member("p").is_some_and(|member| member.phase == Phase::Done && member.launch.as_ref().is_some_and(|launch| launch.attempt == 2));
     require(log.len() == 2 && log.iter().all(|line| line.starts_with("true")) && built && crew.member("q").is_none(), &format!("{log:?}; p built {built}; {}", world.lines("errors.log").join(" / ")))?;
     Ok("refused until agreed, again after a new goal; a new fact keeps the agreement".to_owned())
 }
@@ -459,10 +504,11 @@ fn planned(base: &Path) -> Outcome {
             {"end": "Built."}
         ])),
         ("r", json!([{"end": "Nothing stands against it."}])),
-        ("p", json!([{"sleep": 3500}, {"crew": {"note": [{"key": "rail", "text": "3.3 V", "source": "my choice"}]}}, {"edit": "POWER"}, {"end": "Drawn."}])),
-        ("l", json!([{"edit": "LIGHT"}, {"end": "Drawn."}])),
+        ("p", json!([{"sleep": 3500}, {"crew": {"note": [{"key": "rail", "text": "3.3 V", "source": "my choice"}]}}, {"edit": "POWER"}, {"end": "Drawn.~~~kelvin-checks\n[[1,true,\"Added the label\"]]\n~~~"}])),
+        ("l", json!([{"edit": "LIGHT"}, {"end": "Drawn.~~~kelvin-checks\n[[1,true,\"Added the label\"]]\n~~~"}])),
     ]);
     let world = World::new(base, "planned", false, &list)?;
+    populated(&world)?;
     let mut team = team(1);
     team.push(Teammate { bot: "reviewer".into(), name: String::new(), made_by: None, access: Job::Read, model: None, most: 1, project: None, helpers: Vec::new(), team: Vec::new() });
     world.begin(team, Vec::new(), true)?;
