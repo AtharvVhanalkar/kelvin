@@ -140,8 +140,10 @@ fn two_nets_join_only_when_asked_by_rename_or_pin_connect() {
     assert!(after.contains("(name \"/S/UART1{slash}TX\")"), "UART1/TX is a net of its own:\n{after}");
     let joined = after.split("(net\n").find(|net| net.contains("(name \"/S/UART0{slash}TX\")")).unwrap();
     assert!(joined.matches("(ref \"R4\")").count() == 2 && joined.contains("(ref \"R3\")"), "/S/UART0/TX and S/UART0/TX name the net of the sheet:\n{after}");
-    let refused = engine.apply_batch(&[connect(json!({ "R5.2": "/S/UART0/RX" }))]).unwrap_err().to_string();
-    assert!(refused.contains("R5.2 is on another sheet than /S/UART0/RX, and a label there makes it /UART0/RX"), "{refused}");
+    for pin in ["R5.2".to_string(), format!("{}.2", id(4).to_uppercase())] {
+        let refused = engine.apply_batch(&[connect(json!({ &pin: "/S/UART0/RX" }))]).unwrap_err().to_string();
+        assert!(refused.contains(&format!("{pin} is on another sheet than /S/UART0/RX, and a label there makes it /UART0/RX")), "{refused}");
+    }
     let dir = project("two-roots").design().dir.clone();
     let roots = json!([{ "filename": "t.kicad_sch", "name": "Main", "uuid": ROOT }, { "filename": "s.kicad_sch", "name": "Aux", "uuid": CHILD }]);
     std::fs::write(dir.join("t.kicad_pro"), json!({ "meta": { "version": 3 }, "schematic": { "top_level_sheets": roots } }).to_string()).unwrap();

@@ -321,12 +321,13 @@ fn refuse_another_net(commit: &Commit, wanted: &[(&Pin, String)]) -> Result<(), 
     for (pin, net) in wanted {
         let asked = unescape_string(net);
         let symbol = pin.name.split_once('.').map_or("", |(symbol, _)| symbol);
+        let by_id = Kiid::parse(symbol).filter(|_| symbol.len() == 36);
         let mut joined = false;
         let mut others = BTreeSet::new();
         for (name, subgraphs) in &graph.net_name_to_subgraphs {
             let items: Vec<_> = subgraphs.iter().map(|&at| &graph.subgraphs[at]).flat_map(|subgraph| subgraph.items.iter().map(|&item| (subgraph.sheet, graph.item(item)))).collect();
             if !items.iter().any(|(sheet, item)| item.ty == ItemType::Pin && DocId::Screen(item.screen) == pin.at.doc && item.start == pin.at.position && match &resolver.screen(item.screen).items[item.index] {
-                SchItem::Symbol(part) => part.uuid.to_string() == symbol || resolver.symbol_ref(item.screen, part, *sheet, false) == symbol,
+                SchItem::Symbol(part) => by_id == Some(part.uuid) || resolver.symbol_ref(item.screen, part, *sheet, false) == symbol,
                 _ => false,
             }) {
                 continue;
