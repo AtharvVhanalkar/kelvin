@@ -7,10 +7,13 @@ use std::time::Duration;
 use kelvin_ax::access::Job;
 use kelvin_ax::bots::{Bot, Library, Model};
 use kelvin_ax::crew::{self, Listed, Phase, Runner, Seat, Setup};
+use kelvin_ax::talk::Talk;
 
 const USAGE: &str = "usage: kelvin crew list
        kelvin crew show CREW
-       kelvin crew run BOT \"JOB\" [--project PROJECT]
+       kelvin crew run BOT \"JOB\" [--project PROJECT] [--full] [--talk new|some|expert]
+       kelvin crew agree CREW
+       kelvin crew full CREW on|off
        kelvin crew say CREW \"WORDS\" [--to NAME]
        kelvin crew stop CREW [NAME]
        kelvin crew resume CREW";
@@ -45,6 +48,16 @@ fn show(listed: &Listed) {
         });
         say_line!("  {} ({}) {}  {}", member.seat.name, member.seat.bot, state(&member.phase), last.unwrap_or(&member.doing));
     }
+    if let Some(planned) = listed.crew.plan() {
+        say_line!("plan{}: {}", if planned.agreed { " (agreed)" } else { "" }, planned.plan.goal);
+        for part in &planned.plan.parts {
+            let helper = listed.crew.members().filter(|member| member.seat.part.as_ref() == Some(&part.name)).last();
+            say_line!("  {} {}  {}", part.name, helper.map_or_else(|| "not started".to_owned(), |member| state(&member.phase)), part.does);
+        }
+    }
+    for note in listed.crew.decided() {
+        say_line!("decided {}: {} (instead: {})", note.key, note.text, note.instead);
+    }
     if let Some(question) = listed.crew.for_person() {
         say_line!("needs you: m{} {}", question.number, question.text);
     }
@@ -74,8 +87,43 @@ fn work_on(work: PathBuf, setup: Setup, id: &str) -> Result<(), String> {
     }
 }
 
-fn start(folder: &Path, work: PathBuf, bot: &str, job: &str, project: Option<&str>) -> Result<(), String> {
-    let setup = setup(folder)?;
+#[derive(Default)]
+struct Wish<'a> {
+    project: Option<&'a str>,
+    full: bool,
+    talk: Talk,
+}
+
+fn wish<'a>(mut words: &[&'a str]) -> Result<Wish<'a>, String> {
+    let mut wish = Wish::default();
+    loop {
+        words = match words {
+            [] => return Ok(wish),
+            ["--full", rest @ ..] => {
+                wish.full = true;
+                rest
+            }
+            ["--project", project, rest @ ..] => {
+                wish.project = Some(project);
+                rest
+            }
+            ["--talk", talk, rest @ ..] => {
+                wish.talk = match *talk {
+                    "new" => Talk::New,
+                    "some" => Talk::Some,
+                    "expert" => Talk::Expert,
+                    _ => return Err(USAGE.to_owned()),
+                };
+                rest
+            }
+            _ => return Err(USAGE.to_owned()),
+        };
+    }
+}
+
+fn start(folder: &Path, work: PathBuf, bot: &str, job: &str, wish: Wish) -> Result<(), String> {
+    let mut setup = setup(folder)?;
+    setup.talk = wish.talk;
     let mut bots: BTreeMap<String, Bot> = Bot::stock().map(|bot| (bot.id.clone(), bot)).collect();
     let saved = Library::new(setup.library.clone()).list().map_err(|error| format!("Cannot read your bots. {error}"))?;
     bots.extend(saved.into_iter().map(|bot| (bot.id.clone(), bot)));
@@ -85,8 +133,9 @@ fn start(folder: &Path, work: PathBuf, bot: &str, job: &str, project: Option<&st
         None => setup.agents.iter().find(|agent| agent.configured).or_else(|| setup.agents.first()).map(|agent| agent.key()).ok_or("No agent program is on this computer.")?,
     };
     let model = Model { account, model: chosen.model.clone(), effort: chosen.effort.clone() };
-    let project = project.map(PathBuf::from).or_else(|| chosen.project.clone()).map(std::path::absolute).transpose().map_err(|error| error.to_string())?;
-    let seat = Seat::lead(chosen, &bots, chosen.effective_job().unwrap_or(Job::Read), model, project);
+    let project = wish.project.map(PathBuf::from).or_else(|| chosen.project.clone()).map(std::path::absolute).transpose().map_err(|error| error.to_string())?;
+    let mut seat = Seat::lead(chosen, &bots, chosen.effective_job().unwrap_or(Job::Read), model, project);
+    seat.full |= wish.full;
     let runner_free = !crew::running(&work);
     let id = crew::start(&work, seat, job)?;
     say_line!("{id}");
@@ -105,8 +154,15 @@ fn done(words: &[&str]) -> Result<(), String> {
             Ok(())
         }
         ["show", id] => found(&work, id).map(|listed| show(&listed)),
-        ["run", bot, job] => start(&folder, work, bot, job, None),
-        ["run", bot, job, "--project", project] => start(&folder, work, bot, job, Some(project)),
+        ["run", bot, job, rest @ ..] => start(&folder, work, bot, job, wish(rest)?),
+        ["agree", id] => {
+            crew::agree(&work, id)?;
+            carry_on(&folder, work, id)
+        }
+        ["full", id, on @ ("on" | "off")] => {
+            crew::full(&work, id, *on == "on")?;
+            carry_on(&folder, work, id)
+        }
         ["say", id, text] => say(&folder, work, id, "lead", text),
         ["say", id, text, "--to", name] => say(&folder, work, id, name, text),
         ["stop", id] => crew::leave(&work, id),
@@ -125,6 +181,10 @@ fn say(folder: &Path, work: PathBuf, id: &str, to: &str, text: &str) -> Result<(
         Some(question) if to == "lead" => crew::answer(&work, id, question, text)?,
         _ => crew::say(&work, id, to, text)?,
     }
+    carry_on(folder, work, id)
+}
+
+fn carry_on(folder: &Path, work: PathBuf, id: &str) -> Result<(), String> {
     if crew::running(&work) { Ok(()) } else { work_on(work, setup(folder)?, id) }
 }
 
