@@ -1,5 +1,7 @@
 mod entries;
 mod made;
+pub(super) mod finished;
+pub(super) mod plan;
 
 pub(super) use entries::items;
 
@@ -23,6 +25,9 @@ pub struct Own {
     pub(super) open: BTreeSet<(String, usize)>,
     pub(super) scrolled_up: bool,
     pub(super) mentions: composer::Mentions,
+    pub(super) access: composer::Access,
+    pub(super) plan: plan::Own,
+    pub(super) finished: finished::Own,
 }
 
 pub(super) fn who(s: &State, member: &Member) -> String {

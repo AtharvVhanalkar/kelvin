@@ -2,18 +2,91 @@ mod above;
 
 pub(crate) use above::{Asker, card};
 
-use rune::{Cursor, El, Key, KeyEvent, Shadow, TextEdit, Tx, auto_grow, col, edit_access, el, icon, row, spacer, text, text_input};
+use kelvin_ax::bots::Bot;
+use kelvin_ax::crew::Event;
+use rune::{Align, Cursor, El, Key, KeyEvent, Shadow, Side, TextEdit, Tx, auto_grow, col, edit_access, el, icon, row, spacer, text, text_input};
 
-use super::super::chrome::{Cut, Weight, button, icon_button, scrolled};
+use super::super::chrome::{Cut, Weight, button, icon_button, pressable, scrolled, surface};
 use super::super::icons;
 use super::{Here, Standing, State, act, busy, faces, picker, thread};
-use crate::theme::{radius, space, step, text as ty};
+use crate::theme::{motion, radius, size, space, step, stroke, text as ty};
 
 pub(super) const INPUT: &str = "bots-input";
 const LINES: usize = 8;
 const MENU_W: f32 = 280.0;
 const MENU_H: f32 = 320.0;
 const FACE: f32 = 20.0;
+const ACCESS_W: f32 = 300.0;
+
+pub(super) const ACCESS: [(bool, &str, &str); 2] = [
+    (false, "Asks you", "Shows you the plan, asks what matters, and you put changes into the project."),
+    (true, "Full access", "Asks nothing. It plans, builds, checks and puts the finished work into your project. A version is saved first."),
+];
+
+#[derive(Default)]
+pub(super) struct Access {
+    pub(super) open: bool,
+    draft: Option<(String, bool)>,
+}
+
+pub(super) fn full_for(s: &State, bot: &Bot) -> bool {
+    s.bots.thread.access.draft.as_ref().filter(|(id, _)| *id == bot.id).map_or(bot.full, |(_, on)| *on)
+}
+
+fn full_now(s: &State) -> bool {
+    match &s.bots.here {
+        Here::New { bot, .. } => s.bots.bot(bot).is_some_and(|bot| full_for(s, bot)),
+        _ => s.bots.chat().is_some_and(|chat| chat.crew.full()),
+    }
+}
+
+fn give(s: &mut State, on: bool) {
+    s.bots.thread.access.open = false;
+    match &s.bots.here {
+        Here::New { bot, .. } => s.bots.thread.access.draft = Some((bot.clone(), on)),
+        _ if full_now(s) != on => act::full(s, on),
+        _ => {}
+    }
+}
+
+fn access_button(s: &State) -> El {
+    let c = &s.theme.c;
+    let full = full_now(s);
+    let open = s.bots.thread.access.open;
+    let (_, name, _) = ACCESS[usize::from(full)];
+    let face = pressable(row().key("bots-access").h(space::ICON_BUTTON).items_center().px(step::S2).gap(step::S1H).radius(radius::BUTTON), c)
+        .cursor(Cursor::Pointer).focusable(true).focus_ring(stroke::RING, 1.0, c.focus_ring)
+        .role("button").label(format!("Access, {name}")).expanded(open)
+        .children(full.then(|| el().size(size::DOT, size::DOT).radius(radius::FULL).fill(c.ink).a11y_hidden()))
+        .child(text(name).font(ty::LABEL).color(if full { c.ink } else { c.ink_muted }).max_lines(1))
+        .on_press_tx(|s: &mut State, tx| {
+            tx.instant();
+            s.bots.picking = None;
+            s.bots.thread.access.open = !s.bots.thread.access.open;
+        });
+    if open { face.fill(c.selected_wash) } else { face }
+}
+
+fn access_menu(s: &State) -> El {
+    let c = &s.theme.c;
+    let full = full_now(s);
+    surface(c).key("bots-access-menu").w(ACCESS_W).padding(step::S1).gap(step::HALF)
+        .transition(motion::fade(motion::FAST, motion::FAST_EXIT))
+        .anchored_fit("bots-access", Side::Top, Align::Start, step::S1)
+        .modal(true, |s: &mut State| s.bots.thread.access.open = false)
+        .role("menu").label("What it may do without you").focus_group()
+        .children(ACCESS.iter().map(|&(on, name, words)| {
+            let item = pressable(col().key(format!("bots-access-{on}")).px(step::S3).py(step::S2).gap(step::HALF).radius(radius::ROW), c)
+                .cursor(Cursor::Pointer).focusable(true).focus_ring(stroke::RING, -stroke::RING, c.focus_ring)
+                .role("menuitemradio").label(format!("{name}. {words}")).checked(on == full)
+                .child(row().gap(step::S2).items_center()
+                    .child(text(name).font(ty::BODY_MEDIUM).color(c.ink).grow(1.0).min_w(0.0))
+                    .children((on == full).then(|| icon(&rune_kit::glyphs::CHECK_SMALL, 14.0).color(c.ink).a11y_hidden())))
+                .child(text(words).font(ty::LABEL).color(c.ink_muted).wrap().w(ACCESS_W - 2.0 * step::S1 - 2.0 * step::S3))
+                .on_press(move |s: &mut State| give(s, on));
+            if on == full { item.fill(c.selected_wash).autofocus() } else { item }
+        }))
+}
 
 #[derive(Default)]
 pub(super) struct Mentions {
@@ -187,6 +260,7 @@ pub(super) fn view(s: &State, width: f32) -> El {
     let tools = row().min_w(0.0).items_center().gap(step::S1)
         .child(attach)
         .child(mention)
+        .children(linked.then(|| access_button(s)))
         .children(linked.then(|| picker::button(s, picker::Picking::Chat)))
         .child(spacer())
         .child(if linked { send_button(s) } else {
@@ -212,4 +286,5 @@ pub(super) fn view(s: &State, width: f32) -> El {
         .children(menu)
         .children(panel)
         .child(field)
+        .children(s.bots.thread.access.open.then(|| access_menu(s)))
 }

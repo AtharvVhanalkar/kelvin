@@ -14,7 +14,7 @@ fn chat(s: &mut State) -> Option<&mut Chat> {
     s.bots.chats.iter_mut().find(|known| known.id == id)
 }
 
-fn record(s: &mut State, event: Event) {
+pub(super) fn record(s: &mut State, event: Event) {
     let at = now();
     let Some(chat) = chat(s) else { return };
     if let Err(fault) = chat.crew.apply(at, event) {
@@ -110,6 +110,17 @@ pub(super) fn open_member(s: &mut State, name: &str) {
     go(s, here);
 }
 
+pub(super) fn agree(s: &mut State) {
+    if perform(s, Op::Agree) { return; }
+    let Some(lead) = s.bots.chat().and_then(|chat| chat.crew.lead()).map(|lead| lead.seat.name.clone()) else { return };
+    record(s, Event::Agreed);
+    say(s, Party::Bot(lead), "Build it.".into(), None);
+}
+
+pub(super) fn full(s: &mut State, on: bool) {
+    if !perform(s, Op::Full(on)) { record(s, Event::Full { on }); }
+}
+
 fn say(s: &mut State, to: Party, text: String, answers: Option<u64>) {
     let Some(number) = chat(s).map(|chat| chat.crew.messages().len() as u64 + 1) else { return };
     let op = match (answers, &to) {
@@ -127,7 +138,7 @@ fn say(s: &mut State, to: Party, text: String, answers: Option<u64>) {
 
 pub(super) fn send(s: &mut State) {
     let text = s.bots.edit.text.trim().to_owned();
-    if text.is_empty() { return; }
+    if text.is_empty() { return super::thread::plan::build_if_waiting(s); }
     let model = s.bots.member().map_or_else(|| s.bots.model.clone(), |member| member.seat.model.clone());
     if let Some(problem) = held_back(s, &model) {
         s.bots.problem = Some(problem);
@@ -156,7 +167,7 @@ fn start(s: &mut State, bot: &str, project: Option<PathBuf>, text: String) {
         return;
     };
     let projects = projects(s);
-    let seat = Seat::lead(known, &s.bots.bots, access, s.bots.model.clone(), project.clone(), projects);
+    let seat = Seat { full: super::composer::full_for(s, known), ..Seat::lead(known, &s.bots.bots, access, s.bots.model.clone(), project.clone(), projects) };
     let work = s.bots.store.home.as_ref().map(|home| home.work.clone());
     let made = match &work {
         Some(work) => crew::start(work, seat, &text).and_then(|id| Journal::open(&crew::crews(work).join(&id)).map(|journal| (id, journal.crew().clone())).map_err(|error| error.to_string())),

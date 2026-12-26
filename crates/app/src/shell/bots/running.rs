@@ -18,6 +18,8 @@ pub(super) enum Op {
     Say { to: String, text: String },
     Answer { number: u64, text: String },
     Choose { name: String, model: Model },
+    Agree,
+    Full(bool),
     Stop(String),
     Leave,
     Remove,
@@ -277,6 +279,8 @@ impl Worker {
             Op::Say { to, text } => crew::say(&work, chat, &to, &text),
             Op::Answer { number, text } => crew::answer(&work, chat, number, &text),
             Op::Choose { name, model } => crew::choose(&work, chat, &name, model),
+            Op::Agree => crew::agree(&work, chat),
+            Op::Full(on) => crew::full(&work, chat, on),
             Op::Stop(name) => crew::stop(&work, chat, &name),
             Op::Leave => {
                 self.held.remove(chat);

@@ -101,6 +101,7 @@ pub(super) fn view(s: &State, width: f32) -> El {
         .child(who::view(s, bot))
         .child(col().min_w(0.0).gap(step::S2).child(job::instructions(s, bot)).children(versions::view(s, bot)))
         .child(job::access(s, bot))
+        .child(who::when(s, bot))
         .child(job::thinks(s, bot, inner))
         .child(team::view(s, bot))
         .child(home::view(s, bot))
