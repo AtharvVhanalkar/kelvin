@@ -14,7 +14,7 @@ use crate::programs::run::{Process, Waker};
 pub(super) fn wakeable(crew: &Crew, member: &Member) -> bool {
     let name = &member.seat.name;
     match member.phase {
-        Phase::Ready => member.launch.is_some() || !member.seat.job.is_empty() || crew.unread(name, member.read).next().is_some(),
+        Phase::Ready => member.launch.is_some() || member.parent.is_some() || crew.unread(name, member.read).next().is_some(),
         Phase::Parked => {
             let left = crew.targets(name, &member.on).len();
             left == 0 || member.any && left < member.on.len()

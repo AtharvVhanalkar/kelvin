@@ -147,6 +147,8 @@ impl Agent {
             let (ok, text) = self.call("crew", json!({"wait": on}))?;
             if !ok {
                 note(&self.root, "errors.log", &format!("{} {text}", self.name));
+            } else if text.contains("Read the new message") {
+                return self.run(step);
             } else if text.contains("Still working") {
                 return Ok(Some("Waiting.".to_owned()));
             }

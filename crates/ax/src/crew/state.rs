@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 use crate::access::Job;
 use crate::bots::Model;
 
+use super::plan::{Plan, Planned};
+
 pub const MAX_DEPTH: usize = 4;
 pub const MAX_MEMBERS: usize = 24;
 pub const MAX_TEXT: usize = 4000;
@@ -113,6 +115,8 @@ pub struct Note {
     pub source: String,
     #[serde(default)]
     pub means: String,
+    #[serde(default)]
+    pub instead: String,
     pub by: Party,
 }
 
@@ -136,6 +140,10 @@ pub struct Seat {
     pub team: Vec<Teammate>,
     #[serde(default)]
     pub give: Vec<String>,
+    #[serde(default)]
+    pub part: Option<String>,
+    #[serde(default)]
+    pub full: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -178,6 +186,9 @@ pub enum Event {
     Shown { name: String, upto: u64, results: u64, over: bool },
     Chose { name: String, model: Model },
     Noted(Note),
+    Planned(Plan),
+    Agreed,
+    Full { on: bool },
     Waiting { name: String, on: Vec<String>, any: bool, until: u64 },
     Parked { name: String, on: Vec<String> },
     Taken { by: String, from: String, items: Vec<Pointer> },
@@ -243,6 +254,10 @@ pub enum Fault {
     Over(String),
     NotYours(String),
     NoQuestion(u64),
+    Plan(&'static str),
+    NoPart(String),
+    Before(String, Vec<String>),
+    NotAsked,
 }
 
 impl fmt::Display for Fault {
@@ -265,6 +280,10 @@ impl fmt::Display for Fault {
             Fault::Unread => write!(f, "A new message is waiting for you. Read it, then call again if you still need to wait."),
             Fault::Over(name) => write!(f, "This run of {name} has ended. Stop here."),
             Fault::NotYours(what) => write!(f, "{what} is not yours to change. Ask the one who made it."),
+            Fault::Plan(why) => write!(f, "{why}"),
+            Fault::NoPart(name) => write!(f, "The plan has no part called {name}. Call see \"plan\", or change the plan."),
+            Fault::Before(name, what) => write!(f, "{name} cannot start yet: {} must be settled first.", what.join(", ")),
+            Fault::NotAsked => write!(f, "The person gave full access and is not asked. Choose what is best for the result and write it as a note with instead: what you decided against and why."),
             Fault::NoQuestion(number) => write!(f, "m{number} is not an open question. Leave it and go on."),
         }
     }
@@ -277,6 +296,7 @@ pub struct Crew {
     messages: Vec<Message>,
     notes: Vec<Note>,
     past_notes: Vec<Note>,
+    pub(super) plan: Option<Planned>,
     results: u64,
 }
 
@@ -296,7 +316,7 @@ fn question_number(target: &str) -> Option<u64> {
     target.strip_prefix('m').and_then(|digits| digits.parse().ok())
 }
 
-fn usable_name(name: &str) -> bool {
+pub(super) fn usable_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 64
         && name.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | ' '))
@@ -451,6 +471,9 @@ impl Crew {
         if self.order.len() >= MAX_MEMBERS {
             return Err(Fault::TooMany);
         }
+        if let Some(parent) = &parent {
+            self.may_build(&seat, parent)?;
+        }
         let points = seat.done.iter().map(|want| Point { want: want.clone(), ..Point::default() }).collect();
         let mut budget = (seat.tokens, seat.seconds);
         if let Some(parent) = &parent {
@@ -559,7 +582,13 @@ impl Crew {
                 }
             }
             Event::Chose { name, model } => self.at(&name)?.seat.model = model,
-            Event::Noted(note) => self.noted(note)?,
+            Event::Noted(note) => {
+                let told = self.noted(note)?;
+                self.tell(at, told);
+            }
+            Event::Planned(plan) => self.planned(at, plan)?,
+            Event::Agreed => self.agreed()?,
+            Event::Full { on } => self.set_full(at, on),
             Event::Waiting { name, on, any, until } => {
                 self.may_wait(&name, &on)?;
                 let member = self.at(&name)?;
@@ -597,11 +626,11 @@ impl Crew {
         }
     }
 
-    fn noted(&mut self, note: Note) -> Result<(), Fault> {
+    fn noted(&mut self, note: Note) -> Result<Vec<(String, String)>, Fault> {
         if note.key.is_empty() || note.text.is_empty() {
             return Err(Fault::Empty);
         }
-        if [&note.key, &note.text, &note.source, &note.means].iter().any(|text| text.chars().count() > MAX_TEXT) {
+        if [&note.key, &note.text, &note.source, &note.means, &note.instead].iter().any(|text| text.chars().count() > MAX_TEXT) {
             return Err(Fault::TooLong);
         }
         match self.notes.iter().position(|old| old.key == note.key) {
@@ -615,11 +644,14 @@ impl Crew {
                 if !allowed {
                     return Err(Fault::NotYours(format!("The note {}", note.key)));
                 }
+                let changed = self.notes[at].text != note.text;
+                let told = if changed { self.users_of(&note) } else { Vec::new() };
                 self.past_notes.push(std::mem::replace(&mut self.notes[at], note));
+                return Ok(told);
             }
             None => self.notes.push(note),
         }
-        Ok(())
+        Ok(Vec::new())
     }
 
     fn ended(&mut self, at: u64, name: &str, phase: Phase, text: String, points: Vec<Point>) -> Result<(), Fault> {
@@ -772,7 +804,7 @@ impl Crew {
         }
     }
 
-    fn push(&mut self, at: u64, mut message: Message) {
+    pub(super) fn push(&mut self, at: u64, mut message: Message) {
         message.number = self.messages.len() as u64 + 1;
         for party in [&message.from, &message.to] {
             if let Party::Bot(name) = party
@@ -788,6 +820,12 @@ impl Crew {
             self.wake(at, name);
         }
         self.messages.push(message);
+    }
+
+    pub(super) fn give_full(&mut self, on: bool) {
+        if let Some(lead) = self.order.first().and_then(|name| self.members.get_mut(name)) {
+            lead.seat.full = on;
+        }
     }
 
     fn renew(&mut self, name: &str) {
@@ -829,6 +867,9 @@ impl Crew {
             if self.under_stopped(name) {
                 return Err(Fault::Stopped(name.clone()));
             }
+        }
+        if message.ask && message.to == Party::Person && self.full() {
+            return Err(Fault::NotAsked);
         }
         if self.repeated(&message).is_some() {
             return Ok(());

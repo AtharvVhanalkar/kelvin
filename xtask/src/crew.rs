@@ -96,8 +96,12 @@ impl World {
     }
 
     pub(crate) fn start(&self, team: Vec<Teammate>, checks: Vec<String>) -> Result<String, String> {
+        self.begin(team, checks, false)
+    }
+
+    pub(crate) fn begin(&self, team: Vec<Teammate>, checks: Vec<String>, full: bool) -> Result<String, String> {
         let model = model(&self.root)?;
-        let seat = Seat { name: "lead".into(), bot: "projects".into(), run: String::new(), job: String::new(), done: Vec::new(), checks, access: Job::Design, model: model.clone(), project: Some(self.root.join("project/p.kicad_pro")), tokens: 10_000_000, seconds: 3600, helpers: vec![model], team, give: Vec::new() };
+        let seat = Seat { name: "lead".into(), bot: "projects".into(), run: String::new(), job: String::new(), done: Vec::new(), checks, access: Job::Design, model: model.clone(), project: Some(self.root.join("project/p.kicad_pro")), tokens: 10_000_000, seconds: 3600, helpers: vec![model], team, give: Vec::new(), part: None, full };
         crew::start(&self.work(), seat, "Do the job.")
     }
 

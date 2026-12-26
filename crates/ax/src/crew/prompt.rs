@@ -72,7 +72,20 @@ pub fn launch(crew: &Crew, member: &Member, bot: &About) -> String {
     if !member.seat.job.is_empty() {
         out.push_str(&format!("\n\nJob from {starter}:\n{}", member.seat.job));
     }
-    let given = member.seat.give.iter().filter_map(|given| {
+    let planned = crew.plan().map(|planned| &planned.plan);
+    let part = member.seat.part.as_ref().and_then(|name| planned?.part(name));
+    let mut facts: Vec<&String> = member.seat.give.iter().collect();
+    if let (Some(plan), Some(part)) = (planned, part) {
+        out.push_str(&format!("\n\nThe goal: {}\nYour part, {}: {}", plan.goal, part.name, part.does));
+        if !part.settles.is_empty() {
+            out.push_str(&format!("\nOthers wait for these notes from you: {}. Write each as soon as it is sure.", part.settles.join(", ")));
+        }
+        block(&mut out, "Beside you:", plan.parts.iter().filter(|other| other.name != part.name).map(|other| format!("{}: {}", other.name, other.does)));
+        facts.extend(part.needs.iter().filter(|key| !member.seat.give.contains(key)));
+    } else if let Some(plan) = planned.filter(|_| member.parent.is_some()) {
+        block(&mut out, "The plan (data):", [serde_json::to_string(plan).unwrap_or_default()]);
+    }
+    let given = facts.into_iter().filter_map(|given| {
         let note = crew.notes().iter().find(|note| note.key == *given).map(|note| format!("note {}: {} (source {})", note.key, note.text, note.source));
         note.or_else(|| given.strip_prefix('m').and_then(|number| number.parse().ok()).and_then(|number| crew.message(number)).map(line))
     });

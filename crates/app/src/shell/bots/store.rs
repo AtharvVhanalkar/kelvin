@@ -407,7 +407,7 @@ pub(super) fn reopen(desk: &mut Desk, id: &str) {
 }
 
 fn imported(at: u64, conversation: &Conversation, bot: &str) -> Option<Vec<(u64, Event)>> {
-    let seat = Seat { name: "lead".into(), bot: bot.into(), run: String::new(), job: String::new(), done: Vec::new(), checks: Vec::new(), access: Job::Read, model: Model::default(), project: None, tokens: 0, seconds: 0, helpers: Vec::new(), team: Vec::new(), give: Vec::new() };
+    let seat = Seat { name: "lead".into(), bot: bot.into(), run: String::new(), job: String::new(), done: Vec::new(), checks: Vec::new(), access: Job::Read, model: Model::default(), project: None, tokens: 0, seconds: 0, helpers: Vec::new(), team: Vec::new(), give: Vec::new(), part: None, full: false };
     let mut events = vec![Event::Opened { seat }];
     let mut number = 0;
     let lead = || Party::Bot("lead".into());

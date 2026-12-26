@@ -136,7 +136,7 @@ impl Tale {
 }
 
 fn seat(name: &str, bot: &str, job: &str, done: &[&str], access: Job, model: Model) -> Seat {
-    Seat { name: name.into(), bot: bot.into(), run: String::new(), job: job.into(), done: done.iter().map(|&want| want.into()).collect(), checks: Vec::new(), access, model, project: None, tokens: 200_000, seconds: 1800, helpers: vec![astra(), opus()], team: Vec::new(), give: Vec::new() }
+    Seat { name: name.into(), bot: bot.into(), run: String::new(), job: job.into(), done: done.iter().map(|&want| want.into()).collect(), checks: Vec::new(), access, model, project: None, tokens: 200_000, seconds: 1800, helpers: vec![astra(), opus()], team: Vec::new(), give: Vec::new(), part: None, full: false }
 }
 
 fn bot(name: &str) -> Party {
@@ -160,8 +160,8 @@ fn working() -> Tale {
     tale.does("schematic", "Drew the boost stage around U7");
     tale.does("parts-2", "Compared nine inductors");
     tale.ends("parts-3", Phase::Done, "TYPE-C-31-M-17 has 41,200 in stock at $0.11 and takes power only.", vec![Point { want: "In stock, 500 or more".into(), claim: Some((true, "41,200 at LCSC".into())), found: Some((true, "41,200".into())) }]);
-    tale.add(Event::Noted(Note { key: "vpp".into(), text: "13 V at 50 mA, only while a chip is written".into(), source: "PIC16F84A datasheet, page 63".into(), means: String::new(), by: bot("lead") }));
-    tale.add(Event::Noted(Note { key: "usb".into(), text: "USB-C socket TYPE-C-31-M-17, power only".into(), source: "LCSC C283540".into(), means: String::new(), by: bot("parts-3") }));
+    tale.add(Event::Noted(Note { key: "vpp".into(), text: "13 V at 50 mA, only while a chip is written".into(), source: "PIC16F84A datasheet, page 63".into(), means: String::new(), instead: String::new(), by: bot("lead") }));
+    tale.add(Event::Noted(Note { key: "usb".into(), text: "USB-C socket TYPE-C-31-M-17, power only".into(), source: "LCSC C283540".into(), means: String::new(), instead: String::new(), by: bot("parts-3") }));
     tale.does("parts-1", "Reading the MT3608 datasheet");
     tale.does("layout", "Cleared the old supply from the left edge");
     tale.add(Event::Parked { name: "lead".into(), on: ["schematic", "parts-1", "parts-2", "layout"].map(String::from).to_vec() });
@@ -414,7 +414,7 @@ fn large(s: &mut State) {
         tale.add(Event::Parked { name: from.into(), on: vec![format!("m{number}")] });
     }
     tale.add(Event::Parked { name: "lead".into(), on: ["schematic", "layout", "reviewer"].map(String::from).to_vec() });
-    tale.add(Event::Noted(Note { key: "vpp".into(), text: "13 V at 50 mA, only while a chip is written".into(), source: "PIC16F84A datasheet, page 63".into(), means: String::new(), by: bot("lead") }));
+    tale.add(Event::Noted(Note { key: "vpp".into(), text: "13 V at 50 mA, only while a chip is written".into(), source: "PIC16F84A datasheet, page 63".into(), means: String::new(), instead: String::new(), by: bot("lead") }));
     place(s, tale, ASKED, "lead");
     s.bots.side = Some(Side::Crew);
 }

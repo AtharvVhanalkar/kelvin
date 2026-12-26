@@ -301,6 +301,58 @@ fn refused(base: &Path) -> Outcome {
     Ok(format!("{} asks refused, nothing written", log.len()))
 }
 
+fn planned(base: &Path) -> Outcome {
+    let plan = json!({"goal": "A lamp", "gets": ["A board"], "facts": ["size"], "parts": [
+        {"name": "power", "does": "Draw the power part.", "bot": "layout", "done": ["Drawn"], "needs": ["size"], "settles": ["rail"]},
+        {"name": "light", "does": "Draw the light.", "bot": "layout", "done": ["Drawn"], "needs": ["rail"]}
+    ]});
+    let mut round = plan.clone();
+    round["parts"][0]["after"] = json!(["light"]);
+    let refused = |args: Value, expect: &str| json!({"refused": {"args": args, "expect": expect}});
+    let build = |name: &str, part: &str| json!({"start": [{"name": name, "part": part}]});
+    let size = |text: &str| json!({"crew": {"note": [{"key": "size", "text": text, "source": "my choice", "instead": "40 mm, needs a larger case"}]}});
+    let list = scripts(vec![
+        ("lead", json!([
+            refused(json!({"start": [{"name": "p", "bot": "layout", "job": "Draw."}]}), "Plan first"),
+            refused(json!({"say": [{"to": "person", "ask": true, "text": "Which size?"}]}), "full access"),
+            refused(json!({"plan": plan}), "size must be settled first"),
+            size("30 mm"),
+            refused(json!({"plan": round}), "would wait for you"),
+            {"crew": {"plan": plan}},
+            refused(build("p", "power"), "reviewer"),
+            {"crew": {"start": [{"name": "r", "bot": "reviewer", "job": "Find what would make this fail."}]}},
+            {"wait": ["r"]},
+            refused(json!({"start": [{"name": "p", "bot": "layout", "job": "Draw."}]}), "Give part"),
+            refused(build("l", "light"), "rail must be settled first"),
+            {"crew": build("p", "power")},
+            {"sleep": 1500},
+            size("35 mm"),
+            {"wait": ["p"]},
+            {"crew": build("l", "light")},
+            {"wait": ["l"]},
+            {"end": "Built."}
+        ])),
+        ("r", json!([{"end": "Nothing stands against it."}])),
+        ("p", json!([{"sleep": 3500}, {"crew": {"note": [{"key": "rail", "text": "3.3 V", "source": "my choice"}]}}, {"edit": "POWER"}, {"end": "Drawn."}])),
+        ("l", json!([{"edit": "LIGHT"}, {"end": "Drawn."}])),
+    ]);
+    let world = World::new(base, "planned", false, &list)?;
+    let mut team = team(1);
+    team.push(Teammate { bot: "reviewer".into(), access: Job::Read, model: None, most: 1, project: None, helpers: Vec::new(), team: Vec::new() });
+    world.begin(team, Vec::new(), true)?;
+    finish(world.run(60)?)?;
+    all_done(&world)?;
+    let log = world.lines("refused.log");
+    let bad: Vec<&String> = log.iter().filter(|line| !line.starts_with("true")).collect();
+    require(log.len() == 7 && bad.is_empty(), &format!("{} refused; {bad:?}; {}", log.len(), world.lines("errors.log").join(" / ")))?;
+    let crew = world.crew()?.crew;
+    let told = crew.messages().iter().any(|message| message.from == Party::Kelvin && message.to == Party::Bot("p".into()) && message.text.contains("35 mm"));
+    require(told, "the part that uses the size was not told that it changed")?;
+    let prompt = std::fs::read_to_string(world.root.join("prompts-l.log")).map_err(|error| error.to_string())?;
+    require(prompt.contains("A lamp") && prompt.contains("Draw the light.") && prompt.contains("3.3 V"), &format!("the helper was not given its part: {prompt}"))?;
+    Ok(format!("{} steps before their time refused, both parts built from the plan", log.len()))
+}
+
 fn hang(base: &Path) -> Outcome {
     let world = World::new(base, "hang", false, &scripts(vec![("lead", json!([{"hang": true}]))]))?;
     world.start(Vec::new(), Vec::new())?;
@@ -341,7 +393,7 @@ pub(crate) fn all(only: Option<&str>) -> Result<bool, String> {
     let base = std::env::temp_dir().join(format!("kelvin-crew-{}", std::process::id()));
     std::fs::create_dir_all(&base).map_err(|error| error.to_string())?;
     require(kelvin()?.is_file(), "build the kelvin program first: cargo build -p kelvin-cli --bin kelvin")?;
-    let cases: [(&str, fn(&Path) -> Outcome); 9] = [("one", one), ("kills", kills), ("deep", deep), ("circle", circle), ("flood", flood), ("short", short), ("refused", refused), ("hang", hang), ("stop", stop)];
+    let cases: [(&str, fn(&Path) -> Outcome); 10] = [("one", one), ("kills", kills), ("deep", deep), ("circle", circle), ("flood", flood), ("short", short), ("refused", refused), ("hang", hang), ("stop", stop), ("planned", planned)];
     let started = Instant::now();
     let results: Vec<(usize, &str, Outcome, u64)> = std::thread::scope(|scope| {
         let base: &PathBuf = &base;
