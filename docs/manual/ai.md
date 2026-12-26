@@ -17,7 +17,7 @@ AI is optional. Designing, checking, and exporting a board need no AI, no accoun
 
 ## Turn AI on or off
 
-The first-run screen asks **Use AI in Kelvin?** with two choices: **Use AI agents** and **No AI**. You can change this setting at any time from the command palette:
+The first-run screen asks **Use AI in Kelvin?** with three choices: **Agent mode** (bots plan, draw, lay out and check boards with you, and Kelvin opens with them), **Only in the editor** (a chat beside your board) and **No AI**. With the first two it then asks how much electronics you know, so that bots choose their words and questions to suit you. **Preferences > Common > AI and agents** changes both. You can also switch AI off and on from the command palette:
 
 - **Turn AI off** closes the agent bar, stops listening for agents, and ends running sessions. If Kelvin is set up in agents outside it, it then asks **Remove Kelvin from your agents too?** and lists their configuration files. Choose **Remove** or **Keep them**.
 - **Turn AI on** restores them.
@@ -157,7 +157,7 @@ Kelvin includes an MCP server that works with any MCP client. Kelvin can configu
 
 ### Connect an agent
 
-In Kelvin, open **Preferences > Common > Agents outside Kelvin** (the first-run screen offers the same list). Click **Connect** next to an agent to add a `kelvin` entry to its configuration file, or **Replace** to update an existing entry (the old file is saved as `<file>.bak`). Connect only the agents you use outside Kelvin.
+In Kelvin, open **Preferences > Common > AI and agents** (the first-run screen offers the same list). Click **Connect** next to an agent to add a `kelvin` entry to its configuration file, or **Replace** to update an existing entry (the old file is saved as `<file>.bak`). Connect only the agents you use outside Kelvin.
 
 From a shell, run `kelvin ax setup --print` to see what Kelvin writes, or install the configuration for one client directly:
 

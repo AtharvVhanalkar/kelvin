@@ -103,7 +103,7 @@ fn in_kelvin(s: &State) -> El {
     col().gap(step::S3).pb(step::S3)
         .child(col().gap(step::S1H)
             .child(picks(c, "preferences-ai", "AI in Kelvin", Use::ALL, chosen, Use::title, crate::ai_switch::choose))
-            .child(text(chosen.words()).font(ty::LABEL).color(c.ink_muted).wrap()))
+            .child(text(if chosen == Use::Off { "No agent bar, no agent commands, no MCP. Your chats and bots stay on this computer." } else { chosen.words() }).font(ty::LABEL).color(c.ink_muted).wrap()))
         .children(talk)
 }
 

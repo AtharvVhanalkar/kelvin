@@ -168,7 +168,7 @@ fn did(s: &State, member: &Member, first: usize, steps: &[&str], live: bool) -> 
     let newest = steps.last().copied().unwrap_or_default();
     let earlier = steps.len().saturating_sub(1);
     let more = (earlier > 0).then(|| format!("and {earlier} more step{}", if earlier == 1 { "" } else { "s" }));
-    let line = row().key(format!("bots-did-{first}")).gap(step::S2).items_center().min_h(space::ICON_BUTTON).px(step::S1H).mx(-step::S1H).min_w(0.0)
+    let line = row().key(format!("bots-did-{first}")).gap(step::S2).items_center().min_h(space::ICON_BUTTON).px(step::S1H).mx(-step::S1H).shrink().min_w(0.0)
         .children(live.then(|| faces::alive(s, &member.seat.bot, MARK)))
         .child(Cut::Tail.text(if open { format!("{} steps", steps.len()) } else { newest.to_owned() }).font(ty::LABEL).color(if live { c.ink } else { c.ink_muted }).max_lines(1).shrink().min_w(0.0))
         .children(more.clone().filter(|_| !open).map(|more| text(more).font(ty::LABEL).color(c.ink_muted).max_lines(1)))

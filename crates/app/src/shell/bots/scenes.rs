@@ -254,7 +254,7 @@ fn asked(s: &mut State, message: Message, shortest: bool) {
     let passed = Message { number: number + 1, from: bot("lead"), to: Party::Person, on_behalf: Some("layout".into()), passed: Some(number), ..message };
     tale.add(Event::Said(passed));
     if !shortest {
-        tale.add(Event::Noted(Note { key: "return".into(), text: "GND pour under L3, two vias at C2".into(), source: "Layout".into(), means: "The new supply stays quiet enough for the chip.".into(), by: bot("lead") }));
+        tale.add(Event::Noted(Note { key: "return".into(), text: "GND pour under L3, two vias at C2".into(), source: "Layout".into(), means: "The new supply stays quiet enough for the chip.".into(), instead: String::new(), by: bot("lead") }));
     }
     place(s, tale, ASKED, "lead");
     s.bots.side = Some(Side::Crew);
