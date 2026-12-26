@@ -252,7 +252,9 @@ impl State {
             if let Some(reply) = &reply {
                 let _ = reply.send(Err(named.map_or_else(|| refusal.cause.clone(), |out| out.error(&refusal))));
             }
-            self.say(Kind::Info, "Proposal rejected", label);
+            if !crate::shell::bots::accept::showing(self, session) {
+                self.say(Kind::Info, "Proposal rejected", label);
+            }
             if on_board.is_empty() {
                 self.rebuild_sheet();
             } else {
@@ -322,7 +324,9 @@ impl State {
                     if !author_name.is_empty() {
                         crate::usage::settled(self, author_name, true);
                     }
-                    self.say(Kind::HiddenEdit { undo: true }, "Proposal accepted", format!("{label}. Undo takes it back."));
+                    if !crate::shell::bots::accept::showing(self, session) {
+                        self.say(Kind::HiddenEdit { undo: true }, "Proposal accepted", format!("{label}. Undo takes it back."));
+                    }
                 }
                 self.refresh_after(&applied.diff);
             }

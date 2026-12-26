@@ -335,6 +335,7 @@ pub struct Crew {
     past_notes: Vec<Note>,
     pub(super) plan: Option<Planned>,
     results: u64,
+    full_at_finish: bool,
     made: Vec<Bot>,
     lessons: Vec<Lesson>,
 }
@@ -812,6 +813,9 @@ impl Crew {
         let results = self.results;
         let Some(member) = self.members.get_mut(name) else { return };
         member.result = results;
+        if member.parent.is_none() {
+            self.full_at_finish = member.phase == Phase::Done && member.seat.full;
+        }
         let back = if member.unknown || member.unreported { (0, 0) } else { left };
         member.returned = back;
         if let Some(parent) = member.parent.clone()
@@ -868,7 +872,12 @@ impl Crew {
         self.messages.push(message);
     }
 
+    pub fn full_at_finish(&self) -> bool {
+        self.full_at_finish && self.full()
+    }
+
     pub(super) fn give_full(&mut self, on: bool) {
+        self.full_at_finish &= on;
         if let Some(lead) = self.order.first().and_then(|name| self.members.get_mut(name)) {
             lead.seat.full = on;
         }
