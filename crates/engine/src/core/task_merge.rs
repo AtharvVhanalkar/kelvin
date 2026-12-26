@@ -139,7 +139,7 @@ pub fn prepare(engine: &mut Engine, base: &Snapshot, proposed: &Snapshot, choice
         for (path, before) in &ours {
             let expected = merged.get(path).unwrap_or(before);
             let Some(after) = actual.get(path) else { return Err(format!("Lost {}", path.display())) };
-            if expected != after && sexpr::prettify(expected, FormatMode::Normal) != sexpr::prettify(after, FormatMode::Normal) {
+            if !same_edits(before, expected, after, before != &base[path])? {
                 return Err(format!("Unsupported task changes in {}. The edited design differs from the merge.", path.display()));
             }
         }
@@ -161,6 +161,37 @@ pub fn prepare(engine: &mut Engine, base: &Snapshot, proposed: &Snapshot, choice
             other.map(|_| Prepared::Unchanged)
         }
     }
+}
+
+fn same_edits(before: &str, expected: &str, actual: &str, concurrent: bool) -> Result<bool, String> {
+    if expected == actual {
+        return Ok(true);
+    }
+    let expected = sexpr::prettify(expected, FormatMode::Normal);
+    let actual = sexpr::prettify(actual, FormatMode::Normal);
+    if expected == actual || !concurrent {
+        return Ok(expected == actual);
+    }
+    let base = sexpr::parse(before).map_err(|e| e.to_string())?;
+    let existing = items(&base, before)?;
+    let apart = |text: &str| {
+        let root = sexpr::parse(text).map_err(|e| e.to_string())?;
+        let mut added = BTreeMap::new();
+        let mut rest = String::new();
+        let mut from = 0;
+        for node in root.children() {
+            let Some(id) = node.child("uuid").and_then(|u| u.atom(0)) else { continue };
+            if existing.contains_key(id.raw) { continue; }
+            rest.push_str(text[from..node.span.start].trim_end());
+            from = node.span.end;
+            if added.insert(id.raw.to_owned(), text[node.span.clone()].to_owned()).is_some() {
+                return Err(format!("Duplicate item {}", id.raw));
+            }
+        }
+        rest.push_str(&text[from..]);
+        Ok((rest, added))
+    };
+    Ok(apart(&expected)? == apart(&actual)?)
 }
 
 fn items<'a>(root: &sexpr::List<'a>, text: &'a str) -> Result<BTreeMap<&'a str, (usize, &'a str)>, String> {
@@ -185,7 +216,11 @@ fn restore_fills(base: &str, ours: &str, proposed: &str, merged: &mut String) ->
     };
     let live = zones(ours)?;
     let joined = zones(merged)?;
-    if live.len() != joined.len() || zones(base)?.into_iter().map(|s| &base[s]).ne(zones(proposed)?.into_iter().map(|s| &proposed[s])) {
+    let mut original: Vec<_> = zones(base)?.into_iter().map(|s| &base[s]).collect();
+    let mut edited: Vec<_> = zones(proposed)?.into_iter().map(|s| &proposed[s]).collect();
+    original.sort_unstable();
+    edited.sort_unstable();
+    if live.len() != joined.len() || original != edited {
         return Err("Cannot combine a zone edit with concurrent edits on a filled board".into());
     }
     for (source, target) in live.into_iter().zip(joined).rev() {
