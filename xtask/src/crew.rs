@@ -16,6 +16,18 @@ pub(crate) use standin::main as stand_in;
 
 pub(crate) const STAND_IN: &str = "KELVIN_STANDIN";
 
+pub(crate) fn processes(pids: &[u32]) -> Vec<(u32, bool)> {
+    if pids.is_empty() {
+        return Vec::new();
+    }
+    let list = pids.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
+    let Ok(output) = Command::new("ps").args(["-o", "pid=,stat=", "-p", &list]).output() else { return Vec::new() };
+    String::from_utf8_lossy(&output.stdout).lines().filter_map(|line| {
+        let (pid, state) = line.trim().split_once(' ')?;
+        Some((pid.parse().ok()?, state.trim().starts_with('Z')))
+    }).collect()
+}
+
 fn agent(root: &Path) -> Result<Agent, String> {
     let program = std::env::current_exe().map_err(|error| error.to_string())?;
     Ok(Agent { name: "stand-in".into(), like: Like::Claude, program, args: Vec::new(), env: vec![(STAND_IN.into(), root.to_string_lossy().into_owned())], configured: true })
