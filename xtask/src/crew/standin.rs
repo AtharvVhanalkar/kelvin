@@ -61,7 +61,7 @@ struct Agent {
 
 fn note(root: &Path, file: &str, line: &str) {
     if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(root.join(file)) {
-        let _ = writeln!(file, "{line}");
+        file.write_all(format!("{line}\n").as_bytes()).expect("record the crew observation");
     }
 }
 
