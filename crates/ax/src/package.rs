@@ -87,16 +87,35 @@ fn snapshot(project: &Path, output: Option<&Path>) -> Result<(Vec<PathBuf>, Stri
     Ok((files, sha256_hex(digest.as_bytes())))
 }
 
+pub fn case_files(folder: &Path, copy_to: Option<&Path>) -> Result<String, String> {
+    let mut entries = Vec::new();
+    if let Some(dest) = copy_to {
+        plain(dest.parent().ok_or("Missing package folder.")?)?;
+        fs::create_dir(dest).map_err(|e| e.to_string())?;
+    }
+    for name in ["base.step", "base.stl", "lid.step", "lid.stl", "measurements.json"] {
+        let source = folder.join(name);
+        plain(&source)?;
+        let data = fs::read(&source).map_err(|e| format!("Could not read {name}. {e}"))?;
+        if data.is_empty() { return Err(format!("The case file {name} is empty.")); }
+        if let Some(dest) = copy_to { save(&dest.join(name), &data)?; }
+        entries.push(sha256_hex(&data));
+    }
+    Ok(sha256_hex(entries.concat().as_bytes()))
+}
+
 pub fn contents(output: &Path) -> Result<String, String> {
     let mut files = Vec::new();
-    for name in ["", "design", "fab"] {
+    let mut directories = vec!["", "design", "fab"];
+    if output.join("case").try_exists().map_err(|e| e.to_string())? { directories.push("case"); }
+    for name in directories {
         let dir = output.join(name);
         plain(&dir)?;
         for entry in fs::read_dir(&dir).map_err(|e| e.to_string())? {
             let entry = entry.map_err(|e| e.to_string())?;
             let path = entry.path();
             let kind = entry.file_type().map_err(|e| e.to_string())?;
-            if kind.is_dir() && name.is_empty() && matches!(entry.file_name().to_str(), Some("design" | "fab")) {
+            if kind.is_dir() && name.is_empty() && matches!(entry.file_name().to_str(), Some("design" | "fab" | "case")) {
                 continue;
             }
             if !kind.is_file() {

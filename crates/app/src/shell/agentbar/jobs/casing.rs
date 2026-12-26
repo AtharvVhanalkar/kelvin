@@ -60,6 +60,7 @@ pub(in crate::shell::agentbar) struct Case {
     revision: u64,
     error: Option<String>,
     shown: bool,
+    open_lid: bool,
 }
 
 fn case(s: &State) -> &Case { &s.agent_bar.jobs.casing }
@@ -110,11 +111,7 @@ pub(super) fn poll(s: &mut State) -> bool {
                 ResultView::Checked(checked) => { task.checked = Some(checked); task.draft = None; }
                 ResultView::Tools => unreachable!(),
             }
-            if task.shown {
-                task.shown = false;
-                s.viewer3d.set_case_models(Vec::new());
-                if s.ui.view == View::Board3d { s.start_3d_build(false); }
-            }
+            clear_overlay(s);
         }
     }
     true
@@ -133,12 +130,10 @@ fn stale(s: &State) -> Option<String> {
     })
 }
 
-fn measure(s: &mut State) {
+pub(super) fn measure(s: &mut State) {
     start(s, "Measuring the board and parts…", |board, cache| {
         let measurements = enclosure::measure(board, cache);
-        let cutouts = measurements.candidates.iter().enumerate().filter_map(|(i, part)| {
-            part.reference.starts_with(['J', 'P']).then_some(i)
-        }).collect();
+        let cutouts = measurements.connectors();
         Ok(ResultView::Measured(Draft { measurements, cutouts, sizes: ["2", "1", "2"].map(TextEdit::new), installed: enclosure::tools_ready() }))
     });
 }
@@ -155,18 +150,7 @@ fn install(s: &mut State) {
 }
 
 fn check(board: &Board, cache: &mut ModelCache, models: Vec<PathBuf>, output: Option<PathBuf>, openings: Vec<String>) -> Result<ResultView, String> {
-    let mut findings = Vec::new();
-    for (index, file) in models.iter().enumerate() {
-        let name = file.file_name().unwrap_or_default().to_string_lossy();
-        let model = fit::load_case(file).map_err(|_| format!("Could not read a solid from {name}. Choose a STEP file with faces."))?;
-        let report = fit::check(board, cache, Some(&model), &[]);
-        if report.invalid_case { findings.push(format!("The geometry in {name} could not be checked.")); }
-        for part in report.case_hits { findings.push(format!("{part} intersects {name}.")); }
-        if index == 0 {
-            if !report.missing_models.is_empty() { findings.push(format!("Missing models for {}.", report.missing_models.join(", "))); }
-            for (a, b) in report.collisions { findings.push(format!("{a} and {b} overlap.")); }
-        }
-    }
+    let findings = enclosure::check_models(board, cache, &models)?;
     Ok(ResultView::Checked(Checked { models, output, openings, findings }))
 }
 
@@ -216,13 +200,30 @@ fn inspect_file(s: &mut State, file: PathBuf) {
     });
 }
 
+pub(in crate::shell::agentbar) fn clear_overlay(s: &mut State) {
+    if !case(s).shown { return; }
+    state(s).shown = false;
+    state(s).open_lid = false;
+    s.viewer3d.set_case_models(Vec::new());
+    if s.ui.view == View::Board3d { s.start_3d_build(false); }
+}
+
 fn display(s: &mut State) {
+    if case(s).shown && s.ui.view == View::Board3d && tasks::inspecting(s) {
+        clear_overlay(s);
+    } else {
+        show(s, false);
+    }
+}
+
+fn show(s: &mut State, open_lid: bool) {
     let Some(checked) = &case(s).checked else { return; };
-    let hide = case(s).shown && s.ui.view == View::Board3d && tasks::inspecting(s);
-    let paths = if hide { Vec::new() } else { checked.models.clone() };
+    let mut paths = checked.models.clone();
+    if open_lid { paths.truncate(1); }
     if !tasks::inspecting(s) { tasks::inspect(s); }
     s.viewer3d.set_case_models(paths);
-    state(s).shown = !hide;
+    state(s).shown = true;
+    state(s).open_lid = open_lid;
     s.set_view(View::Board3d);
     s.start_3d_build(false);
 }

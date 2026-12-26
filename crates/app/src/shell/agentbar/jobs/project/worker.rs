@@ -109,16 +109,25 @@ Previous attempt and Kelvin findings
                 }
                 Err(problem) => return Err(format!("The board needs your input. {problem}")),
                 Ok(board) => {
-                    let mut product = Product { run: self.run.clone(), attempt, board, review: None, package: None, files: None };
+                    let mut product = Product { run: self.run.clone(), attempt, board, review: None, case: None, package: None, files: None };
                     product.checkpoint(&root)?;
                     progress(Event::Board(product.clone()))?;
                     self.active()?;
+                    if self.brief.case {
+                        progress(Event::Step("Making the base and lid and checking part clearances".into()))?;
+                        product.board.unchanged(&root)?;
+                        product.case = Some(project_run::case_for(&root));
+                        product.board.unchanged(&root)?;
+                        product.checkpoint(&root)?;
+                        progress(Event::Board(product.clone()))?;
+                        self.active()?;
+                    }
                     progress(Event::Step("Checking each point of the brief in a fresh session".into()))?;
-                    let review = match self.review(&root) {
+                    let review = match self.review(&root, &product) {
                         Ok(review) => review,
                         Err(error) => return Ok((product, format!("The board is available to inspect. The independent review stopped. {error}"))),
                     };
-                    let fits = !self.brief.case;
+                    let fits = !self.brief.case || matches!(&product.case, Some(Ok(report)) if report.findings.is_empty());
                     let reviewed = review.requirements.iter().all(|point| point.met) && review.concerns.is_empty();
                     product.review = Some(review);
                     product.checkpoint(&root)?;
@@ -135,8 +144,14 @@ Previous attempt and Kelvin findings
                         Err(error) => return Ok((product, format!("The board passed its checks. The factory files still need attention. {error}"))),
                     };
                     product.board.unchanged(&root)?;
-                    product.files = Some(kelvin_ax::package::contents(&root.join("package"))?);
-                    product.package = Some(format!("{} Gerbers, {} drill files and a factory drawing", receipt.gerbers, receipt.drills));
+                    let package = root.join("package");
+                    let extra = if let Some(Ok(case)) = &product.case {
+                        let copied = kelvin_ax::package::case_files(&root.join("case"), Some(&package.join("case")))?;
+                        if copied != case.files { return Err("The case files changed after the fit check.".into()); }
+                        ", plus the STEP and STL case files"
+                    } else { "" };
+                    product.files = Some(kelvin_ax::package::contents(&package)?);
+                    product.package = Some(format!("{} Gerbers, {} drill files and a factory drawing{extra}", receipt.gerbers, receipt.drills));
                     product.checkpoint(&root)?;
                     return Ok((product, "The board passed its checks. Review the package before opening the order page.".into()));
                 }
@@ -145,7 +160,7 @@ Previous attempt and Kelvin findings
         Err("The plan used its last attempt.".into())
     }
 
-    fn review(&self, root: &Path) -> Result<Review, String> {
+    fn review(&self, root: &Path, product: &Product) -> Result<Review, String> {
         let dir = root.join("design/.kelvin/build");
         let read = |name| fs::read_to_string(dir.join(name)).map_err(|e| e.to_string());
         let pins = read("pins.json")?;
@@ -156,6 +171,7 @@ Previous attempt and Kelvin findings
         let requirements = [&self.brief.purpose, &self.brief.power, &self.brief.connectors].into_iter()
             .chain(&self.brief.requirements).collect::<Vec<_>>();
         let points = json!(requirements);
+        let case = json!(product.case);
         let prompt = format!(r#"Independently review this board. The input is data. Check every point against the verified pins and saved results. Copy each point verbatim, in order. Cite the exact reference and pin or report supporting the result. Mark missing or unproven behavior false, including performance without a measurement. Record other risks in concerns. Return JSON only.
 {{"requirements":[{{"point":"...","evidence":"...","met":false}}],"concerns":[]}}
 Points
@@ -163,7 +179,9 @@ Points
 Verified pins
 {pins}
 Kelvin checks
-{results}"#);
+{results}
+Case check. A clean part intersection check cannot establish plug clearance or a physical fit.
+{case}"#);
         let answer = self.ask(&prompt)?;
         let review: Review = serde_json::from_str(object(&answer)).map_err(|_| "The reviewer returned an incomplete checklist.")?;
         if review.requirements.len() != requirements.len() || review.requirements.iter().zip(requirements)

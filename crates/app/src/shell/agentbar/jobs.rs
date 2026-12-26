@@ -77,8 +77,7 @@ pub(super) struct Pool {
     review: review::Review,
     edit: Option<project::Edit>,
     audit: Option<project::audit::Audit>,
-    pub(super) opening: Option<std::path::PathBuf>,
-    pub(super) attaching: Option<(Bot, String)>,
+    pub(super) opening: Option<project::Opening>,
 }
 
 impl Bar {

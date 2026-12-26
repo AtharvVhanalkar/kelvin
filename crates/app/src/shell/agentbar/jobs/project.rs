@@ -53,6 +53,8 @@ pub(super) struct Product {
     attempt: u8,
     board: Built,
     review: Option<Review>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    case: Option<Result<kelvin_ax::project_run::CaseReport, String>>,
     package: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     files: Option<String>,
@@ -221,16 +223,29 @@ impl Product {
     }
 }
 
-fn open(s: &mut State, previous: Option<usize>) {
-    if let Err(problem) = open_product(s, previous) { s.agent_bar.problem = Some(problem); }
+#[derive(Clone)]
+pub(in crate::shell::agentbar) struct Opening {
+    pub(in crate::shell::agentbar) file: PathBuf,
+    destination: Destination,
 }
 
-fn open_product(s: &mut State, previous: Option<usize>) -> Result<(), String> {
+#[derive(Clone)]
+enum Destination {
+    Design,
+    Case,
+    Chat(Bot, String),
+}
+
+fn open(s: &mut State, previous: Option<usize>) {
+    if let Err(problem) = open_product(s, previous, Destination::Design) { s.agent_bar.problem = Some(problem); }
+}
+
+fn case(s: &mut State) {
+    if let Err(problem) = open_product(s, None, Destination::Case) { s.agent_bar.problem = Some(problem); }
+}
+
+fn open_product(s: &mut State, previous: Option<usize>, destination: Destination) -> Result<(), String> {
     let bar = &mut s.agent_bar;
-    if s.engine.is_some() {
-        tasks::inspect(s);
-        return Ok(());
-    }
     if !bar.jobs.live.is_empty() {
         return Err("Wait for the other tasks to finish or stop them before opening the board.".into());
     }
@@ -242,11 +257,16 @@ fn open_product(s: &mut State, previous: Option<usize>) -> Result<(), String> {
     }.ok_or("There is no board yet.")?;
     let root = product.root(home)?;
     let file = kelvin_ax::project_run::project(&root);
+    if s.engine.is_some() {
+        if bar.project.as_ref() != Some(&file) { return Err("Open the saved version of this board to inspect it.".into()); }
+        arrive(s, destination);
+        return Ok(());
+    }
     if !file.is_file() { return Err("This copy has moved. Open the saved project from the editor.".into()); }
     saved::transfer(bar, &file, previous)?;
     bar.save();
     if let Some(error) = &bar.journal.problem { return Err(error.clone()); }
-    bar.jobs.opening = Some(file.clone());
+    bar.jobs.opening = Some(Opening { file: file.clone(), destination });
     crate::project_manager::open(s, &file, false);
     Ok(())
 }
@@ -269,8 +289,8 @@ pub(in crate::shell::agentbar) fn attach(s: &mut State, tx: &mut rune::Tx) {
                 }
                 bar.save();
                 if bar.journal.problem.is_some() { return; }
-                bar.jobs.attaching = Some((bar.history.active.bot, bar.edit.text.clone()));
-                bar.jobs.opening = Some(file.clone());
+                let destination = Destination::Chat(bar.history.active.bot, bar.edit.text.clone());
+                bar.jobs.opening = Some(Opening { file: file.clone(), destination });
                 crate::project_manager::open(s, &file, false);
             }
             Ok(None) => {}
@@ -282,21 +302,42 @@ pub(in crate::shell::agentbar) fn attach(s: &mut State, tx: &mut rune::Tx) {
 pub(super) fn opened(s: &mut State) {
     if s.agent_bar.jobs.opening.is_none() { return; }
     let Some(path) = super::super::project_of(s) else { return };
-    let attaching = s.agent_bar.jobs.attaching.take();
-    if s.agent_bar.jobs.opening.take() != Some(path) { return; }
+    let Some(opening) = s.agent_bar.jobs.opening.take().filter(|op| op.file == path) else { return };
     if tasks::shown(s) { super::super::follow_project(s); } else { tasks::enter(s, tasks::Direction::Contacts); }
-    if let Some((bot, draft)) = attaching {
-        if !draft.trim().is_empty() {
-            super::super::select_chat(s, None);
-            let bar = &mut s.agent_bar;
-            bar.history.active.bot = bot;
-            bar.bot_defaults(bot);
-            bar.edit = rune::TextEdit::new(&draft);
-            bar.save();
-        } else if bot != Bot::Projects {
-            tasks::open_bot(s, bot);
+    arrive(s, opening.destination);
+}
+
+fn arrive(s: &mut State, destination: Destination) {
+    match destination {
+        Destination::Design => tasks::inspect(s),
+        Destination::Case => {
+            let bar = &s.agent_bar;
+            let saved = current(bar).and_then(|p| p.product.as_ref()).and_then(|product| {
+                let report = product.case.as_ref()?.as_ref().ok()?;
+                let root = product.root(bar.home.as_ref()?).ok()?;
+                Some((root.join("case"), report.openings.clone()))
+            });
+            if tasks::inspecting(s) { tasks::inspect(s); }
+            tasks::open_bot(s, Bot::Case);
+            if let Some((path, openings)) = saved {
+                super::casing::inspect_built(s, path, openings);
+            } else {
+                super::casing::measure(s);
+            }
         }
-    } else if !tasks::inspecting(s) { tasks::inspect(s); }
+        Destination::Chat(bot, draft) => {
+            if !draft.trim().is_empty() {
+                super::super::select_chat(s, None);
+                let bar = &mut s.agent_bar;
+                bar.history.active.bot = bot;
+                bar.bot_defaults(bot);
+                bar.edit = rune::TextEdit::new(&draft);
+                bar.save();
+            } else if bot != Bot::Projects {
+                tasks::open_bot(s, bot);
+            }
+        }
+    }
 }
 
 fn current(bar: &Bar) -> Option<&Project> {

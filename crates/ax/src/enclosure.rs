@@ -231,7 +231,30 @@ pub struct Plan {
     pub openings: Vec<Opening>,
 }
 
+pub fn check_models(board: &Board, cache: &mut ModelCache, models: &[PathBuf]) -> Result<Vec<String>, String> {
+    use kelvin_render::model3d::fit;
+    let mut findings = Vec::new();
+    for (index, file) in models.iter().enumerate() {
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        let model = fit::load_case(file).map_err(|_| format!("Could not read a solid from {name}. Choose a STEP file with faces."))?;
+        let report = fit::check(board, cache, Some(&model), &[]);
+        if report.invalid_case { findings.push(format!("The geometry in {name} could not be checked.")); }
+        for part in report.case_hits { findings.push(format!("{part} intersects {name}.")); }
+        if index == 0 {
+            if !report.missing_models.is_empty() { findings.push(format!("Missing models for {}.", report.missing_models.join(", "))); }
+            for (a, b) in report.collisions { findings.push(format!("{a} and {b} overlap.")); }
+        }
+    }
+    Ok(findings)
+}
+
 impl Measurements {
+    pub fn connectors(&self) -> Vec<usize> {
+        self.candidates.iter().enumerate().filter_map(|(i, part)| {
+            part.reference.starts_with(['J', 'P']).then_some(i)
+        }).collect()
+    }
+
     pub fn draft(&self, wall: f64, clearance: f64, headroom: f64, cutouts: &[usize]) -> Result<Plan, Error> {
         let board = self.board.as_ref().ok_or(Error::Measure("A measured rectangular outline is needed for the two-piece case."))?;
         if !self.missing_models.is_empty() { return Err(Error::Measure("Add the missing 3D models before building the case.")); }

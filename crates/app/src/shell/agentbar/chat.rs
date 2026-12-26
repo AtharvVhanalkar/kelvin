@@ -47,9 +47,8 @@ pub(crate) fn hand_over(from: &State, to: &mut State) {
     if to.agent_bar.home.is_none() {
         to.agent_bar.home = from.agent_bar.home.clone();
     }
-    if let Some(file) = &from.agent_bar.jobs.opening {
-        to.agent_bar.jobs.opening = Some(file.clone());
-        to.agent_bar.jobs.attaching = from.agent_bar.jobs.attaching.clone();
+    if let Some(opening) = &from.agent_bar.jobs.opening {
+        to.agent_bar.jobs.opening = Some(opening.clone());
     }
     restore(to, &to_value(from));
 }

@@ -52,7 +52,7 @@ fn approval(s: &State, project: &Project) -> El {
         .child(summary(s, "Power", brief.power.clone()))
         .child(summary(s, "Connectors", brief.connectors.clone()))
         .child(summary(s, "Parts", price(brief.usd_per_board)))
-        .child(summary(s, "Case", if brief.case { "Printable case requested" } else { "Board only" }));
+        .child(summary(s, "Case", if brief.case { "Base and lid · 2 mm walls · 1 mm edge gap" } else { "Board only" }));
     let checks = col().gap(step::S1H)
         .child(text("What to check").font(ty::BODY_MEDIUM).color(c.ink))
         .children(brief.requirements.iter().enumerate().map(|(i, item)| {
@@ -129,7 +129,13 @@ fn result(s: &State, project: &Project, product: &Product) -> El {
         panel = panel.child(line(s, "Independent review", Some("The review is incomplete.")));
     }
     if project.brief.case {
-        panel = panel.child(line(s, "Case fit", Some("Open the board to check a case.")));
+        let (problem, label) = match &product.case {
+            Some(Ok(report)) => (report.findings.first().map(String::as_str), "Inspect case"),
+            Some(Err(problem)) => (Some(problem.as_str()), "Adjust in Case"),
+            None => (Some("The fit check is incomplete."), "Measure in Case"),
+        };
+        panel = panel.child(line(s, "Case fit", problem))
+            .child(row().child(button(kit, "project-case", label, Weight::Secondary).on_press(super::case)));
     }
     let warnings = board.findings.iter().map(|finding| finding.warnings.len()).sum::<usize>();
     if warnings > 0 || product.review.is_some() {

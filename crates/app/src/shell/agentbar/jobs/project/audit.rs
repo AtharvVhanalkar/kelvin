@@ -33,6 +33,12 @@ fn check(product: &Product, home: &Home, key: &Key) -> Result<(), String> {
     if key.modified { return Err("You edited this board. These results apply to the saved version.".into()); }
     let root = product.root(home)?;
     product.board.unchanged(&root)?;
+    if let Some(Ok(case)) = &product.case {
+        if kelvin_ax::package::case_files(&root.join("case"), None)? != case.files {
+            return Err("The case files changed after the fit check. Check them again before printing.".into());
+        }
+        if product.package.is_some() && !case.findings.is_empty() { return Err("Review the case clearances before ordering.".into()); }
+    }
     if product.package.is_some() {
         let review = product.review.as_ref().ok_or("Missing review.")?;
         if !product.board.passes() || !review.concerns.is_empty() || review.requirements.is_empty() || !review.requirements.iter().all(|item| item.met) {

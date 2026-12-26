@@ -249,3 +249,36 @@ pub fn build(root: &Path, brief: &Brief, proposed: Proposal, client: &Fetcher, m
     Ok(Built { parts: plan.parts.len(), pins: plan.parts.iter().map(|part| part.pins.len()).sum(),
         cost_micros, live_quotes: !checked.has_saved_quotes, findings, revision: revision(root)? })
 }
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CaseReport {
+    pub files: String,
+    pub openings: Vec<String>,
+    pub findings: Vec<String>,
+}
+
+pub fn case_for(root: &Path) -> Result<CaseReport, String> {
+    use crate::{enclosure, package};
+    use kelvin_engine::pcb::model3d::cache::ModelCache;
+
+    let engine = Engine::open(&project(root)).map_err(|e| e.to_string())?;
+    let (file, board) = engine.design().board.as_ref().ok_or("Missing the saved board.")?;
+    let mut cache = ModelCache::new(engine.project.as_ref(), file.parent().ok_or("Missing board folder.")?)
+        .with_installed_libraries();
+    let measurements = enclosure::measure(board, &mut cache);
+    let cutouts = measurements.connectors();
+    let openings: Vec<_> = cutouts.iter().map(|&i| measurements.candidates[i].reference.clone()).collect();
+    let plan = measurements.draft(2.0, 1.0, 2.0, &cutouts).map_err(|e| e.to_string())?;
+    let json = serde_json::to_string(&plan).map_err(|e| e.to_string())?;
+    let output = measurements.build(root, &json).map_err(|e| e.to_string())?;
+    if output != root.join("case") { return Err("A case already exists for this build. Review it in Case.".into()); }
+    let models = ["base.step", "lid.step"].map(|file| output.join(file));
+    let mut findings = enclosure::check_models(board, &mut cache, &models)?;
+    for part in &board.footprints {
+        let name = part.reference();
+        if name.starts_with(['J', 'P']) && !openings.iter().any(|r| r == name) {
+            findings.push(format!("Check how to reach {name}. It has no opening in the case."));
+        }
+    }
+    let files = package::case_files(&output, None)?;
+    Ok(CaseReport { files, openings, findings })
+}

@@ -155,6 +155,7 @@ pub(super) fn inspecting(s: &State) -> bool {
 fn stop_inspecting(s: &mut State) {
     if let Some(saved) = editing(s).inspection.take() {
         s.set_view(saved.view);
+        super::jobs::casing::clear_overlay(s);
         for (canvas, (centre, zoom, fitted)) in s.canvases.iter_mut().zip(saved.cameras) {
             canvas.jump_to((centre, zoom));
             canvas.fitted = fitted;

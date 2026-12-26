@@ -1,6 +1,6 @@
 # Agent mode and bots
 
-Projects caught a wrong pin, checked the corrected board and recovered the review after an interruption. You can open the design without losing your draft. The Case bot now measures the board and its parts before you choose the wall thickness and clearances.
+Projects can now return a base and lid with the board. In Case you can remove the lid and inspect the fit in 3D without changing your layout. The trial caught an edited print file and kept the order step closed while the electrical checks were incomplete.
 
 ## One trip through Kelvin
 
@@ -155,3 +155,6 @@ I inspected m7/intro.png, case-hello.png, measured.png and fit-dark.png. The las
 The keyboard replay in ~/kelvin-build/041/case-proof built a base and lid using the pinned CAD tools. Both STEP solids reopened in Kelvin without missing models or reported part intersections. Model triangle counts changed from 436 to 148 and back to 436 as the user hid and showed the case. The documents in memory and the design files on disk stayed byte-identical. The first probe compared the board mesh, which correctly never changed. The corrected probe reads the separate model mesh. See logs/caseproof1.log and caseproof2.log. The solids were not printed.
 
 A fresh file-lifetime review found two faults. Both failed before the fix in logs/switch-red.log. The first runtime lost the interrupted draft on disk and in the composer. Restoring the chat before saving the recovered review keeps the draft intact. A second project also inherited the first case report. Each case task now belongs to one open engine, including outstanding reads. The same two replays passed in logs/switch-green.log, along with all ten source checks. The pin scan found no paired Uno and sensor example among 374 boards and 468 schematics. One unpaired board uses an ATmega328.
+On the same board, logs/jointcase1.log passed both replays in 13.51 seconds. One built a standalone case. The other requested a case in the brief, generated it against the saved board, restored the project and opened the report in Case. A change to the copied lid changed the file digest. The agent transport used a local stand-in, with real CAD output. This board still falls short of ordering. The package includes case files only when the checks pass.
+
+I inspected shots/m8/shape.png and shape-side.png at 1280 and 540 pixels. The dimensions follow the CAD inputs. In m8/print.png and fit.png the lid looked too dark in the 3D view. I kept automatic lighting bright for cases only. The new m9/fit.png and open.png show the same assembled board and the base with the lid removed. The normal editor lighting preference stays unchanged.

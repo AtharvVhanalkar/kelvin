@@ -112,9 +112,15 @@ pub(in crate::shell::agentbar) fn card(s: &State) -> Option<El> {
         }
         let shown = task.shown && tasks::inspecting(s) && s.ui.view == View::Board3d;
         let label = if shown { "Hide case" } else { "View in 3D" };
+        let open = task.open_lid;
+        let lid = (shown && result.models.len() == 2).then(|| {
+            button(kit, "case-lid", if open { "Replace lid" } else { "Remove lid" }, Weight::Secondary)
+                .on_press(move |s: &mut State| super::show(s, !open))
+        });
         panel = panel.children(result.findings.iter().map(|finding| text(finding).font(ty::BODY).color(c.ink).wrap_anywhere().selectable(true)))
             .child(row().items_center().gap(step::S2).flex_wrap()
                 .child(button(kit, "case-show", label, Weight::Primary).on_press(display))
+                .children(lid)
                 .children(result.output.clone().map(|dir| button(kit, "case-files", "STEP and STL files", Weight::Secondary)
                     .on_press(move |s: &mut State| {
                         if !cfg!(test) && !rune::is_headless() && !crate::project_manager::files::open_in_system(dir.as_os_str()) {
