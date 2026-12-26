@@ -1,11 +1,13 @@
-use std::path::PathBuf;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use kelvin_engine::core::Engine;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use super::journal::{Guard, Journal, now};
-use super::{Cause, Crew, Entry, Event, Fault, Member, Message, Note, Party, Phase, Pointer, Seat};
+use super::{copy, point, Cause, Crew, Entry, Event, Fault, Member, Message, Note, Party, Phase, Pointer, Seat};
 use crate::bots::Model;
 
 const WAIT: Duration = Duration::from_secs(45);
@@ -30,6 +32,11 @@ pub fn schema() -> Value {
     }, "additionalProperties": false})
 }
 
+pub struct Here<'a> {
+    pub engine: Option<&'a Engine>,
+    pub project: Option<&'a Path>,
+}
+
 pub struct Caller {
     pub name: String,
     pub attempt: Option<u32>,
@@ -43,7 +50,7 @@ struct Args {
     say: Vec<Say>,
     answer: Vec<Answer>,
     take: Option<String>,
-    choose: Option<Value>,
+    choose: Option<BTreeMap<String, String>>,
     stop: Option<String>,
     wait: Option<Vec<Value>>,
     any: bool,
@@ -111,7 +118,7 @@ impl Draft {
     }
 }
 
-fn current<'a>(crew: &'a Crew, caller: &Caller) -> Result<&'a Member, Fault> {
+pub(super) fn current<'a>(crew: &'a Crew, caller: &Caller) -> Result<&'a Member, Fault> {
     let over = || Fault::Over(caller.name.clone());
     let member = crew.member(&caller.name).ok_or_else(over)?;
     let runs = match caller.attempt {
@@ -176,7 +183,7 @@ fn said(message: &Message) -> Value {
     out
 }
 
-fn word(phase: &Phase) -> &'static str {
+pub(super) fn word(phase: &Phase) -> &'static str {
     match phase {
         Phase::Ready => "ready",
         Phase::Working => "working",
@@ -249,15 +256,32 @@ pub fn news(journal: &mut Journal, caller: &Caller) -> Option<String> {
     reply.as_object().is_some_and(|fields| !fields.is_empty()).then(|| format!("crew: {reply}"))
 }
 
-pub fn call(journal: &mut Journal, caller: &Caller, args: Value, cancel: &dyn Fn() -> bool) -> Result<Value, String> {
+pub fn call(journal: &mut Journal, caller: &Caller, args: Value, here: &Here, cancel: &dyn Fn() -> bool) -> Result<Value, String> {
     let args: Args = serde_json::from_value(args).map_err(|error| format!("crew: {error}. Send the fields of the schema."))?;
     let writes = !(args.note.is_empty() && args.start.is_empty() && args.say.is_empty() && args.answer.is_empty());
     let alone = [args.take.is_some(), args.stop.is_some(), args.wait.is_some(), args.see.is_some()].into_iter().filter(|&given| given).count();
     if usize::from(writes) + alone != 1 {
         return Err("crew: send note, start, say and answer together, or exactly one of take, stop, wait and see.".to_owned());
     }
-    if args.take.is_some() || args.choose.is_some() {
-        return Err("crew: take is not here yet. Read the result of the helper with see and make the change yourself.".to_owned());
+    if args.choose.is_some() && args.take.is_none() {
+        return Err("crew: choose goes with take.".to_owned());
+    }
+    if let Some(from) = &args.take {
+        let mut reply = copy::take(journal, caller, here.project, from, args.choose.as_ref().unwrap_or(&BTreeMap::new()))?;
+        let news = call_line(journal, caller, |draft, _| {
+            let mut news = Map::new();
+            deliver(draft, &caller.name, &mut news, false)?;
+            Ok(Value::Object(news))
+        })?;
+        if let (Some(reply), Value::Object(news)) = (reply.as_object_mut(), news) {
+            reply.extend(news);
+        }
+        return Ok(reply);
+    }
+    let mut about = Vec::new();
+    for label in args.say.iter().flat_map(|say| &say.about) {
+        let found = here.engine.and_then(|engine| point::pointer(engine, label));
+        about.push(found.ok_or_else(|| format!("crew: nothing in the open design is called {label}. Name a reference, a pin such as U1.3, a net or a sheet. Nothing was written."))?);
     }
     if let Some(on) = &args.wait {
         return wait(journal, caller, on, args.any, cancel);
@@ -270,7 +294,7 @@ pub fn call(journal: &mut Journal, caller: &Caller, args: Value, cancel: &dyn Fn
         } else if let Some(name) = &args.see {
             see(&draft.crew, &caller.name, name, &mut reply)?;
         } else {
-            write(draft, before, &caller.name, &args, &mut reply)?;
+            write(draft, before, &caller.name, &args, &about, &mut reply)?;
         }
         deliver(draft, &caller.name, &mut reply, false)?;
         Ok(Value::Object(reply))
@@ -287,7 +311,7 @@ fn stop(draft: &mut Draft, me: &str, name: &str) -> Result<(), Fault> {
     draft.push(Event::Ended { name: name.to_owned(), phase: Phase::Stopped, text: String::new(), points: Vec::new() })
 }
 
-fn write(draft: &mut Draft, before: &Crew, me: &str, args: &Args, reply: &mut Map<String, Value>) -> Result<(), Fault> {
+fn write(draft: &mut Draft, before: &Crew, me: &str, args: &Args, about: &[Pointer], reply: &mut Map<String, Value>) -> Result<(), Fault> {
     for note in &args.note {
         let note = Note { key: note.key.clone(), text: note.text.clone(), source: note.source.clone(), by: Party::Bot(me.to_owned()) };
         if !draft.crew.notes().contains(&note) {
@@ -299,11 +323,12 @@ fn write(draft: &mut Draft, before: &Crew, me: &str, args: &Args, reply: &mut Ma
         started.push(begin(draft, me, start)?);
     }
     let mut messages = Vec::new();
+    let mut about = about.iter();
     for say in &args.say {
         let to = if say.to == "person" { Party::Person } else { Party::Bot(say.to.clone()) };
         let mut message = Message {
             number: 0, from: Party::Bot(me.to_owned()), to, text: say.text.clone(), ask: say.ask, answers: None,
-            about: say.about.iter().map(|label| Pointer::Item { document: String::new(), id: String::new(), label: label.clone() }).collect(),
+            about: about.by_ref().take(say.about.len()).cloned().collect(),
             choices: say.choices.clone(), on_behalf: None, passed: None,
         };
         if let Some(number) = say.pass {
