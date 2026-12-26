@@ -1,5 +1,6 @@
 use super::{BTreeMap, Board, PcbLayerId, Report, ShapeArc, Track, V2, copper_stack, ground, mm};
-use crate::pcb::board_stackup::{board_stackup, layer_distance};
+use crate::pcb::board_stackup::board_stackup;
+use crate::pcb::setup::StackupItemType;
 
 #[derive(Default)]
 struct Fill {
@@ -54,11 +55,19 @@ impl Planes {
                 }
             }
         }
-        let stack = board_stackup(board);
+        let mut depth = BTreeMap::new();
+        let mut thickness = 0;
+        for item in board_stackup(board).items {
+            if item.item_type == StackupItemType::Copper {
+                depth.insert(item.layer, thickness);
+            } else if item.item_type == StackupItemType::Dielectric {
+                thickness += item.sublayers.iter().map(|s| s.thickness).sum::<i32>();
+            }
+        }
         let mut references = BTreeMap::new();
         for layer in copper_stack(board.copper_layer_count) {
             let mut refs: Vec<_> = fills.keys().copied().filter(|&other| other != layer)
-                .map(|other| (layer_distance(&stack, layer, other),other)).collect();
+                .filter_map(|other| Some((i32::abs(*depth.get(&layer)? - *depth.get(&other)?),other))).collect();
             refs.sort_unstable();
             references.insert(layer, refs);
         }
