@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-The new spacing rule left 226 connections open on vme-wren, down from 621. KiCad found seven new warnings about narrow copper and no new errors. Signals with length targets account for 119 of those gaps, and a further 70 belong to pairs that should travel together.
+Two trial boards, Koppar and Radian, now have every connection in place. KiCad found no new errors on either. The same trial pulled paired tracks apart on a third board, so I am testing a change that keeps the first pass intact.
 
 ## Starting point
 
@@ -96,6 +96,16 @@ On c-2, `runs/area-open` finished all 12 controls on two cores with a 900 second
 
 In `runs/gap-control`, pic, stickhub and cm5 finished with the same hashes as before at 4.1, 22.2 and 262.5 seconds wall, 5.7, 28.9 and 397.6 CPU seconds. In `runs/gap-open`, Falera finished, Koppar and Ocellus each had three gaps and Neo had two, one fewer. Zero new errors or broken groups on all seven. On c-4 the [fresh rail search](040-finish-open.md) closed one of three on Radian in one command. I independently repeated the second-command control on c-2 under `again/gap`. It closed two on Radian and Neo, three on Apple, one on OpenRX, none on Koppar and Ocellus. No new errors. Sisu closed one but the command timed out.
 
+### Where the open boards get stuck
+
+The 557 actual gaps on Zynq cover 470 signals. On c-4, see `~/finish/zynq/{count.py,edges.py,edges.csv,report.md}`. Of the 316 marked as out of time, all were excluded before the search. The rules limit differences in length for 120, differences in travel time for 164, the number of holes for 30 and the overall length for two. A further 188 have failed jobs only, 50 have both failed and skipped copper areas, and three have only a skipped area. The engine's 617 unfinished jobs count a different thing. A single KiCad report stops at 499. The arena's second count agreed at 557 and at 465 for the earlier `7a875c475b-open-a` on identical inputs. Of the 92 extra gaps, 74 belong to the default class. The time limit alone cannot explain the 316 exclusions.
+
+On U1, one diagonal 0.09 mm track from AF8 to a 0.4 mm via passed clearance but exceeded the 0.15 mm length difference by matching a 0.7071 mm exit to an empty one. Giving AF7 the same exit removed the error. The two vias stop short of their destinations. Of the 238 gaps with at least one failed job, 134 touch parts that join differently named signals. Some of these parts have surface contacts on an inner layer. Test the layer at each end.
+
+On OpenRX, a front trace can fit the 0.27 mm channel west of U7.6 at exactly 0.09 mm width with the same clearance on either side. See c-3 `~/finish/openrx/report.md`. Both RXEN24 connections and CTRL2 passed KiCad on the input without a layer change. Adding RXEN24 and repairing the ground and supply on the judged copy left six of nine gaps and zero errors. With the other tracks fixed, four of the remaining contacts cannot reach a through hole even inside the pad. The fifth needs drilling in a pad or moving copper. This bounds only that fixed layout.
+
+On c-2, `runs/trapped` left 0, 0, 2 and 8 open on Koppar, Radian, Ocellus and Sisu respectively with zero new errors or splits. The trial lets a via's outer copper touch the same signal's surface pad while keeping the hole off the pad. It retries a trapped signal with a smaller hole. The follow-up `runs/exits-small` uses the narrowest pad as a lower bound when narrowing the entrance. Koppar and Radian both closed, OpenRX had eight gaps and Ocellus three. No new errors or broken pad groups. These runs do not establish a safe change for all boards.
+
 ## Hand routing
 
 `board.route_ribbon` already takes the path. On c-1, `python3 ~/finish/ribbon.py base` makes two eight-pad connectors. The path in mm goes through (41,50), (57,34), (78,34) and (94,50), changing layers on the first and last points. Both the CLI and MCP saved 198 segments, eight tracks on each side and 16 vias. KiCad 10.0.8 found 8, 0, 8, 0 opens on the starting, routed, undone and CLI copies, with no errors or warnings. One MCP undo removed all 214 items. Saving the intentionally open copy required accepting the reported eight opens. KiCad 11 RC1 checked the routed copy with zero errors and no opens. Inspected `~/finish/snaps/ribbon-base.png`, the app's route-ribbon-via scene at 1440 by 900 in light mode. The readout shows eight traces. The scene shows the first bank at a small scale. It does not exercise the whole gesture.
@@ -138,6 +148,9 @@ The integrated stitching filter passed seven engine and two AX tests. The releas
 | Treat every unused chip pin as an obstacle and try four extra directions | Apple rose from 16 gaps to 28 in `runs/solid` on c-2. |
 | Permit the smallest drill on every net | Sisu fell from 26 to 13 gaps, but OpenRX rose from 9 to 11, in `runs/drill` on c-2. |
 | Narrow all power tracks to the board minimum | Koppar finished and Ocellus had one gap. On Koppar, 25.87 mm of the 1.37 mm +5V rail fell to 0.10 mm in `runs/neck`. Try only the trapped contacts. |
+| Place the hole closer to the same signal's pad on the first attempt everywhere | On c-2, CM5 finished in 134.4 seconds but the length of pairs running together fell from 77.14% to 43.05% in `runs/exits-ctrl`. |
+| Prefer layers with a smaller distance between pairs throughout the pair search | On c-1, Thor had 143 gaps, 137 of 144 pairs closed and 66.22% together after 1,198 s in `runs/bias`. A better score before checking the whole board did not survive. |
+| Accept the first lengths measured after adding short folds | On c-1, vme reached 222 gaps with only 30.38% together. KiCad found three new length errors in `runs/tighter`. |
 
 ## Next
 
