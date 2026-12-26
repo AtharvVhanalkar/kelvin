@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-Kelvin found all 30 planted signal faults and left all 30 clean boards clear. Its answers matched KiCad 11 on all 24 cases with written rules. A second run of the most promising VME design never saved a checked route, so the earlier 137 open connections are still an experiment.
+The new trial leaves 127 VME connections open, down from 621 when work started. KiCad found no new errors, and all original connections survived. Only 36.58% of the paired wires run side by side, well short of the 95% goal.
 
 ## Starting point
 
@@ -245,6 +245,18 @@ On c-4, `python3 ~/finish/z-recovered/count.py` recounts three saved Zynq result
 
 In [21 pad-exit runs](040-finish-exits.md) no change met the no-regression bar. Verify the hole at TP2 independently. In the [Thor analysis](040-finish-thor.md), 10.13 percentage points of the lost 20.62 in the proposal are within 1 mm of pad centres. Two shorter exits gained 1.19 points in isolation. Check those with real geometry and whole-board checks.
 
+### Pairs before memory lines
+
+On c-1 `runs/storm` left 127 actual open connections in 1,210 s wall time, 2,112 CPU s, peak 5,302 MB, copper b2e8aa8827. There were eight new width warnings, no new errors and no split groups. This is an experiment. To compare runs, use `cd ~/finish && python3 classV.py braid-attached door storm`. Rebuild from `storm-src.tgz` over efb1931e01 with its timed mesh changes on c-1. The original program is `bin/storm.zst`. Use `PAIR=1 LPAIRS=1 ATTACH=1 EARLY=1 NEAR=1 BIAS=1000 DENSE=100000 INSET=100 PORTS=1 ALLPORTS=1 WIDE=1` with the four-core judge at 1,200 s.
+
+| Trial | Length limit | Paired | Signal with filled copper | Other | All | Side by side |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| braid-attached | 46 | 46 | 29 | 16 | 137 | 32.54% |
+| door | 46 | 43 | 70 | 130 | 289 | 36.55% |
+| storm | 29 | 42 | 31 | 25 | 127 | 36.58% |
+
+The paired exits left room for 52 of 59 memory signals to meet their limits. The first full check then rejected 12 of 35 proposed pair sections. In `runs/proof` the separate gap check ran before the memory search. Fourteen distinct pairs had a spacing or length finding then, including two RS485 signals with parallel sections 1.345 mm apart where the rule sets a 1 mm maximum gap. This can change the shape of later routes. Just 42 of the 59 memory signals survived that order. No acceptance rule has been relaxed.
+
 ## Refuted
 
 | Experiment | Measurement |
@@ -290,4 +302,4 @@ In [21 pad-exit runs](040-finish-exits.md) no change met the no-regression bar. 
 
 ## Next
 
-On c-1, compare storm and mark with the prior 137 gaps and reproduce the first pair rejection in isolation using proof. Inspect why repeated salvage checks remove one item at a time. Verify the editor against native chain rules on c-2. Test through-hole protection on c-3 and the origin of the Zynq gap warnings on c-4. No sealed boards during development.
+On c-1, measure mark and proof, then try the same spacing check after the memory search in after. Confirm the editor snapshot reads the rule file on c-2. Continue the hole and narrow power checks, Zynq and short pair contacts. Never use sealed in development.
