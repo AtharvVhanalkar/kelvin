@@ -34,7 +34,7 @@ impl Made {
 #[derive(Default)]
 pub struct Finished {
     pub picture: Option<Pixels>,
-    pub size_mm: Option<[f64; 2]>,
+    pub size: Option<String>,
     pub parts: Option<usize>,
     pub price: Option<String>,
     pub open_checks: Option<usize>,
@@ -117,7 +117,7 @@ fn picture(s: &State, made: &Finished, column: f32) -> Option<El> {
 fn facts(s: &State, made: &Finished) -> Option<El> {
     let c = &s.theme.c;
     let facts: Vec<String> = [
-        made.size_mm.map(|[width, height]| format!("{width:.0} by {height:.0} mm")),
+        made.size.clone(),
         made.parts.map(|parts| format!("{parts} parts")),
         made.price.clone(),
         made.open_checks.map(|open| format!("{open} open check{}", if open == 1 { "" } else { "s" })),

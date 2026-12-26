@@ -6,6 +6,7 @@ pub const AT_ONCE: Spring = Spring::NONE;
 pub const FAST: Spring = Spring::new(0.08, 0.0);
 pub const MODERATE: Spring = Spring::new(0.16, 0.0);
 pub const SLOW: Spring = Spring::new(0.17, 0.0);
+pub const CHANGED: Spring = Spring::new(2.0, 0.0);
 pub const TIP_DELAY: f64 = 0.45;
 pub const RING_SECS: f32 = 0.26;
 pub const RING: Curve = Curve::tween(RING_SECS, Easing::EASE_OUT);
