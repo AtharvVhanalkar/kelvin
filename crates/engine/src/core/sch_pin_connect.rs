@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use serde_json::{Value, json};
 
@@ -6,7 +6,7 @@ use crate::font::strings::{EscapeContext, escape_string, unescape_string};
 use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::sch::connectivity::design::Design as Resolver;
-use crate::sch::connectivity::items::test_segment_hit;
+use crate::sch::connectivity::items::{ItemType, test_segment_hit};
 use crate::sch::field::FieldId;
 use crate::sch::items::{LineLayer, NoConnect};
 use crate::sch::label::{Label, LabelKind, SpinStyle, set_spin_style};
@@ -20,6 +20,7 @@ use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{DocId, Item};
+use super::sch_connection::recalculate;
 use super::sch_create::{PinAt, find_pins, new_symbol, orientation, pin_outward, set_reference_on_paths, sheet_paths, spin_for};
 use super::sync::top_names;
 
@@ -27,7 +28,7 @@ pub(super) const PIN_CONNECT: CommandDef = CommandDef {
     name: "pin.connect",
     effects: &[],
     title: "Connect pins to nets",
-    description: "Moves symbol pins to named nets in one step. Each pin first loses its present connection: the wires, labels, power symbols and no-connect flags that serve only this pin go, and wires that also serve other pins are cut at the first branch. Then it gets the power symbol of the net when the schematic has one, else a label. A net name that no label or power symbol carries starts a new net. A sheet path in front, as in /Buck/EN, is taken off and does not choose the sheet; any other slash is part of the name. null leaves the pin unconnected with a no-connect flag.",
+    description: "Moves symbol pins to named nets in one step. Each pin first loses its present connection: the wires, labels, power symbols and no-connect flags that serve only this pin go, and wires that also serve other pins are cut at the first branch. Then it gets the power symbol of the net when the schematic has one, else a label. A net name that no label or power symbol carries starts a new net. A sheet path in front, as in /Buck/EN, is taken off, and a pin of another sheet is refused when its label does not reach that net (the path / of the root sheet alone is not checked); any other slash is part of the name. null leaves the pin unconnected with a no-connect flag.",
     args: &[ArgDef::new("pins", ArgKind::Json, "An object from pin to net: {\"J2.1\": \"GND\", \"U1.EN\": \"+3V3\", \"U1.7\": null}. A net can also be another pin, such as \"R4.2\". {net, keep: true} names the net that the pin is on and leaves its wires; global: true asks for a global label.").required()],
     kicad_actions: &[],
     run: pin_connect,
@@ -266,6 +267,7 @@ fn pin_connect(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         }
     }
     let mut rows = Vec::new();
+    let mut elsewhere = Vec::new();
     for (pin, power) in pins.iter().zip(powers) {
         let Goal::Net { name: net, global: wide, .. } = &pin.goal else {
             commit.add(pin.at.doc, Item::Sch(SchItem::NoConnect(NoConnect { position: pin.at.position, uuid: Kiid::random() })))?;
@@ -299,10 +301,44 @@ fn pin_connect(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             return Err(CommandError::argument("pins", format!("{net} is a local label on another sheet than {}; turn it into a global label with label.convert first", pin.name)));
         };
         put_label(commit, &pin.at, kind, bare)?;
+        if prefix > 1 && sheets.iter().any(|(doc, sheet)| *doc == pin.at.doc && path[..prefix] != *sheet) {
+            elsewhere.push((pin, path));
+        }
         rows.push(json!({ "pin": pin.name, "net": net, "by": if kind == LabelKind::Global { "global label" } else { "label" } }));
+    }
+    if !elsewhere.is_empty() {
+        refuse_another_net(commit, &elsewhere)?;
     }
     rows.dedup();
     commit.output(json!({ "connected": rows, "removed": removed }));
+    Ok(())
+}
+
+fn refuse_another_net(commit: &Commit, wanted: &[(&Pin, String)]) -> Result<(), CommandError> {
+    let design = commit.design();
+    let resolver = Resolver::new(design.schematic(), top_names(design, commit.project(), design.schematic()), design.text_vars.clone());
+    let graph = &recalculate(design, &resolver);
+    for (pin, net) in wanted {
+        let asked = unescape_string(net);
+        let symbol = pin.name.split_once('.').map_or("", |(symbol, _)| symbol);
+        let mut joined = false;
+        let mut others = BTreeSet::new();
+        for (name, subgraphs) in &graph.net_name_to_subgraphs {
+            let items: Vec<_> = subgraphs.iter().map(|&at| &graph.subgraphs[at]).flat_map(|subgraph| subgraph.items.iter().map(|&item| (subgraph.sheet, graph.item(item)))).collect();
+            if !items.iter().any(|(sheet, item)| item.ty == ItemType::Pin && DocId::Screen(item.screen) == pin.at.doc && item.start == pin.at.position && match &resolver.screen(item.screen).items[item.index] {
+                SchItem::Symbol(part) => part.uuid.to_string() == symbol || resolver.symbol_ref(item.screen, part, *sheet, false) == symbol,
+                _ => false,
+            }) {
+                continue;
+            }
+            let name = unescape_string(name);
+            joined |= name == asked || items.iter().any(|(sheet, item)| item.is_label() && unescape_string(&format!("{}{}", resolver.path_human_readable(*sheet, false, true), resolver.field_shown_text(&item.text, *sheet))) == asked);
+            others.insert(name);
+        }
+        if let Some(other) = others.first().filter(|_| !joined) {
+            return Err(CommandError::argument("pins", format!("{} is on another sheet than {net}, and a label there makes it {other}; to join pins of two sheets, use pin.connect with one plain name that no other net has and global: true on each, and keep: true on a pin that stays on its wires", pin.name)));
+        }
+    }
     Ok(())
 }
 
