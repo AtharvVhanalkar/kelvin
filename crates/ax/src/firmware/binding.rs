@@ -9,13 +9,19 @@ const SENSOR: &str = "Adafruit BME280 2652 0x77";
 pub fn checked_pins(engine: &Engine) -> Result<Vec<Pin>, String> {
     let design = engine.design();
     let board = design.loaded_board().map_err(|e| e.to_string())?;
-    let copper = design.open_connectivity().map_err(|e| e.to_string())?;
     let loaded = sync::schematic_for_netlist(engine).map_err(|e| e.to_string())?;
     let list = sync::netlist_of_loaded(&loaded).map_err(|e| e.to_string())?;
     if list.components.len() != 2 || board.footprints.len() != 2 {
         return Err(format!("Expected only an Arduino_UNO_R3 and a {SENSOR} on both schematic and PCB"));
     }
 
+    let calculated;
+    let copper = if let Some(current) = design.connectivity() {
+        current
+    } else {
+        calculated = kelvin_engine::pcb::connectivity::ConnectivityData::build_keeping_nets(&mut board.clone());
+        &calculated
+    };
     let mut nets = BTreeMap::new();
     let mut used = BTreeMap::new();
     for (library, symbol, value, footprint, count) in [
@@ -89,7 +95,8 @@ pub fn checked_pins(engine: &Engine) -> Result<Vec<Pin>, String> {
                 _ => role,
             };
             if pad.net < 0 || (board.net_name(pad.net) != pin.net_name && !(free && pad.net == 0)) {
-                return Err(format!("{value} pin {id} {label} differs between schematic and PCB"));
+                let name = if label.is_empty() { format!("pad {id}") } else { label.to_owned() };
+                return Err(format!("{} has a different connection for {name} on the board. Check pad {id} against the schematic.", part.reference));
             }
             if free {
                 if (!pin.net_name.is_empty()

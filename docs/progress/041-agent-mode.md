@@ -1,6 +1,6 @@
 # Agent mode and bots
 
-I clicked two mounting holes, typed 10 mm and reopened the board with that distance still locked. Releasing the lock kept both holes where I left them. The first case on a stock board cleared all three parts but still needs a way to hold the board and reach the connector.
+Firmware can build a first test for an Uno R3 and an Adafruit BME280 breakout. It checks the connections, saves the program only when asked and needs a separate confirmation to replace what is on the board. The replay refused five incompatible circuits and kept every original project file intact.
 
 ## One trip through Kelvin
 
@@ -175,3 +175,12 @@ The stock-trial manifest names 18 verified STEP files from KiCad 10.0.8. In logs
 An independent comparison of three drawings to the private KiCad drill reports in ~/kelvin-build/041/factory matched 26 holes including one slot. Both solder masks were missing from the two default 1.6 mm stacks. The new draws use the same thickness-bearing layers as the KiCad stack reporter. I read and inspected factory-v2/lamp.png and preview.png from the new PDFs. Both total 1.600 mm with the two 0.010 mm masks. The outlines still measure 35.560 by 25.400 mm and 36.850 by 25.060 mm, with 6 and 14 drills. The slots source was unavailable for an independent outline and slot length comparison.
 
 In logs/power1.log an independent fixture on a 5 V rail and 5 mA electronic load passed ERC, DRC, open nets, schematic parity, X-ray and a DC operating point in ngspice. A passive resistor control passed five. X-ray correctly reported that it had no measured chip load. This exercises the checks directly, separately from the idea-to-board path. Real parts, a fresh review, priced stock and approved factory output remain separate checks.
+
+
+## Firmware startup test
+
+The local compiler accepts exactly the supported module pair and real routed wires. It compares schematic pins to board pads, checks for disconnected copper and a free LED output, checks the address and confirms the wiring in the open design and the saved design. An AVR Clang assembler produces 266 bytes. Save firmware writes the pin plan, assembly, binary and guide. A transfer additionally checks the current design digest, saved program and USB serial port, and requires a manual confirmation in the desktop app.
+
+In m12/first.png and bad.png I saw the expected entry state but an incorrect claim that two newly opened documents differed. The editor and a new engine reserialise the fixture differently. The new check uses the electrical evidence in each. An editor snapshot has no cached copper graph. Rebuilding connectivity when absent fixed the other misleading error. A fresh functional reader found that interrupted writes could leave partial output and that a subsequent user message could retain the old port. The second-file failure in logs/fwred.log reproduced the partial folder. The new save stages and publishes without replacing existing files. The port is cleared on a new turn, project or conversation, or a stale revision. Unsupported platforms get a separate explanation.
+
+On kelvin-5 logs/fwgreen.log passed both replays, 21/21 unchanged source files and 10/10 source checks. I inspected shots/m13/program.png, files.png, upload.png, source.png and fault.png. The source expansion jumped to the last line. The port button looked available while empty. A scrollable source pane, an explicit disabled state and a wiring diagram replace those treatments. No transfer was performed. The checks use a synthetic pair built from stock symbols and footprints. No physical Uno test, macOS toolchain run, or general firmware support is claimed. The functional proof is in ~/kelvin-build/041/startup-proof.

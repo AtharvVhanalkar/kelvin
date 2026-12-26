@@ -3,7 +3,7 @@ use rune::{El, Key, KeyEvent, TextEdit, Tx, col, edit_access, row, spacer, text,
 use serde_json::json;
 
 use super::super::{Active, board, canvas, editor, screen};
-use crate::shell::chrome::{Cut, Weight, button, surface};
+use crate::shell::chrome::{Cut, Weight, button, button_if, surface};
 use crate::shell::model::{Units, field_length, length_nm};
 use crate::shell::{State, View, canvas_key, frame};
 use crate::theme::{radius, space, step, text as ty};
@@ -148,7 +148,7 @@ pub(in crate::shell::tools) fn view(s: &State) -> Option<El> {
                     .child(field).child(text(pair.units.short_name()).font(ty::LABEL).color(c.ink_muted)))
                 .children(locked.then(|| button(kit, "distance-release", "Release", Weight::Secondary)
                     .on_press_tx(|s: &mut State, tx| commit(s, tx, true))))
-                .child(button(kit,"distance-apply", if locked { "Update" } else { "Lock" }, Weight::Primary)
-                    .disabled(bad).on_press_tx(|s: &mut State, tx| commit(s, tx, false))))
+                .child(button_if(kit, "distance-apply", if locked { "Update" } else { "Lock" }, Weight::Primary, !bad)
+                    .on_press_tx(|s: &mut State, tx| commit(s, tx, false))))
             .child(row().items_center().child(spacer()).child(button(kit,"distance-close","Cancel", Weight::Secondary).on_press_tx(close)))))
 }

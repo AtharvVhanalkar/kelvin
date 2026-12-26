@@ -1,4 +1,5 @@
 pub(super) mod casing;
+pub(super) mod firmware;
 mod copy;
 mod project;
 pub(super) use project::{Project, attach, answered as project_answered, card as project_card, edit as edit_brief, recover as recover_boards};
@@ -73,11 +74,16 @@ impl Drop for Live {
 #[derive(Default)]
 pub(super) struct Pool {
     pub(super) casing: casing::Case,
+    pub(super) firmware: firmware::Task,
     live: BTreeMap<u64, Live>,
     review: review::Review,
     edit: Option<project::Edit>,
     audit: Option<project::audit::Audit>,
     pub(super) opening: Option<project::Opening>,
+}
+
+pub(super) fn has_result(s: &State) -> bool {
+    casing::has_result(s) || firmware::has_result(s)
 }
 
 impl Bar {
@@ -350,7 +356,7 @@ fn log(library: &kelvin_ax::bots::Library, bot: Bot, turn: &Turn, stage: Stage) 
 
 pub(super) fn poll(s: &mut State) -> bool {
     project::opened(s);
-    let mut changed = project::audit::poll(s) | casing::poll(s);
+    let mut changed = project::audit::poll(s) | casing::poll(s) | firmware::poll(s);
     let bar = &mut s.agent_bar;
     let mut save = false;
     let history = &mut bar.history;

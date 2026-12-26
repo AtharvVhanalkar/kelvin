@@ -11,7 +11,7 @@ Disconnect power before wiring.
 | A4 (SDA, digital 18) | SDI / SDA |
 | A5 (SCL, digital 19) | SCK / SCL |
 
-Leave CS and SDO unconnected and the ADDR jumper open for I²C address `0x77`. Use a single sensor. The 100 kHz bus needs pull-ups on both lines outside the MCU. Check the breakout and bus for those pull-ups. Leave D13 free for the built-in LED marked **L**. Kelvin checks the pin names and numbers only. Verify the hardware and power connections yourself.
+Leave CS and SDO unconnected and the ADDR jumper open for I²C address `0x77`. Use a single sensor. The 100 kHz bus needs pull-ups on both lines outside the MCU. Check the breakout and bus for those pull-ups. Leave D13 free for the built-in LED marked **L**. Kelvin checks the schematic and the routes to the two modules. Verify the physical connections and the jumper on your breakout before plugging in the board.
 
 ## Read the result
 

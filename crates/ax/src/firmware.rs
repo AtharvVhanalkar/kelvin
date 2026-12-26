@@ -1,4 +1,6 @@
 mod binding;
+mod startup;
+pub use startup::Startup;
 pub use binding::checked_pins;
 
 use serde::{Deserialize, Serialize};
@@ -18,7 +20,7 @@ pub struct Pin {
     pub digital: u8,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Program {
     board: String,
@@ -34,16 +36,12 @@ pub struct Build {
     image: Vec<u8>,
 }
 
-pub struct Confirmation<'a> {
-    pub board: &'a str,
-    pub port: &'a str,
-}
-
 #[derive(Debug)]
 pub enum Error {
     Io(io::Error),
     Source,
     Unsupported,
+    Platform,
     PinPlan,
     Compiler,
     Stale,
@@ -55,6 +53,7 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Io(e) => return e.fmt(f),
+            Self::Platform => "The AVR build tools require Linux or macOS",
             Self::Source => "Expected a regular firmware/main.json file up to 4096 bytes",
             Self::Unsupported => {
                 "Only Uno with the Adafruit BME280 breakout at 0x77 and LED self-test is supported"
@@ -90,6 +89,11 @@ fn checked_source(project: &Path, pins: &[Pin]) -> Result<Vec<u8>, Error> {
         return Err(Error::Source);
     }
     let program: Program = serde_json::from_slice(&bytes).map_err(|_| Error::Source)?;
+    validate(&program, pins)?;
+    Ok(bytes)
+}
+
+fn validate(program: &Program, pins: &[Pin]) -> Result<(), Error> {
     if program.board != "uno" || program.sensor != "adafruit-bme280" || program.self_test != "LED" {
         return Err(Error::Unsupported);
     }
@@ -105,7 +109,7 @@ fn checked_source(project: &Path, pins: &[Pin]) -> Result<Vec<u8>, Error> {
             return Err(Error::PinPlan);
         }
     }
-    Ok(bytes)
+    Ok(())
 }
 
 fn avr_text(elf: &[u8]) -> Option<Vec<u8>> {
@@ -136,12 +140,16 @@ fn avr_text(elf: &[u8]) -> Option<Vec<u8>> {
     image
 }
 
-pub fn build(project: &Path, pins: &[Pin]) -> Result<Build, Error> {
-    if !cfg!(any(target_os = "linux", target_os = "macos")) {
-        return Err(Error::Unsupported);
-    }
+fn build(project: &Path, pins: &[Pin]) -> Result<Build, Error> {
     let project = project.canonicalize()?;
     let source = checked_source(&project, pins)?;
+    assemble(project, source)
+}
+
+fn assemble(project: PathBuf, source: Vec<u8>) -> Result<Build, Error> {
+    if !cfg!(any(target_os = "linux", target_os = "macos")) {
+        return Err(Error::Platform);
+    }
     let clang = if cfg!(target_os = "macos") {
         "/opt/homebrew/opt/llvm/bin/clang"
     } else {
@@ -188,26 +196,11 @@ impl Build {
         &self.image
     }
 
-    pub fn transfer(
-        &self,
-        project: &Path,
-        pins: &[Pin],
-        confirmation: Confirmation<'_>,
-    ) -> Result<(), Error> {
-        if project.canonicalize()? != self.project
-            || checked_source(&self.project, pins)? != self.source
-        {
+    fn transfer(&self, pins: &[Pin], port: &str) -> Result<(), Error> {
+        if checked_source(&self.project, pins)? != self.source {
             return Err(Error::Stale);
         }
-        let port = confirmation.port;
-        let valid = ["/dev/ttyACM", "/dev/ttyUSB", "/dev/cu.usbmodem"]
-            .iter()
-            .any(|prefix| {
-                port.strip_prefix(prefix).is_some_and(|s| {
-                    !s.is_empty() && s.len() <= 32 && s.bytes().all(|b| b.is_ascii_alphanumeric())
-                })
-            });
-        if confirmation.board != "uno" || !valid {
+        if !valid_port(port) {
             return Err(Error::Confirmation);
         }
         let tool = if cfg!(target_os = "macos") {
@@ -242,4 +235,14 @@ impl Build {
         }
         Ok(())
     }
+}
+
+pub fn valid_port(port: &str) -> bool {
+    ["/dev/ttyACM", "/dev/ttyUSB", "/dev/cu.usbmodem"]
+        .iter()
+        .any(|prefix| {
+            port.strip_prefix(prefix).is_some_and(|s| {
+                !s.is_empty() && s.len() <= 32 && s.bytes().all(|b| b.is_ascii_alphanumeric())
+            })
+        })
 }

@@ -96,7 +96,7 @@ fn conversation(s: &State, width: f32, height: f32) -> El {
     let line = line::of(s);
     let padding = if width < 460.0 { step::S3 } else { step::S5 };
     let inner = width - 2.0 * padding;
-    let centered = !super::super::jobs::casing::has_result(s) && width >= 430.0 && height >= 490.0 && s.agent_bar.history.active.turns.is_empty()
+    let centered = !super::super::jobs::has_result(s) && width >= 430.0 && height >= 490.0 && s.agent_bar.history.active.turns.is_empty()
         && matches!(line, Line::Ask | Line::NoAgent);
     let width = if centered { inner.min(680.0) } else { inner };
     let room = if centered { height * 0.5 - 84.0 } else { height - BAR_H - 140.0 }.max(100.0);
@@ -113,7 +113,7 @@ fn conversation(s: &State, width: f32, height: f32) -> El {
             .child(col().w(width).gap(step::S4)
                 .child(greeting(s, width >= 510.0))
                 .child(foot)
-                .children(super::super::jobs::casing::actions(s).map(|buttons| row().justify_center().child(buttons)))
+                .children(super::super::jobs::casing::actions(s).or_else(|| super::super::jobs::firmware::action(s)).map(|buttons| row().justify_center().child(buttons)))
                 .children(examples.then(|| starters(s))));
     }
     page.child(chat::thread(s, line)).child(foot.px(padding).pb(padding))
