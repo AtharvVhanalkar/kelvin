@@ -75,12 +75,15 @@ pub struct Put {
     done: BTreeMap<String, Done>,
 }
 
-const RESULT_MARKER: u64 = 1 << 63;
+pub(super) fn result_id(result: u64) -> u64 {
+    result | (1 << 63)
+}
 
 fn finished(chat: &Chat) -> Option<(u64, &Path)> {
     let lead = chat.crew.lead()?;
-    (lead.phase == Phase::Done && !lead.seat.makes).then_some(())?;
-    Some((lead.result | RESULT_MARKER, lead.seat.project.as_deref()?))
+    (lead.phase == Phase::Done && !lead.seat.run.is_empty() && kelvin_ax::crew::builds(lead.seat.access)).then_some(())?;
+    let project = lead.seat.project.as_deref().or(chat.project.as_deref())?;
+    Some((result_id(lead.result), project))
 }
 
 fn current(s: &State, id: &str, at: u64) -> bool {

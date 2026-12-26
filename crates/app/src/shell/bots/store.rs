@@ -57,6 +57,26 @@ pub(super) struct Kept {
     pub(super) put: u64,
 }
 
+impl Kept {
+    pub(super) fn restore(&mut self, journal: &mut Journal) -> Result<(), String> {
+        let Some(lead) = journal.crew().lead() else { return Ok(()) };
+        if lead.seat.project.is_none() && !lead.seat.run.is_empty() {
+            match kelvin_ax::crew::saved_project(journal) {
+                Ok(Some((path, result))) => {
+                    self.project = Some(path);
+                    self.put = self.put.max(super::accept::result_id(result));
+                }
+                Ok(None) => {}
+                Err(problem) => {
+                    self.project = None;
+                    return Err(problem);
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Deserialize)]
 struct Old {
     id: String,

@@ -33,7 +33,7 @@ enum Ask {
     Do(String, Op),
     Resume(String),
     Proposal(String, u64),
-    Save(String, u64, PathBuf),
+    Save(String, u64, PathBuf, crew::SaveIntent),
     Allowed(BTreeSet<String>),
     Talk(Talk),
     Schedule(Vec<Due>),
@@ -46,7 +46,7 @@ pub(super) enum News {
     Scheduled(String, String),
     Gone(String),
     Proposal(String, u64, Result<Changes, String>),
-    Saved(String, Result<PathBuf, String>),
+    Saved(String, Result<(PathBuf, u64), String>),
     Loaded(bool),
     Failed { chat: String, words: Option<String>, problem: String },
     Elsewhere(bool),
@@ -77,8 +77,8 @@ impl Feed {
         self.send(Ask::Allowed(allowed.clone()));
     }
 
-    pub(super) fn save(&self, chat: &str, result: u64, folder: PathBuf) {
-        self.send(Ask::Save(chat.to_owned(), result, folder));
+    pub(super) fn save(&self, chat: &str, result: u64, folder: PathBuf, intent: crew::SaveIntent) {
+        self.send(Ask::Save(chat.to_owned(), result, folder, intent));
     }
 
     pub(super) fn propose(&self, chat: &str, at: u64) {
@@ -186,8 +186,8 @@ impl Worker {
                         let found = crew::proposal(&crew::crews(&self.home.work).join(&chat));
                         self.tell(News::Proposal(chat, at, found));
                     }
-                    Ask::Save(chat, result, folder) => {
-                        let saved = crew::save_project(&crew::crews(&self.home.work).join(&chat), result, &folder);
+                    Ask::Save(chat, result, folder, intent) => {
+                        let saved = crew::save_with_intent(&crew::crews(&self.home.work).join(&chat), result, &folder, intent);
                         self.tell(News::Saved(chat, saved));
                     }
                     Ask::Talk(talk) => {
@@ -302,7 +302,7 @@ impl Worker {
                 continue;
             }
             match Journal::open(&dir.join(&id)) {
-                Ok(journal) => {
+                Ok(mut journal) => {
                     if journal.crew().lead().is_none() { continue; }
                     if let Some(why) = journal.broken() {
                         self.tell(News::Problem(format!("A chat is read-only because {why}.")));
@@ -310,8 +310,11 @@ impl Worker {
                     if first && !running_elsewhere && !crew::at_rest(journal.crew()) {
                         self.held.insert(id.clone(), from_person(journal.crew()));
                     }
+                    let mut kept = store::kept(&self.home, &id);
+                    if let Err(problem) = kept.restore(&mut journal) {
+                        self.tell(News::Problem(problem));
+                    }
                     self.journals.insert(id.clone(), journal);
-                    let kept = store::kept(&self.home, &id);
                     self.send_chat(&id, Some(kept));
                 }
                 Err(error) => self.tell(News::Problem(error.to_string())),
