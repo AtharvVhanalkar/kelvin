@@ -28,6 +28,12 @@ pub(super) struct Own {
     pub edits: BTreeMap<String, Edit>,
 }
 
+impl Own {
+    pub(super) fn lighting(&self, member: &str) -> bool {
+        self.lit.is_some() && self.shown.as_deref() == Some(member)
+    }
+}
+
 pub(super) struct Edit {
     pub document: String,
     pub at: V2,

@@ -8,7 +8,7 @@ use rune::{Color, El, Shape, canvas, el, row};
 
 use super::{State, busy, crew_map, faces, preview, works};
 use crate::shell::{View, agentbar::tasks::Bot as Drawn, chrome::Cut, frame::Frame};
-use crate::theme::{marks, motion, radius, step, text as ty};
+use crate::theme::{marks, motion, radius, step, stroke, text as ty};
 
 const ARROW: [[f32; 2]; 7] = [[1.0, 1.0], [1.0, 14.5], [4.8, 11.2], [7.4, 16.5], [10.2, 15.2], [7.6, 10.2], [12.5, 10.0]];
 const TAG_H: f32 = 18.0;
@@ -89,7 +89,8 @@ pub(super) fn view(s: &State, frame: &Frame) -> Vec<El> {
         if x < 0.0 || y < 0.0 || x > width || y > height { continue; }
         let color = colour(s, &member.seat.bot);
         let who = crew_map::name(&chat.crew, s, member);
-        let tag_width = (30.0 + who.chars().count() as f32 * 6.4).min(TAG_W);
+        let caption = if target.is_empty() || target.chars().count() > 18 { who.clone() } else { format!("{who} · {target}") };
+        let tag_width = (30.0 + caption.chars().count() as f32 * 6.4).min(TAG_W);
         let mut tag = [(x + 12.0).min(width - tag_width).max(0.0), (y + 14.0).min(height - TAG_H).max(0.0), tag_width, TAG_H];
         let step = TAG_H + step::HALF;
         let direction = if tag[1] + (taken.len() as f32 * step) + TAG_H > height { -step } else { step };
@@ -97,13 +98,18 @@ pub(super) fn view(s: &State, frame: &Frame) -> Vec<El> {
             tag[1] += direction;
         }
         taken.push(tag);
+        if s.bots.preview.lighting(name) {
+            marks_out.push(el().key(format!("bot-flash-{name}")).absolute(x - 13.0, y - 13.0).size(26.0, 26.0)
+                .radius(radius::FULL).border(stroke::RING, color).fill(color.alpha(0.12))
+                .transition(motion::fade(motion::AT_ONCE, motion::MODERATE_EXIT)).a11y_hidden());
+        }
         marks_out.push(el().key(format!("bot-pointer-{name}-{target}")).transition(motion::fade(motion::AT_ONCE, motion::MODERATE_EXIT)).matched(format!("bot-pointer-{name}"))
             .absolute(x - 1.0, y - 1.0).size(16.0, 18.0).child(arrow(color)));
         marks_out.push(row().key(format!("bot-tag-{name}-{target}")).transition(motion::fade(motion::AT_ONCE, motion::MODERATE_EXIT)).matched(format!("bot-tag-{name}"))
             .absolute(tag[0], tag[1]).h(TAG_H).max_w(TAG_W).px(step::HALF).pr(step::S1H).gap(step::S1).items_center()
             .radius(radius::KEYCAP).fill(color).role("status").label(format!("{who} at {target}"))
             .child(faces::face(s, &member.seat.bot, 14.0))
-            .child(Cut::Tail.text(&who).font(ty::MICRO).color(marks::silkscreen()).max_lines(1).min_w(0.0)));
+            .child(Cut::Tail.text(&caption).font(ty::MICRO).color(marks::silkscreen()).max_lines(1).min_w(0.0)));
     }
     if marks_out.is_empty() && live.is_none() { return Vec::new(); }
     vec![el().key("bot-pointers").absolute(left, top).size(width, height).clip_rounded(0.0).inert().children(marks_out)]
