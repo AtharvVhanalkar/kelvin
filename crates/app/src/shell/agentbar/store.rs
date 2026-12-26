@@ -34,6 +34,8 @@ pub struct Conversation {
     pub(in crate::shell) bot: super::tasks::Bot,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub draft: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) task: Option<super::jobs::Record>,
     #[serde(default)]
     pub agent: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -169,6 +171,10 @@ impl History {
                     chat.sessions.retain(|_, id| session_id_ok(id));
                     if let Some(turn) = chat.turns.last_mut().filter(|turn| turn.outcome == Outcome::Running) {
                         turn.outcome = Outcome::Stopped;
+                        if let Some(task) = &mut chat.task {
+                            task.stage = super::jobs::Stage::Interrupted;
+                            turn.steps.clear();
+                        }
                     }
                 }
                 (history, None)

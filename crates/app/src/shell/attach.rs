@@ -349,6 +349,10 @@ impl State {
     }
 
     pub(super) fn stop_agent(&mut self) {
+        if self.agent_bar.private_run() {
+            super::agentbar::stop(self);
+            return;
+        }
         if let Some(working) = self.agents_at_work() {
             self.retire_agents(|owner| working.contains(&owner.session), End::Stopped);
             self.dismiss_agents(&working);
@@ -380,7 +384,7 @@ impl State {
             self.agent_arrivals();
         }
         self.agents.run_card = None;
-        super::agentbar::stop(self);
+        super::agentbar::stop_all(self);
         if let Some(running) = self.agents.running.take() {
             running.ending.end(End::Project);
         }

@@ -114,7 +114,7 @@ fn on_key(s: &mut State, ev: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
 pub(super) fn view(s: &State, k: usize, turn: &Turn) -> Option<El> {
     let c = &s.theme.c;
     let save = &s.agent_bar.save;
-    if turn.outcome != Outcome::Answered || turn.scripts.is_empty() || s.agent_bar.running.is_some() {
+    if turn.outcome != Outcome::Answered || turn.scripts.is_empty() || s.agent_bar.busy() {
         return None;
     }
     if let Some((_, name)) = save.saved.as_ref().filter(|(saved, _)| *saved == k) {

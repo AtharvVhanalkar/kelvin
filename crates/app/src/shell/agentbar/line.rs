@@ -33,7 +33,7 @@ fn facts(s: &State) -> Facts {
         project: s.engine.is_some() || s.first_run.is_some() || super::tasks::shown(s),
         loading: matches!(s.opening, Opening::Loading { .. }),
         agents: !s.agent_bar.agents.is_empty(),
-        running: s.agent_bar.running.is_some(),
+        running: s.agent_bar.busy(),
     }
 }
 

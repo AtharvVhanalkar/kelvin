@@ -52,7 +52,7 @@ fn note(c: &Colors, words: String) -> El {
 pub(super) fn provider(s: &State, width: f32) -> El {
     let c = &s.theme.c;
     let bar = &s.agent_bar;
-    let running = bar.running.is_some();
+    let running = bar.busy();
     let mut menu = card(c, "agent-provider-menu", width);
     if running {
         menu = menu.child(item(c, "agent-menu-stop", icon(&icons::STOP, 14.0).color(c.ink), "Stop the run", Some("Ends the work of every agent. A change waiting for review is dropped."), false).on_press(|s: &mut State| {

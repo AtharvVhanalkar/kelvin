@@ -61,7 +61,7 @@ pub(super) fn history(s: &State, width: f32, room: f32) -> El {
             .child(text("Full chat").font(ty::LABEL_STRONG).color(c.ink))
             .on_press(|s: &mut State| super::chat::move_to(s, true)))
         .child(spacer())
-        .children((failed_last && bar.running.is_none()).then(|| soft(c, "agent-retry", "Ask the last request again").px(8.0).h(24.0).child(text("Try again").font(ty::LABEL).color(c.ink_muted)).on_press(retry)))
+        .children((failed_last && !bar.busy()).then(|| soft(c, "agent-retry", "Ask the last request again").px(8.0).h(24.0).child(text("Try again").font(ty::LABEL).color(c.ink_muted)).on_press(retry)))
         .children((bar.running.is_none() && !turns.is_empty()).then(|| soft(c, "agent-new", "Start a new conversation").px(8.0).h(24.0).child(text("New conversation").font(ty::LABEL).color(c.ink_muted)).on_press(new_conversation)));
     let body = if turns.is_empty() {
         col().key("agent-turns").child(text("Nothing asked in this project yet.").font(ty::LABEL).color(c.ink_muted))

@@ -3,6 +3,7 @@ pub mod agents;
 mod answer;
 pub(crate) mod chat;
 mod glyph;
+mod jobs;
 mod line;
 mod menus;
 mod models;
@@ -103,6 +104,7 @@ pub struct Bar {
     pub open: bool,
     docked: bool,
     workspace: Option<tasks::Workspace>,
+    jobs: jobs::Pool,
     chat_width: f32,
     scrolled_up: bool,
     expanded_steps: std::collections::HashSet<usize>,
@@ -248,7 +250,7 @@ pub(super) fn follow_project(s: &mut State) {
     if s.agent_bar.project == project && s.agent_bar.journal.loaded {
         return;
     }
-    stop(s);
+    stop_all(s);
     let bar = &mut s.agent_bar;
     bar.home.get_or_insert_with(Home::of_this_computer);
     let focused = bar.edit.focused;
@@ -418,7 +420,7 @@ pub(super) fn edits_open(s: &State) -> bool {
 fn toggle_menu(s: &mut State, menu: Menu) {
     let bar = &mut s.agent_bar;
     if matches!(menu, Menu::Model | Menu::Effort) {
-        if bar.running.is_some() {
+        if bar.busy() {
             return;
         }
         let Some(agent) = bar.agent() else { return };
@@ -469,7 +471,7 @@ fn hear_models(s: &mut State) -> bool {
 
 fn select_option(s: &mut State, field: Menu, value: &str) {
     let bar = &mut s.agent_bar;
-    if bar.running.is_some() || bar.menu != Some(field) {
+    if bar.busy() || bar.menu != Some(field) {
         return;
     }
     let Some(agent) = bar.agent().cloned() else { return };
@@ -507,7 +509,7 @@ pub(super) fn choose(s: &mut State, index: usize) {
     let bar = &mut s.agent_bar;
     bar.menu = None;
     bar.edit.focused = true;
-    if bar.running.is_some() || index >= bar.agents.len() || bar.chosen == index {
+    if bar.busy() || index >= bar.agents.len() || bar.chosen == index {
         return;
     }
     bar.chosen = index;
@@ -525,7 +527,7 @@ pub(super) fn retry(s: &mut State) {
     bar.menu = None;
     submit(s);
     let bar = &mut s.agent_bar;
-    if bar.running.is_some() && nothing_came {
+    if bar.busy() && nothing_came {
         bar.history.active.turns.remove(failed);
     }
     bar.edit = draft;
@@ -534,7 +536,7 @@ pub(super) fn retry(s: &mut State) {
 }
 
 pub(super) fn look_again(s: &mut State) {
-    if s.agent_bar.running.is_none() {
+    if !s.agent_bar.busy() {
         s.agent_bar.scan();
     }
 }
@@ -610,8 +612,12 @@ pub(super) fn send(s: &mut State, prompt: &str, shown: &str, sending: Sending) -
         Sending::Chat => (false, false),
         Sending::Check { search } => (true, search),
     };
-    if s.agent_bar.running.is_some() {
+    if s.agent_bar.busy() {
         return false;
+    }
+    if !fresh && (tasks::shown(s) || s.agent_bar.history.active.bot != tasks::Bot::Assistant || s.agent_bar.history.active.task.is_some()) {
+        follow_project(s);
+        return jobs::send(s, prompt, shown);
     }
     if s.engine.is_none() {
         s.agent_bar.problem = Some("Open a project before asking an agent.".to_owned());
@@ -698,7 +704,13 @@ pub(super) fn rest_an_idle_chat(s: &mut State) {
     s.agent_bar.warm = Some(Warm { process, run: "idle".into(), sessions: Vec::new(), key: String::new(), project: PathBuf::new() });
 }
 
+pub(super) fn stop_all(s: &mut State) {
+    jobs::stop(&mut s.agent_bar, true);
+    stop(s);
+}
+
 pub fn stop(s: &mut State) {
+    jobs::stop(&mut s.agent_bar, false);
     end_warm(s);
     let Some(mut running) = s.agent_bar.running.take() else { return };
     dismiss(s, &running.run, &running.sessions);
@@ -722,7 +734,7 @@ pub fn poll(s: &mut State) -> bool {
     if s.agent_bar.open && s.agent_bar.project.is_none() && s.agent_bar.home.is_some() && s.agent_bar.history.active.turns.is_empty() && s.engine.is_some() {
         follow_project(s);
     }
-    let listed = hear_models(s);
+    let listed = hear_models(s) | jobs::poll(s);
     let bar = &mut s.agent_bar;
     if bar.open && bar.journal.loaded && bar.history.active.draft != bar.edit.text {
         bar.history.active.draft.clone_from(&bar.edit.text);
@@ -817,9 +829,10 @@ pub(super) fn tick(s: &State, before: f64, tx: &mut rune::Tx) -> bool {
     if !s.agent_bar.journal.unsaved.is_empty() {
         tx.wake_at(s.ui.now + 3.0);
     }
-    let Some(running) = &s.agent_bar.running else { return false };
-    let since = |now: f64| (now - running.started).max(0.0).floor();
-    tx.wake_at(running.started + since(s.ui.now) + 1.0);
+    jobs::tick(s, tx);
+    let Some(started) = s.agent_bar.started() else { return false };
+    let since = |now: f64| (now - started).max(0.0).floor();
+    tx.wake_at(started + since(s.ui.now) + 1.0);
     since(s.ui.now) != since(before)
 }
 

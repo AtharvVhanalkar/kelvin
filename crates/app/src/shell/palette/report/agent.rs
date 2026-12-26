@@ -26,10 +26,10 @@ pub fn offered(s: &mut State, scan: bool) -> Option<String> {
     if !crate::ai_switch::on(s) {
         return None;
     }
-    if scan && s.agent_bar.running.is_none() {
+    if scan && !s.agent_bar.busy() {
         s.agent_bar.scan();
     }
-    let free = s.agent_bar.running.is_none();
+    let free = !s.agent_bar.busy();
     s.agent_bar.agent().filter(|agent| free && !agent.configured && agent.like != Like::Droid).map(|agent| agent.name.clone())
 }
 

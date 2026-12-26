@@ -190,7 +190,7 @@ pub(super) fn result_lines(report: &Value) -> Vec<String> {
 
 impl State {
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn propose_parked(&mut self, mut parked: Parked, seen: Option<Seen>, label: String, author: Author, session: u64, reply: Option<Answer>, named: Option<Out>, lines: Vec<String>, report: Value) {
+    pub(in crate::shell) fn propose_parked(&mut self, mut parked: Parked, seen: Option<Seen>, label: String, author: Author, session: u64, reply: Option<Answer>, named: Option<Out>, lines: Vec<String>, report: Value) {
         let seen = match seen {
             Some(seen) => Some(seen),
             None => self.engine.as_mut().and_then(|engine| inspect(engine, &mut parked)),
@@ -247,6 +247,7 @@ impl State {
     pub(in crate::shell) fn settle_parked(&mut self, change: ParkedChange, reply: Option<Answer>, named: Option<Out>, accept: bool, session: u64) {
         let ParkedChange { parked, on_board, label, author, report, .. } = change;
         if !accept {
+            self.agent_bar.finish_task_review(session, self.engine.as_ref().map(|engine| engine.revision()), Some(false));
             let refusal = AxError::new(Fault::Refused, Some(&label), "the user rejected the proposal; nothing changed", "ask the user what to change, or propose something else");
             if let Some(reply) = &reply {
                 let _ = reply.send(Err(named.map_or_else(|| refusal.cause.clone(), |out| out.error(&refusal))));
@@ -291,6 +292,7 @@ impl State {
 
     pub(in crate::shell) fn settled(&mut self, settled: Settled) {
         let Settled { applied, label, mut report, reply, named, session, author_name, auto } = settled;
+        self.agent_bar.finish_task_review(session, None, applied.is_ok().then_some(true));
         let answer = |value: Result<Value, String>| {
             if let Some(reply) = &reply {
                 let _ = reply.send(value);

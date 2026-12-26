@@ -38,7 +38,7 @@ enum Tone {
 
 pub(super) fn kind(s: &State) -> Kind {
     match s.agents.pending.as_ref().map(|pending| &pending.change) {
-        Some(Change::Parked(_)) => Kind::Plugin,
+        Some(Change::Parked(_)) if !s.agent_bar.reviewing() => Kind::Plugin,
         Some(Change::File(..) | Change::Write) => Kind::Operation,
         _ => Kind::Edits,
     }

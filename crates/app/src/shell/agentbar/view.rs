@@ -246,7 +246,7 @@ pub(super) fn elapsed(secs: u32) -> String {
 
 fn working_row(s: &State, compact: bool) -> El {
     let c = &s.theme.c;
-    let started = s.agent_bar.running.as_ref().map_or(s.ui.now, |run| run.started);
+    let started = s.agent_bar.started().unwrap_or(s.ui.now);
     let words = step_words(s);
     row()
         .gap(4.0)

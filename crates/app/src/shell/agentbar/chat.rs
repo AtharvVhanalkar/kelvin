@@ -117,7 +117,7 @@ fn steps(s: &State, index: usize, turn: &Turn) -> Option<El> {
     let open = count > 0 && s.agent_bar.expanded_steps.contains(&index);
     let counted = format!("{count} step{}", if count == 1 { "" } else { "s" });
     let words = if running && line::of(s) == Line::Review { "Waiting for your review".to_owned() } else if running { view::step_words(s) } else { counted.clone() };
-    let since = s.agent_bar.running.as_ref().filter(|_| running).map(|run| view::elapsed((s.ui.now - run.started).max(0.0) as u32));
+    let since = s.agent_bar.started().filter(|_| running).map(|started| view::elapsed((s.ui.now - started).max(0.0) as u32));
     let line = row().key(format!("chat-steps-{index}")).mx(-step::S1H).px(step::S1H).gap(step::S1).items_center().min_h(space::FIELD_H)
         .children(running.then(|| el().size(step::S3, step::S4).items_center().justify_center().child(presence_dot(c, true))))
         .child(Cut::Tail.text(&words).font(ty::LABEL).color(if running { c.ink } else { c.ink_muted }).max_lines(1).shrink().min_w(0.0))
@@ -145,7 +145,7 @@ fn ended(s: &State, turn: &Turn, last: bool) -> Option<El> {
         Outcome::Stopped => ("Stopped".to_owned(), c.ink_muted, false),
         _ => return None,
     };
-    let retry = (last && s.agent_bar.running.is_none()).then(|| button_caps(&s.theme.kit, c, "agent-retry", "Try again", Vec::new(), Weight::Secondary).on_press(super::retry));
+    let retry = (last && !s.agent_bar.busy()).then(|| button_caps(&s.theme.kit, c, "agent-retry", "Try again", Vec::new(), Weight::Secondary).on_press(super::retry));
     let words = row().gap(step::S1H).items_start().w_full().min_w(0.0)
         .children(failed.then(|| icon(&glyphs::CIRCLE_X, 14.0).color(c.error).mt(step::S1 - step::HAIR)))
         .child(text(words).font(ty::BODY).color(color).wrap_anywhere().selectable(true).grow(1.0).min_w(0.0));
@@ -213,6 +213,7 @@ pub(super) fn thread(s: &State, line: Line) -> El {
         .on_at_bottom(|s: &mut State, at| s.agent_bar.scrolled_up = !at)
         .children((turns.is_empty() && line == Line::Ask).then(|| if bot { tasks::welcome(s) } else { empty(s) }))
         .children((0..turns.len()).map(|index| entry(s, index, mixed && (index == 0 || turns[index - 1].agent != turns[index].agent), &style)))
+        .children((line != Line::Review).then(|| super::jobs::result(s)).flatten())
         .children((bot && line == Line::Review).then(|| super::review::result(s)))
         .children((!turns.is_empty()).then(|| el().h(0.0).a11y_hidden()));
     let latest = (s.agent_bar.scrolled_up && !turns.is_empty()).then(|| {

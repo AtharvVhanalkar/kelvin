@@ -87,7 +87,7 @@ fn conversation(s: &State, width: f32, height: f32) -> El {
     let popover = place::popover(s, line, inner, room).map(|menu| el().h(0.0).child(menu.pin(Some(0.0), None, Some(0.0), Some(step::S2))));
     let foot = match line {
         Line::NoAgent => chat::no_agent(s),
-        Line::Review => chat::composer(s, s.agent_bar.running.is_some()),
+        Line::Review => chat::composer(s, s.agent_bar.busy()),
         _ => chat::composer(s, line == Line::Working),
     };
     col().key("agent-chat").grow(1.0).min_h(0.0).min_w(0.0)
