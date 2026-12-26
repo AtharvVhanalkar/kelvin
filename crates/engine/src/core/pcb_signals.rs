@@ -5,8 +5,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
 
-use crate::geom::{V2, seg::Seg, shape_arc::ShapeArc};
+use crate::ax::review::{Rails, ground_named, interface_of, limit_of, volts_of};
+use crate::geom::{V2, rtree::RTree, seg::Seg, shape_arc::ShapeArc};
 use crate::pcb::board::Board;
+use crate::pcb::drc::dp_suffix::match_dp_suffix;
 use crate::pcb::layer::{PcbLayerId, copper_stack};
 use crate::pcb::net_settings::NetSettings;
 use crate::pcb::track::{BoardTrack, Track, Via};
@@ -27,22 +29,92 @@ pub(super) const CHECK_SIGNALS: QueryDef = QueryDef {
 };
 
 fn fast(name: &str) -> bool {
-    let upper = name.to_ascii_uppercase();
+    let upper = name.rsplit('/').next().unwrap_or_default().to_ascii_uppercase();
     let compact: String = upper.chars().filter(char::is_ascii_alphanumeric).collect();
-    ["HIGHSPEED", "FASTSIGNAL", "DIFFPAIR", "CONTROLLEDIMPEDANCE", "50OHM", "90OHM", "100OHM"]
-        .iter().any(|word| compact.contains(word))
+    ["HIGHSPEED", "FASTSIGNAL", "DIFFPAIR", "CONTROLLEDIMPEDANCE", "50OHM", "90OHM", "100OHM"].iter().any(|word| compact.contains(word))
         || upper.split(|c: char| !c.is_ascii_alphanumeric()).any(|word| {
             let stem = word.trim_end_matches(|c: char| c.is_ascii_digit());
-            stem.ends_with("CLK") || stem.ends_with("CLOCK")
-                || matches!(stem, "FAST" | "HS" | "SCK" | "SCLK" | "DQ" | "DQS" | "MOSI" | "MISO" | "RGMII" | "RMII" | "MII" | "SDIO" | "SDMMC" | "SERDES" | "MDI" | "SATA" | "TMDS" | "LVDS" | "MIPI" | "HDMI" | "SPI" | "QSPI" | "OSPI" | "ETH" | "PCIE" | "USB" | "DDR" | "LPDDR")
+            stem.ends_with("CLK")
+                || stem.ends_with("CLOCK")
+                || matches!(
+                    stem,
+                    "FAST"
+                        | "HS"
+                        | "SCK"
+                        | "SCLK"
+                        | "DQ"
+                        | "DQS"
+                        | "MOSI"
+                        | "MISO"
+                        | "RGMII"
+                        | "RMII"
+                        | "MII"
+                        | "SDIO"
+                        | "SDMMC"
+                        | "SERDES"
+                        | "MDI"
+                        | "SATA"
+                        | "TMDS"
+                        | "LVDS"
+                        | "MIPI"
+                        | "HDMI"
+                        | "SPI"
+                        | "QSPI"
+                        | "OSPI"
+                        | "ETH"
+                        | "PCIE"
+                        | "USB"
+                        | "DDR"
+                        | "LPDDR"
+                )
                 || ["DDR", "LPDDR", "USB", "PCIE", "HDMI", "LVDS", "MIPI", "RGMII", "RMII"].iter().any(|prefix| word.starts_with(prefix))
         })
 }
 
+fn fast_name(board: &Board, name: &str) -> bool {
+    if name.starts_with("unconnected-") {
+        return false;
+    }
+    let leaf = name.rsplit('/').next().unwrap_or_default().to_ascii_uppercase();
+    let (polarity, mate, _) = match_dp_suffix(name);
+    if polarity != 0 && limit_of(interface_of(name)).is_some() && board.find_net_by_name(&mate).is_some() {
+        return true;
+    }
+    fast(&leaf)
+        && volts_of(&leaf).is_none()
+        && !leaf.split(|c: char| !c.is_ascii_alphanumeric()).any(|word| {
+            matches!(
+                word,
+                "VBUS"
+                    | "VCC"
+                    | "VDD"
+                    | "PWR"
+                    | "SCL"
+                    | "SDA"
+                    | "CEC"
+                    | "HOTPLUG"
+                    | "ID"
+                    | "EN"
+                    | "RESET"
+                    | "RST"
+                    | "NRST"
+                    | "NWAKE"
+                    | "NCLKREQ"
+                    | "LED"
+                    | "NLED"
+            )
+        })
+}
+
 fn ground(name: &str) -> bool {
-    name.to_ascii_uppercase().split(|c: char| !c.is_ascii_alphanumeric()).any(|word| {
-        matches!(word.trim_end_matches(|c: char| c.is_ascii_digit()), "GND" | "AGND" | "DGND" | "PGND" | "VSS" | "GROUND" | "0V")
-    })
+    ground_named(name)
+        || name
+            .rsplit('/')
+            .next()
+            .unwrap_or_default()
+            .to_ascii_uppercase()
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|word| matches!(word.trim_end_matches(|c: char| c.is_ascii_digit()), "GND" | "AGND" | "DGND" | "PGND" | "VSS" | "GROUND" | "0V"))
 }
 
 struct Report<'a> {
@@ -71,9 +143,14 @@ fn check(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
             nets.insert(named_net(board, name).ok_or_else(|| missing_net(board, "nets", name))?);
         }
     } else {
+        let rails = Rails::of(engine.design(), board);
         let settings = NetSettings::load(engine.project.as_ref().map(|project| &project.file), &board.legacy);
         for (id, name) in board.nets.iter().enumerate().skip(1) {
-            if !name.is_empty() && !ground(name) && (fast(name) || fast(&settings.effective_net_class(name).name())) {
+            if !name.is_empty()
+                && !ground(name)
+                && !rails.is_ground(id as i32)
+                && (fast(&settings.effective_net_class(name).name()) || (!rails.is_power(id as i32) && fast_name(board, name)))
+            {
                 nets.insert(id as i32);
             }
         }
@@ -107,16 +184,26 @@ struct Route<'a> {
 }
 
 fn interior(track: &Track, point: V2) -> bool {
-    point != track.start && point != track.end && match track.mid {
-        Some(mid) => ShapeArc::new(track.start, mid, track.end, 0).nearest_point(point).distance(point) <= 1.0,
-        None => Seg::new(track.start, track.end).contains(point),
-    }
+    point != track.start
+        && point != track.end
+        && match track.mid {
+            Some(mid) => ShapeArc::new(track.start, mid, track.end, 0).nearest_point(point).distance(point) <= 1.0,
+            None => Seg::new(track.start, track.end).contains(point),
+        }
 }
 
 impl Route<'_> {
     fn inspect(&self, net: i32, planes: &planes::Planes, returns: &[&Via], report: &mut Report) {
         let mut nodes = BTreeMap::<(V2, PcbLayerId), Vec<i32>>::new();
-        for t in &self.tracks {
+        let mut index = RTree::<usize, i32>::new();
+        for (i, t) in self.tracks.iter().enumerate() {
+            let (lo, hi) = if let Some(mid) = t.mid {
+                let bounds = ShapeArc::new(t.start, mid, t.end, 0).bbox(1);
+                ([bounds.left(), bounds.top()], [bounds.right(), bounds.bottom()])
+            } else {
+                ([t.start.x.min(t.end.x), t.start.y.min(t.end.y)], [t.start.x.max(t.end.x), t.start.y.max(t.end.y)])
+            };
+            index.insert(lo, hi, i);
             for at in [t.start, t.end] {
                 nodes.entry((at, t.layer)).or_default().push(t.width);
             }
@@ -132,29 +219,49 @@ impl Route<'_> {
             }
         }
         for (&(at, layer), widths) in &mut nodes {
-            for t in self.tracks.iter().filter(|t| t.layer == layer && interior(t, at)) {
-                widths.extend([t.width; 2]);
+            index.search([at.x, at.y], [at.x, at.y], |i| {
+                let t = self.tracks[i];
+                if t.layer == layer && interior(t, at) {
+                    widths.extend([t.width; 2]);
+                }
+                true
+            });
+            if widths.is_empty() {
+                continue;
             }
-            if widths.is_empty() { continue }
             if widths.len() >= 3 {
                 report.warn("branch", &[net], at, layer, format!("{} trace arms meet here.", widths.len()));
             }
             widths.sort_unstable();
             if widths.first() != widths.last() {
-                report.warn("impedance", &[net], at, layer, format!("Trace width changes from {:.3} to {:.3} mm.", mm(widths[0]), mm(widths[widths.len()-1])));
+                report.warn(
+                    "impedance",
+                    &[net],
+                    at,
+                    layer,
+                    format!("Trace width changes from {:.3} to {:.3} mm.", mm(widths[0]), mm(widths[widths.len() - 1])),
+                );
             }
         }
         for via in &self.vias {
             let at = via.pos;
-            let used: Vec<_> = stack.iter().copied().filter(|&layer| nodes.get(&(at, layer)).is_some_and(|w| !w.is_empty())
-                && via.layer_set(report.board.copper_layer_count, false, false).contains(layer)).collect();
+            let used: Vec<_> = stack
+                .iter()
+                .copied()
+                .filter(|&layer| {
+                    nodes.get(&(at, layer)).is_some_and(|w| !w.is_empty())
+                        && via.layer_set(report.board.copper_layer_count, false, false).contains(layer)
+                })
+                .collect();
             let Some(&first) = used.first() else { continue };
-            let last = used[used.len()-1];
+            let last = used[used.len() - 1];
             let (top, bottom) = via.layer_pair();
             if top != first || bottom != last {
                 report.warn("stub", &[net], at, first, "Part of the via extends beyond the routed layers.".into());
             }
-            if first == last { continue }
+            if first == last {
+                continue;
+            }
             if !returns.iter().any(|v| {
                 let layers = v.layer_set(report.board.copper_layer_count, false, false);
                 at.distance(v.pos) <= 2e6 && layers.contains(first) && layers.contains(last)
