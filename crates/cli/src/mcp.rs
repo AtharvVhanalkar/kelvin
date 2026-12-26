@@ -82,6 +82,9 @@ pub trait Recover {
     fn explain(&self, error: String) -> String {
         error
     }
+    fn news(&mut self) -> Option<String> {
+        None
+    }
 }
 
 fn called<S: Recover>(session: &mut S, tool: &Tool<S>, arguments: Value) -> Result<ToolOutput, String> {
@@ -92,7 +95,8 @@ fn called<S: Recover>(session: &mut S, tool: &Tool<S>, arguments: Value) -> Resu
         Err(format!("Kelvin failed inside {}: {cause}. The design that this server held was closed without a save; open it again", tool.name))
     });
     let reply = reply.map_err(|error| session.explain(error));
-    crate::jobs::noted(reply, cut.then(|| format!("why was shortened to {} characters for the activity line", kelvin_ax::do_tool::WHY_MAX)))
+    let reply = crate::jobs::noted(reply, cut.then(|| format!("why was shortened to {} characters for the activity line", kelvin_ax::do_tool::WHY_MAX)));
+    crate::jobs::noted(reply, (tool.name != "crew").then(|| session.news()).flatten())
 }
 
 enum Incoming {

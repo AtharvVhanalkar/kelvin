@@ -412,7 +412,7 @@ fn chat_row(s: &State, chat: &Chat) -> El {
 fn removed_row(s: &State, chat: &Chat) -> El {
     let c = &s.theme.c;
     row().key("bots-removed").h(CHAT_ROW).px(step::S2).gap(step::S3).items_center().role("status")
-        .child(Cut::Tail.text(format!("Removed “{}”", chat.title)).font(ty::LABEL).color(c.ink_muted).max_lines(1).min_w(0.0).shrink())
+        .child(Cut::Tail.text(format!("Removed “{}”", chat.title)).font(ty::LABEL).color(c.ink).max_lines(1).min_w(0.0).shrink())
         .child(spacer())
         .child(button(&s.theme.kit, "bots-restore", "Undo", Weight::Secondary).on_press(restore))
 }

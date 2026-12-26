@@ -55,7 +55,10 @@ fn chosen(s: &State, picking: &Picking) -> Vec<Model> {
     let one = match picking {
         Picking::Chat => Some(s.bots.member().map_or_else(|| s.bots.model.clone(), |member| member.seat.model.clone())),
         Picking::Helpers => return bot.map(|bot| bot.helpers.clone()).unwrap_or_default(),
-        Picking::Page => bot.map(|bot| Model { account: bot.account.clone().unwrap_or_default(), model: bot.model.clone(), effort: bot.effort.clone() }),
+        Picking::Page => bot.map(|bot| match &bot.account {
+            Some(account) => Model { account: account.clone(), model: bot.model.clone(), effort: bot.effort.clone() },
+            None => super::programs::default_model(&s.bots),
+        }),
         Picking::Mate(mate) => bot.and_then(|bot| bot.team.iter().find(|known| known.bot == *mate)?.model.clone()),
     };
     one.into_iter().filter(|model| !model.model.is_empty() || !model.account.is_empty()).collect()

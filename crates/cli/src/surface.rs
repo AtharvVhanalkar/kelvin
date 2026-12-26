@@ -194,6 +194,7 @@ pub(crate) fn full_save(session: &mut Session, _: &str, mut args: Value) -> Resu
     engine(session)?;
     let checked = checked_to_save(session, &mut args)?;
     let checked: kelvin_engine::ax::CheckedSave = serde_json::from_value(checked).map_err(|error| error.to_string())?;
+    let _held = session.hold_crew()?;
     let engine = engine(session)?;
     engine.checked_save_holds(&checked).map_err(|why| format!("nothing was written: {why}"))?;
     let written = engine.save().map_err(|error| error.to_string())?;

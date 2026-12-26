@@ -116,15 +116,20 @@ Start(m, l, c) ==
     /\ Marks(m, l)
     /\ UNCHANGED <<launch, live, tries, on>>
 
+RECURSIVE Above(_, _)
+Above(m, to) == parent[to] = m \/ (parent[to] \in Bots /\ Above(m, parent[to]))
+
+Continues(m, to) == phase[to] = "stopped" /\ Above(m, to) /\ ~UnderStopped(parent[to])
+
 Reopened(to) == IF to \in Bots /\ phase[to] \in {"parked", "done", "failed"} THEN [phase EXCEPT ![to] = "ready"] ELSE phase
 
 Ask(m, l, to) ==
     /\ May(m, l) /\ to # m /\ Fits(2)
-    /\ to \in Bots => Started(to) /\ ~UnderStopped(to)
+    /\ to \in Bots => Started(to) /\ (~UnderStopped(to) \/ Continues(m, to))
     /\ to = Person => m = Lead
     /\ ~Known(KeyOf(m, to)) \/ Break = "norepeat"
     /\ log' = Append(log, Line(KeyOf(m, to), m, to, TRUE, None))
-    /\ phase' = Reopened(to)
+    /\ phase' = IF to \in Bots /\ Continues(m, to) THEN [phase EXCEPT ![to] = "ready"] ELSE Reopened(to)
     /\ Marks(m, l)
     /\ UNCHANGED <<parent, launch, live, tries, on>>
 

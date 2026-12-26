@@ -685,7 +685,7 @@ pub fn activate(s: &mut State, tx: &mut Tx) {
         }
         return;
     }
-    s.ui.palette_open = false; if !matches!(hit.target, Target::Command(a) if super::bots::stays(a)) { super::bots::leave(s); }
+    super::bots::leave_for(s, &hit.target);
     match hit.target {
         Target::Command(a) => {
             s.palette.remember(hit.target);

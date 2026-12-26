@@ -136,7 +136,7 @@ impl Tale {
 }
 
 fn seat(name: &str, bot: &str, job: &str, done: &[&str], access: Job, model: Model) -> Seat {
-    Seat { name: name.into(), bot: bot.into(), run: String::new(), job: job.into(), done: done.iter().map(|&want| want.into()).collect(), checks: Vec::new(), access, model, project: None, tokens: 200_000, seconds: 1800 }
+    Seat { name: name.into(), bot: bot.into(), run: String::new(), job: job.into(), done: done.iter().map(|&want| want.into()).collect(), checks: Vec::new(), access, model, project: None, tokens: 200_000, seconds: 1800, helpers: vec![astra(), opus()], team: Vec::new(), give: Vec::new() }
 }
 
 fn bot(name: &str) -> Party {

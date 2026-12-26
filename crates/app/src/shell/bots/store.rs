@@ -69,7 +69,7 @@ impl Chats {
         let kept: Kept = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
         let mut crew = Crew::default();
         for (at, event) in &kept.events {
-            crew.apply(*at, event.clone()).map_err(|fault| format!("{fault:?}"))?;
+            crew.apply(*at, event.clone()).map_err(|fault| format!("{fault}"))?;
         }
         let asked = kept.events.iter().any(|(_, event)| matches!(event, Event::Said(_)));
         let interrupted = crew.members().any(|member| matches!(member.phase, Phase::Working | Phase::Waiting) || asked && member.phase == Phase::Ready);
@@ -152,7 +152,13 @@ pub(super) fn load(desk: &mut Desk, home: Home) {
     }
     match read_layout(&home) {
         Ok(layout) => desk.store.layout = layout,
-        Err(error) => problem = Some(format!("Cannot read {}. {error}", layout_file(&home).display())),
+        Err(error) => {
+            let aside = layout_file(&home).with_extension("unreadable.json");
+            problem = Some(match std::fs::rename(layout_file(&home), &aside) {
+                Ok(()) => format!("Could not read the order of your bots. The file is kept as {}. {error}", aside.display()),
+                Err(_) => format!("Cannot read {}. {error}", layout_file(&home).display()),
+            });
+        }
     }
     desk.store.written = desk.store.layout.clone();
     let mut order: Vec<String> = desk.store.layout.order.iter().filter(|id| desk.bots.contains_key(*id)).cloned().collect();
@@ -401,7 +407,7 @@ pub(super) fn reopen(desk: &mut Desk, id: &str) {
 }
 
 fn imported(at: u64, conversation: &Conversation, bot: &str) -> Option<Vec<(u64, Event)>> {
-    let seat = Seat { name: "lead".into(), bot: bot.into(), run: String::new(), job: String::new(), done: Vec::new(), checks: Vec::new(), access: Job::Read, model: Model::default(), project: None, tokens: 0, seconds: 0 };
+    let seat = Seat { name: "lead".into(), bot: bot.into(), run: String::new(), job: String::new(), done: Vec::new(), checks: Vec::new(), access: Job::Read, model: Model::default(), project: None, tokens: 0, seconds: 0, helpers: Vec::new(), team: Vec::new(), give: Vec::new() };
     let mut events = vec![Event::Opened { seat }];
     let mut number = 0;
     let lead = || Party::Bot("lead".into());
@@ -446,15 +452,17 @@ fn import(home: &Home, bots: &BTreeMap<String, Bot>) -> Result<Vec<Chat>, String
         let stem = path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
         let project = (!history.project.is_empty()).then(|| PathBuf::from(&history.project));
         for conversation in history.chats().filter(|chat| !chat.turns.is_empty() || !chat.draft.is_empty()) {
+            let known = format!("old-{stem}-{}", conversation.id);
+            if chats.file(&known).exists() { continue; }
             let old = conversation.bot.id();
             let id = if old == "assistant" { "projects".to_owned() } else { old };
             let Some(log) = imported(at, conversation, &id) else { continue };
             let mut crew = Crew::default();
-            log.iter().try_for_each(|(at, event)| crew.apply(*at, event.clone())).map_err(|fault| failed(format!("{fault:?}")))?;
+            log.iter().try_for_each(|(at, event)| crew.apply(*at, event.clone())).map_err(|fault| failed(format!("{fault}")))?;
             let title = conversation.turns.first().map_or(conversation.draft.as_str(), |turn| turn.prompt.as_str());
             let title = title.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("New chat").to_owned();
             let name = bots.get(&id).map_or_else(|| "Removed bot".to_owned(), |bot| bot.name.clone());
-            let chat = Chat { id: format!("old-{stem}-{}", conversation.id), bot: id, name, project: project.clone(), title, draft: conversation.draft.clone(), unread: false, held: false, crew, log };
+            let chat = Chat { id: known, bot: id, name, project: project.clone(), title, draft: conversation.draft.clone(), unread: false, held: false, crew, log };
             chats.save(&chat).map_err(|error| failed(error.to_string()))?;
             found.push(chat);
         }

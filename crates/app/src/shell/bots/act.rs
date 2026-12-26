@@ -17,7 +17,7 @@ fn record(s: &mut State, event: Event) {
     let at = now();
     let Some(chat) = chat(s) else { return };
     if let Err(fault) = chat.apply(at, event) {
-        s.bots.problem = Some(format!("Kelvin could not do that. {fault:?}"));
+        s.bots.problem = Some(format!("Kelvin could not do that. {fault}"));
     }
 }
 
@@ -120,18 +120,18 @@ pub(super) fn send(s: &mut State) {
 }
 
 fn start(s: &mut State, bot: &str, project: Option<PathBuf>, text: String) {
-    let Some(access) = s.bots.bot(bot).map(|known| known.effective_job()) else { return };
-    let Some(access) = access else {
+    let Some(known) = s.bots.bot(bot) else { return };
+    let Some(access) = known.effective_job() else {
         s.bots.problem = Some(format!("{} has no permission yet. Set it on the bot's page.", s.bots.name(bot)));
         return;
     };
     let at = now();
-    let seat = Seat { name: "lead".into(), bot: bot.to_owned(), run: String::new(), job: String::new(), done: Vec::new(), checks: Vec::new(), access, model: s.bots.model.clone(), project: project.clone(), tokens: 0, seconds: 0 };
+    let seat = Seat::lead(known, &s.bots.bots, access, s.bots.model.clone(), project.clone());
     let id = format!("chat-{}", kelvin_engine::kiid::Kiid::random());
     let title = text.lines().next().unwrap_or_default().to_owned();
     let mut chat = Chat { id: id.clone(), bot: bot.to_owned(), name: s.bots.name(bot).to_owned(), project, title, crew: Crew::default(), draft: String::new(), unread: false, held: false, log: Vec::new() };
     if let Err(fault) = chat.apply(at, Event::Opened { seat }) {
-        s.bots.problem = Some(format!("Kelvin could not do that. {fault:?}"));
+        s.bots.problem = Some(format!("Kelvin could not do that. {fault}"));
         return;
     }
     s.bots.edit = TextEdit::default();

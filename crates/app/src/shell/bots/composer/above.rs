@@ -2,7 +2,7 @@ use kelvin_ax::crew::{Entry, Member, Message, Party, Phase};
 use rune::{Cursor, El, col, el, row, spacer, text};
 
 use super::super::super::chrome::{Cut, Weight, button};
-use super::super::{Chat, Here, Side, State, act, busy, faces, thread};
+use super::super::{Chat, Here, Side, State, act, busy, faces, member_name, thread};
 use crate::theme::{radius, space, step, text as ty};
 
 const FACE: f32 = 24.0;
@@ -61,12 +61,16 @@ fn question(s: &State, chat: &Chat, message: &Message) -> El {
 
 fn held(s: &State, chat: &Chat) -> El {
     let c = &s.theme.c;
-    let at_work = chat.crew.members().filter(|member| member.parent.is_some() && busy(&member.phase)).count().max(1);
-    let subject = if at_work == 1 { "1 bot was".to_owned() } else { format!("{at_work} bots were") };
+    let at_work: Vec<&Member> = chat.crew.members().filter(|member| busy(&member.phase)).collect();
+    let words = match at_work.as_slice() {
+        [] => "The bot was at work when Kelvin closed. Its work is kept.".to_owned(),
+        [member] => format!("{} was at work when Kelvin closed. Its work is kept.", member_name(s, member)),
+        more => format!("{} bots were at work when Kelvin closed. Their work is kept.", more.len()),
+    };
     col().key("bots-held").min_w(0.0).padding(step::S4).gap(step::S3).fill(c.raised)
         .corners([radius::PLATE, radius::PLATE, 0.0, 0.0]).border_sides([1.0, 1.0, 0.0, 1.0], c.edge)
         .role("region").label("Work was held")
-        .child(text(format!("{subject} at work when Kelvin closed. Their work is kept.")).font(ty::MESSAGE).color(c.ink).wrap())
+        .child(text(words).font(ty::MESSAGE).color(c.ink).wrap())
         .child(row().gap(space::BUTTON_GAP).flex_wrap()
             .child(button(&s.theme.kit, "bots-continue", "Continue", Weight::Primary).on_press(act::resume))
             .child(button(&s.theme.kit, "bots-leave", "Leave stopped", Weight::Secondary).on_press(act::leave)))

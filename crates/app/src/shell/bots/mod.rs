@@ -23,6 +23,7 @@ use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx, col, el, row};
 use super::State;
 use super::View;
 use super::keymap::Action;
+use super::palette::Target;
 use super::frame::{BAR_H, Frame};
 use super::{stage, titlebar, toasts};
 use crate::theme::{space, step};
@@ -253,7 +254,14 @@ pub(super) fn open_accounts(s: &mut State) {
     act::go(s, Here::Accounts);
 }
 
-pub(super) fn stays(action: Action) -> bool {
+pub(super) fn leave_for(s: &mut State, target: &Target) {
+    s.ui.palette_open = false;
+    if !matches!(target, Target::Command(action) if stays(*action)) {
+        leave(s);
+    }
+}
+
+fn stays(action: Action) -> bool {
     matches!(action, Action::AgentWorkspace | Action::Palette | Action::OpenPreferences | Action::Hotkeys | Action::QuitEditor)
 }
 

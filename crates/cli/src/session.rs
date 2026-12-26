@@ -8,6 +8,7 @@ use kelvin_ax::attach::{DEFAULT_PORT, TOKEN_VAR, token_file, tool_name};
 use kelvin_ax::ax::{self, Reply, SCRIPTED, Syntax, TOOLS, Views};
 use kelvin_ax::claim::{self, Claim};
 use kelvin_ax::codemode;
+use kelvin_ax::crew::{self, Caller, Journal};
 use kelvin_ax::do_tool;
 use kelvin_engine::ax::Doc;
 use kelvin_engine::core::project::find_project_op;
@@ -42,6 +43,12 @@ pub struct Session {
     run_job: Arc<Job>,
     pub(crate) recovery: Recovery,
     pub(crate) checked: Option<Value>,
+    pub(crate) crew: Option<InCrew>,
+}
+
+pub(crate) struct InCrew {
+    journal: Journal,
+    caller: Caller,
 }
 
 pub struct Extension {
@@ -55,7 +62,7 @@ impl Session {
         if let Some(engine) = &mut engine {
             engine.set_agent_run(Some(RUN));
         }
-        Session { engine, views: Views::default(), docs: Default::default(), local_tools: Default::default(), plugins: Default::default(), keys: kelvin_ax::do_keys::Keys::local(), access: Default::default(), opened: None, claim: None, syntax: Syntax::Mcp, late_note: None, run_job: Default::default(), recovery: Default::default(), checked: None }
+        Session { engine, views: Views::default(), docs: Default::default(), local_tools: Default::default(), plugins: Default::default(), keys: kelvin_ax::do_keys::Keys::local(), access: Default::default(), opened: None, claim: None, syntax: Syntax::Mcp, late_note: None, run_job: Default::default(), recovery: Default::default(), checked: None, crew: None }
     }
 
     pub(crate) fn for_project(engine: Option<Engine>, project: Option<&str>) -> Session {
@@ -116,6 +123,10 @@ impl Session {
         self.access.level().require(needed, target).map_err(|failure| failure.to_string())
     }
 
+    pub(crate) fn hold_crew(&mut self) -> Result<Option<crew::Guard>, String> {
+        self.crew.as_mut().map(|member| crew::hold(&mut member.journal, &member.caller)).transpose()
+    }
+
     pub(crate) fn has_unsaved(&self) -> bool {
         self.engine.as_ref().is_some_and(|engine| !engine.modified().is_empty() || engine.project_modified() || engine.drc_rules_modified())
     }
@@ -149,11 +160,12 @@ fn check_task_documents(engine: &Engine) -> Result<(), String> {
     Ok(())
 }
 
-pub fn serve(project: Option<&str>, full_tools: bool, level: Level, source: &str, task: Option<kelvin_ax::access::Job>) -> i32 {
-    exit_code(serve_project(project, full_tools, level, source, task))
+pub fn serve(project: Option<&str>, full_tools: bool, level: Level, source: &str, task: Option<kelvin_ax::access::Job>, member: Option<(PathBuf, Caller)>) -> i32 {
+    exit_code(serve_project(project, full_tools, level, source, task, member))
 }
 
-fn serve_project(project: Option<&str>, full_tools: bool, level: Level, source: &str, task: Option<kelvin_ax::access::Job>) -> Result<(), String> {
+fn serve_project(project: Option<&str>, full_tools: bool, level: Level, source: &str, task: Option<kelvin_ax::access::Job>, member: Option<(PathBuf, Caller)>) -> Result<(), String> {
+    let member = member.map(|(dir, caller)| Journal::open(&dir).map(|journal| InCrew { journal, caller }).map_err(|error| error.to_string())).transpose()?;
     let level = if let Some(job) = task {
         let file = Path::new(project.unwrap_or_default());
         let root = std::env::current_dir().and_then(std::fs::canonicalize).map_err(|error| error.to_string())?;
@@ -182,7 +194,11 @@ fn serve_project(project: Option<&str>, full_tools: bool, level: Level, source: 
     session.claim = claim;
     session.access = access;
     session.plugins.job = task;
-    let tools = if task.is_some() { crate::surface::tools() } else if full_tools { tools() } else if legacy_surface() { legacy_tools() } else { crate::surface::tools() };
+    let mut tools = if task.is_some() { crate::surface::tools() } else if full_tools { tools() } else if legacy_surface() { legacy_tools() } else { crate::surface::tools() };
+    if member.is_some() {
+        tools.push(crew_tool());
+        session.crew = member;
+    }
     let stdin = std::io::stdin();
     let instructions = if bare_instructions() { String::new() } else if full_tools || legacy_surface() { codemode::INSTRUCTIONS.to_owned() } else { do_tool::instructions(false) + &start_folder(session.engine.as_ref().map_or(Path::new("."), |engine| &engine.design().dir)) };
     let source = if level != session.access.level() { "project restriction" } else { source };
@@ -194,6 +210,16 @@ fn serve_project(project: Option<&str>, full_tools: bool, level: Level, source: 
         }
     }
     recovery::converse(&mut session, &tools, &instructions, BufReader::new(stdin), std::io::stdout().lock()).map_err(|error| error.to_string())
+}
+
+fn crew_tool() -> Tool<Session> {
+    Tool { name: "crew".to_owned(), title: "Crew", description: crew::DESCRIPTION.to_owned(), input_schema: crew::schema(), hints: Hints { read_only: false, destructive: false, idempotent: false, open_world: false }, call: call_crew }
+}
+
+fn call_crew(session: &mut Session, _: &str, args: Value) -> Result<ToolOutput, String> {
+    let job = session.run_job.clone();
+    let member = session.crew.as_mut().ok_or("crew: this session is in no crew")?;
+    crew::call(&mut member.journal, &member.caller, args, &|| job.cancelled()).map(ToolOutput::json)
 }
 
 pub(crate) fn agent_tools() -> Vec<Tool<Session>> {
@@ -218,6 +244,7 @@ pub(crate) fn agent_call(session: &mut Session, tool: &str, mut args: Value) -> 
         args["author"] = Value::String(codemode::agent_name());
     }
     session.admit(tool, &mut args)?;
+    let _held = if tool == "save" { session.hold_crew()? } else { None };
     ax::call(session.engine.as_mut(), &mut session.views, if tool == "search" { session.docs.get_or_init(codemode::docs) } else { &[] }, tool, args, session.syntax).map(output_of)
 }
 
@@ -293,6 +320,10 @@ impl mcp::Recover for Session {
 
     fn take_late_note(&mut self) -> Option<String> {
         self.late_note.take()
+    }
+
+    fn news(&mut self) -> Option<String> {
+        self.crew.as_mut().and_then(|member| crew::news(&mut member.journal, &member.caller))
     }
 }
 
