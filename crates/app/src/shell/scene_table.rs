@@ -46,7 +46,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("plugin-panel-scored", plugins::scenes::panel_scored),
     ("plugin-panel-written", plugins::scenes::panel_written),
     ("plugin-fab-written", plugins::scenes::fab_written),
-    ("plugin-part-form", plugins::scenes::part_form),
+    ("plugin-part-form", plugins::scenes::part_form), ("plugin-order-pcbway", plugins::scenes::order_pcbway), ("plugin-order-jlcpcb", plugins::scenes::order_jlcpcb),
     ("assembly", plugins::scenes::assembly),
     ("assembly-search", plugins::scenes::assembly_search),
     ("assembly-nothing", plugins::scenes::assembly_nothing),
@@ -110,7 +110,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("parts-offline", |s| chooser_online::scene(s, "C7777777", false, true)),
     ("parts-search-dark", stage::parts_search_dark),
     ("parts-offline-dark", |s| stage::dark(s, |s| chooser_online::scene(s, "C7777777", false, true))),
-    ("parts-imported-dark", |s| stage::dark(s, |s| chooser_online::scene(s, "C900001", false, true))),
+    ("parts-imported-dark", |s| stage::dark(s, |s| chooser_online::scene(s, "C900001", false, true))), ("parts-panel", parts_panel::scene_found), ("parts-panel-idle", |s| parts_panel::scene(s, "", parts_panel::Stage::Idle)), ("parts-panel-waiting", |s| parts_panel::scene(s, "AMS1117", parts_panel::Stage::Waiting)), ("parts-panel-dark", parts_panel::scene_dark),
     ("chooser-columns", |s| {
         chooser::scene(s, "resistor", false);
         s.run(Action::SelectLibTreeColumns);
@@ -468,7 +468,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("agent-bar-waiting-stale", agentbar::scenes::waiting_stale),
     ("agent-ghost-added", agentbar::scenes::added),
     ("agent-ghost-removed", agentbar::scenes::removed),
-    ("agent-ghost-stale", agentbar::scenes::stale), ("agent-show-part", attach::show_scenes::part), ("agent-show-net", attach::show_scenes::net), ("agent-show-sheet", attach::show_scenes::sheet), ("agent-show-dismissed", attach::show_scenes::dismissed),
+    ("agent-ghost-stale", agentbar::scenes::stale), ("agent-show-part", attach::show_scenes::part), ("agent-show-net", attach::show_scenes::net), ("agent-show-sheet", attach::show_scenes::sheet), ("agent-show-dismissed", attach::show_scenes::dismissed), ("agent-cursor", attach::show_scenes::cursor), ("agent-cursor-follow", attach::show_scenes::cursor_follow), ("agent-cursor-sheet", attach::show_scenes::cursor_sheet), ("agent-outside-proposal", attach::show_scenes::outside_proposal),
     ("agent-ghost-stale-unplaced", agentbar::scenes::stale_before_the_ghost),
     ("agent-presence", agentbar::scenes::presence_why),
     ("agent-run", agentbar::scenes::run_card),
@@ -1791,7 +1791,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("footprint-assignment-pins", crate::footprint_assignment::scenes::pin_functions),
     ("simulator", crate::simulator::scenes::open),
     ("simulator-run", crate::simulator::scenes::run),
-    ("simulator-dock", crate::simulator::scenes::dock),
+    ("simulator-dock", crate::simulator::scenes::dock), ("simulator-guide-dock", crate::simulator::scenes::guide_dock),
     ("simulator-op", crate::simulator::scenes::op),
     ("simulator-op-zoom", crate::simulator::scenes::op_zoom),
     ("simulator-op-pins", crate::simulator::scenes::op_pins),

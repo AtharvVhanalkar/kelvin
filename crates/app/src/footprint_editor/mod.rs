@@ -31,6 +31,7 @@ use crate::theme::space;
 mod card;
 pub mod layers;
 mod libraries;
+pub mod properties;
 mod view3d;
 
 const TREE: &str = "fp-tree";
@@ -59,6 +60,8 @@ pub struct FootprintEditor {
     pub layers_shown: bool,
     pub preset_restored: bool,
     pub appearance: crate::shell::layers_panel::Appearance,
+    pub draft: Option<properties::Draft>,
+    pub sections: [bool; 5],
 }
 
 impl State {
@@ -206,6 +209,9 @@ impl State {
     }
 
     pub fn open_library_footprint(&mut self, lib_id: String, reveal: bool) {
+        if !self.commit_footprint_text() {
+            return;
+        }
         if self.footprint_document(&lib_id).is_none() {
             let Some(engine) = self.engine.as_mut() else { return };
             if let Err(error) = engine.apply_without_undo(&[Call { command: "footprint.edit".into(), args: json!({ "footprint": lib_id }) }]) {
@@ -254,6 +260,9 @@ impl State {
     }
 
     pub fn save_open_footprint(&mut self) {
+        if !self.commit_footprint_text() {
+            return;
+        }
         let doc = self.footprint_editor.open.as_deref().and_then(|lib_id| self.footprint_document(lib_id));
         let (Some(doc), Some(engine)) = (doc, self.engine.as_mut()) else {
             self.say(Kind::Refusal { near: None }, "Nothing to save", "No footprint is open.");
@@ -388,6 +397,7 @@ impl State {
     }
 
     pub fn reveal_footprint(&mut self, tx: &mut Tx) {
+        self.reveal_footprint_text(tx);
         let fe = &mut self.footprint_editor;
         if std::mem::take(&mut fe.focus) {
             tx.focus_when_shown("fp-filter", false);

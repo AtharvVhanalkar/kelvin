@@ -133,7 +133,8 @@ impl Scroll {
         let held = [(e.mods.shift, SHIFT), (e.mods.ctrl || e.mods.cmd, CONTROL), (e.mods.alt, ALT)];
         let modifiers = held.iter().filter(|(down, _)| *down).count();
         let modifier = held.iter().find(|(down, _)| *down).map_or(0, |(_, code)| *code);
-        let dy = f64::from(e.dy);
+        let swapped = e.mods.shift && self.zoom_modifier != SHIFT && e.dy == 0.0 && e.dx != 0.0;
+        let dy = f64::from(if swapped { e.dx } else { e.dy });
         let touchpad = cfg!(target_os = "macos") && e.precise && self.touchpad_pans && self.zoom_modifier == 0;
         if touchpad && modifiers == 0 {
             if e.dx != 0.0 || e.dy != 0.0 {
@@ -142,11 +143,11 @@ impl Scroll {
             return gestures;
         }
         let zoom_key = if touchpad { CONTROL } else { self.zoom_modifier };
-        let zooms = e.dy != 0.0 && modifiers <= 1 && modifier == zoom_key;
-        if e.dx != 0.0 && self.horizontal_pan && !(zooms && self.steady.is_some()) {
+        let zooms = dy != 0.0 && modifiers <= 1 && modifier == zoom_key;
+        if e.dx != 0.0 && self.horizontal_pan && !swapped && !(zooms && self.steady.is_some()) {
             gestures.push(Gesture::Pan(f64::from(e.dx), 0.0));
         }
-        if e.dy == 0.0 || modifiers > 1 {
+        if dy == 0.0 || modifiers > 1 {
             return gestures;
         }
         gestures.push(if zooms {

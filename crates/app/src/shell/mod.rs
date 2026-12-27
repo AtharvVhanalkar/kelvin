@@ -9,7 +9,7 @@ mod board_outputs;
 pub mod job_specs;
 pub mod scene_dir;
 mod netlist;
-mod selection_prune;
+mod selection_prune; mod order;
 pub(crate) mod habits;
 mod quit_editor;
 mod zoom_keys;
@@ -133,7 +133,7 @@ mod props;
 pub(crate) mod chooser;
 pub(crate) mod library_load;
 mod chooser_columns;
-mod chooser_online;
+mod chooser_online; mod parts_panel;
 #[cfg(test)]
 mod chooser_online_tests;
 mod append_board;
@@ -413,7 +413,7 @@ pub struct Ui {
     Window pub common: Box<CommonSettings>,
     Window pub toolbars: Box<toolbar_config::Toolbars>,
     Window pub eeschema: Box<EeschemaSettings>,
-    Window pub ai: bool,
+    Window pub ai: bool, Window pub outside_review: model::AgentMode,
     Window pub hints_on: bool,
     Window pub move_keeps_wires: bool,
     Window pub pcbnew: Box<PcbnewSettings>,
@@ -437,7 +437,7 @@ pub struct State {
     Tab pub sheets: Option<Sheets>,
     Tab pub net_navigator: Option<Box<net_navigator::NetNavigator>>,
     Tab pub net_inspector: Option<Box<net_inspector::NetInspector>>,
-    Tab pub search_pane: Option<Box<search_pane::SearchPane>>,
+    Tab pub search_pane: Option<Box<search_pane::SearchPane>>, Tab pub parts_panel: Option<Box<parts_panel::PartsPanel>>,
     Tab pub pcb: Option<Box<Pcb>>,
     Tab pub canvases: Vec<Canvas>,
     Tab pub opening: Opening,
@@ -475,7 +475,7 @@ pub struct State {
     Tab saving: Option<saving::Saving>,
     Tab after_backup: Option<saving::Deferred>,
     Tab library_load: Option<library_load::LibraryLoad>,
-    Tab parts_job: Option<chooser_online::PartsJob>,
+    Tab parts_job: Option<chooser_online::PartsJob>, Window order: order::Order,
     Handed pub waker: Option<Waker>,
     Handed pub(crate) leaving: leaving::Leaving,
     Window pub(crate) native_menu: native_menu::Refresh,
@@ -741,7 +741,7 @@ impl State {
                 common: Box::default(),
                 toolbars: Box::default(),
                 eeschema: Box::default(),
-                ai: true,
+                ai: true, outside_review: model::AgentMode::Review,
                 hints_on: true,
                 move_keeps_wires: crate::preferences::wires::at_start(),
                 pcbnew: Box::default(),
@@ -758,7 +758,7 @@ impl State {
             sheets: None,
             net_navigator: None,
             net_inspector: None,
-            search_pane: None,
+            search_pane: None, parts_panel: None,
             pcb: None,
             canvases: vec![empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas()],
             opening: Opening::Empty,
@@ -819,7 +819,7 @@ impl State {
             loads_wait: rune::is_headless(),
             cover_picture: None,
             timed: false,
-            palette: palette::Session::default(),
+            palette: palette::Session::default(), order: order::Order::default(),
             translations: language::load(),
             plugins: plugin_runner::Plugins::default(),
             native: plugins::Native::default(),
@@ -1017,7 +1017,7 @@ impl State {
         self.start_first_save_backup();
         workspace::sync::baseline(self);
         workspace::split_memory::restore(self);
-        self.clear_checks_for_a_new_document(); self.remember_what_was_opened(); self.repaint_if_opened_in(opened.appearance);
+        self.clear_checks_for_a_new_document(); self.remember_what_was_opened(); self.repaint_if_opened_in(opened.appearance); self.simulator_run_if_example(); old_files::report_converted(self);
         kelvin_engine::trace::mark("install: done");
     }
 
@@ -1487,7 +1487,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if opened {
         tx.animated();
     }
-    let connected = s.take_rebuilt() | s.take_connected() | s.take_libraries() | s.take_part() | tools::select::take_pick(s, tx) | tools::take_courtyards(s);
+    let connected = s.take_rebuilt() | s.take_connected() | s.take_libraries() | s.take_part() | parts_panel::take(s, now) | tools::select::take_pick(s, tx) | tools::take_courtyards(s);
     s.take_preferences_reveal(tx);
     if let Some(point) = s.pointer_warp.take() {
         tx.warp_pointer(point);
@@ -1496,16 +1496,16 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         s.say(feedback::Kind::Info, "Layer too large to draw", format!("Layer {} holds {} primitives; the GPU draws the first {}.", clipped.layer, clipped.primitives, clipped.room));
     }
     let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_footprint_view_png(tx) | s.take_append_board(tx) | s.take_migrate_3d_file(tx) | s.take_datasheet_choice(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx) | drawing_sheet_editor::take_save_as(s, tx);
-    let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx) | s.take_autoplace(tx);
+    let checked = s.take_check(tx) | s.take_simulation(tx) | s.simulator_guide_refresh() | s.take_footprints(tx) | s.take_autoplace(tx);
     let versioned = s.take_saved() | s.poll_backup() | s.vcs_take() | s.vcs_tick() | s.autosave_tick(now) | find_bar::poll(s) | s.take_zone_fill() | s.poll_after_edit() | s.catch_up_sheet_emphasis() | tools::take_autoroute(s) | s.poll_stand_in_note() | s.poll_lens() | s.poll_xray() | s.poll_crosstalk() | s.poll_versions() | checks::signals::poll(s) | workspace::poll(s, now) | tour::poll(s, now, tx);
-    let asked = crate::project_manager::poll(s, now, tx) | s.take_python_check() | palette::form_export::poll(s) | print_board::take_printers(s) | crate::pcm_dialog::poll(s) | crate::update_notice::poll(&mut s.updates) | crate::update_notice::announce(s) | whats_new::poll(s, tx) | crate::connect_agents::poll(s) | first_run | restyled | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
+    let asked = crate::project_manager::poll(s, now, tx) | s.take_python_check() | palette::form_export::poll(s) | print_board::take_printers(s) | crate::pcm_dialog::poll(s) | crate::update_notice::poll(&mut s.updates) | crate::update_notice::announce(s) | whats_new::poll(s, tx) | crate::connect_agents::poll(s) | first_run | restyled | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s) | order::poll(s);
     let built = s.take_3d_build(now) | s.take_3d_failure() | s.take_studio_capture() | s.take_stock_models() | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.step_3d_camera(now, tx);
     let gerbers = s.take_gerbers(tx) | s.track_measure() | crate::navlib::poll(s);
     let spoke = s.agent_events() | agentbar::poll(s) | agentbar::tick(s, before, tx) | palette::report::poll(s) | s.plugins_poll() | s.take_plugin_run(); let called = spoke | checks::datasheets::poll(s, spoke | finished) | s.take_api() | s.take_console_output();
     let toasts_expired = feedback::poll(s, now, tx) | crate::receipt::poll(s, now, tx);
     s.update_readouts();
     let panned = stage::step_auto_pan(s, now, tx);
-    let flashed = s.tick_cross_flash(now) | status_flash::tick(s, now, tx);
+    let flashed = s.tick_cross_flash(now) | status_flash::tick(s, now, tx) | s.tick_agent_cursor(now, tx);
     let detailed = s.sync_vertex_pane() | s.repaint_board_detail() | s.repaint_gerber_detail() | s.repaint_sheet_detail();
     let tooled = tools::poll(s, now, tx);
     let ticked = match s.doc.agent.session.as_mut().and_then(|session| s.agents.sessions.iter().find(|known| known.0 == session.id).map(|known| (session, known.2))) {

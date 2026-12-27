@@ -271,6 +271,7 @@ impl State {
         ledger::record(ledger::Event::Session);
         let onboarding = ledger::read();
         self.ui.ai = onboarding.ai.unwrap_or(true);
+        self.ui.outside_review = onboarding.outside_review.unwrap_or_default();
         self.ui.hints_on = onboarding.hints_on.unwrap_or(true);
         self.palette.saw_kicad_keys = onboarding.reopened.contains_key("coming_from_kicad");
         if session_only() {

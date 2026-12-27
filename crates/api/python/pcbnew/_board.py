@@ -790,7 +790,7 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
         return self._drawings()
 
     def Add(self, item, *_mode):
-        copied = getattr(item, "_unplaced_copy", False) or (isinstance(item, items.FOOTPRINT) and getattr(item, "_detached", False))
+        copied = getattr(item, "_unplaced_copy", False) or isinstance(item, items.FOOTPRINT)
         if copied and any(member is not item and member.m_Uuid.AsString() == item.m_Uuid.AsString() for member in self._pool_for(item)):
             item._proto.id.value = str(uuid.uuid4())
         item._board = self
@@ -1089,6 +1089,20 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
         self._sync_pool("drawings", DRAWING_KINDS)
         self._sync_pool("zones", [KOT.KOT_PCB_ZONE])
         self._sync_pool("groups", [KOT.KOT_PCB_GROUP])
+        self._drop_derived()
+
+    def _refresh_after(self, item):
+        own = self._session.process is not None
+        if not own or not any(footprint is item for footprint in self._cache.get("footprints", ())):
+            self._refresh()
+            return
+        messages = [message for message in map(Session.unpack, item._proto.definition.items) if isinstance(message, items.proto.Pad)]
+        by_id = {message.id.value: message for message in messages}
+        for pad in item._pads:
+            pad._proto.CopyFrom(by_id[pad.m_Uuid.AsString()])
+        self._drop_derived()
+
+    def _drop_derived(self):
         for key in [key for key in self._cache if isinstance(key, tuple) or key in ("net_classes", "arc_centers")]:
             del self._cache[key]
 
