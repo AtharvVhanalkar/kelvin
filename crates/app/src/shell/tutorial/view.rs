@@ -16,16 +16,16 @@ fn keys(s: &State, action: Action) -> String {
 
 fn copy(s: &State, open: &Open) -> (usize, &'static str, String) {
     match open.step {
-        Step::Parts => (1, "Place the parts", format!("Place {} from the Tutorial library. Use Place symbol{}, pick a part, then click the sheet.", open.facts.missing.join(", "), keys(s, Action::PlaceSymbol))),
+        Step::Parts => (1, "Place the parts", format!("Still needed: {}. Choose Place symbol{}, search Tutorial: and click the sheet to place each one.", open.facts.missing.join(", "), keys(s, Action::PlaceSymbol))),
         Step::Wire => (2, "Wire the loop", format!("Draw three wires{}: connector to resistor, resistor to LED pin A, LED pin K back to the connector.", keys(s, Action::DrawWires))),
-        Step::Footprints => (3, "Assign footprints", format!("Give each part its footprint from the Tutorial library. {} of 3 assigned.", open.facts.assigned)),
-        Step::Update => (4, "Send the circuit to the board", format!("Update PCB from schematic{}, apply the changes, then click the board to drop the parts.", keys(s, Action::UpdatePcbFromSchematic))),
+        Step::Footprints => (3, "Assign footprints", format!("Select each part, search Tutorial: and choose Assign, then Save to Schematic. {} of 3 assigned.", open.facts.assigned)),
+        Step::Update => (4, "Send the circuit to the board", format!("Update PCB from schematic{}, apply and close. The parts follow your pointer; click the board to drop them.", keys(s, Action::UpdatePcbFromSchematic))),
         Step::Arrange => (5, "Arrange the parts", format!("Move each part inside the board outline. Click it, press Move{}, then click where it goes.", keys(s, Action::Move))),
         Step::Route => (6, "Route the tracks", format!("Route{} from pad to pad until no ratsnest lines remain.", keys(s, Action::RouteSingleTrack))),
         Step::Check => (7, "Check the board", "Run the design rules check. Fix any error it lists, then run it again.".to_owned()),
         Step::Look => (8, "See it in 3D", "Look over the board you made. Drag to turn it.".to_owned()),
         Step::Export => (9, "Export for manufacturing", match open.exported {
-            [false, false] => "Write the Gerber files, then the drill files, into the project folder.".to_owned(),
+            [false, false] => "Plot the Gerber files into the project folder, then write the drill files there.".to_owned(),
             [true, _] => "Gerbers are written. Now write the drill files into the same project folder.".to_owned(),
             [false, true] => "Drill files are written. Now write the Gerbers into the project folder.".to_owned(),
         }),
@@ -40,6 +40,14 @@ fn run_in(view: View, action: Action) -> impl Fn(&mut State, &mut rune::Tx) {
             s.set_view(view);
         }
         s.run(action);
+    }
+}
+
+fn saved_then(action: Action) -> impl Fn(&mut State, &mut rune::Tx) {
+    let run = run_in(View::Board, action);
+    move |s, tx| {
+        s.run(Action::Save);
+        run(s, tx);
     }
 }
 
@@ -63,7 +71,7 @@ fn actions(s: &State, open: &Open) -> Vec<El> {
         Step::Look => vec![primary(s, "Open 3D view", View::Board, Action::View3d)],
         Step::Export => {
             let next = if open.exported[0] { ("Export drill files", Action::GenerateDrill) } else { ("Export Gerbers", Action::GenerateGerbers) };
-            vec![primary(s, next.0, View::Board, next.1)]
+            vec![button(s, "tutorial-do", next.0, Weight::Primary).on_press_tx(saved_then(next.1))]
         }
         Step::Done => {
             let folder = open.project.parent().map(std::path::Path::to_path_buf);
