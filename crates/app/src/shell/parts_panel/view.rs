@@ -61,7 +61,7 @@ fn options(s: &State, panel: &PartsPanel) -> El {
         .grow(1.0)
         .min_w(0.0)
         .placeholder(placeholder, c.ink_muted)
-        .caret(c.accent, c.accent_wash)
+        .caret(c.accent, c.text_selection)
         .on_edit(edit_access(|s: &mut State| &mut s.parts_panel.as_mut().expect("the panel is open while its input shows").query))
         .on_input_change(|s: &mut State, tx| edited(s, tx))
         .on_input_key(|s: &mut State, ev, tx| match ev.key {

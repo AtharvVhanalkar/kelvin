@@ -297,7 +297,7 @@ fn text_row(s: &State, footprint: &Footprint, property: TextProperty, help: &'st
                     .single_line()
                     .grow(1.0)
                     .min_w(0.0)
-                    .caret(c.accent, c.accent_wash)
+                    .caret(c.accent, c.text_selection)
                     .on_edit(edit_access(|s: &mut State| match s.footprint_editor.draft.as_mut() {
                         Some(draft) => &mut draft.text,
                         None => &mut s.footprint_editor.filter,
