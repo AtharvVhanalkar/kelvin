@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 use kelvin_engine::core::DocId;
@@ -11,6 +11,22 @@ use super::confirm::{self, Dialog, Icon, Reply};
 use super::explain::{ErrorKind, explain};
 use crate::project_manager::files;
 use crate::shell::feedback::Kind;
+
+#[derive(Clone)]
+pub(super) struct Export {
+    pub house: House,
+    pub report: PathBuf,
+    digest: String,
+}
+
+pub(super) fn export_of(files: &[PathBuf]) -> Option<Export> {
+    let (house, report) = files.iter().find_map(|path| {
+        let name = path.file_name()?.to_str()?;
+        [House::Jlcpcb, House::Pcbway].into_iter().find(|house| name.ends_with(&format!("-{}-report.json", house.id()))).map(|house| (house, path.clone()))
+    })?;
+    let digest = order::report_digest(&report).ok()?;
+    Some(Export { house, report, digest })
+}
 
 #[derive(Default)]
 pub struct Order {
@@ -66,23 +82,24 @@ impl State {
         Some(engine.design().file(DocId::Board).to_owned())
     }
 
-    pub(super) fn order_board(&mut self, report: &Path) {
-        if let Some(staged) = self.stage_order(report) {
-            self.ask_to_order(staged, report.to_owned());
+    pub(super) fn order_board(&mut self, export: &Export) {
+        if let Some(staged) = self.stage_order(export) {
+            self.ask_to_order(staged, export.clone());
         }
     }
 
-    fn stage_order(&mut self, report: &Path) -> Option<Staged> {
+    fn stage_order(&mut self, export: &Export) -> Option<Staged> {
         let board = self.order_source()?;
-        match order::stage(report, &board) {
-            Ok(staged) => return Some(staged),
+        match order::stage(&export.report, &board) {
+            Ok(staged) if staged.report_digest == export.digest => return Some(staged),
+            Ok(_) => self.say(Kind::Refusal { near: None }, "Cannot order this export", "The report changed since Fab Bundle wrote it. Run Fab Bundle again."),
             Err(FabError::Io(path, error)) => self.say_error(explain(ErrorKind::CannotRead, &error.to_string(), Some(&path))),
             Err(FabError::Load(message) | FabError::Export(message) | FabError::Invalid(message)) => self.say(Kind::Refusal { near: None }, "Cannot order this export", message),
         }
         None
     }
 
-    fn ask_to_order(&mut self, staged: Staged, report: PathBuf) {
+    fn ask_to_order(&mut self, staged: Staged, export: Export) {
         let nonce = self.engine_nonce;
         let name = staged.zip_name();
         let extra = details(&staged);
@@ -95,7 +112,7 @@ impl State {
             Dialog::new("Send Gerbers to PCBWay?", &message, move |s, answer| {
                 if answer.reply == Reply::Ok
                     && s.engine_nonce == nonce
-                    && let Some(staged) = s.stage_order(&report)
+                    && let Some(staged) = s.stage_order(&export)
                 {
                     s.send_order(staged);
                 }
@@ -106,7 +123,7 @@ impl State {
             Dialog::new("Order from JLCPCB", &message, move |s, answer| {
                 if answer.reply == Reply::Ok
                     && s.engine_nonce == nonce
-                    && let Some(staged) = s.stage_order(&report)
+                    && let Some(staged) = s.stage_order(&export)
                 {
                     if let Some(folder) = staged.zip.parent() {
                         files::launch(folder);
@@ -197,8 +214,9 @@ mod tests {
         std::fs::write(&board, BOARD).unwrap();
         std::fs::write(folder.join("t.kicad_pro"), "{}").unwrap();
         let built = build(&Options { house: House::Pcbway, board: board.clone(), out: folder.join("out"), check_zones: false, smd_only: false, drc: false }).unwrap();
+        let export = export_of(std::slice::from_ref(&built.report)).unwrap();
         let mut s = opened(&board);
-        s.order_board(&built.report);
+        s.order_board(&export);
         assert_eq!(s.confirm.asking(), Some(QUESTION));
         confirm::on_key(&mut s, &KeyEvent { key: Key::Enter, mods: Mods::default() }, &mut Tx::default());
         assert!(s.confirm.asking().is_none() && !s.order.sending(), "Enter started an upload");
@@ -208,22 +226,30 @@ mod tests {
             ("net_classes.set", json!({ "classes": [{ "name": "Default", "clearance": 3_000_000 }] })),
         ] {
             let mut stale = opened(&board);
-            stale.order_board(&built.report);
+            stale.order_board(&export);
             stale.run_command(command, args);
             let engine = stale.engine.as_ref().unwrap();
             assert!(engine.settings_modified() && !engine.modified().contains(&DocId::Board), "{command} changes settings only");
             confirm::answer(&mut stale, Reply::Ok);
             assert!(!stale.order.sending(), "{command} between the question and Send");
-            stale.order_board(&built.report);
+            stale.order_board(&export);
             assert_eq!(stale.confirm.asking(), None, "{command} before the question");
         }
 
         let mut stale = opened(&board);
-        stale.order_board(&built.report);
+        stale.order_board(&export);
         std::fs::write(folder.join("t.kicad_pro"), r#"{"board":{}}"#).unwrap();
         confirm::answer(&mut stale, Reply::Ok);
         assert!(!stale.order.sending(), "another program changed the settings between the question and Send");
         std::fs::write(folder.join("t.kicad_pro"), "{}").unwrap();
+
+        let mut stale = opened(&board);
+        let report = std::fs::read(&built.report).unwrap();
+        stale.order_board(&export);
+        std::fs::write(&built.report, [&report[..], b"\n"].concat()).unwrap();
+        confirm::answer(&mut stale, Reply::Ok);
+        assert!(!stale.order.sending(), "another program rewrote the report between the question and Send");
+        std::fs::write(&built.report, report).unwrap();
 
         let answers = |s: &State| (s.confirm.asking().map(str::to_owned), s.ui.toasts.iter().any(|toast| toast.title == "Sent to PCBWay"));
         let upload = |s: &mut State| {
@@ -235,7 +261,7 @@ mod tests {
         let send = upload(&mut s);
         park_and_add(&mut s);
         s.open_for_test(&board);
-        s.order_board(&built.report);
+        s.order_board(&export);
         assert!(s.confirm.asking().is_none() && s.order.sending(), "another tab started a second upload");
         assert!(leaving::holds(&s), "Kelvin would quit during the upload");
         close_tab(&mut s, 0);
