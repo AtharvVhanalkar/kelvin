@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-VME is down from 621 missing connections to 117 in the best trial. KiCad and a second count agree, with no new errors and 38 of 42 pairs connected. The production run still differs on two and four cores, so this result is not ready to ship.
+VME has 117 missing connections in the best trial, down from 621. A separate trial connected both optical receivers, and the full check is running. Zynq now gives the same copper on two and four cores, but still has 433 missing connections.
 
 ## Starting point
 
@@ -622,6 +622,20 @@ The c-1 diagnostic build pilot with BORDER=1 JOIN=1 FEED=1 PRECISION=4 BOOK=1 EN
 
 The production run raft (code 9e50ccb828) reported 140 gaps on four cores and 142 on two. This is a failure of repeatability under the 1,200 s limit. The full external counts and timing are next. The early results also show that routing the memory first and choosing the clean layout only at the end can leave too little time for the second repair. The next test combines the optical detours, main clock retry, debug pair and contact work on the same source snapshot. The experimental binary is ribbon. Its controls stay outside the repository.
 
+## 27 December, 22:21 UTC. Repeated runs and pair contacts
+
+On c-1 the production change at `9e50ccb828` did not repeat the trial. Both counts agreed on each result. KiCad 10.0.8 found no new errors and four width warnings on each board. No joins, locked copper or shapes were lost. Both attempts reached the 1,200 s limit. They retained 38 of 42 pairs at 83.772%. These are different results for the same options. The next measurement separates interrupted repairs from changes in the search order.
+
+| VME run | Gaps | Ordinary | Power | Timed | Pair | Wall s | CPU s | Peak MB | Copper |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| raft-2-v | 142 | 71 | 29 | 33 | 9 | 1205.25 | 1533.67 | 4039 | d9e64e5d2532 |
+| raft-4-v | 140 | 70 | 28 | 33 | 9 | 1198.32 | 1892.55 | 4866 | 4b5736922dbc |
+| pilot-feed-v | 165 | 64 | 68 | 24 | 9 | 1207.49 | 1974.94 | 4852 | d35b4b279980 |
+
+[Zynq](040-finish-delay-resume.md) at `606f6ac2bd` went from 451 and 434 gaps to 433 on each core count. The judged files matched byte for byte, hash `36b2d8e549d6`. The normal gate still reports 17 extra errors, all lengths that the uncapped check confirmed on the input. The complete count fell from 360 to 342, with every remaining value unchanged. C-4 is free for the next assignment.
+
+[The receiver detour](040-finish-skirts.md) and [the branch to a third pad](040-finish-terminal.md) passed separately on partial copper. In `ribbon-full-v`, the combined trial kept 56 sections before routing unrelated nets. The first attempt to bring the wires together at their pads rejected one changed pair for a clearance issue and then blocked 17 more because of unrelated memory length reports. The latter were on untouched tracks, before the memory tuning pass. Commit `7d54f36255` checks the items being changed against the full board and still rejects any broken group or fill. This correction and the world-coordinate checks in `a6e2aaafa9` need a combined run.
+
 ## Refuted
 
 | Experiment | Measurement |
@@ -718,7 +732,8 @@ The production run raft (code 9e50ccb828) reported 140 gaps on four cores and 14
 | Include mid-track targets and mark forbidden holes on the fine grid | `bank` hit no mid-track target. Same 139 gaps and identical copper as `helm`. |
 | Wait for the final fifth of the time allowance to try both ordinary exits and nearby power links on the old search | C-1 `moor-full-v` with the new supply method still gave 174 gaps, 36 of 42 pairs, three narrow spots, no new errors or losses and identical copper `73f0fab9437e`. Wall 1,207.28 s, CPU 2,028.41 s. |
 | Stop resolving crossings at 16 times the unreachable count and wait for a second check before salvage | `cove-long-v` (precision 16 and book 2) reached 214 open, 37 connected pairs, 81.661% together and 11 width warnings. No new errors, splits or losses. Copper d4953f9e6eaa, 1,205.40 s wall, 2,072.59 CPU and 5,042 MB peak. |
+| Charge every potential power exit when routing memory signals | C-1 `pilot-feed-v` saved nine length-constrained connections but left 68 power gaps, 165 total, 38 of 42 pairs, seven width warnings, no new errors or losses. |
 
 ## Next
 
-Read the independent counts for raft-4-v, raft-2-v and pilot-feed-v on c-1. Inspect the combined pair and memory results in ribbon-full-v. Establish a fixed amount of routing work that fits on two cores and repeat on four. Resolve all broken or skipped pairs, test Zynq's timing change, then repeat the public boards on the integrated build before the sealed exam. No push, publish, tag or merge to main.
+Read pilot-one-v, pilot-rate-v, ribbon-full-v and tally-full-v on c-1. Check the 17 contact changes after excluding unrelated reports. Compare copper directly between raft runs. Establish a fixed amount of routing work that fits on two cores, verify the optical receivers and both clocks, then repeat the public boards before the sealed exam. No push, publish, tag or merge to main.
