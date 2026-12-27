@@ -790,12 +790,6 @@
   const report = (check) => (options) => {
     const { parts, ...rest } = options ?? {};
     const reply = call("report", { check, options: rest });
-    if (typeof reply.library_checks === "string" && reply.library_checks.startsWith("skipped")) {
-      const about = (one) => one.severity === "warning" && ["lib_footprint_issues", "lib_symbol_issues", "footprint_link_issues"].includes(one.rule);
-      const kept = reply.violations.filter((one) => !about(one));
-      reply.warnings -= reply.violations.length - kept.length;
-      reply.violations = kept;
-    }
     if (parts) {
       const named = new RegExp(`(?:\\bof|\\bFootprint|\\bSymbol) (?:${[parts].flat().map((ref) => String(ref).replace(/[^\w]/g, "\\$&")).join("|")})(?![\\w-])`);
       for (const list of ["violations", "unconnected", "parity"]) reply[list] = reply[list]?.filter((one) => (one.items ?? []).some((item) => named.test(item.text)));

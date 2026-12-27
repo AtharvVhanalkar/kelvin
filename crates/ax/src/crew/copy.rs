@@ -17,6 +17,7 @@ use crate::access::Job;
 use crate::ax::{Syntax, create_project};
 
 const NAMED: usize = 8;
+const LIBRARY_TABLES: [&str; 2] = ["sym-lib-table", "fp-lib-table"];
 
 #[derive(Serialize, Deserialize)]
 struct Basis {
@@ -121,7 +122,7 @@ pub fn create(task: &Path, from_words: &str) -> Result<PathBuf, String> {
     drop(create_project(json!({"path": path}), Syntax::Mcp)?);
     if let Some(stock) = kelvin_engine::project::env_vars::stock_data_dir() {
         let settings = kelvin_engine::project::user_settings_dir();
-        for name in ["sym-lib-table", "fp-lib-table"] {
+        for name in LIBRARY_TABLES {
             let template = stock.join("template").join(name);
             let target = design.join(name);
             if template.is_file() && !target.exists() && !settings.as_ref().is_some_and(|dir| dir.join(name).is_file()) {
@@ -181,6 +182,17 @@ pub fn make(task: &Path, from: &Path) -> Result<PathBuf, String> {
         let target = design.join(file);
         directory(target.parent().unwrap_or(&design), true).map_err(|error| words("make", &target, error))?;
         kelvin_engine::atomic_file::write(&target, text.as_bytes()).map_err(|error| words("write", &target, error))?;
+    }
+    for name in LIBRARY_TABLES {
+        let source = engine.design().dir.join(name);
+        match source.symlink_metadata() {
+            Ok(info) if info.is_file() => {
+                fs::copy(&source, design.join(name)).map_err(|error| words("copy", &source, error))?;
+            }
+            Ok(_) => return Err(format!("{} must be a regular project library table.", source.display())),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(words("read", &source, error)),
+        }
     }
     let made = design.join(&entry);
     store(&task.join("base.json"), &Basis { from, entry, docs, extra })?;
