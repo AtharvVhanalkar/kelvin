@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-Kelvin now connects all of Thor in 658 seconds with 94.436% of paired wires together, just short of 95%. On Zynq the same repair closed 12 more connections on two and four cores with exactly the same saved board. Two repairs that previously failed to save now preserve all 1,544 coil items and close the missing connection.
+Two manual wire changes brought Thor to 95.100% paired wiring with every connection closed. Kelvin now finds one of those two changes on its own, and the best automatic result remains 94.436%. Four short ground wires reduced VME’s gaps from 150 to 146 in a separate check, but the latest full run regressed to 399 gaps.
 
 ## Starting point
 
@@ -509,6 +509,16 @@ C-1 `bin/tide` (at 65) reproduced the c-4 Thor geometry 13bb4dd384c with four ga
 
 For Thor, c-1 `bin/pass` reserves the width of a third ordinary exit beside closely spaced pins on the layer with the pads. `PASS=3` added a clearance width to this lane. In `runs/drift-full-t` the automatic route finished 2,946/2,946 and 144/144 at 94.436%, two width warnings, copper 65cd9eed61f in 657.51 s wall, 1,049.55 CPU, 2,460 MB. The last surface bridge closed two ground pads. The worst length difference was 27.749 mm on USB1.D, median 0.460 and 90th percentile 1.515. The narrower lane at `PASS=1` in `pass-full-t` finished 2,946/2,946 but only 90.929%, six width warnings, cd87ea65326, 870.65 s wall, 1,294.92 CPU, 2,256 MB. All four VME and Thor trials here used the core arena at four cores and 1,200 s with no new errors, broken pad groups, lost locked copper or shapes. The experimental binaries and sources stay on c-1. `bin/clip` also removes a corner on the longer side of [the VME debug clock](040-finish-debug-clock.md). KiCad accepted just the two end edits on N in `/tmp/kelvin-debug-clock/shorter`, removing the same coupling warning without editing P. The full run is in progress.
 
+## 27 December, 06:05 UTC. What survives the final checks
+
+`5f333ed926` removes loose pair ends only when a new refill still passes the checks. `8f4a26acec` links an isolated pad on a nearly complete board to an existing via on its own power plane. In the c-1 sandbox `~/finish/bin/shoal` also tried already connected pads. With `CONTACTS=1 TESTSURFACE=1` and `pcb autoroute judged.kicad_pcb --check full --max-seconds 235 --json` on a copy of `runs/tide-full-v/vme/judged` it added four ground wires in 151.07 s without an extra via. Private KiCad 10.0.8 refill in `/tmp/near75/shoal-all/again.json` confirmed 146 open, seven padstack errors, five isolated areas and eight width warnings. The narrower request with `--net GND --net P1V2` bypassed the mesh. It added four vias in 180.80 s and left 147 open with the same error and width counts in `shoal-v`. Both are diagnostics on prior copper.
+
+[Two hand changes on Thor](040-finish-drift.md) passed the full judge with `~/finish/bin/judge2 router-arena --set core --from /tmp/pairedmix/changes --board thor --limit 1200 --cores 2 --jobs 1 --no-pictures --out /tmp/pairedmix/replayed`. All 2,946 joined, 144/144 pairs at 95.100401%, two width warnings, no new error or lost join, copper `325d452499c`. The length difference fell to 24.849469 mm on USB1.D and 0.000281 mm on DP3.TX2. In `/tmp/mix040/first` the experimental Rust binary `mix` found the same eight pieces of USB1.D− from the board alone. The second change still needs a search across layers.
+
+`5056f82ac3` joins [four automatic delay paths](040-finish-detours.md) to the prior ordinary repairs. The stand-alone result was 459 of 1,243 open on Zynq, zero new errors, one sliver warning, 918.55 s on two cores and 911.15 s on four. Both saved the same bytes. The integrated version searches the actual accepted board including the 12 ordinary repairs. It removes a restriction in the experiment that skipped signals listed before KiCad's reporting limit. Every independent connection is eligible under the same rule. The combined run is pending.
+
+On c-1, `/tmp/pair040/first/log` shows why the VME debug clock drops out even after shortening the pad ends. The inner-layer run cuts off part of 5VREG on In7.Cu around (159.51, 260.52). Run `python3 ~/finish/isles.py first m0-` to match isolated areas to the nearest wires. The other clock, GTH_BCLK_B2, has a branch at (181.7785, 227.8245) running 0.0165 mm past the centre of its own wire. Its clearance to the partner is 0.1085 mm instead of 0.125. In `/tmp/pair040/offset/log` the shorter branch passed that check. On the original three checks rotating the next inner layer by one or two positions on the retry retained 45 or 44 sections respectively against 43, before any timing or ordinary connections.
+
 ## Refuted
 
 | Experiment | Measurement |
@@ -590,7 +600,9 @@ For Thor, c-1 `bin/pass` reserves the width of a third ordinary exit beside clos
 | Thor row joined to the closest pin on the left | This took a hole from the +5V fill and opened that net. Going to the right preserves it. |
 | Sort signal layers by local crowding on VME, RESTACK=200 | quiet-full-v gave 164 gaps, 33 pairs at 71.652%, 19 width warnings and two loose items in 1,206.89 s wall, 1,879.05 CPU, copper 4b37e1baa75. No error or join loss. |
 | Reverse VME's inner-layer order after discarding failed groups | reverse-full-v saved 34 pairs at 76.472%, but 167 gaps (72 ordinary, 55 pours, 23 timed and 17 paired), five width warnings, copper cc60c5fbeb1 in 1,211.41 s wall, 2,064.81 CPU, 4,277 MB. |
+| Clip the VME clock ends without moving the long part off the 5 V area | `clip-full-v` still lost the pair and saved its first checkpoint at 689 s. At the 1,200 s limit it had 399 gaps instead of 150, 32 pairs at 71.812%, six width warnings, no new errors or losses, 1,203.96 s wall and 1,955.00 CPU, a74b51e315f. Rejected. |
+| Smaller reservation on Thor, or reduce the price of separating the pair | At price 105 and PASS=2, middle-full-t left one open, 93.105%, 15 width warnings, 1192.56 s wall and 1612.08 CPU, 91e1180bb68. At 65 and PASS=3, slack-full-t finished at 92.614%, ten width and one dangling warning, 839.87 s wall and 1274.36 CPU, fa5b5a771db. Each kept 144 pairs without a new error or join loss. |
 
 ## Next
 
-Test the shorter clock ends in the VME arena. Try short surface connections to existing vias on the two largest power nets. Verify the width of the lane left beside tight pads on Thor and reduce the 27.749 mm length difference. Integrate Zynq timing and Sisu when tested. Keep the sealed set closed until public tuning ends.
+Generate both Thor repairs and compare against the automatic 94.436% board. Diagnose the VME timeout and test the shorter junction and the new power connections in a full run. Check integrated Zynq, Sisu and the IC14 escapes. The sealed set remains closed.
