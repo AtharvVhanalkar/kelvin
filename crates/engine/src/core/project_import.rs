@@ -81,23 +81,14 @@ fn source_files(format: SchematicFormat, input: &Path) -> Result<(Option<PathBuf
         ),
         SchematicFormat::Altium if is_altium_project(input) => {
             let documents = altium_project_documents(input);
-            let mut sheets = documents.schematics.iter().map(Path::new).filter(|sheet| sheet.is_file()).peekable();
-            let has_sheet = sheets.peek().is_some();
-            if let Some(message) = sheets.find_map(super::import_any::text_altium) {
-                return Err(CommandError::Refused(message));
-            }
+            let has_sheet = documents.schematics.iter().any(|sheet| Path::new(sheet).is_file());
             let mut board = documents.board.and_then(existing);
             if !has_sheet && board.is_none() {
                 board = super::import_any::with_any_case(input, "pcbdoc").and_then(existing);
             }
             (has_sheet.then(|| input.to_path_buf()), board, ".PrjPcb")
         }
-        SchematicFormat::Altium => {
-            if let Some(message) = super::import_any::text_altium(input) {
-                return Err(CommandError::Refused(message));
-            }
-            (existing(input.to_path_buf()), None, ".SchDoc")
-        }
+        SchematicFormat::Altium => (existing(input.to_path_buf()), None, ".SchDoc"),
         SchematicFormat::Easyedapro => {
             let readable = easyedapro::pcb::can_read_board(input);
             (existing(input.to_path_buf()).filter(|_| readable), existing(input.to_path_buf()).filter(|_| readable), "EasyEDA Pro schematic or board")
