@@ -504,10 +504,10 @@ pub fn assembly_checks(house: House, assembly: &Assembly) -> Vec<Check> {
             checks.push(Check::new(Level::Info, "Rotations", format!("{} turned by the JLCPCB table: {}", counted(assembly.rotated.len(), "part"), listed(&assembly.rotated))));
         }
         if !assembly.rotation_unchecked.is_empty() {
-            checks.push(Check::new(Level::Warn, "Rotation not in the table", format!("check these in the assembler's 3D preview: {}. Put the degrees to add in the symbol field ft_rotation_offset, or 0 if the part is right", listed(&assembly.rotation_unchecked))));
+            checks.push(Check::new(Level::Warn, "Rotation not in the table", format!("Check {} in JLCPCB's 3D preview. If a part needs turning, set ft_rotation_offset on its symbol to the degrees to add and check the new export.", assembly.rotation_unchecked.join(", "))));
         }
         if !assembly.rotation_by_name.is_empty() {
-            checks.push(Check::new(Level::Warn, "Rotation by package name", format!("JLCPCB can draw one package differently for each part number, so check these in its 3D preview: {}. Put the degrees to add in the symbol field ft_rotation_offset, or 0 if the part is right. For a part that names the value that keeps its turn, the field replaces the table: put that value, or that value plus the degrees to add", listed(&assembly.rotation_by_name))));
+            checks.push(Check::new(Level::Warn, "Rotation by package name", format!("Check {} in JLCPCB's 3D preview. Parts with the same package can face different ways. Leave correct placements unchanged. For kelvin-parts imports, ft_rotation_offset replaces the table rotation. Add any adjustment to the value shown above. For other libraries, enter just the adjustment. Recheck the preview after any change.", assembly.rotation_by_name.join(", "))));
         }
     }
     if !house.assembles() {

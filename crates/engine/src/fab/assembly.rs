@@ -435,8 +435,9 @@ fn jlc(board_parts: &[Part], smd_only: bool) -> Result<Assembly, String> {
             report.rotated.push(format!("{designator} ({})", part.footprint));
         }
         if part.rotation_needs_a_look() {
-            let list = if rotations::matched(&part.footprint, &part.library) { &mut report.rotation_by_name } else { &mut report.rotation_unchecked };
-            let kept = if part.library == crate::parts::LIBRARY_NICKNAME && correction.rotation != 0.0 { format!(", {} keeps its turn", correction.rotation) } else { String::new() };
+            let matched = rotations::matched(&part.footprint, &part.library);
+            let list = if matched { &mut report.rotation_by_name } else { &mut report.rotation_unchecked };
+            let kept = if part.library == crate::parts::LIBRARY_NICKNAME && matched { format!(", {} keeps its turn", correction.rotation) } else { String::new() };
             list.push(format!("{designator} ({}{kept})", part.footprint));
         }
         report.cpl.push_str(&super::csv_row(&[designator, &number(placement.x), &number(placement.y), if placement.bottom { "Bottom" } else { "Top" }, &number(placement.rotation)]));
@@ -571,6 +572,12 @@ mod tests {
         let mut imported = part("U1", 0.0, false, "SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL");
         imported.library = crate::parts::LIBRARY_NICKNAME.into();
         assert_eq!(jlc_placement(&imported).unwrap().rotation, 180.0, "an import from 0.2.0 has no turn of its own and keeps the table");
+        let report = jlc(std::slice::from_ref(&imported), false).unwrap();
+        let checks = crate::fab::checks::assembly_checks(House::Jlcpcb, &report);
+        let detail = &checks.iter().find(|row| row.title == "Rotation by package name").unwrap().detail;
+        assert!(detail.contains("kelvin-parts") && detail.contains("180 keeps its turn") && !detail.contains("or 0 if the part is right"), "{detail}");
+        imported.fields.insert(normalized("ft_rotation_offset"), "180".into());
+        assert_eq!(jlc(std::slice::from_ref(&imported), false).unwrap().cpl, report.cpl);
         imported.fields.insert(normalized("ft_rotation_offset"), "0".into());
         assert_eq!(jlc_placement(&imported).unwrap().rotation, 0.0);
         imported.fields.insert(normalized("ft_rotation_offset"), "270".into());
