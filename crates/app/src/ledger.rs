@@ -216,6 +216,10 @@ pub(crate) fn update(dir: &Path, change: impl FnOnce(&mut Value)) -> Result<(), 
     })
 }
 
+pub(crate) fn forget_outside_review(dir: &Path) -> Result<(), String> {
+    update(dir, |data| data["outside_review"] = Value::Null)
+}
+
 impl crate::shell::State {
     pub(crate) fn save_ledger_preferences(&self, preferences: &crate::preferences::Preferences, dir: Option<&Path>) -> Result<(), String> {
         let hints_changed = self.ui.hints_on != preferences.hints_on;

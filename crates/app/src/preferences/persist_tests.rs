@@ -111,5 +111,10 @@ fn issue_23_a_checkbox_changed_in_preferences_is_written_over_an_existing_settin
 
     s.preferences_ok_in(Some(&dir));
     assert_eq!((s.ui.outside_review, saved()), (AgentMode::TrustedLive, Some(AgentMode::TrustedLive)), "Save applies and persists");
+
+    crate::ledger::forget_outside_review(&dir).expect("the reset is written");
+    s.open_preferences();
+    s.preferences_reset_all();
+    assert_eq!((s.ui.outside_review, saved()), (AgentMode::Review, None), "a reset of all settings returns to Review");
     let _ = std::fs::remove_dir_all(&dir);
 }
