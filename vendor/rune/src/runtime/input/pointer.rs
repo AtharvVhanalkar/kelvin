@@ -260,6 +260,9 @@ impl<S: 'static> Runtime<S> {
             }
             return;
         }
+        if let Some(ji) = self.textbox_input(ti) {
+            self.input_click.carry_on(&self.press_clicks, &self.nodes[ji].path, now, (x, y), self.double_click_interval);
+        }
         let n = &self.nodes[ti];
         let clicks = self.press_clicks.press(&n.path, now, (x, y), self.double_click_interval);
         let second = n.handlers.on_double_press.is_some() && pending.is_some_and(|first| {

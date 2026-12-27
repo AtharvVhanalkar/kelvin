@@ -59,6 +59,7 @@ Every other Rune crate still comes from the pinned revision. Nothing goes to the
 | `src/file_dialog/portal.rs` | On Linux, a file dialog whose start folder does not exist starts in the nearest parent folder that does. | GNOME's file chooser shows "Unable to find …" over the dialog, and Kelvin's default projects folder does not exist until something creates it. |
 | `src/popup_menu/mod.rs`, `src/runtime/input/popup.rs`, `src/runtime/input/field_menu.rs`, `src/runtime/selection/selectable.rs`, `src/tooling.rs`, `src/runtime.rs`, `src/runtime/frame.rs`, `src/runtime/input/action.rs`, `src/el/tx.rs`, `src/lib.rs` | `AppSpec::on_text_menu` and `Tx::pick_text_menu`: where the platform has no native menus, the app draws Rune's own menu on text (a field's Cut, Copy, Paste and Select All, selected text's Copy). | Rune shows these menus only on macOS and Windows, so a right click in a text field did nothing on Linux. |
 | `src/edit/input.rs` | Copy and Cut with nothing selected do nothing. | They put an empty text on the clipboard, and what was there was lost. |
+| `src/runtime/input/press_run.rs`, `src/runtime/input/pointer.rs`, `src/runtime/selection/click.rs` | A second press on a text field that the first press opened under the pointer is a double click: it selects the word. | A double click on a value in the side panel opened its field with nothing selected. |
 
 Not changed, because Rune has it already: the repeat flag of a key event is `Tx::key_repeat()`, and styled spans in the text
 input are `El::spans` on `text_input`.

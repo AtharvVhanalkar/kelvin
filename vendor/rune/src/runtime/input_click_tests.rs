@@ -548,3 +548,25 @@ fn a_field_that_stops_following_its_press_keeps_the_press_until_release() {
     assert!(c.end_press());
     assert!(!c.captured() && !c.end_press(), "the release ends it once");
 }
+
+#[test]
+fn a_double_click_that_opens_a_field_selects_the_word() {
+    struct Cell { edit: TextEdit, open: bool }
+    fn cell(s: &Cell, _: &mut Cx<Cell>) -> El {
+        let value = if s.open {
+            text_input(&s.edit, style()).single_line().key("field").size(280.0, 24.0).on_edit(|s: &mut Cell| &mut s.edit)
+        } else {
+            crate::text("make the title").size(280.0, 24.0)
+        };
+        col().w_full().h_full().child(col().key("cell").size(280.0, 24.0).on_press(|s: &mut Cell| s.open = true).child(value))
+    }
+    let mut rt = Runtime::new(Cell { edit: TextEdit::new("make the title"), open: false }, cell, (320.0, 300.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    for _ in 0..2 {
+        rt.pointer_down(12.0, 12.0);
+        rt.pointer_up(12.0, 12.0);
+        rt.frame(1.0 / 60.0);
+    }
+    assert!(rt.state.open);
+    assert_eq!(rt.state.edit.range(), (0, 4));
+}
