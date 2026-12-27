@@ -1,5 +1,15 @@
 # Agent mode and bots
 
+## Keyboard review, 27 December
+
+People reviewing a plan can expand the extra facts and collapse them again with Enter. In the finished example, Files focuses Gerbers and Escape returns to Files. Moving to the last entry keeps the menu visible above the composer.
+
+Evidence is in `~/kelvin-build/041/focus25/`. Before the fix, expanding the facts focused Power and opening Files focused the composer. See `keys/m4e.json`, `before/mback.png` and `before/fkeys.png`. I took the stable row key from 1c2378ed75 and used Rune’s autofocus for the first file so keyboard focus stays visible. The first pass left the menu inside the scrolling conversation. Down then moved the Files button from y=740 to y=880, behind the composer. See `sizes/fnavigation.png` and `old-failure`. Moving the anchored menu outside the scroll view kept the button at y=740 when focus moved to Parts list.
+
+- The locked offline Linux app and CLI build and 10/10 source checks passed in `second.build`. The initial script used the unsupported key name ArrowDown. Rune accepts Down. All 16 final focus and position checks passed in `audit.log`. Shift-Tab from the composer, Enter, Down and Escape covered expansion, collapse, selection and dismissal. Taps opened both controls.
+- Inspected `second/{fkeys,fesc,mshow,mback}.png` and `final/{fdark,fsmall,fsmalldark,mdark,msmall,msmalldark,fpointer,mpointer,fnavigation,fchoose,flastsmall,fclosesmall}.png`. Light and dark, 1440 × 900 and 960 × 640. Grade A for the focused controls. The narrow view scrolls earlier plan text out of view but keeps the focused control visible.
+- The Files list and saved version in this example come from `desk-plan-done`. The headless check does not launch an external application. Only the example populates these fields. Its Undo all button asks Chief to restore a version and does not call restore. Real project acceptance and editor Undo are separate. No live model call or new Mac or Windows check in this pass.
+
 ## Chief finished on the first attempt, 27 December
 
 Chief built a new 32 × 22 mm indicator with a 1.5 kΩ resistor. Kelvin received the live answer and saved the board on the first attempt. KiCad independently confirmed the wiring and found no errors or warnings under the project rules.

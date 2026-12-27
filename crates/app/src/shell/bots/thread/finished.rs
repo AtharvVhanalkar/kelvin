@@ -160,21 +160,25 @@ fn unchecked(s: &State) -> Option<El> {
         .children(unchecked.iter().map(|item| text(item).font(ty::BODY).color(c.ink_muted).wrap().selectable(true))))
 }
 
-fn files_menu(s: &State, made: &Finished) -> El {
+pub(super) fn files_menu(s: &State, member: &Member) -> Option<El> {
+    let finished = &s.bots.thread.finished;
+    if !finished.files_open || !applies(s, member) { return None; }
+    let made = finished.made.get(&s.bots.chat()?.id).filter(|made| !made.files.is_empty())?;
     let c = &s.theme.c;
-    surface(c).key("bots-files-menu").w(MENU_W).padding(step::S1).gap(step::HALF)
+    Some(surface(c).key("bots-files-menu").w(MENU_W).padding(step::S1).gap(step::HALF)
         .transition(motion::fade(motion::FAST, motion::FAST_EXIT))
         .anchored_fit("bots-files", Side::Top, Align::Start, step::S1)
         .modal(true, |s: &mut State| s.bots.thread.finished.files_open = false)
         .role("menu").label("Files").focus_group()
-        .children(made.files.iter().map(|(kind, path)| {
+        .children(made.files.iter().enumerate().map(|(index, (kind, path))| {
             let path = path.clone();
-            pressable(row().key(format!("bots-file-{}", kind.name())).h(space::CONTROL).px(step::S2).items_center().radius(radius::ROW), c)
+            let item = pressable(row().key(format!("bots-file-{}", kind.name())).h(space::CONTROL).px(step::S2).items_center().radius(radius::ROW), c)
                 .cursor(Cursor::Pointer).focusable(true).focus_ring(stroke::RING, -stroke::RING, c.focus_ring)
                 .role("menuitem").label(kind.name())
                 .child(text(kind.name()).font(ty::BODY).color(c.ink))
-                .on_press(move |s: &mut State| open_file(s, &path))
-        }))
+                .on_press(move |s: &mut State| open_file(s, &path));
+            if index == 0 { item.autofocus() } else { item }
+        })))
 }
 
 fn actions(s: &State, made: &Finished) -> El {
@@ -193,7 +197,6 @@ pub(super) fn view(s: &State, member: &Member, column: f32) -> Option<El> {
     let chat = s.bots.chat()?;
     let none = Finished::default();
     let made = s.bots.thread.finished.made.get(&chat.id).unwrap_or(&none);
-    let menu = (s.bots.thread.finished.files_open && !made.files.is_empty()).then(|| files_menu(s, made));
     let details = facts(s, made, member);
     let result = (made.picture.is_some() || details.is_some()).then(|| col().gap(step::S3).min_w(0.0).children(picture(s, made, column)).children(details));
     Some(col().key("bots-finished").w(column).min_w(0.0).gap(step::S5).role("region").label("The finished work")
@@ -202,6 +205,5 @@ pub(super) fn view(s: &State, member: &Member, column: f32) -> Option<El> {
         .children(decided(s))
         .children(unchecked(s))
         .children(super::super::delivery::action(s, chat))
-        .child(actions(s, made))
-        .children(menu))
+        .child(actions(s, made)))
 }

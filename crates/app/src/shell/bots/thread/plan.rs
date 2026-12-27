@@ -240,7 +240,7 @@ fn heading(s: &State, words: &str) -> El {
 fn more_button(s: &State, key: &str, words: String, chat: &str) -> El {
     let c = &s.theme.c;
     let id = chat.to_owned();
-    row().child(pressable(row().key(key.to_owned()).h(space::ICON_BUTTON).px(step::S1H).ml(-step::S1H).items_center().radius(radius::ROW), c)
+    row().key(format!("{key}-row")).child(pressable(row().key(key.to_owned()).h(space::ICON_BUTTON).px(step::S1H).ml(-step::S1H).items_center().radius(radius::ROW), c)
         .cursor(Cursor::Pointer).focusable(true).focus_ring(stroke::RING, 1.0, c.focus_ring).role("button").label(words.clone())
         .child(text(words).font(ty::LABEL).color(c.ink_muted))
         .on_press(move |s: &mut State| {

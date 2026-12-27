@@ -129,4 +129,5 @@ pub(super) fn view(s: &State, width: f32, height: f32) -> El {
     col().key("bots-thread").grow(1.0).min_h(0.0).min_w(0.0)
         .child(col().grow(1.0).min_h(0.0).min_w(0.0).child(list).children(latest))
         .child(col().px(step::S6).pb(step::S4).items_center().child(composer::view(s, column)))
+        .children(finished::files_menu(s, member))
 }
