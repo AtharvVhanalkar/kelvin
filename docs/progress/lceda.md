@@ -230,4 +230,10 @@ Repaired after that audit (theme-check and SSRF):
 - `find_device` and `find_footprint` no longer import the first search hit when nothing matches; they refuse and name the closest one.
 - Still open: the ASCII reader drops records it does not map and ignores `BOTTOMLAYERSHAPE`; `len_of_value` returns 0 for a malformed number; a GET redirect to another public host is still followed (without credentials).
 
+ASCII PcbDoc reader, repaired and then marked:
+- `BOTTOMLAYERSHAPE` now fills `botshape` (it was copied from the top shape). `botsize` still equals `topsize`: the ASCII format is not known here to carry a separate bottom size, so it stays as it was.
+- Every record kind the reader does not map is counted and written to the import log, so a dropped `Fill`, `ComponentBody`, `Dimension` or `NetClass` is visible instead of silent. They are still not read.
+- A length the reader cannot parse is written to the import log and read as 0, so a broken `LOCATION.X` no longer lands the part at the origin without a word. It is a logged 0, not a refused file: a hard error would need `Result` through all 31 length call sites and there is no KiCad oracle for the format.
+- unverified: none of the three was checked against a board exported by LCEDA; no such board exists in this tree, so they are read from the code only.
+
 Owner's decision of 2026-12-27: the raised test counts (`crates/app` 452, `crates/engine` 2226) stand. No test was added in either repair, so `test-bar` is unmoved.

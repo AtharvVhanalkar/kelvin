@@ -31,6 +31,7 @@ pub fn parse_ascii_pcb(bytes: &[u8], pcb: &mut AltiumPcb<'_>) -> Result<(), IoEr
     let mut texts: Vec<AText6> = Vec::new();
     let mut shape_regions: Vec<ARegion6> = Vec::new();
     let mut fill_regions: Vec<ARegion6> = Vec::new();
+    let mut unread: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
     while reader.can_read() {
         let props = reader.read_properties();
         match props.get("RECORD").map(String::as_str).unwrap_or("") {
@@ -46,11 +47,14 @@ pub fn parse_ascii_pcb(bytes: &[u8], pcb: &mut AltiumPcb<'_>) -> Result<(), IoEr
             "Text" => texts.push(text_from_props(&props, &mut pcb.log)),
             "Region" if props.contains_key("POLYGON") => fill_regions.push(region_from_props(&props, false, &mut pcb.log)),
             "Region" => shape_regions.push(region_from_props(&props, true, &mut pcb.log)),
-            _ => {}
+            other => *unread.entry(other.to_owned()).or_default() += 1,
         }
     }
     if reader.has_parsing_error() {
         return Err(IoError::new("the ASCII PcbDoc could not be parsed"));
+    }
+    for (kind, count) in &unread {
+        pcb.log.push(format!("{count} {kind} records of the ASCII PcbDoc are not read"));
     }
     let Some(mut board) = board else { return Err(IoError::new("the ASCII PcbDoc has no Board record")) };
     pcb.apply_board6(&mut board)?;
@@ -100,8 +104,17 @@ fn len_of_value(raw: &str) -> i32 {
     }
 }
 
-fn read_len(props: &Props, key: &str, default: &str) -> i32 {
-    len_of_value(props.get(key).map(String::as_str).unwrap_or(default))
+fn read_len(props: &Props, key: &str, default: &str, log: &mut Log) -> i32 {
+    let Some(value) = props.get(key) else { return len_of_value(default) };
+    let number = value.trim();
+    let number = number.strip_suffix("mil").unwrap_or(number);
+    match to_c_double(number) {
+        Some(mils) => convert_to_kicad_unit(mils * 10000.0),
+        None => {
+            log.push(format!("{key}={value:?} is not a length; it is read as 0"));
+            0
+        }
+    }
 }
 
 fn raw_prop(props: &Props, key: &str) -> i32 {
@@ -161,11 +174,11 @@ fn arc_from_props(props: &Props, log: &mut Log) -> AArc6 {
         subpolyindex: read_int(props, "SUBPOLYINDEX", i32::from(ALTIUM_POLYGON_NONE)) as u16,
         keepoutrestrictions: read_int(props, "KEEPOUTRESTRICTIONS", i32::from(ALTIUM_KEEPOUT_ALL)) as u8,
         unionindex: read_int(props, "UNIONINDEX", 0) as u32,
-        center: V2::new(read_len(props, "LOCATION.X", "0mil"), -read_len(props, "LOCATION.Y", "0mil")),
-        radius: read_len(props, "RADIUS", "0mil") as u32,
+        center: V2::new(read_len(props, "LOCATION.X", "0mil", log), -read_len(props, "LOCATION.Y", "0mil", log)),
+        radius: read_len(props, "RADIUS", "0mil", log) as u32,
         startangle: read_double(props, "STARTANGLE", 0.0),
         endangle: read_double(props, "ENDANGLE", 0.0),
-        width: read_len(props, "WIDTH", "0mil"),
+        width: read_len(props, "WIDTH", "0mil", log),
     }
 }
 
@@ -173,9 +186,9 @@ fn pad_from_props(props: &Props, log: &mut Log) -> APad6 {
     let layer = altium_layer_from_name(&read_string(props, "LAYER", ""), log);
     let name = read_string(props, "NAME", "");
     let default_shape = read_string(props, "SHAPE", "");
-    let size = V2::new(read_len(props, "XSIZE", "0mil"), read_len(props, "YSIZE", "0mil"));
+    let size = V2::new(read_len(props, "XSIZE", "0mil", log), read_len(props, "YSIZE", "0mil", log));
     let (topshape, alt_top, radius_top) = layer_shape(props, "TOPLAYERSHAPE", "TOPLAYERCRPCT", &default_shape);
-    let (_, alt_bot, radius_bot) = layer_shape(props, "BOTTOMLAYERSHAPE", "BOTTOMLAYERCRPCT", &default_shape);
+    let (botshape, alt_bot, radius_bot) = layer_shape(props, "BOTTOMLAYERSHAPE", "BOTTOMLAYERCRPCT", &default_shape);
     let mut alt_shape = [pad_shape_alt::UNKNOWN; 32];
     let mut cornerradius = [0u8; 32];
     alt_shape[0] = alt_top;
@@ -194,12 +207,12 @@ fn pad_from_props(props: &Props, log: &mut Log) -> APad6 {
         let x_key = format!("PADXOFFSET{n}");
         let y_key = format!("PADYOFFSET{n}");
         if props.contains_key(&x_key) || props.contains_key(&y_key) {
-            holeoffset[n] = V2::new(read_len(props, &x_key, "0mil"), -read_len(props, &y_key, "0mil"));
+            holeoffset[n] = V2::new(read_len(props, &x_key, "0mil", log), -read_len(props, &y_key, "0mil", log));
         }
     }
     let holerotation = read_double(props, "HOLEROTATION", 0.0);
     let holeshape = read_int(props, "HOLETYPE", i32::from(pad_hole_shape::ROUND)) as u8;
-    let slotsize = read_len(props, "HOLEWIDTH", "0mil");
+    let slotsize = read_len(props, "HOLEWIDTH", "0mil", log);
     let size_and_shape = Some(Box::new(APad6SizeAndShape {
         holeshape,
         slotsize,
@@ -222,21 +235,21 @@ fn pad_from_props(props: &Props, log: &mut Log) -> APad6 {
         layer,
         net: net_of(props),
         component: component_of(props),
-        position: V2::new(read_len(props, "X", "0mil"), -read_len(props, "Y", "0mil")),
+        position: V2::new(read_len(props, "X", "0mil", log), -read_len(props, "Y", "0mil", log)),
         topsize: size,
         midsize: size,
         botsize: size,
-        holesize: read_len(props, "HOLESIZE", "0mil"),
+        holesize: read_len(props, "HOLESIZE", "0mil", log),
         topshape,
         midshape: topshape,
-        botshape: topshape,
+        botshape,
         padmode: read_int(props, "PADMODE", 0) as u8,
         direction: read_double(props, "ROTATION", 0.0),
         plated: read_bool(props, "PLATED", true),
         pastemaskexpansionmode: mode_of(&read_string(props, "PASTEMASKEXPANSIONMODE", "")),
-        pastemaskexpansionmanual: read_len(props, "PASTEMASKEXPANSION_MANUAL", "0mil"),
+        pastemaskexpansionmanual: read_len(props, "PASTEMASKEXPANSION_MANUAL", "0mil", log),
         soldermaskexpansionmode: mode_of(&read_string(props, "SOLDERMASKEXPANSIONMODE", "")),
-        soldermaskexpansionmanual: read_len(props, "SOLDERMASKEXPANSION_MANUAL", "0mil"),
+        soldermaskexpansionmanual: read_len(props, "SOLDERMASKEXPANSION_MANUAL", "0mil", log),
         holerotation,
         tolayer: layer::UNKNOWN,
         fromlayer: layer::UNKNOWN,
@@ -255,11 +268,11 @@ fn via_from_props(props: &Props, log: &mut Log) -> AVia6 {
         is_test_fab_bottom: false,
         net: net_of(props),
         component: ALTIUM_COMPONENT_NONE,
-        position: V2::new(read_len(props, "X", "0mil"), -read_len(props, "Y", "0mil")),
+        position: V2::new(read_len(props, "X", "0mil", log), -read_len(props, "Y", "0mil", log)),
         pos_tolerance: 2147483640,
         neg_tolerance: 2147483640,
-        diameter: read_len(props, "DIAMETER", "0mil"),
-        holesize: read_len(props, "HOLESIZE", "0mil"),
+        diameter: read_len(props, "DIAMETER", "0mil", log),
+        holesize: read_len(props, "HOLESIZE", "0mil", log),
         thermal_relief_airgap: 0,
         thermal_relief_conductorcount: 0,
         thermal_relief_conductorwidth: 0,
@@ -299,9 +312,9 @@ fn track_from_props(props: &Props, log: &mut Log) -> ATrack6 {
         subpolyindex: read_int(props, "SUBPOLYINDEX", i32::from(ALTIUM_POLYGON_NONE)) as u16,
         keepoutrestrictions: read_int(props, "KEEPOUTRESTRICTIONS", i32::from(ALTIUM_KEEPOUT_ALL)) as u8,
         unionindex: read_int(props, "UNIONINDEX", 0) as u32,
-        start: V2::new(read_len(props, "X1", "0mil"), -read_len(props, "Y1", "0mil")),
-        end: V2::new(read_len(props, "X2", "0mil"), -read_len(props, "Y2", "0mil")),
-        width: read_len(props, "WIDTH", "0mil"),
+        start: V2::new(read_len(props, "X1", "0mil", log), -read_len(props, "Y1", "0mil", log)),
+        end: V2::new(read_len(props, "X2", "0mil", log), -read_len(props, "Y2", "0mil", log)),
+        width: read_len(props, "WIDTH", "0mil", log),
     }
 }
 
@@ -314,10 +327,10 @@ fn text_from_props(props: &Props, log: &mut Log) -> AText6 {
         layer_v7: layer::UNKNOWN,
         layer,
         component: component_of(props),
-        position: V2::new(read_len(props, "X", "0mil"), -read_len(props, "Y", "0mil")),
-        height: read_len(props, "HEIGHT", "0mil"),
+        position: V2::new(read_len(props, "X", "0mil", log), -read_len(props, "Y", "0mil", log)),
+        height: read_len(props, "HEIGHT", "0mil", log),
         rotation: read_double(props, "ROTATION", 0.0),
-        strokewidth: read_len(props, "WIDTH", "0mil"),
+        strokewidth: read_len(props, "WIDTH", "0mil", log),
         strokefonttype: StrokeFontType::Default,
         is_bold: read_bool(props, "BOLD", false),
         is_italic: read_bool(props, "ITALIC", false),
@@ -327,10 +340,10 @@ fn text_from_props(props: &Props, log: &mut Log) -> AText6 {
         is_frame: read_bool(props, "USEINVERTEDRECTANGLE", false),
         is_offset_border: false,
         is_justification_valid: props.contains_key(justify),
-        margin_border_width: read_len(props, "INVERTEDTTTEXTBORDER", "0mil"),
-        textbox_rect_width: read_len(props, "INVRECTWIDTH", "0mil"),
-        textbox_rect_height: read_len(props, "INVRECTHEIGHT", "0mil"),
-        text_offset_width: read_len(props, "TTFOFFSETFROMINVERTEDRECT", "0mil"),
+        margin_border_width: read_len(props, "INVERTEDTTTEXTBORDER", "0mil", log),
+        textbox_rect_width: read_len(props, "INVRECTWIDTH", "0mil", log),
+        textbox_rect_height: read_len(props, "INVRECTHEIGHT", "0mil", log),
+        text_offset_width: read_len(props, "TTFOFFSETFROMINVERTEDRECT", "0mil", log),
         textbox_rect_justification: read_int(props, justify, text_position::CENTER_CENTER),
         widestring_index: 0,
         is_comment: read_bool(props, "COMMENT", false),
