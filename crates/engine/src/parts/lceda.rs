@@ -523,7 +523,7 @@ fn format_compact_number(value: f64) -> String {
     if rounded == 0.0 { "0".to_string() } else { format!("{rounded}") }
 }
 
-pub(super) fn compact_to_vrml(text: &str, what: &str) -> Result<String, PartError> {
+pub(crate) fn compact_to_vrml(text: &str, what: &str) -> Result<String, PartError> {
     let (vertices, materials, faces) = parse_compact_model(text, what)?;
     let mut order: Vec<String> = Vec::new();
     for (name, _) in &faces {
