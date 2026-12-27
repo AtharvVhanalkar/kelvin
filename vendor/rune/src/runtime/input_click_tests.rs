@@ -586,3 +586,25 @@ fn a_double_click_that_opens_a_field_selects_the_word() {
     assert!(rt.state.open);
     assert_eq!(rt.state.edit.range(), (0, 4));
 }
+
+#[test]
+fn a_click_on_an_open_fields_padding_after_typing_places_the_caret() {
+    fn padded(s: &TextEdit, _: &mut Cx<TextEdit>) -> El {
+        let input = text_input(s, style()).single_line().key("field").size(280.0, 24.0).on_edit(|s: &mut TextEdit| s);
+        col().w_full().h_full().child(col().role("textbox").key("box").padding(8.0).child(input))
+    }
+    let mut rt = Runtime::new(TextEdit::new("make the title"), padded, (320.0, 300.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    let press = |rt: &mut Runtime<TextEdit>| {
+        rt.pointer_down(20.0, 4.0);
+        rt.pointer_up(20.0, 4.0);
+        rt.frame(1.0 / 60.0);
+        rt.state.range()
+    };
+    press(&mut rt);
+    rt.key(KeyEvent { key: Key::Text("a".into()), mods: Mods::default() });
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.state.text.len(), "make the title".len() + 1, "the field has focus");
+    let (a, b) = press(&mut rt);
+    assert_eq!(a, b);
+}

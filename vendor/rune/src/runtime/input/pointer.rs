@@ -260,7 +260,10 @@ impl<S: 'static> Runtime<S> {
             }
             return;
         }
-        if let Some(ji) = self.textbox_input(ti) {
+        // A press on the element that took the last one didn't open the field: its own count stands.
+        if let Some(ji) = self.textbox_input(ti)
+            && !self.press_clicks.is_on(&self.nodes[ti].path)
+        {
             self.input_click.carry_on(&self.press_clicks, &self.nodes[ji].path, now, (x, y), self.double_click_interval);
         }
         let n = &self.nodes[ti];

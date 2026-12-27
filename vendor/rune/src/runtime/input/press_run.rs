@@ -44,6 +44,9 @@ impl PressRun {
         }
     }
 
+    /// The run's last press was on `path`.
+    pub(super) fn is_on(&self, path: &str) -> bool { self.last.as_ref().is_some_and(|l| l.path == path) }
+
     /// Carries on `run` when its last press was around `path` and a press at `point` at `now`
     /// [`follows`] it: that press opened the element at `path` under the pointer.
     pub(super) fn carry_on(&mut self, run: &PressRun, path: &str, now: f64, point: (f32, f32), interval: f64) {
