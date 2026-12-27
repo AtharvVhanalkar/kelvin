@@ -133,6 +133,9 @@ fn repair(items: &mut Vec<BoardTrack>, pad: &Pad) -> bool {
         let inset = bevel + 1000;
         for tip in [t.start, t.end] {
             let off = tip - pad.pos;
+            if !pad.hit_test_on_layer(tip, 0, t.layer, super::super::pcb_route_auto::PAD_ERROR) {
+                continue;
+            }
             let (edges, points, via) = trail(items, index, t, tip);
             if edges.is_empty() {
                 continue;

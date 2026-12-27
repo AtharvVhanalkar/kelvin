@@ -44,7 +44,7 @@ pub(super) fn couples(base: &Board, inputs: &RouterInputs, nets: &BTreeSet<i32>,
 pub(super) fn complete(plan: &Plan, board: &Board, inputs: &RouterInputs, spec: &RefCell<Spec>, whole: &Whole<'_>, proposals: &mut Vec<Couple>, job: &Job) -> Result<(), CommandError> {
     let mut missing: BTreeSet<_> = proposals.iter().filter(|p| p.nets.iter().all(|n| !plan.windows.contains_key(n))).flat_map(|p| p.nets).collect();
     join_leads(plan, board, inputs, spec, proposals, job)?;
-    check_pairs(proposals, board, inputs, job);
+    check_pairs(plan, proposals, board, inputs, job);
     screen(proposals, board, whole, true)?;
     for _ in 0..2 {
         missing.retain(|net| !proposals.iter().any(|pair| pair.nets.contains(net)));
@@ -57,7 +57,7 @@ pub(super) fn complete(plan: &Plan, board: &Board, inputs: &RouterInputs, spec: 
             break;
         }
         join_leads(plan, &anchored, inputs, spec, &mut fresh, job)?;
-        check_pairs(&mut fresh, &anchored, inputs, job);
+        check_pairs(plan, &mut fresh, &anchored, inputs, job);
         screen(&mut fresh, &anchored, &Whole::of(&anchored, inputs, job)?, true)?;
         if fresh.is_empty() {
             break;
@@ -90,16 +90,80 @@ fn join_leads(plan: &Plan, board: &Board, inputs: &RouterInputs, spec: &RefCell<
     Ok(())
 }
 
-fn check_pairs(couples: &mut Vec<Couple>, board: &Board, inputs: &RouterInputs, job: &Job) {
-    use super::super::pcb_route_verify::{PAIRED, PLACEMENT, SIZES, violations};
+fn stop_at_junction(item: &mut BoardTrack, trial: &Board) -> bool {
+    let BoardTrack::Track(t) = item else { return false };
+    if t.mid.is_some() {
+        return false;
+    }
+    let line = Seg::new(t.start, t.end);
+    for other in &trial.tracks {
+        let BoardTrack::Track(b) = other else { continue };
+        if b.uuid == t.uuid || b.net != t.net || b.layer != t.layer || b.mid.is_some() {
+            continue;
+        }
+        let Some(at) = line.intersect(&Seg::new(b.start, b.end), true, false) else { continue };
+        if t.start == at || t.end == at || (t.end - t.start).cross(at - t.start) != 0 || (b.end - b.start).cross(at - b.start) != 0 {
+            continue;
+        }
+        for tip in [&mut t.start, &mut t.end] {
+            if (*tip - at).euclidean_norm() < b.width / 2 {
+                *tip = at;
+                return true;
+            }
+        }
+    }
+    false
+}
 
-    let proposed = couples.iter().collect::<Vec<_>>();
-    let owner = owners(&proposed);
-    let trial = with_couples(board, &proposed);
+fn check_pairs(plan: &Plan, couples: &mut Vec<Couple>, board: &Board, inputs: &RouterInputs, job: &Job) {
+    use super::super::pcb_route_couple::length_of;
+    use super::super::pcb_route_verify::{PAIRED, PLACEMENT, SIZES, violations};
+    use crate::pcb::drc::code::DrcCode;
+
     let codes: Vec<_> = PLACEMENT.iter().chain(&PAIRED).chain(&SIZES).copied().collect();
-    let found = violations(inputs.board_file(), inputs.project_file(), inputs.rules(), trial, Some(&codes), &[], job);
-    let blocked: BTreeSet<_> = found.iter().filter_map(|v| v.items.iter().find_map(|id| owner.get(id))).map(|&index| couples[index].nets).collect();
-    couples.retain(|pair| !blocked.contains(&pair.nets));
+    for retry in [true, false] {
+        let proposed = couples.iter().collect::<Vec<_>>();
+        let owner = owners(&proposed);
+        let trial = with_couples(board, &proposed);
+        let found = violations(inputs.board_file(), inputs.project_file(), inputs.rules(), trial.clone(), Some(&codes), &[], job);
+        let mut blocked = BTreeSet::new();
+        let mut trim = BTreeSet::new();
+        let mut moved = false;
+        for report in found {
+            let Some(&i) = report.items.iter().find_map(|id| owner.get(id)) else { continue };
+            let nets = couples[i].nets;
+            blocked.insert(nets);
+            if retry && report.code == DrcCode::Clearance && nets.iter().all(|net| !plan.windows.contains_key(net)) {
+                for item in &mut couples[i].copper {
+                    if report.items.contains(&item.uuid()) {
+                        moved |= stop_at_junction(item, &trial);
+                    }
+                }
+            }
+            if retry && report.code == DrcCode::DiffPairUncoupledLengthTooLong && nets.iter().all(|net| !plan.windows.contains_key(net)) {
+                let [a, b] = nets.map(|net| length_of(&trial, &[], net));
+                if a != b {
+                    trim.insert((nets, nets[usize::from(a < b)]));
+                }
+            }
+        }
+        for (nets, net) in trim {
+            let mut copper = couples.iter().filter(|c| c.nets == nets).flat_map(|c| c.copper.iter().cloned()).collect();
+            if pcb_pair::contact(board, &mut copper, net) || pcb_pair::shorten(&trial, &mut copper, nets) {
+                for pair in couples.iter_mut().filter(|c| c.nets == nets) {
+                    pair.copper.clear();
+                }
+                for item in copper {
+                    couples[owner[&item.uuid()]].copper.push(item);
+                }
+                moved = true;
+            }
+        }
+        if !moved {
+            couples.retain(|pair| !pair.copper.is_empty() && !blocked.contains(&pair.nets));
+            return;
+        }
+    }
 }
 
 pub(super) fn screen(couples: &mut Vec<Couple>, board: &Board, whole: &Whole<'_>, complete: bool) -> Result<(), CommandError> {

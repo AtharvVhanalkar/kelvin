@@ -1,7 +1,9 @@
 use crate::geom::V2;
+use crate::pcb::board::Board;
 use crate::pcb::layer::PcbLayerId;
 use crate::pcb::pad::{Pad, PadAttrib};
 use crate::pcb::padstack::PadShape;
+use crate::pcb::track::BoardTrack;
 
 use super::gate::End;
 
@@ -261,4 +263,54 @@ fn corner(ends: &[End; 2], width: i32, pitch: i32) -> Vec<[Vec<V2>; 2]> {
         }
     }
     results
+}
+
+pub(in crate::core) fn contact(board: &Board, items: &mut Vec<BoardTrack>, net: i32) -> bool {
+    let mut moved = false;
+    for i in 1..items.len() {
+        let [BoardTrack::Track(a), BoardTrack::Track(b)] = &mut items[i - 1..=i] else { continue };
+        if a.net != net || b.net != net || a.locked || b.locked || a.layer != b.layer || a.end != b.start || a.width != b.width || a.mid.is_some() || b.mid.is_some() {
+            continue;
+        }
+        let joint = a.end;
+        let diagonal = |v: V2| v.x.abs() == v.y.abs() && v.x != 0;
+        let reverse = diagonal(b.end - joint);
+        let (tip, far) = if reverse { (b.end, a.start) } else { (a.start, b.end) };
+        let lead = joint - tip;
+        let stem = far - joint;
+        if !diagonal(lead) || stem.x != 0 && stem.y != 0 || lead.dot(stem) <= 0 {
+            continue;
+        }
+        let touches = |p: &Pad, point| p.hit_test_on_layer(point, 0, a.layer, super::super::pcb_route_auto::PAD_ERROR);
+        let Some(pad) = board.footprints.iter().flat_map(|f| &f.pads).find(|pad| pad.net == net && touches(pad, tip)) else { continue };
+        let Some(half) = half_pad(pad, &[a.layer]) else { continue };
+        let w = (a.width + 1) / 2;
+        if half.x < w || half.y < w {
+            continue;
+        }
+        let bounds = half - V2::new(w, w);
+        let low = pad.pos - bounds;
+        let high = pad.pos + bounds;
+        let at = V2::new(far.x.clamp(low.x, high.x), far.y.clamp(low.y, high.y));
+        let span = if stem.x == 0 { (far.x - at.x).abs() } else { (far.y - at.y).abs() };
+        let turn = at + V2::new(lead.x.signum() * span, lead.y.signum() * span);
+        if (far - turn).cross(stem) != 0 || (far - turn).dot(stem) <= 0 || !touches(pad, at) {
+            continue;
+        }
+        if (turn - at).euclidean_norm() + (far - turn).euclidean_norm() >= lead.euclidean_norm() + stem.euclidean_norm() {
+            continue;
+        }
+        if reverse {
+            b.end = at;
+        } else {
+            a.start = at;
+        }
+        a.end = turn;
+        b.start = turn;
+        moved = true;
+    }
+    if moved {
+        items.retain(|item| !matches!(item, BoardTrack::Track(t) if t.net == net && t.start == t.end));
+    }
+    moved
 }

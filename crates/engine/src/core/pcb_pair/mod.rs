@@ -18,6 +18,7 @@ mod rules;
 mod seek;
 mod seen;
 mod stretch;
+mod tails;
 mod slide;
 mod style;
 mod trace;
@@ -25,6 +26,8 @@ mod weave;
 mod world;
 
 pub(super) use command::ROUTE_PAIRS;
+pub(super) use direct::contact;
+pub(super) use tails::shorten;
 pub(super) use lengths::windows;
 pub(super) use plan::plan;
 pub(super) use recover::recover;
