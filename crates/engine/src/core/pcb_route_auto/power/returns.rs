@@ -1,3 +1,6 @@
+#[path = "contact.rs"]
+mod contact;
+
 use std::cell::RefCell;
 
 use super::*;
@@ -188,5 +191,15 @@ pub(in crate::core::pcb_route_auto) fn complete(
             changed |= check.try_drop(log, ItemRef::Pad { footprint: fp as u32, pad: pin as u32 }, None)?;
         }
     }
-    Ok(check.widen(log)? || changed)
+    changed |= check.widen(log)?;
+    if plan.whole {
+        for index in failed.keys().copied().collect::<Vec<_>>() {
+            if job.cancelled() { break; }
+            if check.contact(log, index)? {
+                failed.remove(&index);
+                changed = true;
+            }
+        }
+    }
+    Ok(changed)
 }
