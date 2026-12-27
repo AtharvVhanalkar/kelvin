@@ -2,7 +2,6 @@ use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 use kelvin_engine::core::DocId;
-use kelvin_engine::fab::bundle::digest;
 use kelvin_engine::fab::house::House;
 use kelvin_engine::fab::order::{self, Staged};
 
@@ -23,7 +22,7 @@ pub(super) fn export_of(files: &[PathBuf]) -> Option<Export> {
         let name = path.file_name()?.to_str()?;
         [House::Jlcpcb, House::Pcbway].into_iter().find(|house| name.ends_with(&format!("-{}-report.json", house.id()))).map(|house| (house, path.clone()))
     })?;
-    let digest = digest(&std::fs::read(&report).ok()?);
+    let digest = order::report_digest(&report).ok()?;
     Some(Export { house, report, digest })
 }
 

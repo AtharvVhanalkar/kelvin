@@ -50,6 +50,10 @@ fn read(path: &Path) -> Result<Vec<u8>, FabError> {
     Ok(bytes)
 }
 
+pub fn report_digest(report: &Path) -> Result<String, FabError> {
+    Ok(digest(&read(report)?))
+}
+
 pub fn stage(report: &Path, board: &Path) -> Result<Staged, FabError> {
     let unreadable = || FabError::Invalid("the Fab Bundle report cannot be read; run Fab Bundle again".into());
     let report_bytes = read(report)?;
