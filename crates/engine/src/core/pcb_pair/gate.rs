@@ -18,6 +18,7 @@ const UNEVEN: f64 = 2.0;
 #[derive(Clone, Debug)]
 pub(super) struct End {
     pub(super) at: [V2; 2],
+    pub(super) half_pad: [Option<V2>; 2],
     pub(super) lead: [f64; 2],
     pub(super) layers: u32,
 }
@@ -121,6 +122,13 @@ pub(super) fn direct(world: &World, nets: [i32; 2], ends: &[End; 2]) -> Option<(
     let maker = Maker { world, nets, end: &ends[0] };
     let clear = |layer: usize, side: usize, line: &[V2]| line.windows(2).all(|pair| world.clear(&maker.piece(layer, side, pair[0], pair[1])));
     (0..world.layers()).filter(|layer| shared >> layer & 1 == 1).find_map(|layer| {
+        let pitch = world.style.pitch(layer);
+        if let Some(lines) = super::direct::parallel(ends, world.style.widths[layer], pitch)
+            && gap_between(&lines[0], &lines[1]) >= f64::from(pitch)
+            && lines.iter().enumerate().all(|(side, line)| clear(layer, side, line))
+        {
+            return Some((layer, lines));
+        }
         let [p, n] = [0, 1].map(|side| one_bend(ends[0].at[side], ends[1].at[side]).into_iter().filter(|line| clear(layer, side, line)).collect::<Vec<_>>());
         let least = f64::from(world.style.pitch(layer)) - 2.0;
         p.iter().flat_map(|a| n.iter().map(move |b| (a, b))).find(|(a, b)| gap_between(a, b) >= least).map(|(a, b)| (layer, [a.clone(), b.clone()]))
