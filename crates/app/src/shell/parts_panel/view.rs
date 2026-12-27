@@ -3,7 +3,7 @@ use std::borrow::Cow;
 use rune::{Color, Cursor, El, GrowthSpec, Key, SurfaceFit, col, edit_access, el, row, text, text_input};
 
 use super::super::chrome::{self, Cut, Weight};
-use super::super::{PREVIEW, PREVIEW_FOOTPRINT, State};
+use super::super::{PARTS_FOOTPRINT, PARTS_SYMBOL, State};
 use super::{PartsPanel, PreviewStage, Source, Stage, TILE_H, TILE_W, edited, escape_clears, go_page, grouped, open_row, reload_catalogs, request_model_3d, retry, retry_preview, select_category, select_row, set_source, submit};
 use crate::theme::{radius, space, step, text as ty};
 use kelvin_app::canvas::CANVAS_MARK;
@@ -427,8 +427,8 @@ fn preview(s: &State, panel: &PartsPanel) -> El {
         .child(text("F").font(ty::LABEL_STRONG).color(c.ink_muted))
         .child(text("P").font(ty::LABEL_STRONG).color(c.ink_muted))
         .child(text("3D").font(ty::LABEL_STRONG).color(c.ink_muted));
-    let symbol_content = panel.preview.shown_symbol.then(|| rune::effect(CANVAS_MARK + PREVIEW as u32).w_full().h_full());
-    let footprint_content = panel.preview.shown_footprint.then(|| rune::effect(CANVAS_MARK + PREVIEW_FOOTPRINT as u32).w_full().h_full());
+    let symbol_content = panel.preview.shown_symbol.then(|| rune::effect(CANVAS_MARK + PARTS_SYMBOL as u32).w_full().h_full());
+    let footprint_content = panel.preview.shown_footprint.then(|| rune::effect(CANVAS_MARK + PARTS_FOOTPRINT as u32).w_full().h_full());
     let photo_content = panel.preview.photo.as_ref().map(|pixels| el().key("parts-preview-photo-img").w_full().h_full().pixels_fit(pixels, SurfaceFit::Fit));
     let grid = col()
         .key("parts-preview-grid")

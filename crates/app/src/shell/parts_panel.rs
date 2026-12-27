@@ -12,7 +12,7 @@ use kelvin_engine::sch::lib_symbol::LibSymbol;
 use rune::{Pixels, TextEdit};
 use serde_json::Value;
 
-use super::{PREVIEW, PREVIEW_FOOTPRINT, State};
+use super::{PARTS_FOOTPRINT, PARTS_SYMBOL, State};
 use crate::theme::schematic::sheet_colors;
 
 mod view;
@@ -785,12 +785,12 @@ fn apply_preview(s: &mut State, number: String, result: Result<PreviewPayload, S
     let footprint_scene = build_footprint_scene(s, &footprint);
     let (symbol_ok, footprint_ok) = (symbol_scene.is_some(), footprint_scene.is_some());
     if let Some(shown) = symbol_scene {
-        let canvas = &mut s.canvases[PREVIEW];
+        let canvas = &mut s.canvases[PARTS_SYMBOL];
         canvas.scene = shown.scene;
         canvas.jump_to((shown.camera.center, shown.camera.pixels_per_nm));
     }
     if let Some(shown) = footprint_scene {
-        let canvas = &mut s.canvases[PREVIEW_FOOTPRINT];
+        let canvas = &mut s.canvases[PARTS_FOOTPRINT];
         canvas.scene = shown.scene;
         canvas.jump_to((shown.camera.center, shown.camera.pixels_per_nm));
     }
