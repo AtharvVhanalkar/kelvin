@@ -143,7 +143,7 @@ fn mark_row(s: &State, c: &Colors, index: usize, mark: &Mark) -> El {
 
 pub(super) fn page(s: &State, c: &Colors, segments: Option<El>) -> El {
     if let Some(check) = &s.checks.signals.fast {
-        return check.page(c, segments);
+        return check.page(c, s.doc.cursor.units, segments);
     }
     let found = &s.checks.signals.found;
     let waiting = s.checks.signals.job.is_some();

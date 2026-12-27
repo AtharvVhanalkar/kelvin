@@ -8,7 +8,9 @@ use serde_json::{Value, json};
 
 use crate::ax::review::{Rails, ground_named, interface_of, limit_of, volts_of};
 use crate::geom::{V2, rtree::RTree, seg::Seg, shape_arc::ShapeArc};
+use crate::libeval::drc_rule::Severity;
 use crate::pcb::board::Board;
+use crate::pcb::drc::report::severity_string;
 use crate::pcb::drc::dp_suffix::match_dp_suffix;
 use crate::pcb::layer::{PcbLayerId, copper_stack};
 use crate::pcb::net_settings::NetSettings;
@@ -118,17 +120,52 @@ fn ground(name: &str) -> bool {
             .any(|word| matches!(word.trim_end_matches(|c: char| c.is_ascii_digit()), "GND" | "AGND" | "DGND" | "PGND" | "VSS" | "GROUND" | "0V"))
 }
 
+pub struct SignalFinding {
+    pub nets: Vec<String>,
+    pub at: V2,
+    pub layer: String,
+    pub message: String,
+    pub severity: Severity,
+    kind: &'static str,
+    rule: Option<String>,
+}
+
+impl SignalFinding {
+    fn json(self) -> Value {
+        let mut finding = json!({
+            "kind": self.kind, "nets": self.nets, "x": mm(self.at.x), "y": mm(self.at.y),
+            "layer": self.layer, "message": self.message, "severity": severity_string(self.severity),
+        });
+        if let Some(name) = self.rule {
+            finding["rule"] = Value::String(name);
+        }
+        finding
+    }
+}
+
+pub struct SignalCheck {
+    pub nets: Vec<String>,
+    pub warnings: Vec<SignalFinding>,
+    pub rules: Vec<SignalFinding>,
+    pub notes: BTreeSet<String>,
+}
+
+impl SignalCheck {
+    pub fn findings(&self) -> impl Iterator<Item = &SignalFinding> {
+        self.warnings.iter().chain(&self.rules)
+    }
+}
+
 struct Report<'a> {
     board: &'a Board,
-    warnings: Vec<Value>,
+    warnings: Vec<SignalFinding>,
     notes: BTreeSet<String>,
 }
 
 impl Report<'_> {
-    fn warn(&mut self, kind: &str, nets: &[i32], at: V2, layer: PcbLayerId, message: String) {
-        let names: Vec<_> = nets.iter().map(|&net| self.board.net_name(net)).collect();
-        self.warnings.push(json!({"kind":kind, "nets":names, "x":mm(at.x), "y":mm(at.y),
-            "layer":self.board.layer_name(layer), "message":message}));
+    fn warn(&mut self, kind: &'static str, nets: &[i32], at: V2, layer: PcbLayerId, message: String) {
+        let nets = nets.iter().map(|&net| self.board.net_name(net).to_owned()).collect();
+        self.warnings.push(SignalFinding { kind, nets, at, layer: self.board.layer_name(layer), message, severity: Severity::Warning, rule: None });
     }
 }
 
@@ -137,10 +174,16 @@ fn mm(nm: i32) -> f64 {
 }
 
 fn check(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
+    let report = check_signals(engine, args.gives("nets").then(|| args.texts("nets")))?;
+    let rows = |items: Vec<SignalFinding>| items.into_iter().map(SignalFinding::json).collect::<Vec<_>>();
+    Ok(json!({"nets":report.nets, "warnings":rows(report.warnings), "notes":report.notes, "rules":rows(report.rules)}))
+}
+
+pub fn check_signals(engine: &Engine, selection: Option<&[String]>) -> Result<SignalCheck, CommandError> {
     let board = engine.design().open_board()?;
     let mut nets = BTreeSet::new();
-    if args.gives("nets") {
-        for name in args.texts("nets") {
+    if let Some(names) = selection {
+        for name in names {
             nets.insert(named_net(board, name).ok_or_else(|| missing_net(board, "nets", name))?);
         }
     } else {
@@ -174,8 +217,8 @@ fn check(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
         }
         coupling::inspect(&nets, &mut report);
     }
-    let names: Vec<_> = nets.iter().map(|&id| board.net_name(id)).collect();
-    Ok(json!({"nets":names, "warnings":report.warnings, "notes":report.notes, "rules":native::findings(engine, board)?}))
+    let nets = nets.iter().map(|&id| board.net_name(id).to_owned()).collect();
+    Ok(SignalCheck { nets, warnings: report.warnings, notes: report.notes, rules: native::findings(engine, board)? })
 }
 
 #[derive(Default)]

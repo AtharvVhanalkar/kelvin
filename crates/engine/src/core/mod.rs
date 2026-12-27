@@ -160,6 +160,7 @@ mod pcb_search;
 mod pcb_find;
 mod pcb_crosstalk;
 mod pcb_signals;
+pub use pcb_signals::{SignalCheck, SignalFinding, check_signals};
 mod pcb_net_query;
 mod pcb_net_colors;
 mod pcb_net_inspector;

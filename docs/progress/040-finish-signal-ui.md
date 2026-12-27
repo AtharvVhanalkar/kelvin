@@ -23,3 +23,21 @@ I inspected the PNGs named {auto,pick,edit,toggle,apply,reset,back}-{960x640,144
 Check fast signals found 16 nets and 29 warnings. Picking the first highlighted the row and moved the board to the yellow marker on /U1D- at X 153.605 mm, Y 102.830 mm. In stickhub/StickHub.kicad_pcb lines 40385–40392, net 19 on F.Cu runs from Y 104.06434 to 101.594949 at X 153.605. Its midpoint is 102.8296445 and length 2.469391 mm, matching the displayed 2.47 mm. Edit nets showed 16 checked. Clearing /D+ left 15 selected with the row still in place. Check selected returned 28 warnings. Detect again restored 16 and 29. Back restored the original Signal list.
 
 Keyboard-only use, an empty override, filtering and explicit rule rows were not exercised. This engine revision returns an empty rules array. The detector exam is separate. c-2 paused.
+
+## Board rules and the empty selection
+
+On c-2, the integrated build at af31225688 showed zero findings in `/var/tmp/040sigui/int/before-19-clean.png`. The automatic check was correctly quiet. The KiCad 11 rule should have flagged the 80 mm trace. The command reported it and the app omitted it. The board snapshot used by the background task copied the board but lost its rules.
+
+After copying the rules into that snapshot the explicit error appeared alongside the automatic warnings. The first source check caught three violations in the panel. Use the same typed signal result in the app and command, the current coordinate units and the normal net display. All ten checks then passed on c-2. No budget or test count changed. The CLI and editor both use the same detection and rule code.
+
+On 26 December I inspected `before-19-clean.png`, `after-19-clean.png`, `empty-01-fault.png`, `fixed-01-fault.png`, `fixed-select-01-fault.png` and `fixed-filter-01-fault.png` at 1120 by 720, light. Grade D before the rule fix, A for the corrected pointer and filter flow. The 80 mm error points at the end of the wire. The other board shows two amber warnings and one red rule error on the gap. Selecting the error centres the view at 32, 20 mm. Clearing the last automatic net leaves that rule error. Filtering for XYZ shows no matching nets. Filtering for ddr finds DDR_CLK, and Tab then Enter unchecks it. This exercises the keyboard from the filter, not every step from a fresh launch.
+
+From the same directory after the staged Cargo build, repeat with the following commands. `check-final` holds the ten checks. Inputs are private copies of native cases 01 and 19. The stage wrapper `../stageint` sends only fresh Kelvin objects to private output directories.
+
+```sh
+python3 case.py fixed 01-fault fast-warning-2
+python3 case.py fixed 19-clean fast-warning-0
+python3 case.py fixed-empty 01-fault fast-edit fast-net-DDR_CLK fast-apply fast-warning-0
+python3 case.py fixed-filter 01-fault fast-edit fast-filter text:XYZ
+python3 case.py fixed-select 01-fault fast-edit fast-filter text:ddr key:Tab key:Enter
+```
