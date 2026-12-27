@@ -28,7 +28,7 @@ pub(in crate::core) const EXCHANGE_FOOTPRINTS: CommandDef = CommandDef {
                   position, side, orientation, lock, net of each pad and the identity of every item stay. The reset options say \
                   what the library footprint overrides: with an option off, the board value stays. The output holds the report \
                   with a row for each footprint: its severity (info, action, error) and message. The library is read from its \
-                  file: a note names each footprint whose unsaved edits were not used.",
+                  file: a warning names footprints whose unsaved edits were not used.",
     args: &[
         ArgDef::new("mode", ArgKind::Text, "Update loads the library footprint again; change loads another footprint.").values(&["update", "change"]).required(),
         ArgDef::new("match", ArgKind::Text, "Which footprints of the board to replace.").values(&["all", "selected", "reference", "value", "library_id"]).required(),
@@ -47,6 +47,8 @@ pub(in crate::core) const EXCHANGE_FOOTPRINTS: CommandDef = CommandDef {
     kicad_actions: &["pcbnew.GlobalEdit.updateFootprints", "pcbnew.GlobalEdit.changeFootprints"],
     run: exchange_footprints,
 };
+
+const UNSAVED_NAMED: usize = 5;
 
 fn row(severity: &str, message: String) -> Value {
     json!({ "severity": severity, "message": message })
@@ -116,16 +118,18 @@ fn exchange_footprints(commit: &mut Commit, args: &Args) -> Result<(), CommandEr
     }
     for existing in board.footprints.iter().rev().filter(|footprint| matched(footprint)) {
         let target = new_id.clone().unwrap_or_else(|| existing.fpid.clone());
-        if design.has_unsaved_footprint(&target) {
-            unsaved.insert(target.format());
-        }
         let reference = existing.reference().to_string();
         let old_id = existing.fpid.format();
         let prefix = match update {
             true => format!("Updated footprint {reference} ({old_id})"),
             false => format!("Changed footprint {reference} from '{old_id}' to '{}'", target.format()),
         };
-        let Ok(mut library) = load_library_footprint(design, &target) else {
+        let loaded = load_library_footprint(design, &target);
+        let source = loaded.as_ref().map_or(&target, |library| &library.fpid);
+        if design.has_unsaved_footprint(source) {
+            unsaved.insert(source.format());
+        }
+        let Ok(mut library) = loaded else {
             rows.push(row("error", format!("{prefix}: *** library footprint not found ***")));
             continue;
         };
@@ -147,8 +151,9 @@ fn exchange_footprints(commit: &mut Commit, args: &Args) -> Result<(), CommandEr
         output["left"] = json!(left);
     }
     if !unsaved.is_empty() {
-        let names = Vec::from_iter(unsaved).join(", ");
-        output["note"] = json!(format!("Unsaved library edits were not used: {names}. The board takes footprints from the library file; save, then run this again."));
+        let count = unsaved.len();
+        let names = unsaved.into_iter().take(UNSAVED_NAMED).collect::<Vec<_>>().join(", ");
+        output["warning"] = json!(format!("Unsaved library edits were not used ({count} edited). Save, then run this again: the board takes footprints from the library file. Edited: {names}"));
     }
     commit.output(output);
     Ok(())
