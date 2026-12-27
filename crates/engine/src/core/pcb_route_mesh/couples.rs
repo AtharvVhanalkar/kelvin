@@ -23,6 +23,7 @@ use super::negotiate::Mesh;
 
 const SHARE: u32 = 4;
 
+#[derive(Clone)]
 pub(super) struct Couple {
     pub(super) nets: [i32; 2],
     copper: Vec<BoardTrack>,
