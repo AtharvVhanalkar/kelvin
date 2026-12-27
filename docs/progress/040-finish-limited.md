@@ -100,3 +100,16 @@ The three J2 pairs with no gap warnings use ten vias. All ten drills overlap pad
 For a geometry check I kept that reference trunk and replaced the two ends on a scratch copy. Both vias moved beyond the pad ends, with matching 45 degree flares on the front and short returns on the back. At 0.27 mm outward and 0.27 mm beyond each pad end, the local 0.15 mm clearance measured 0.1445 mm twice. At 0.31 mm on both axes the refill passed. Among 569 vias and 3,000 pads the minimum drill margin was 0.098074 mm. The full severity report had 699 findings, none new by type, severity and sorted item IDs. Exactly two open entries disappeared and none appeared.
 
 To check the hidden length results separately, I added the same modified pair to the scratch input with the 199 listed routes restored. The length count fell from 163 to 161. Neither member appeared in any finding. This second board has unrelated warnings and pad overlaps from the other reference routes. The exercise establishes physical feasibility for one pair. It is neither an arena submission nor a route Kelvin generated. See `occupied.py`, `fan.py`, `fan31.py`, `unmasked.py` and `fancompare.py`.
+
+## Two searches for timed pairs
+
+The 68 signals admitted for this trial comprise the 32 J2 pairs plus REFCLK and SYSCLK. Each of the latter has two connections per signal and a 2 ps skew limit. Including the signals in the survey raised its starting count from 286 to 354. Deferring their paths until after the ordinary search still changed which ordinary joins survived.
+
+| Run | Open of 1,243 | Gain / loss vs 465 by net | New errors / warnings | Wall s | CPU s | Vias |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| pair | 451 | 22 / 8 | 0 / 0 | 922.19 | 2046.35 | 580 |
+| coupled | 449 | 24 / 8 | 0 / 4 | 922.96 | 1997.35 | 584 |
+
+The individual search proposed 64 single paths and four two-path clocks. Only single paths entered the tuner. Three pairs survived congestion. PL_B12_L03 measured 360.23 and 365.17 ps against a maximum of 350. PL_B12_L16 still differed by 2.78 ps after tuning against a maximum of 2. PL_B13_L08 started at 291.54 and 312.56 ps, passed measurement after tuning, then failed the final route checks. The resulting copper matched fit exactly.
+
+The coupled planner proposed 36 sections. Two inspections discarded 30 and then three. The surviving REFCLK section closed one connection on each member. The other two sections left four dangling tracks on SYSCLK and PL_B12_L11. Those are real new warnings. The independent counts agreed. Neither run lost existing pad groups, locked copper or shapes. Both had zero drill overlaps, with 0.098074 mm minimum margin. Both traded away the same eight ordinary joins as fit. Reject both.
