@@ -5,6 +5,7 @@ use std::path::{Component, Path, PathBuf};
 
 use kelvin_engine::core::task_merge::{self, Capture, Prepared, Snapshot};
 use kelvin_engine::core::{Author, DocId, Engine};
+use kelvin_engine::library::{LibraryKind, tables::LibraryScopeName};
 use kelvin_engine::sexpr::{self, List};
 use kelvin_engine::vcs::three_way::{Side, Take};
 use serde::{Deserialize, Serialize};
@@ -166,6 +167,48 @@ fn copy_folder(from: &Path, to: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn library_inputs(engine: &Engine, design: &Path) -> Result<(), String> {
+    let root = &engine.design().dir;
+    let mut files = BTreeSet::from(LIBRARY_TABLES.map(|name| root.join(name)));
+    for kind in [LibraryKind::Symbol, LibraryKind::Footprint] {
+        for row in engine.libraries().rows(kind) {
+            if row.disabled || row.scope != LibraryScopeName::Project || row.library_type != "KiCad" { continue; }
+            let path = &row.path;
+            let Ok(relative) = path.strip_prefix(root) else { continue };
+            if !relative.components().all(|part| matches!(part, Component::Normal(_))) { continue; }
+            let Some(extension) = path.extension() else { continue };
+            if !matches!((kind, extension.to_str()), (LibraryKind::Symbol, Some("kicad_sym")) | (LibraryKind::Footprint, Some("pretty"))) { continue; }
+            match fs::canonicalize(path) {
+                Ok(actual) if actual.starts_with(root) => {}
+                Ok(_) => return Err(format!("{} points outside the project.", path.display())),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(words("find", path, error)),
+            }
+            if kind == LibraryKind::Symbol {
+                files.insert(path.clone());
+            } else {
+                for entry in fs::read_dir(path).map_err(|error| words("read", path, error))? {
+                    let file = entry.map_err(|error| words("read", path, error))?.path();
+                    if file.extension().is_some_and(|ext| ext == "kicad_mod") { files.insert(file); }
+                }
+            }
+        }
+    }
+    for source in files {
+        match source.symlink_metadata() {
+            Ok(info) if info.is_file() => {
+                let target = design.join(source.strip_prefix(root).map_err(|error| words("copy", &source, error))?);
+                directory(target.parent().unwrap_or(design), true).map_err(|error| words("make", &target, error))?;
+                fs::copy(&source, target).map_err(|error| words("copy", &source, error))?;
+            }
+            Ok(_) => return Err(format!("{} must be a regular library file.", source.display())),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(words("read", &source, error)),
+        }
+    }
+    Ok(())
+}
+
 pub fn make(task: &Path, from: &Path) -> Result<PathBuf, String> {
     let design = task.join("design");
     if let Some(made) = load::<Basis>(&task.join("base.json"))? {
@@ -183,17 +226,7 @@ pub fn make(task: &Path, from: &Path) -> Result<PathBuf, String> {
         directory(target.parent().unwrap_or(&design), true).map_err(|error| words("make", &target, error))?;
         kelvin_engine::atomic_file::write(&target, text.as_bytes()).map_err(|error| words("write", &target, error))?;
     }
-    for name in LIBRARY_TABLES {
-        let source = engine.design().dir.join(name);
-        match source.symlink_metadata() {
-            Ok(info) if info.is_file() => {
-                fs::copy(&source, design.join(name)).map_err(|error| words("copy", &source, error))?;
-            }
-            Ok(_) => return Err(format!("{} must be a regular project library table.", source.display())),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(words("read", &source, error)),
-        }
-    }
+    library_inputs(&engine, &design)?;
     let made = design.join(&entry);
     store(&task.join("base.json"), &Basis { from, entry, docs, extra })?;
     Ok(made)
