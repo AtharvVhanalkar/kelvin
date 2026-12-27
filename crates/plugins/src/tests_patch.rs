@@ -65,7 +65,7 @@ return [
   ["text", {}, r => r.on === "board", r => ({text: "T9", x: more(r.x), y: more(r.y), layer: other(r.layer), size: more(r.size), angle: 90, locked: true, bold: true, italic: true, thickness: 0.2})],
   ["text", {}, r => r.on === "schematic", r => ({text: "T9", x: up(r.x), y: up(r.y), size: up(r.size), angle: 90, bold: true, italic: true})],
   ["field", {ref: "R1"}, r => r.on === "board" && r.field === "Value", r => ({text: "9k", shown: !r.shown, x: more(r.x), y: more(r.y), layer: other(r.layer), size: more(r.size), angle: 90, bold: true, italic: true, thickness: 0.2})],
-  ["field", {ref: "R1"}, r => r.on === "board" && r.field === "Reference" && r.part_id === kelvin.find({kind:"part", ref:"R1", fields:["id"]})[0].id, r => ({x: more(r.x), y: more(r.y)}), r => r.id],
+  ["field", {ref: "R1"}, r => r.on === "board" && r.field === "Reference", r => ({x: more(r.x), y: more(r.y)}), r => r.id],
   ["field", {ref: "R1"}, r => r.on === "board" && r.field === "Tolerance", () => null],
   ["field", {}, r => r.on === "board" && r.field === "text" && r.ref, () => null],
   ["field", {}, r => r.on === "board" && r.field === "text" && !r.ref, () => null],
@@ -96,7 +96,15 @@ if (rowsOnly) return filter.document ? all().map(({id, ...rest}) => rest) : null
 const row = all().find(pick);
 if (!row) return {kind, missing: true};
 const wanted = change(row), count = all().length;
+const label = kind === "field" && row.on === "board" && row.field === "Reference";
+const owner = () => kelvin.find({kind:"part", ref:row.ref, fields:["id","x","y"]})[0];
+const part = label && owner();
 kelvin.patch(named(row), wanted);
+if (label) {
+  const after = owner();
+  if (part.x !== after.x || part.y !== after.y) return {kind, wrong:["label moved its part", part, after]};
+  if (part.id !== row.part_id || part.id === row.id) return {kind, wrong:["field owner", row.id, row.part_id, part.id]};
+}
 if (wanted === null) return {kind, wrong: all().length < count ? [] : ["still there"]};
 const now = all().find(one => kind === "net" ? one.net.endsWith(wanted.net) : kind === "pin" || kind === "pad" ? one.ref === row.ref && one.number === row.number : one.id === row.id && one.field === row.field) ?? {};
 if (kind === "net") now.net = now.net?.split("/").pop();

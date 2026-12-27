@@ -450,6 +450,8 @@ declare namespace kelvin {
    * Globs in ref, value, net, name and text (R*, U1?, /USB*). Returns every match unless limit is given.
    * Pins take ref, net, name, near and box; labels net, near and box; sheets none; fields ref, text and field. Use kind "text" for board text and text boxes by layer or text glob, excluding footprint and schematic fields.
    * Defaults: kind "part", all matches, from 0, radius 5 with near, and a few fields per kind (fields: ["*"] gives all). Positions, sizes, box and radius are in mm.
+   * For kind "field", request fields:["on","field","id","part_id"]. On the board, id now targets the label itself. Scripts that used it to move or query the footprint must use part_id instead.
+   * Standalone text has no part_id. Schematic fields keep the symbol id. Pass the whole row to kelvin.patch to edit a schematic field.
    * find({kind:"hole"}) lists pad and via drills in mm. x and y are drill centres. Slots have drill width, length and two end centres. Use fields:["*"] for ids, plating and layer span. A ref filter omits vias.
    * find("graphic","Edge.Cuts") gives board shapes. Open paths have optional ends [x1,y1,x2,y2]. On Edge.Cuts, loose lists unpaired ends within the 0.01 mm joining tolerance and gap gives the nearest other end's distance in mm. Footprint graphics are excluded.
    * Zones filter by net, layer, near and box; shapes by layer, near and box; symbols and power by ref, value, near and box. Use find("power","GND") for supply symbols with sheet, position and id. A second string selects a net for zone, label or net and a reference for track or via. A UUID or #handle as the first argument returns that one item, as kelvin.item does.

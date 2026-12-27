@@ -358,7 +358,6 @@ pub(super) fn sheets(engine: &Engine, names: &Names, _query: &Query) -> Result<V
 }
 
 struct FieldRow<'a> {
-    uuid: Kiid,
     id: Kiid,
     part: Option<Kiid>,
     reference: &'a str,
@@ -427,7 +426,7 @@ pub(super) fn field_rows(engine: &Engine, names: &Names, query: &Query) -> Resul
             ("italic", Cell::Flag(held.italic)),
             ("locked", Cell::Flag(held.locked)),
         ];
-        found.push(Candidate { distance, uuid: held.uuid, part: None, net: None, row });
+        found.push(Candidate { distance, uuid: held.part.unwrap_or(held.id), part: None, net: None, row });
     };
     if let Some(board) = text_board {
         for drawing in &board.drawings {
@@ -446,11 +445,11 @@ pub(super) fn field_rows(engine: &Engine, names: &Names, query: &Query) -> Resul
                     SchItem::Symbol(symbol) if !notes_only => {
                         let designator = designator_of(symbol, &path.path);
                         for field in &symbol.fields {
-                            push(FieldRow { uuid: symbol.uuid, id: symbol.uuid, part: None, reference: designator, field: &field.display_name(), text: &field.text.text, sheet, at: at(crate::sch::bounding_box::field_drawn_pos(symbol, field.text.pos)), layer: None, shown: field.text.visible, size: sch_mm(i64::from(field.text.size.y)), angle: field.text.angle, thickness: sch_mm(i64::from(field.text.thickness)), bold: field.text.bold, italic: field.text.italic, locked: false });
+                            push(FieldRow { id: symbol.uuid, part: None, reference: designator, field: &field.display_name(), text: &field.text.text, sheet, at: at(crate::sch::bounding_box::field_drawn_pos(symbol, field.text.pos)), layer: None, shown: field.text.visible, size: sch_mm(i64::from(field.text.size.y)), angle: field.text.angle, thickness: sch_mm(i64::from(field.text.thickness)), bold: field.text.bold, italic: field.text.italic, locked: false });
                         }
                     }
-                    SchItem::Text(note) => push(FieldRow { uuid: note.uuid, id: note.uuid, part: None, reference: "", field: "note", text: &note.text.text, sheet, at: at(note.text.pos), layer: None, shown: note.text.visible, size: sch_mm(i64::from(note.text.size.y)), angle: note.text.angle, thickness: sch_mm(i64::from(note.text.thickness)), bold: note.text.bold, italic: note.text.italic, locked: false }),
-                    SchItem::TextBox(note) => push(FieldRow { uuid: note.uuid, id: note.uuid, part: None, reference: "", field: "note", text: &note.text.text, sheet, at: at(note.text.pos), layer: None, shown: note.text.visible, size: sch_mm(i64::from(note.text.size.y)), angle: note.text.angle, thickness: sch_mm(i64::from(note.text.thickness)), bold: note.text.bold, italic: note.text.italic, locked: false }),
+                    SchItem::Text(note) => push(FieldRow { id: note.uuid, part: None, reference: "", field: "note", text: &note.text.text, sheet, at: at(note.text.pos), layer: None, shown: note.text.visible, size: sch_mm(i64::from(note.text.size.y)), angle: note.text.angle, thickness: sch_mm(i64::from(note.text.thickness)), bold: note.text.bold, italic: note.text.italic, locked: false }),
+                    SchItem::TextBox(note) => push(FieldRow { id: note.uuid, part: None, reference: "", field: "note", text: &note.text.text, sheet, at: at(note.text.pos), layer: None, shown: note.text.visible, size: sch_mm(i64::from(note.text.size.y)), angle: note.text.angle, thickness: sch_mm(i64::from(note.text.thickness)), bold: note.text.bold, italic: note.text.italic, locked: false }),
                     _ => {}
                 }
             }
@@ -467,7 +466,7 @@ fn board_fields(board: &Board, push: &mut impl FnMut(FieldRow)) {
         let (reference, sheet) = (footprint.reference(), footprint.sheetname.as_str());
         for field in &footprint.fields {
             let text = &field.text;
-            push(FieldRow { uuid: footprint.uuid, id: text.uuid, part: Some(footprint.uuid), reference, field: &field.name(), text: &text.base.text, sheet, at: board_at(text.base.pos), layer: Some(text.layer), shown: text.base.visible, size: mm(text.base.size.y.into()), angle: text.base.angle.degrees(), thickness: mm(text.base.stroke_width.into()), bold: text.base.bold, italic: text.base.italic, locked: false });
+            push(FieldRow { id: text.uuid, part: Some(footprint.uuid), reference, field: &field.name(), text: &text.base.text, sheet, at: board_at(text.base.pos), layer: Some(text.layer), shown: text.base.visible, size: mm(text.base.size.y.into()), angle: text.base.angle.degrees(), thickness: mm(text.base.stroke_width.into()), bold: text.base.bold, italic: text.base.italic, locked: false });
         }
         for drawing in &footprint.drawings {
             board_text(drawing, Some(footprint.uuid), reference, sheet, push);
@@ -488,7 +487,7 @@ fn board_text(drawing: &Drawing, part: Option<Kiid>, reference: &str, sheet: &st
         Drawing::TextBox(held) => (held.uuid, &held.text, held.shape.start, held.layer, held.locked),
         _ => return,
     };
-    push(FieldRow { uuid, id: uuid, part, reference, field: "text", text: &text.text, sheet, at: board_at(pos), layer: Some(layer), shown: text.visible, size: mm(text.size.y.into()), angle: text.angle.degrees(), thickness: mm(text.stroke_width.into()), bold: text.bold, italic: text.italic, locked });
+    push(FieldRow { id: uuid, part, reference, field: "text", text: &text.text, sheet, at: board_at(pos), layer: Some(layer), shown: text.visible, size: mm(text.size.y.into()), angle: text.angle.degrees(), thickness: mm(text.stroke_width.into()), bold: text.bold, italic: text.italic, locked });
 }
 
 fn orientation_degrees(transform: Transform) -> f64 {
