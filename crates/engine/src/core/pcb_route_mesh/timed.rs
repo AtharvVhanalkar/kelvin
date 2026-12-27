@@ -29,8 +29,16 @@ pub(super) fn route(plan: &Plan, base: &Board, inputs: &RouterInputs, spec: &Ref
         let board = stage.as_ref().unwrap_or(base);
         let recipe = Recipe { first_via_length: recipe.via_length, ..recipe };
         let survey = setup::Survey { plan, base: board, inputs, starts: &starts, trapped: &BTreeSet::new(), recipe, coupled: 0, job };
-        let mut log = attempt(&survey, spec, stage.is_some())?;
-        super::super::pcb_route_check::settle(plan, board, inputs, &mut log, &mut BTreeMap::new(), job);
+        let mut log = links(&survey, spec, stage.is_some())?;
+        let mut closed = BTreeSet::new();
+        let mut failed = BTreeMap::new();
+        close_lengths(plan, board, inputs, &mut log, &mut failed, &mut closed, job);
+        log.retain(|entry| entry.of.iter().all(|&index| closed.contains(&plan.connections[index].net)));
+        super::super::pcb_route_check::settle(plan, board, inputs, &mut log, &mut failed, job);
+        for index in failed.keys() {
+            closed.remove(&plan.connections[*index].net);
+        }
+        log.retain(|entry| entry.of.iter().all(|&index| closed.contains(&plan.connections[index].net)));
         let copper = |entry: &Entry| entry.changes.iter().filter_map(written).cloned().collect();
         let Some(kept) = guard.keep(log, |log| board_with(board, log), copper, job) else { break };
         for entry in &kept {
@@ -43,8 +51,8 @@ pub(super) fn route(plan: &Plan, base: &Board, inputs: &RouterInputs, spec: &Ref
     Ok(fixed)
 }
 
-fn attempt(survey: &setup::Survey<'_>, spec: &RefCell<Spec>, local: bool) -> Result<Vec<Entry>, CommandError> {
-    let setup::Survey { plan, base, inputs, starts, job, .. } = *survey;
+pub(super) fn links(survey: &setup::Survey<'_>, spec: &RefCell<Spec>, local: bool) -> Result<Vec<Entry>, CommandError> {
+    let setup::Survey { plan, base, starts, job, .. } = *survey;
     let (mut crew, styles) = survey.prepare(&mut spec.borrow_mut())?;
     let window = local && !base.tracks.iter().any(|item| starts.contains_key(&item.net()))
         && !base.zones.iter().any(|zone| starts.contains_key(&zone.net));
@@ -74,12 +82,8 @@ fn attempt(survey: &setup::Survey<'_>, spec: &RefCell<Spec>, local: bool) -> Res
         by_net.entry(net).or_insert_with(Vec::new).extend(laid.changes);
     }
     drop(mesh);
-    let mut log: Vec<_> = by_net.into_iter().map(|(net, changes)| {
+    Ok(by_net.into_iter().map(|(net, changes)| {
         let of = (0..plan.connections.len()).filter(|&index| plan.connections[index].net == net).collect();
         Entry { of, changes, narrowed: None }
-    }).collect();
-    let mut closed = BTreeSet::new();
-    close_lengths(plan, base, inputs, &mut log, &mut BTreeMap::new(), &mut closed, job);
-    log.retain(|entry| entry.of.iter().all(|&index| closed.contains(&plan.connections[index].net)));
-    Ok(log)
+    }).collect())
 }

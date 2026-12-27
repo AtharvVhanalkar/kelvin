@@ -133,9 +133,10 @@ pub(super) fn route(plan: &Plan, original: &Board, inputs: &RouterInputs, spec: 
         let Some(guard) = checkpoints.guard(plan, original, inputs, job) else { return Ok(()) };
         let whole = Whole::guarded(original, inputs, job, guard.clone());
         if timed && dense && !couples.is_empty() {
-            couples::check_pairs(&mut couples, original, inputs, job);
+            couples::complete(plan, original, inputs, spec, &whole, &mut couples, job)?;
+        } else {
+            couples::screen(&mut couples, original, &whole, timed)?;
         }
-        couples::screen(&mut couples, original, &whole, timed)?;
         if timed {
             let paired = couples::with_couples(original, &couples.iter().collect::<Vec<_>>());
             fixed = timed::route(plan, &paired, inputs, spec, job, &guard)?;

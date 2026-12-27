@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::geom::V2;
@@ -16,8 +17,8 @@ use super::super::pcb_escape::whole::Whole;
 use super::super::pcb_pair;
 use super::super::pcb_route::RouterInputs;
 use super::super::pcb_route_auto::{Connection, Entry, PAD_ERROR};
-use super::super::pcb_route_limits::CopperIds;
-use super::Request;
+use super::super::pcb_route_limits::{CopperIds, written};
+use super::{Plan, Request, Spec};
 use super::negotiate::Mesh;
 
 const SHARE: u32 = 4;
@@ -40,7 +41,56 @@ pub(super) fn couples(base: &Board, inputs: &RouterInputs, nets: &BTreeSet<i32>,
     }).collect())
 }
 
-pub(super) fn check_pairs(couples: &mut Vec<Couple>, board: &Board, inputs: &RouterInputs, job: &Job) {
+pub(super) fn complete(plan: &Plan, board: &Board, inputs: &RouterInputs, spec: &RefCell<Spec>, whole: &Whole<'_>, proposals: &mut Vec<Couple>, job: &Job) -> Result<(), CommandError> {
+    let mut missing: BTreeSet<_> = proposals.iter().filter(|p| p.nets.iter().all(|n| !plan.windows.contains_key(n))).flat_map(|p| p.nets).collect();
+    join_leads(plan, board, inputs, spec, proposals, job)?;
+    check_pairs(proposals, board, inputs, job);
+    screen(proposals, board, whole, true)?;
+    for _ in 0..2 {
+        missing.retain(|net| !proposals.iter().any(|pair| pair.nets.contains(net)));
+        if missing.is_empty() || job.cancelled() {
+            break;
+        }
+        let anchored = with_couples(board, &proposals.iter().collect::<Vec<_>>());
+        let mut fresh = couples(&anchored, inputs, &missing, true, job)?;
+        if fresh.is_empty() {
+            break;
+        }
+        join_leads(plan, &anchored, inputs, spec, &mut fresh, job)?;
+        check_pairs(&mut fresh, &anchored, inputs, job);
+        screen(&mut fresh, &anchored, &Whole::of(&anchored, inputs, job)?, true)?;
+        if fresh.is_empty() {
+            break;
+        }
+        proposals.extend(fresh);
+    }
+    Ok(())
+}
+
+fn join_leads(plan: &Plan, board: &Board, inputs: &RouterInputs, spec: &RefCell<Spec>, pairs: &mut [Couple], job: &Job) -> Result<(), CommandError> {
+    let mut trial = with_couples(board, &pairs.iter().collect::<Vec<_>>());
+    let coupled = trial.tracks.len() - board.tracks.len();
+    let missing: BTreeSet<_> = ConnectivityData::build(&mut trial).unconnected_edges().iter().map(|edge| edge.net).collect();
+    let mut starts = BTreeMap::new();
+    for c in &plan.connections {
+        if missing.contains(&c.net) && !plan.windows.contains_key(&c.net) && pairs.iter().any(|p| p.nets.contains(&c.net)) {
+            starts.entry(c.net).or_insert(c.from);
+        }
+    }
+    if starts.is_empty() {
+        return Ok(());
+    }
+    let survey = super::setup::Survey { plan, base: &trial, inputs, starts: &starts, trapped: &BTreeSet::new(), recipe: super::RECIPES[2], coupled, job };
+    for entry in super::timed::links(&survey, spec, false)? {
+        let net = plan.connections[entry.of[0]].net;
+        if let Some(pair) = pairs.iter_mut().find(|pair| pair.nets.contains(&net)) {
+            pair.copper.extend(entry.changes.iter().filter_map(written).cloned());
+        }
+    }
+    Ok(())
+}
+
+fn check_pairs(couples: &mut Vec<Couple>, board: &Board, inputs: &RouterInputs, job: &Job) {
     use super::super::pcb_route_verify::{PAIRED, PLACEMENT, SIZES, violations};
 
     let proposed = couples.iter().collect::<Vec<_>>();
