@@ -1,3 +1,15 @@
+# VME chip exits
+
+The 137-gap lean run used a separate experimental binary. This comparison starts from 3b4d8ea7e7. The earlier production run on c-1 had 154 gaps, including 53 ordinary gaps, 30 closed pairs at 67.045% together and seven width warnings.
+
+## Experiment in progress
+
+On kelvin-c-3 the stock perf build took 230 s. The trial uses the same code for the control and both alternatives, with elapsed time at pair selection, length routing, mesh setup, negotiation, repair and checkpoint offers. Use the private box-sh copy /tmp/exits040-sh. The build uses CARGO_INCREMENTAL=0, TMPDIR=/dev/shm/pockets and CARGO_TARGET_DIR=/dev/shm/pockets/target with cargo build --offline --profile perf -p kelvin-cli -p kelvin-app --bin kelvin.
+
+The first alternative assigns short routes on the actual grid after fixing the pairs and length rules. It gives pads with fewer reachable via sites the first choice. Only the space each exit takes counts during negotiation. The normal search releases that space as it picks up the net. The second alternative asks the solver to finish two-terminal connections through the assigned via. It joins the two paths only where the new path touches the via on another layer. No provisional copper goes to the judge.
+
+From ~/wt/kelvin on the box, run NO_EXITS=1 bash /var/tmp/exits040/run control, then bash /var/tmp/exits040/run reserve and JOIN_EXITS=1 bash /var/tmp/exits040/run join. Read /tmp/exits040/NAME/vme/record.json and router/log.txt. Compare KiCad gaps and the independent count, pair completion and coupling, new findings, joins, shapes, locked copper and pad drill clearance. Discard losing code.
+
 # Last exits on small boards
 
 None of the three changes improved the target boards while preserving the controls. I removed the experimental code. The starting point at 40ae038a7d has six gaps on OpenRX, three on Ocellus and two on Neo. The earlier four-gap OpenRX experiment changed clearances across the board and left five gaps on Neo.
