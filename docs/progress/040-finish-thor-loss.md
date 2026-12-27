@@ -6,7 +6,7 @@ Repair incomplete pair routes before the ordinary search replaces them. Then mov
 
 On kelvin-c-1, `logs/pad-t-all` offered 192 sections. Two failed preflight. The surviving 190 sections covered 140 of 144 pairs. Of these, 129 had no reported opens and 11 still needed connections. The latter account for 26 sections. Seven sections on six of those pairs had a loose end in the `duo` log. The other five pairs each had at least three sections and still reported an open on both sides. Check the joins between sections as well as the ends at pads.
 
-The separate `proof-t` run removed all 26 incomplete sections before preflight, lost the same two sections there and offered 152 sections at 546.5 s. It saved 141 closed pairs, 73.92% together, three board gaps and zero added errors. The base run scored 14.24% with 10,649.24 of 11,324.38 mm apart. The pad trial had no saved board at inspection.
+The separate `proof-t` run removed all 26 incomplete sections before preflight, lost the same two sections there and offered 152 sections at 546.5 s. It saved 141 closed pairs, 73.92% together, 13 open connections and zero added errors. The three in the pair report counts pairs with an open connection. The base run scored 14.24% with 10,649.24 of 11,324.38 mm apart. The pad trial had no saved board at inspection.
 
 | Start in pad log | Pairs | Proposed mm apart | Saved proof mm apart | Proof points lost |
 | --- | ---: | ---: | ---: | ---: |
