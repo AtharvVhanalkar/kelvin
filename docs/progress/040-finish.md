@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-The VME clock now passes its length and spacing checks in the first routing pass. On Thor, two and four cores choose the same 192 sections at the first check. The whole-board results are still running, and on Zynq four cores finished 17 more connections than two.
+Work paused at the owner’s request at 07:29 UTC on 27 December. The four router machines are suspended and the three workers have been stopped. The last code commit is `7261cc5faa`, with the clock and timing evidence at `ea8221182e`.
 
 ## Starting point
 
@@ -653,4 +653,4 @@ The independent KiCad 10.0.8 check copied each `m0-58-{true,false}.kicad_pcb` to
 
 ## Next
 
-Finish the whole runs on c-1, `ferry-full-t`, `ferry-last-t` and `barge-full-v`. `bin/bank` tests contacts along attached tracks on `tide-full-v`. Check stock copper and timings across core counts, integrate the remaining pair and timing work. Sealed stays closed.
+Stay paused until the owner asks to resume. C-1 was in the middle of `ferry-full-t` and `ferry-last-t` on Thor, `barge-full-v` on VME and the `bank` build for a supply replay. Their SSH sessions ended with the suspend. Check processes and logs with `--peek` before restarting anything. Rerun interrupted timed trials from scratch for comparable wall times. On c-1 `~/finish/bin/ferry` used `NOSWAP=1 TURN=0` and the alternate also used `REVERSE=1`. `bin/barge` used `PROTECT=1 HOLE_FIRST=1 DEFER=2 JOIN=1 TURN=00 CONTACTS=1 SUPPLY=1 BIGPOUR=1` under the four-core 1,200 s core judge. These are diagnostic builds. The `bank` replay on `tide-full-v` adds `TARGETS=1 STAMP=1` to the supply replay above. Preserve and inspect the three worker checkouts `t3/kelvin-missing-third-clock-terminal` (c-2), `t3/vme-receiver-tracks-around-supply` (c-3) and `t3/kelvin-zynq-at-two-cores` (c-4) before assigning work. The stock build still needs end-to-end tests, repeatability checks and the final public run before the sealed exam. Nothing was released or pushed.
