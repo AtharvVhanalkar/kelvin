@@ -36,7 +36,7 @@ fn joined([connector, resistor, led]: [&Component; 3]) -> bool {
 fn signature(board: &Board) -> u64 {
     let mut hash = DefaultHasher::new();
     for footprint in &board.footprints {
-        (footprint.uuid.to_string(), footprint.pos.x, footprint.pos.y, footprint.orient.as_degrees().to_bits()).hash(&mut hash);
+        (footprint.uuid.to_string(), footprint.pos.x, footprint.pos.y, footprint.orient.degrees().to_bits()).hash(&mut hash);
     }
     for item in board.tracks.iter() {
         if let BoardTrack::Track(track) = item {

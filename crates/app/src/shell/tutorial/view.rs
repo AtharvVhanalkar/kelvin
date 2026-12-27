@@ -44,7 +44,7 @@ fn run_in(view: View, action: Action) -> impl Fn(&mut State, &mut rune::Tx) {
 }
 
 fn button(s: &State, key: &str, label: &str, weight: Weight) -> El {
-    chrome::button(&s.theme.kit, key, label, weight).h(28.0).shrink_0()
+    chrome::button(&s.theme.kit, key, label, weight).h(28.0)
 }
 
 fn primary(s: &State, label: &str, view: View, action: Action) -> El {

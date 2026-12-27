@@ -4,6 +4,7 @@ mod view;
 
 use std::path::PathBuf;
 
+use super::explain::Explained;
 use super::feedback::Kind;
 use super::keymap::Action;
 use super::{State, View};
@@ -74,8 +75,12 @@ impl State {
                 self.tutorial.open = None;
                 crate::project_manager::open(self, &project, false);
             }
-            Err(error) => self.say(Kind::Error, "Couldn't open the tutorial", error.to_string()),
+            Err(error) => self.tutorial_failed("Couldn't open the tutorial", &error),
         }
+    }
+
+    fn tutorial_failed(&mut self, title: &str, error: &std::io::Error) {
+        self.say_error(Explained { title: title.into(), cause: "Check that Kelvin can read and write its settings folder.".into(), next: None, details: error.to_string() });
     }
 
     pub(super) fn pause_tutorial(&mut self) {
@@ -83,7 +88,7 @@ impl State {
         let Some(open) = self.tutorial.open.as_mut() else { return };
         open.progress.paused = true;
         if let Err(error) = files::write(&open.project, &open.progress) {
-            self.say(Kind::Error, "Couldn't pause the tutorial", error.to_string());
+            self.tutorial_failed("Couldn't pause the tutorial", &error);
             return;
         }
         self.say(Kind::Info, "Tutorial paused", "Choose Help, then Build your first board, to continue.");
@@ -108,7 +113,7 @@ impl State {
         }
         let project = project.to_path_buf();
         let progress = files::read(&project).unwrap_or_else(|error| {
-            self.say(Kind::Error, "Couldn't read the tutorial progress", error.to_string());
+            self.tutorial_failed("Couldn't read the tutorial progress", &error);
             Progress::default()
         });
         self.tutorial.open = Some(Box::new(Open { project, progress, facts: Facts::default(), read_at: None, exported: [false; 2], step: Step::Parts }));
@@ -138,7 +143,7 @@ impl State {
         }
         open.exported = open.progress.checked.map_or([false; 2], |checked| files::exported(&open.project, checked.at));
         if open.progress != before && let Err(error) = files::write(&open.project, &open.progress) {
-            self.say(Kind::Error, "Couldn't save the tutorial progress", error.to_string());
+            self.tutorial_failed("Couldn't save the tutorial progress", &error);
         }
         let step = step_of(&open.facts, &open.progress, open.exported);
         let moved = step != open.step;
