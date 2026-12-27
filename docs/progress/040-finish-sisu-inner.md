@@ -33,3 +33,19 @@ Both signal paths stay on the two outer faces. N drops from 135.185 mm to 93.353
 Run python3 minpair.py to compare restoration orders. The 8 mm threshold with P first left eight runs after restoration. In clear.py the selected run IDs reproduce that subset. Run python3 clear.py, python3 stitches.py and python3 away, then bash v11. The first copy crossed the FID5 clearance and came too close to a PHY via. Respecting both clearances left a ground split and a 0.0322 mm ground neck on F.Cu. Of the two ground stitches in the earlier witness, only the U14 stitch was needed. Simplifying F.Cu bends directly gave three clearance errors. Retaining bends near holes and moving those bends 0.05 mm away from the holes cleared the warning and all three errors. A second run with 0.08 mm also had one open and the same 215 warnings.
 
 The files and measured copies are in /tmp/inner040/proof.tar.gz on kelvin-c-2. The grid scripts use Python, shapely 2.2.0, scipy 1.18.1 and numpy 2.5.5. Use the supplied m.npy for the original grid. The private KiCad command in verify is timeout 100 "$KICAD_CLI" pcb drc --refill-zones --format json -o full.json judged.kicad_pcb.
+
+## Automatic experiment removed
+
+The full stripped arena run retained **394/396**. The judged file matched the input to the probes byte for byte. Its copper hash is 152d19facf35e6fd203d8b8b8411fca3f0c09e75f75b841ff2081696c45095e5. The judge counted 0 new errors, 0 broken joins, 0 lost locked items, 0 lost shapes, 12 off-centre warnings and four width warnings. Both counts left two opens. It used 743.146 s wall, 1,075.256 s CPU and 872.46 MB peak without timing out. See arena2/records.jsonl and arena2/sisu-sse-9/router/log.txt in /tmp/inner040.
+
+I hooked the experiment at the end of pocket::recover, before escapes. I grouped generated outer tracks by shared endpoints between two through vias, temporarily removed eligible runs longer than a sixth of the pad distance or 80 track widths, whichever was larger, and used the strict field search on both faces. Only runs that conflicted with the new path moved to inner copper. The N attempt considered 62 runs and moved 11. P considered 67 and moved 12. Both found replacement paths, but both failed is_clean with severed net 2. The router discarded both. The first attempt in arena1 ran the usual repair on an RP_USB_PHY_P proposal and panicked in pns_kicad_iface/sizes.rs at line 38 after 655 s. It gave no board. The second attempt rejected a split before repair. Neither trial belongs in the engine. No changed path remains for controls.
+
+The best next experiment is a single transaction for both modem traces. Restore unused runs and test the rest one at a time before committing either signal. Prefer the shorter list of displaced runs over a cheaper path through many runs. Check displaced branches and permit only explicit stitching on severed pours before retrying the full check. No global impossibility follows from these failures.
+
+The removed source is trial2.rs in scratch. From 7aa4baa625, apply the lead's Option fix to ordinary/sliver.rs, put trial2.rs in pocket/inner.rs, add mod inner to pocket.rs and use Ok(inner::recover(&mut pass, log, failed)? || changed) as its last expression. The box used the private checkout-line adaptation of box-sh and the commands below. Two previous-generation incremental cache files in /tmp/inner040 are linked from the first build. Leave them there. The second build wrote regular files on the target volume. The target measured 9.3 GiB.
+
+```sh
+export TMPDIR=/tmp CARGO_INCREMENTAL=1 CARGO_TARGET_DIR=/dev/shm/limited/target
+cargo build --offline --profile perf -p kelvin-cli -p kelvin-app --bin kelvin
+KELVIN_ARENA=$HOME/arena ~/finish/bin/judge2 router-arena --set open --board sisu-sse-9 --limit 900 --cores 2 --jobs 1 --no-pictures --kelvin /dev/shm/limited/target/perf/kelvin --out /tmp/inner040/arena2
+```
