@@ -1,9 +1,9 @@
 use kelvin_engine::parts::lceda_shop::MallRow;
 use kelvin_engine::parts::online::{interleave, search_combined};
 use kelvin_engine::parts::partreel::{self, PREFIX, ReelRow};
-use kelvin_engine::parts::{Fetcher, PartError, PartLibrary};
+use kelvin_engine::parts::{Fetcher, PartError};
 
-use super::{ImportOutcome, PAGE_SIZE, PartRow, PreviewPayload, SearchPayload, mall_part_row};
+use super::{PAGE_SIZE, PartRow, PreviewPayload, SearchPayload, mall_part_row};
 
 pub(super) fn is_partreel(number: &str) -> bool {
     number.starts_with(PREFIX)
@@ -60,11 +60,4 @@ pub(super) fn search_all(fetcher: &Fetcher, query: &str, page: u64) -> Result<Se
 pub(super) fn preview(fetcher: &Fetcher, number: &str) -> Result<PreviewPayload, String> {
     let found = partreel::preview(fetcher, number).map_err(|error| error.to_string())?;
     Ok(PreviewPayload { symbol: Box::new(found.symbol), footprint: Box::new(found.footprint), model: None, photo: None, notes: found.notes })
-}
-
-pub(super) fn import(library: &PartLibrary, fetcher: &Fetcher, number: &str) -> Result<ImportOutcome, PartError> {
-    let planned = partreel::plan_import(library, fetcher, number, false)?;
-    kelvin_engine::parts::write_all(&planned.writes)?;
-    let report = planned.report;
-    Ok(ImportOutcome { symbol_id: report.symbol_id, footprint_id: report.footprint_id, model: report.model, notes: report.notes })
 }

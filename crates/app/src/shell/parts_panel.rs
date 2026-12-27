@@ -5,6 +5,7 @@ use std::time::Duration;
 use kelvin_engine::background_jobs::BackgroundJob;
 use kelvin_engine::parts::lceda::{self, ModelRef};
 use kelvin_engine::parts::lceda_shop::{self, CatalogNode};
+use kelvin_engine::parts::partreel;
 use kelvin_engine::parts::{Fetcher, PartError, PartLibrary, search};
 use kelvin_engine::pcb::footprint::{Footprint, Model3d};
 use kelvin_engine::sch::lib_symbol::LibSymbol;
@@ -552,14 +553,13 @@ fn project_library(s: &State) -> Result<PartLibrary, String> {
 }
 
 fn import_work(library: &PartLibrary, fetcher: &Fetcher, number: String) -> Reply {
-    if online::is_partreel(&number) {
-        let result = online::import(library, fetcher, &number).map_err(|error| error.to_string());
-        return Reply::Imported { number, result };
-    }
-    let outcome = lceda::plan_device_import(library, fetcher, &number, false)
-        .and_then(|imported| {
-            let report = imported.report;
-            let writes = imported.writes;
+    let planned = if online::is_partreel(&number) {
+        partreel::plan_import(library, fetcher, &number, false).map(|planned| (planned.report, planned.writes))
+    } else {
+        lceda::plan_device_import(library, fetcher, &number, false).map(|imported| (imported.report, imported.writes))
+    };
+    let outcome = planned
+        .and_then(|(report, writes)| {
             kelvin_engine::parts::write_all(&writes)?;
             Ok(ImportOutcome { symbol_id: report.symbol_id, footprint_id: report.footprint_id, model: report.model, notes: report.notes })
         })
