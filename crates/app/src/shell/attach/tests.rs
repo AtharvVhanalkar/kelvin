@@ -347,6 +347,13 @@
         apply_mode(&mut s);
         let start = u1_x(&s);
         move_step(&mut s);
+        s.finish_board_rebuild();
+        assert!(s.agents.cursors.get(&1).is_some_and(|cursor| !s.areas_of(cursor).is_empty()), "the agent's cursor is on the part it moved");
+        s.follow_agent(1);
+        assert!(s.follow_tick());
+        s.canvases[crate::shell::BOARD].pan_by(400.0, 0.0);
+        s.follow_tick();
+        assert_eq!(s.followed_agent(), None, "following gave the camera back when the person panned");
         move_step(&mut s);
         assert_eq!(u1_x(&s), start + 2_000_000);
         assert_eq!(s.agents.run_card.as_ref().unwrap().steps, 2);

@@ -21,6 +21,7 @@ use super::{BoardChange, State, View};
 use crate::shell::feedback::Kind;
 
 mod bound;
+pub(super) mod cursor;
 pub(super) mod benchmark;
 #[cfg(test)]
 mod do_tests;
@@ -96,6 +97,8 @@ pub struct Agents {
     seen: stale::SeenBy,
     pub(super) told: here::Told,
     pub(super) pointing: Option<show::Pointing>,
+    pub(super) cursors: BTreeMap<u64, cursor::AgentCursor>,
+    follow: cursor::Follow,
 }
 
 struct Running {
@@ -373,6 +376,7 @@ impl State {
         self.agents.bound.remove(&session);
         self.agents.seen.remove(&session);
         self.agents.told.forget(session);
+        self.forget_cursor(session);
     }
 
     pub(crate) fn agents_forget_project(&mut self) {
@@ -387,6 +391,8 @@ impl State {
         self.agents.views = Views::default();
         self.agents.seen.clear();
         self.agents.pointing = None;
+        self.agents.cursors.clear();
+        self.agents.follow = Default::default();
         for asked in self.agents.queued.drain(..) {
             asked.reply.ending.end(End::Project);
             asked.reply.refused();
@@ -509,6 +515,7 @@ impl State {
             },
             "redo" => match facade::undo(engine, true, Some(&author), true) {
                 Ok((_, applied)) => {
+                    self.agent_touched(session, &applied.diff);
                     let board = self.board_change(&applied.diff);
                     self.refresh(board);
                     Ok(to_value(&applied))
@@ -562,6 +569,7 @@ impl State {
                             Ok((edited, applied)) => {
                                 self.sync_run_history();
                                 let text = out.text(&edited, &edited.next);
+                                self.agent_touched(session, &applied.diff);
                                 let board = self.board_change(&applied.diff);
                                 self.refresh(board);
                                 Ok(json!({ "text": text }))
@@ -668,6 +676,7 @@ impl State {
                 let answer = if applied.diff.is_empty() { outside::unchanged_reply(applied.revision, described, named, applied.diff.clone()) } else { answer };
                 let _ = reply.send(Ok(answer));
                 self.record_run_step(session, &author, &applied.description, &applied.diff);
+                self.agent_touched(session, &applied.diff);
                 self.refresh(board);
             }
             Err((answer, cause)) => {
@@ -917,6 +926,7 @@ impl State {
                 let board = self.board_change(&applied.diff);
                 let _ = reply.send(Ok(answer));
                 crate::usage::settled(self, author.clone(), true);
+                self.agent_touched(session, &applied.diff);
                 if self.tour.is_none() {
                     crate::ledger::record(crate::ledger::Event::Agent { stage: "first_accepted".into() });
                     self.say(Kind::HiddenEdit { undo: !applied.diff.is_empty() }, "Proposal accepted", format!("{title}, by {author}."));

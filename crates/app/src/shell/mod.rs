@@ -1505,7 +1505,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let toasts_expired = feedback::poll(s, now, tx) | crate::receipt::poll(s, now, tx);
     s.update_readouts();
     let panned = stage::step_auto_pan(s, now, tx);
-    let flashed = s.tick_cross_flash(now) | status_flash::tick(s, now, tx);
+    let flashed = s.tick_cross_flash(now) | status_flash::tick(s, now, tx) | s.tick_agent_cursor(now, tx);
     let detailed = s.sync_vertex_pane() | s.repaint_board_detail() | s.repaint_gerber_detail() | s.repaint_sheet_detail();
     let tooled = tools::poll(s, now, tx);
     let ticked = match s.doc.agent.session.as_mut().and_then(|session| s.agents.sessions.iter().find(|known| known.0 == session.id).map(|known| (session, known.2))) {
