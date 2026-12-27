@@ -86,8 +86,8 @@ fn tightened(ends: &[End; 2], width: i32, pitch: i32) -> Option<[Vec<V2>; 2]> {
     if run != d - c || run.x != 0 && run.y != 0 || run.dot(across) != 0 {
         return None;
     }
-    let shift = (across.euclidean_norm() - pitch) / 2;
-    if shift <= width / 3 || run.euclidean_norm() <= 2 * shift {
+    let shift = (across.euclidean_norm() - pitch) / 2 - width / 3;
+    if shift <= 0 || run.euclidean_norm() <= 2 * shift {
         return None;
     }
     let advance = run.resize(shift);
