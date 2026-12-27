@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-The first resumed run on Thor connected all 2,946 gaps and kept paired wires side by side for 95.07% of their length. KiCad found no new errors and two width warnings. I’m repeating the run with the stock router and checking what still blocks VME and Zynq.
+Thor connected all 2,946 gaps in the resumed run, with paired wires together for 95.07% of their length. On a copy of VME, short wires and six holes closed another 11 gaps without a new KiCad error. The stripped VME board also has room under the three chips for all 356 tested pad exits, so we still have room to improve the route.
 
 ## Starting point
 
@@ -563,6 +563,12 @@ The independent KiCad 10.0.8 check copied each `m0-58-{true,false}.kicad_pcb` to
 
 The 07:29 pause preserved three live routing processes and a build on c-1. The restored four-core Thor run `ferry-full-t` with `NOSWAP=1 TURN=0` used the whole automatic path, including the final replacement of 26 pieces with 33. The core judge at 1,200 seconds recorded 144 of 144 pairs, 95.069325% together, no opens by either count, no new errors, two width warnings, no split groups and no missing locks or shapes. The input’s first count stops at 2,347, the second counts 2,946. Copper SHA-256 starts with `237554bc04f5`. The elapsed 916.75 seconds and 1,345.73 CPU seconds span a suspension. Exclude those times from comparisons.
 
+## 27 December, 21:14 UTC. Failed cuts and usable exits
+
+On c-1 the same 150-gap VME input with `TESTSURFACE=1 BIGPOUR=1 SUPPLY=1 CONTACTS=1 STAMP=1 TARGETS=1` on `bin/bank` gave the same 139 gaps as `helm` in 105.54 seconds. The judge replay is in `/tmp/supply040/bank/replayed/vme`, copper de8125874129. Both the eight width warnings and the 33 pairs at 73.829% stayed. No new error, split group or lost lock. The replay inherits the original run's timing and is not a speed result.
+
+The [simultaneous exit check](040-finish-vme-bound.md) in `b9deee6a4b` found exits for 356 of 356 VME pads together on stripped copper. The [clock detour](040-finish-debug-bend.md) in `0906ef71c0` removed the isolated piece of 5VREG on In7. Both wires meet the 5 mm rule and each gained 14.374 mm. The proof uses an edited copy, before the remaining wires. Neither result proves the final route.
+
 ## Refuted
 
 | Experiment | Measurement |
@@ -654,7 +660,10 @@ The 07:29 pause preserved three live routing processes and a build on c-1. The r
 | Reserve both conflicting pairs with repeatable item IDs | All three checks dropped both. Two and four cores kept the same 190 sections, hash f7c54249a14ad7af. Two more proposal sections survive when DP2 takes priority. |
 | Defer the VME checkpoint and protect all pairs from isolated copper blame | `pier-full-v` kept 36/42 pairs at 79.316%, but 157 opens with 14 width warnings in 1,206.80 s wall, 1,939.93 CPU. No errors or lost joins. Copper 12ae8d030bc. |
 | Let isolated copper remove the nearby VME pair while recovering ordinary tracks | `dock-full-v` needed 16 rounds of cleanup on one attempt. 278 open, 32/42 pairs, 70.66%, 8 width warnings, 1,206.81 s wall, 1,832.70 CPU, no new errors or losses, 5d784300e70. |
+| Reverse the crossing choice on Thor | `ferry-last-t` kept 144 pairs, 93.062% together, one gap and 15 width warnings. No new error, split group, lost shape or lock. Copper 3053976c9b54. The interrupted run took 1,206.12 s wall and 1,653.04 CPU. |
+| Exempt every pair from responsibility for isolated copper | With `PROTECT=1 HOLE_FIRST=1 DEFER=2 JOIN=1 TURN=00 CONTACTS=1 SUPPLY=1 BIGPOUR=1`, c-1 `barge-full-v` had 104 gaps after removing 76 conflicts at 792 s. The next pass restored 12 but 22 rounds reported one bad path each. No candidate passed in 1,198.49 seconds. The output was the unchanged input. |
+| Include mid-track targets and mark forbidden holes on the fine grid | `bank` hit no mid-track target. Same 139 gaps and identical copper as `helm`. |
 
 ## Next
 
-Check the remaining diagnostic runs on c-1 (`ferry-last-t`, `barge-full-v` and `bank` on a copy of `tide-full-v`). The VME trial used `PROTECT=1 HOLE_FIRST=1 DEFER=2 JOIN=1 TURN=00 CONTACTS=1 SUPPLY=1 BIGPOUR=1`. Repeat from scratch on stock builds. C-2 owns the missing clock contact, c-3 the optical pairs and c-4 the Zynq delay pass. Check all public boards with a single production build before the sealed exam. Do not push, publish, tag or merge to main.
+C-1 has two independent stock Thor runs, a VME control on the same build (`harbor`, SHA-256 2bd8e571e891) and VME trials for the whole boundary of an isolated fill (`edge`) and late supply connections after a checked save (`moor`). Use the log and the second open count for each. C-2 owns the missing clock contact, c-3 the optical pair detours and c-4 the Zynq delay pass. Repeat all public boards on one build before the sealed exam. No push, publish, tag or merge to main.
