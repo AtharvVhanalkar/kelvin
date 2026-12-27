@@ -136,8 +136,17 @@ shape.SetLayer(pcbnew.F_SilkS)
 shape.SetUuid(pad.m_Uuid)
 first.Add(footprint)
 first.Add(shape)
+earlier = pcbnew.FOOTPRINT(first)
+taken = pcbnew.PAD(earlier)
+taken.SetUuid(pcbnew.KIID("5a0ab7a4-8a5e-4d0c-9d5e-000000000002"))
+earlier.Add(taken)
+first.Add(earlier)
+later = pcbnew.FOOTPRINT(first)
+later.SetUuid(taken.m_Uuid)
+later.SetPosition(pcbnew.VECTOR2I(1000000, 0))
+first.Add(later)
 pcbnew.SaveBoard(path, first)
-del footprint, pad, shape
+del footprint, pad, shape, earlier, taken, later
 print("saved twice")
 del first
 gc.collect()

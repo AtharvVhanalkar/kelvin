@@ -52,7 +52,10 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
             message, board = copied, message._board
         elif message is not None and not hasattr(message, "DESCRIPTOR"):
             board, message = message, None
+        new = message is None and board is not None
         super().__init__(message, board)
+        if new:
+            self._detached = True
         self._pads = []
         self._load_children()
         if self._source is not None:
@@ -571,7 +574,7 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
             self.Flip(self.GetPosition(), C.FLIP_DIRECTION_LEFT_RIGHT)
 
     def _apply(self):
-        if self._board is not None:
+        if self._board is not None and not self.__dict__.get("_detached"):
             self._board._flush()
 
     def IsFlipped(self):
