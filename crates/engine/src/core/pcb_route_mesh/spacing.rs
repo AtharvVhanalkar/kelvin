@@ -25,6 +25,7 @@ mod surface;
 
 const STEP: i32 = 25_000;
 const MAX_LINK: i64 = 6_000_000;
+const EAGER_SURFACE: usize = 8;
 
 struct Exit {
     layer: PcbLayerId,
@@ -149,12 +150,16 @@ impl Draft<'_> {
     }
 
     fn route(&mut self, desk: &Desk<'_>, track: &Track, margin: i32) -> Option<()> {
+        let mut tool = desk.request.inputs.build(&self.board).ok()?;
+        tool.use_command_settings();
+        self.wire(desk, &mut tool, track, margin)
+    }
+
+    fn wire(&mut self, desk: &Desk<'_>, tool: &mut RouterTool, track: &Track, margin: i32) -> Option<()> {
         if track.start == track.end || track.width <= 0 || !desk.request.plan.allows(track.net, track.layer) || desk.request.job.cancelled() {
             return None;
         }
-        let mut tool = desk.request.inputs.build(&self.board).ok()?;
-        tool.use_command_settings();
-        let points = fine::line(desk, &mut tool, track, margin)?;
+        let points = fine::line(desk, tool, track, margin)?;
         for pair in points.windows(2) {
             if !desk.request.spec.borrow_mut().permits_track(track.net, track.layer, pair[0], track.width) {
                 return None;
@@ -331,7 +336,7 @@ impl Desk<'_> {
     pub(super) fn respace(&self, mesh: &Mesh<'_>, laid: &[Laid], board: &Board, mut checked: Checked) -> Checked {
         let mut joins = None;
         let mut now = None;
-        if let Some((better, next, paths)) = self.surface(mesh, laid, board, &checked) {
+        if (1..=EAGER_SURFACE).contains(&checked.board_open) && let Some((better, next, paths)) = self.surface(mesh, laid, board, &checked) {
             checked = better;
             joins = Some(next);
             now = Some(paths);

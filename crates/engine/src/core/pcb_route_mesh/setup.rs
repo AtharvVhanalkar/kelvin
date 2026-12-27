@@ -141,7 +141,7 @@ impl Survey<'_> {
         let mut mesh = Mesh::new(lattice, styles.all, walls, nets, self.layer_costs(lattice), via_costs, &Gaps::of(base, inputs.project_file()), job);
         openings::price_openings(base, lattice, room, OPENING, &mut mesh.history);
         mesh.calm = mesh.history.clone();
-        mesh.coupled = coupled > 0;
+        mesh.clashes_per_blocked = (coupled > 0).then_some(if super::dense_timed(plan) { 4 } else { 16 });
         if plan.connections.len() > super::DENSE && plan.windows.is_empty() {
             let mut spec = spec.borrow_mut();
             for net in &mut mesh.nets {

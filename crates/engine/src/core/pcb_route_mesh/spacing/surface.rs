@@ -1,10 +1,17 @@
 use super::{B_CU, BTreeSet, Board, BoardTrack, Checked, CopperIds, Desk, Draft, F_CU, ItemRef, Joins, Laid, MAX_LINK, Mesh, PadAttrib, V2, fine, segment};
+use super::super::Checkpoints;
 use std::collections::BTreeMap;
 
 impl Desk<'_> {
+    pub(in crate::core::pcb_route_mesh) fn supply_pads(&self, mesh: &Mesh<'_>, laid: &[Laid], board: &Board, checked: &Checked, checkpoints: &mut Checkpoints) {
+        if checked.board_open > super::EAGER_SURFACE && let Some((better, ..)) = self.surface(mesh, laid, board, checked) {
+            self.offer(better, checkpoints);
+        }
+    }
+
     pub(super) fn surface(&self, mesh: &Mesh<'_>, laid: &[Laid], board: &Board, checked: &Checked) -> Option<(Checked, Joins, Vec<Laid>)> {
         let plan = self.request.plan;
-        if !(1..=8).contains(&checked.board_open) || !plan.full_check || self.request.job.cancelled() {
+        if !plan.full_check || self.request.job.cancelled() {
             return None;
         }
         let done: BTreeSet<_> = checked.log.iter().flat_map(|entry| entry.of.iter().copied()).collect();
@@ -45,6 +52,19 @@ impl Desk<'_> {
                 })
                 .collect();
             let mut budget = 12;
+            if checked.board_open > super::EAGER_SURFACE {
+                budget = (pads.len() * 4).clamp(12, 160);
+                for (footprint, part) in board.footprints.iter().enumerate() {
+                    for (index, pad) in part.pads.iter().enumerate() {
+                        let item = ItemRef::Pad { footprint: footprint as u32, pad: index as u32 };
+                        if pad.net == net && pad.attribute == PadAttrib::Smd && pad.is_on_layer(layer) && before.group_of(item).is_some_and(|group| groups.contains(&group)) {
+                            tied.push(pad.pos);
+                        }
+                    }
+                }
+            }
+            let mut tool = self.request.inputs.build(&trial.board).ok()?;
+            tool.use_command_settings();
             let mut blocked = BTreeSet::new();
             while !pads.is_empty() && budget > 0 && !self.request.job.cancelled() {
                 let Some((_, start, end)) = pads
@@ -56,7 +76,7 @@ impl Desk<'_> {
                     break;
                 };
                 budget -= 1;
-                if trial.route(self, &segment(net, layer, width, start, end), fine::MARGIN).is_some() {
+                if trial.wire(self, &mut tool, &segment(net, layer, width, start, end), fine::MARGIN).is_some() {
                     pads.remove(&end);
                     tied.push(end);
                     changed = true;

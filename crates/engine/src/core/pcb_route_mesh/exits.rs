@@ -1,9 +1,11 @@
 use super::super::pcb_route_check::Joins;
 use super::web::Web;
-use super::{Change, Checkpoints, Desk, Mesh, lay};
+use super::{Change, Checkpoints, Desk, Inspection, Mesh, lay};
 
-pub(super) fn recover(desk: &Desk<'_>, mesh: &mut Mesh<'_>, checkpoints: &mut Checkpoints) {
-    if mesh.job.search_time_left().is_some_and(|left| left > mesh.job.elapsed() / 4) {
+pub(super) fn recover(desk: &Desk<'_>, mesh: &mut Mesh<'_>, pass: Inspection, checkpoints: &mut Checkpoints) {
+    let Inspection { checked, laid: original, board: start } = pass;
+    desk.submit(mesh, checked.clone(), checkpoints);
+    if checkpoints.held_open() != Some(checked.open) || mesh.job.cancelled() {
         return;
     }
     let spec = desk.request.spec.borrow();
@@ -12,12 +14,7 @@ pub(super) fn recover(desk: &Desk<'_>, mesh: &mut Mesh<'_>, checkpoints: &mut Ch
             && Web::of(net, mesh.lattice, &net.paths).open() > 0).then_some(index)
     }).collect();
     drop(spec);
-    if queue.is_empty() {
-        return;
-    }
-    let Some(board) = desk.judge.pour(&lay::lay(mesh, desk.base)) else { return };
-    let before = Joins::new(&board);
-    drop(board);
+    let before = Joins::new(&start);
     let unreachable = std::mem::take(&mut mesh.unreachable);
     std::mem::swap(&mut mesh.history, &mut mesh.calm);
     let mut changes = Vec::new();
@@ -47,10 +44,11 @@ pub(super) fn recover(desk: &Desk<'_>, mesh: &mut Mesh<'_>, checkpoints: &mut Ch
             match desk.finish(mesh, &laid, &board, poured, false) {
                 Some(Ok(checked)) => {
                     let after = Joins::new(&board);
-                    if before.lost_pad(&after).is_none() {
-                        desk.offer(checked, checkpoints);
+                    if before.lost_pad(&after).is_none() && desk.offer(checked.clone(), checkpoints) {
+                        desk.supply_pads(mesh, &laid, &board, &checked, checkpoints);
+                        return;
                     }
-                    return;
+                    break;
                 }
                 Some(Err(rejected)) => verdict = rejected,
                 None => return,
@@ -58,9 +56,12 @@ pub(super) fn recover(desk: &Desk<'_>, mesh: &mut Mesh<'_>, checkpoints: &mut Ch
         }
         let (undo, mut keep): (Vec<_>, Vec<_>) = pending.into_iter().partition(|change| verdict.bad.iter().any(|&(net, _)| net == change.net));
         if undo.is_empty() {
-            return;
+            pending = keep;
+            break;
         }
         mesh.revert(&undo, &mut keep);
         pending = keep;
     }
+    mesh.revert(&pending, &mut Vec::new());
+    desk.supply_pads(mesh, &original, &start, &checked, checkpoints);
 }

@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 use std::sync::Arc;
 
-use crate::geom::{V2, seg::Seg, shape_line_chain::ShapeLineChain};
+use crate::geom::{V2, box2::Box2I, seg::Seg, shape_line_chain::ShapeLineChain};
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::board_connected_item::ItemRef;
@@ -167,7 +167,7 @@ impl<'a> Judge<'a> {
         self.known.openings.keep_new(&board, &mut found);
         let owner = self.owners(laid);
         let ours: Vec<Violation> = found.into_iter().filter(|violation| self.is_ours(&owner, violation)).collect();
-        self.blame(mesh, &owner, &ours, true)
+        self.blame(mesh, &board, &owner, &ours, true)
     }
 
     pub(super) fn pour(&self, laid: &[Laid]) -> Option<Board> {
@@ -190,7 +190,7 @@ impl<'a> Judge<'a> {
             }
             None => true,
         });
-        self.blame(mesh, &owner, &found, true)
+        self.blame(mesh, board, &owner, &found, true)
     }
 
     pub(super) fn checked(&self, laid: &[Laid], couples: &[&Couple], fixed: &[Entry], poured: &Board, mesh: &Mesh<'_>) -> Result<Checked, Verdict> {
@@ -206,7 +206,7 @@ impl<'a> Judge<'a> {
                     Harm::Rule(violation) => found.push(violation),
                 }
             }
-            let mut verdict = self.blame(mesh, &self.owners(laid), &found, false);
+            let mut verdict = self.blame(mesh, poured, &self.owners(laid), &found, false);
             verdict.lost.extend(self.cuts_of(mesh, &now, lost));
             return Err(verdict);
         }
@@ -328,7 +328,34 @@ impl<'a> Judge<'a> {
         Some(((nearest.0 as f64).sqrt() as i32, nearest.1))
     }
 
-    fn blame(&self, mesh: &Mesh<'_>, owner: &BTreeMap<Kiid, (usize, usize)>, found: &[Violation], may_wait: bool) -> Verdict {
+    fn border_cut(&self, board: &Board, owner: &BTreeMap<Kiid, (usize, usize)>, violation: &Violation) -> Option<Cut> {
+        let layer = layer_of(violation)?;
+        let zone = board.zones.iter().find(|zone| violation.items.contains(&zone.uuid))?;
+        let fill = zone.fills.get(&layer)?;
+        let edge = &fill.outlines.iter().find(|edge| edge.points.first() == Some(&violation.position))?.points;
+        let mut bounds = Box2I::default();
+        bounds.compute(edge);
+        let room = zone.clearance + zone.min_thickness;
+        let candidates = board.tracks.iter().filter(|item| item.net() != zone.net).filter_map(|item| {
+            let id = item.uuid();
+            let cut = owner.get(&id).copied().map(Cut::Path).or_else(|| self.couple_of.get(&id).copied().map(Cut::Couple))?;
+            let (a, b, radius) = match item {
+                BoardTrack::Via(via) if crate::pcb::track::via_layer_set(board, via).contains(layer) => (via.pos, via.pos, via.width(layer) / 2),
+                BoardTrack::Track(track) if track.layer == layer => (track.start, track.end, track.width / 2),
+                _ => return None,
+            };
+            if !bounds.inflated_by(room + radius).intersects_segment(a, b) {
+                return None;
+            }
+            let axis = Seg::new(a, b);
+            let gap = edge.iter().copied().zip(edge.iter().copied().cycle().skip(1))
+                .map(|(p, q)| axis.distance_seg(&Seg::new(p, q))).min()? - radius;
+            (gap <= room).then_some(((gap, matches!(cut, Cut::Couple(_)), item.net(), a, b), cut))
+        });
+        candidates.min_by_key(|(key, _)| *key).map(|(_, cut)| cut)
+    }
+
+    fn blame(&self, mesh: &Mesh<'_>, board: &Board, owner: &BTreeMap<Kiid, (usize, usize)>, found: &[Violation], may_wait: bool) -> Verdict {
         let mut verdict = Verdict::default();
         for violation in found {
             let index = layer_of(violation).and_then(|layer| mesh.lattice.layer_index(layer));
@@ -365,17 +392,20 @@ impl<'a> Judge<'a> {
                 verdict.scars.extend([layers, every..every + 1].map(|layers| Scar { layers, at, reach, depth: SPOKE_SCAR }));
             } else {
                 let net = self.base.zones.iter().find(|zone| violation.items.contains(&zone.uuid)).map_or(0, |zone| zone.net);
-                let couple = self.closest_couple(layer_of(violation), violation.position).filter(|_| violation.code == DrcCode::IsolatedCopper);
-                let reach = couple.map(|(away, _)| away / mesh.lattice.pitch).or_else(|| (violation.code != DrcCode::IsolatedCopper).then_some(NEARBY));
-                match mesh.closest(net, layers.clone(), at, reach) {
-                    Some(path) => {
+                let isolated = violation.code == DrcCode::IsolatedCopper;
+                let border = if isolated && super::dense_timed(self.plan) { self.border_cut(board, owner, violation) } else { None };
+                let cut = border.or_else(|| {
+                    let couple = self.closest_couple(layer_of(violation), violation.position).filter(|_| isolated);
+                    let reach = couple.map(|(away, _)| away / mesh.lattice.pitch).or_else(|| (!isolated).then_some(NEARBY));
+                    mesh.closest(net, layers.clone(), at, reach).map(Cut::Path).or_else(|| couple.map(|(_, index)| Cut::Couple(index)))
+                });
+                match cut {
+                    Some(Cut::Path(path)) => {
                         verdict.bad.insert(path);
                         verdict.scars.push(Scar { layers, at, reach: SCAR_REACH, depth: SCAR });
                     }
-                    None => match couple {
-                        Some((_, couple)) => _ = verdict.couples.insert(couple),
-                        None => verdict.lost.push(Lost { net, at: violation.position, cut: None }),
-                    },
+                    Some(Cut::Couple(index)) => _ = verdict.couples.insert(index),
+                    None => verdict.lost.push(Lost { net, at: violation.position, cut: None }),
                 }
             }
         }

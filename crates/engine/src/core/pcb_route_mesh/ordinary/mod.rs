@@ -3,9 +3,9 @@ mod sliver;
 use std::collections::BTreeSet;
 
 use super::super::pcb_route_check::Joins;
-use super::{Board, Change, Checkpoints, Desk, Mesh, lay, web::Web};
+use super::{Board, Change, Checkpoints, Desk, Inspection, Mesh, web::Web};
 
-fn rejoin(mesh: &mut Mesh<'_>) -> Vec<Change> {
+pub(super) fn rejoin(mesh: &mut Mesh<'_>) -> Vec<Change> {
     let mut kept = Vec::new();
     let mut queue: Vec<_> = mesh.nets.iter().enumerate().filter_map(|(index, net)| {
         if net.poured || net.tries == 0 {
@@ -53,8 +53,7 @@ fn attempt(desk: &Desk<'_>, mesh: &mut Mesh<'_>, checkpoints: &mut Checkpoints, 
             break;
         }
         let verdict = match desk.inspect(mesh, false) {
-            Some(Ok(checked)) => {
-                let Some(next) = desk.judge.pour(&lay::lay(mesh, desk.base)) else { break };
+            Some(Ok(Inspection { checked, board: next, .. })) => {
                 if before.lost_pad(&Joins::new(&next)).is_none() && (!shifted || sliver::slivers(desk, &next).is_empty()) && !mesh.job.cancelled() {
                     desk.offer(checked, checkpoints);
                 }

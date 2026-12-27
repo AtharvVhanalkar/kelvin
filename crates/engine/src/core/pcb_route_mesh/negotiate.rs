@@ -51,7 +51,7 @@ pub(super) struct Mesh<'a> {
     pub(super) via_cost: u32,
     first_via_cost: u32,
     pub(super) hole_to_hole: i32,
-    pub(super) coupled: bool,
+    pub(super) clashes_per_blocked: Option<usize>,
     pub(super) lone: u32,
     pub(super) soft_turn: u32,
     pub(super) unreachable: BTreeSet<(usize, usize)>,
@@ -81,7 +81,7 @@ impl<'a> Mesh<'a> {
             unreachable: BTreeSet::new(),
             hole_to_hole: gaps.hole_to_hole,
             lattice, styles, walls, reaches, layer_cost, nets, via_cost, first_via_cost, job, workers,
-            lone: 0, soft_turn: SOFT_TURN, coupled: false,
+            lone: 0, soft_turn: SOFT_TURN, clashes_per_blocked: None,
         }
     }
 
@@ -427,10 +427,10 @@ impl<'a> Mesh<'a> {
             if 10 * left < 9 * steady.0 {
                 steady = (left, round);
             }
-            if self.coupled && self.nets.len() > super::LARGE && !self.unreachable.is_empty() && round >= 2 && left <= 16 * self.unreachable.len() {
+            if self.nets.len() > super::LARGE && !self.unreachable.is_empty() && round >= 2 && self.clashes_per_blocked.is_some_and(|limit| left <= limit * self.unreachable.len()) {
                 break;
             }
-            if left == 0 || self.job.cancelled() || best.as_ref().is_some_and(|&(_, at, _)| round > at + STALE) || self.coupled && round > steady.1 + STALE {
+            if left == 0 || self.job.cancelled() || best.as_ref().is_some_and(|&(_, at, _)| round > at + STALE) || self.clashes_per_blocked.is_some() && round > steady.1 + STALE {
                 break;
             }
             present = (present * 3 / 2).min(LAST_PRESSURE);

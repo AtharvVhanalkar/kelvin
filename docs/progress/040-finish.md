@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-On a trial VME route, 38 of the 42 pairs connected and ran together for 83.77% of the total target. It left 143 gaps, compared with 174 on the Thor build and 126 on the best earlier VME run. KiCad found no new errors, but the trial still needs both better pairing and fewer gaps.
+The best VME trial left 118 gaps, down from 621 at the start and 126 in the best earlier trial. It kept 38 of 42 pairs connected and had no new KiCad errors. We are checking whether the same route survives on two and four cores, and four pairs still need work.
 
 ## Starting point
 
@@ -594,6 +594,14 @@ On c-1 `bin/edge` with `BORDER=1 DEFER=2 JOIN=1 TURN=00` examined the full outli
 
 The isolated piece at (147.543037, 212.502018) on P0V85 appeared in 18 successive reports. The minimum distance to its boundary picked different wires and through holes as their clearance changed by one or two nanometres. It identified SansDAC_BCLK_B2 twice. A later clean candidate kept that pair. The next experiment looks for a second piece across each wire and penalizes crossing the actual cut on the next search.
 
+## 27 December, 21:47 UTC. VME reaches 118 in a trial
+
+C-1 `bin/cove` (SHA-256 `f578ce6803a6`, source archive `~/finish/cove-src.tgz`) with `BORDER=1 JOIN=1 FEED=1 PRECISION=4 BOOK=1 ENDROUND=1` in `runs/cove-tight-v`. The public arena used four cores and 1,200 s. Both counts gave 118 open, compared with 174 on the current control. KiCad 10.0.8 found no new error, four narrow connections and no broken groups or lost shapes or locks. The input second count was 4,651. Wall 1,217.49 s, CPU 1,923.41 s, peak 4,637 MB, copper `960bcd6b4450`. Pairing stayed at 38 of 42 and 83.7721% together. The remaining gaps are 42 ordinary, 34 power, 33 timed and 9 paired. Both optical receive links, WR_CLK.MAIN and BCLK_B1_DBG remain open.
+
+The change kept resolving crossings until 111 paths clashed instead of stopping at 396 on the first pass. That left 88 gaps after pruning instead of 244. Ordinary retries helped during cleanup. The automatic power repair took the first checked candidate from 152 to 140 gaps at 889 s, then the second from 123 to 118 at 1,129 s. The log records 2,785 million search steps before that second cleanup. No new rule or setting is required.
+
+The working version `raft` retains the first clean offer before further repair, reuses the board just checked, and applies the deeper search to dense boards with length constraints. No experimental switches. The ten source checks passed before compilation. These numbers belong to the diagnostic build until the stock runs finish.
+
 ## Refuted
 
 | Experiment | Measurement |
@@ -688,7 +696,8 @@ The isolated piece at (147.543037, 212.502018) on P0V85 appeared in 18 successiv
 | Reverse the crossing choice on Thor | `ferry-last-t` kept 144 pairs, 93.062% together, one gap and 15 width warnings. No new error, split group, lost shape or lock. Copper 3053976c9b54. The interrupted run took 1,206.12 s wall and 1,653.04 CPU. |
 | Exempt every pair from responsibility for isolated copper | With `PROTECT=1 HOLE_FIRST=1 DEFER=2 JOIN=1 TURN=00 CONTACTS=1 SUPPLY=1 BIGPOUR=1`, c-1 `barge-full-v` had 104 gaps after removing 76 conflicts at 792 s. The next pass restored 12 but 22 rounds reported one bad path each. No candidate passed in 1,198.49 seconds. The output was the unchanged input. |
 | Include mid-track targets and mark forbidden holes on the fine grid | `bank` hit no mid-track target. Same 139 gaps and identical copper as `helm`. |
+| Wait for the final fifth of the time allowance to try both ordinary exits and nearby power links on the old search | C-1 `moor-full-v` with the new supply method still gave 174 gaps, 36 of 42 pairs, three narrow spots, no new errors or losses and identical copper `73f0fab9437e`. Wall 1,207.28 s, CPU 2,028.41 s. |
 
 ## Next
 
-C-1 has a stock test of late power connections in moor-full-v and two attempts to resolve clashes before the first save, cove-tight-v and cove-long-v. Check the second count for each. Then test two-sided boundary detection, crossings over small copper areas and timing pressure at power pads with pilot. C-2 and c-3 each reproduced the 174-gap control and are working on the four open pairs. C-4 is checking deferred Zynq length adjustment. Repeat the public boards before the sealed exam. No push, publish, tag or merge to main.
+Read the two fresh full builds raft-4-v and raft-2-v on c-1. Check both counts and copper, then cove-long-v and /tmp/early040/pilot/log. Compare charging for occupied holes near power pads and tracing both sides of a divided fill. C-2 owns the third clock contact, c-3 the optical detours and c-4 the Zynq time checks. Repeat all public boards on the integrated build before the sealed exam. No push, publish, tag or merge to main.

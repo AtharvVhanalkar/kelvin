@@ -14,6 +14,7 @@ const BREAKS: &str = "the finished board would break a design rule or split a pa
 
 type Score = (usize, usize, Reverse<usize>, usize, i64);
 
+#[derive(Clone)]
 pub(in crate::core) struct Checked {
     pub(in crate::core) open: usize,
     pub(in crate::core) board_open: usize,
