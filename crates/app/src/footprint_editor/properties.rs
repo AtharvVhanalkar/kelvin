@@ -434,6 +434,14 @@ fn link(s: &State, key: &'static str, label: &'static str, open: fn(&mut State))
     })
 }
 
+pub fn tabbed(s: &State, body: El) -> El {
+    if s.footprint_editor.board.is_none() {
+        return body;
+    }
+    let tabs = row().h(space::CONTROL).px(crate::theme::step::S1).items_center().child(layers_panel::tab_button(s, s.tr("Properties"), true, |_| {}));
+    col().h_full().min_h(0.0).child(tabs).child(col().grow(1.0).min_h(0.0).min_w(0.0).child(body))
+}
+
 pub fn view(s: &State) -> Option<El> {
     if s.ui.view != View::Footprint || !s.selected.is_empty() {
         return None;
