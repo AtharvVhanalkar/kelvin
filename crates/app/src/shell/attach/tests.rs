@@ -284,7 +284,11 @@
     fn an_agent_edit_waits_for_the_user_and_applies_as_the_agent() {
         let (mut s, symbol) = opened("applies");
         in_mode(&mut s, AgentMode::TrustedLive);
+        s.doc.agent.mode = AgentMode::TrustedLive;
         s.ui.outside_review = AgentMode::Review;
+        s.agents = Default::default();
+        s.agents.owners.join(1, Some("a-run-the-bar-never-started".into()), None).unwrap();
+        s.agents.sessions.push((1, "Probe".into(), 0.0));
         let answer = move_call(&mut s, symbol);
         assert!(s.agents.pending.as_ref().is_some_and(|p| p.changed.contains(&symbol)));
         assert!(s.doc.agent.proposal.is_some());
@@ -297,6 +301,16 @@
         assert!(s.agents.pending.is_none() && s.doc.agent.proposal.is_none());
         let history = s.engine.as_ref().unwrap().query("history", &json!({})).unwrap();
         assert_eq!(history["entries"][0]["author"], json!({ "kind": "agent", "name": "Probe" }));
+        crate::shell::agentbar::rest_an_idle_chat(&mut s);
+        s.agents.owners.join(2, Some("idle".into()), None).unwrap();
+        s.agents.sessions.push((2, "Bar".into(), 0.0));
+        crate::shell::agentbar::joined(&mut s, 2, Some("idle"));
+        let (reply, applied) = channel();
+        s.agent_call(2, "item_move", &json!({ "ids": [symbol.to_string()], "dx": 2_540_000 }), reply.into());
+        previewed(&mut s);
+        applied.recv_timeout(std::time::Duration::from_secs(5)).expect("the bar's own session keeps the bar's Trusted mode").unwrap();
+        assert!(s.agents.pending.is_none());
+        s.agent_bar.warm = None;
     }
 
     #[test]
@@ -355,6 +369,21 @@
         s.follow_tick();
         assert_eq!(s.followed_agent(), None, "following gave the camera back when the person panned");
         move_step(&mut s);
+        s.finish_board_rebuild();
+        let (_still_building, built) = channel();
+        s.rebuilding = Some((built, s.ui.now));
+        for switch_view in [false, true] {
+            s.follow_agent(1);
+            if switch_view {
+                s.set_view(crate::shell::View::Schematic);
+            } else {
+                s.canvases[crate::shell::BOARD].pan_by(400.0, 0.0);
+            }
+            s.follow_tick();
+            assert_eq!(s.followed_agent(), None, "the person's own camera or view ends following while the board rebuilds");
+        }
+        s.rebuilding = None;
+        s.set_view(crate::shell::View::Board);
         assert_eq!(u1_x(&s), start + 2_000_000);
         assert_eq!(s.agents.run_card.as_ref().unwrap().steps, 2);
         let engine = s.engine.as_mut().unwrap();
