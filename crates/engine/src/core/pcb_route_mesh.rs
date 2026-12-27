@@ -27,6 +27,7 @@ mod limited;
 mod negotiate;
 mod nets;
 pub(super) mod openings;
+mod ordinary;
 mod polish;
 mod row;
 mod search;
@@ -194,9 +195,10 @@ impl Desk<'_> {
         checkpoints.offer(plan, original, inputs, checked, job)
     }
 
-    fn submit(&self, mesh: &Mesh<'_>, checked: Checked, checkpoints: &mut Checkpoints) {
+    fn submit(&self, mesh: &mut Mesh<'_>, checked: Checked, checkpoints: &mut Checkpoints) {
+        let improving = checked.open > 0 && checkpoints.held_open().is_some_and(|old| checked.open < old);
         if self.offer(checked, checkpoints) {
-            limited::extend(self, mesh, checkpoints);
+            limited::extend(self, mesh, checkpoints, improving);
         }
     }
 
@@ -442,7 +444,7 @@ fn attempt(request: &Request<'_>, recipe: Recipe, starts: &BTreeMap<i32, V2>, tr
         let inspected = found.is_ok();
         let mut verdict = match found {
             Ok(checked) => {
-                desk.submit(&mesh, checked, checkpoints);
+                desk.submit(&mut mesh, checked, checkpoints);
                 Verdict::default()
             }
             Err(verdict) => verdict,
