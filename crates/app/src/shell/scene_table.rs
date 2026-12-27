@@ -1791,7 +1791,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("footprint-assignment-pins", crate::footprint_assignment::scenes::pin_functions),
     ("simulator", crate::simulator::scenes::open),
     ("simulator-run", crate::simulator::scenes::run),
-    ("simulator-dock", crate::simulator::scenes::dock),
+    ("simulator-dock", crate::simulator::scenes::dock), ("simulator-guide-dock", crate::simulator::scenes::guide_dock),
     ("simulator-op", crate::simulator::scenes::op),
     ("simulator-op-zoom", crate::simulator::scenes::op_zoom),
     ("simulator-op-pins", crate::simulator::scenes::op_pins),
