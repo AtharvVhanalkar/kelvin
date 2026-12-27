@@ -223,3 +223,11 @@ Open, not fixed here:
 - `len_of_value` returns 0 for a malformed number, so a broken `LOCATION.X` lands the part at the origin instead of failing.
 - `find_device` and `find_footprint` fall back to the first search hit without saying so in the report.
 - SSRF surface: `dataStrId` is accepted as any `http(s)://` URL, GET redirects are followed across origins, and `transport::open` still allows loopback while `KELVIN_OFFLINE=1`.
+
+Repaired after that audit (theme-check and SSRF):
+- `theme-check` is 0 problems and `cargo checks` reports 0 of 10 failed: the fallback category tree and the sample rows carry English names, the expander is `+`/`-`, the page number and the LCSC number are full ink, the category row has a press state, and the panel's headless `recv` and grid spacing are in the theme budgets.
+- The parts fetcher now sends `public_only`, and `request` keeps that flag on every redirect hop, so a redirect to a private or loopback address is refused. `doc_source` accepts an absolute address only on `lceda.cn` or `easyeda.com` over https, and a uuid from the server must look like a path part before it enters the URL.
+- `find_device` and `find_footprint` no longer import the first search hit when nothing matches; they refuse and name the closest one.
+- Still open: the ASCII reader drops records it does not map and ignores `BOTTOMLAYERSHAPE`; `len_of_value` returns 0 for a malformed number; a GET redirect to another public host is still followed (without credentials).
+
+Owner's decision of 2026-12-27: the raised test counts (`crates/app` 452, `crates/engine` 2226) stand. No test was added in either repair, so `test-bar` is unmoved.

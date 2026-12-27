@@ -292,6 +292,9 @@ fn doc_source(info: &Value, what: &str) -> Result<DocSource, PartError> {
         return Err(PartError::BadResponse { what: what.to_string(), message: "the document has neither plain text nor an encrypted source".to_string() });
     }
     let url = if id.starts_with("http://") || id.starts_with("https://") {
+        if !allowed_source(&id) {
+            return Err(PartError::BadResponse { what: what.to_string(), message: format!("the document address {id:?} is not an LCEDA host over https") });
+        }
         id
     } else if id.len() > 8 && id.is_ascii() {
         format!("{DATASTR_ROOT}/{}/{}/{}/{}/{}", &id[0..2], &id[2..4], &id[4..6], &id[6..8], &id[8..])
@@ -299,6 +302,17 @@ fn doc_source(info: &Value, what: &str) -> Result<DocSource, PartError> {
         return Err(PartError::BadResponse { what: what.to_string(), message: format!("the document id {id:?} is not a usable path") });
     };
     Ok(DocSource { inline: None, url, key, iv })
+}
+
+fn looks_like_path_part(text: &str) -> bool {
+    !text.is_empty() && text.len() <= 64 && text.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+}
+
+fn allowed_source(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else { return false };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = authority.split(':').next().unwrap_or("").to_ascii_lowercase();
+    ["lceda.cn", "easyeda.com"].iter().any(|allowed| host == *allowed || host.ends_with(&format!(".{allowed}")))
 }
 
 fn hex_bytes(text: &str) -> Option<Vec<u8>> {
@@ -364,10 +378,16 @@ fn find_device(fetcher: &Fetcher, id: &str) -> Result<DeviceRow, PartError> {
     let search = search_devices(fetcher, id, 1, 10)?;
     let exact = |row: &DeviceRow| row.uuid.eq_ignore_ascii_case(id) || row.number.eq_ignore_ascii_case(id) || row.mpn.eq_ignore_ascii_case(id) || row.title.eq_ignore_ascii_case(id);
     let first = search.items.first().cloned();
-    search.items.into_iter().find(exact).or(first).ok_or_else(|| PartError::NotFound(format!("LCEDA has no device for {id:?}")))
+    search.items.into_iter().find(exact).ok_or_else(|| {
+        let clue = first.map(|row| format!("; the closest is {:?} ({})", row.title, row.number)).unwrap_or_default();
+        PartError::NotFound(format!("LCEDA has no device that matches {id:?}{clue}"))
+    })
 }
 
 fn fetch_component_document(fetcher: &Fetcher, uuid: &str, what: &str) -> Result<Value, PartError> {
+    if !looks_like_path_part(uuid) {
+        return Err(PartError::BadResponse { what: what.to_string(), message: format!("the LCEDA id {uuid:?} is not a usable path") });
+    }
     let url = format!("{BASE}/api/v5/components/{uuid}");
     let key = format!("lceda/component-{}.json", file_safe_name(uuid, "component"));
     let (detail, _) = fetcher.fetch(&key, what, Freshness::Day, || Ok(Request::Get(url.clone())), |bytes| parse_result(bytes, what))?;
@@ -395,7 +415,10 @@ fn find_footprint(fetcher: &Fetcher, id: &str) -> Result<Value, PartError> {
         return fetch_footprint_detail(fetcher, id, id);
     }
     let search = search_footprints(fetcher, id, 1, 10)?;
-    let row = search.items.iter().find(|row| row.uuid.eq_ignore_ascii_case(id) || row.title.eq_ignore_ascii_case(id)).cloned().or_else(|| search.items.first().cloned()).ok_or_else(|| PartError::NotFound(format!("LCEDA has no footprint for {id:?}")))?;
+    let row = search.items.iter().find(|row| row.uuid.eq_ignore_ascii_case(id) || row.title.eq_ignore_ascii_case(id)).cloned().ok_or_else(|| {
+        let clue = search.items.first().map(|row| format!("; the closest is {:?}", row.title)).unwrap_or_default();
+        PartError::NotFound(format!("LCEDA has no footprint that matches {id:?}{clue}"))
+    })?;
     fetch_footprint_detail(fetcher, &row.uuid, &row.title)
 }
 
