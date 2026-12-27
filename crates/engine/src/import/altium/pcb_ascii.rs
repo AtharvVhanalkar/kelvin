@@ -274,7 +274,7 @@ fn via_from_props(props: &Props, log: &mut Log) -> AVia6 {
         is_test_fab_top: false,
         is_test_fab_bottom: false,
         net: net_of(props),
-        component: ALTIUM_COMPONENT_NONE,
+        component: component_of(props),
         position: V2::new(read_len(props, "X", "0mil", log), -read_len(props, "Y", "0mil", log)),
         pos_tolerance: 2147483640,
         neg_tolerance: 2147483640,

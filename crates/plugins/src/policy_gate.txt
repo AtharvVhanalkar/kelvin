@@ -53,7 +53,9 @@ library.item | reads any | refused - | alone false | ContactsLibraryServer |  | 
 library.items | reads any | refused - | alone false | ContactsLibraryServer |  | read
 library.search | reads any | refused - | alone false | ContactsLibraryServer |  | read
 part.import | reads - | refused download | alone true | StagesFiles,DownloadsPart |  | all
+partreel.import | reads - | refused download | alone true | StagesFiles,DownloadsPart |  | all
 part.search | reads network | refused - | alone false | SearchesParts |  | all
+part.search_online | reads network | refused - | alone false | SearchesParts |  | all
 plot_settings.set | reads - | refused - | alone false |  | output_directory:Target | project
 project.copy_setup | reads - | refused - | alone false |  | from:Path | project
 project.create | reads - | refused - | alone false | StagesFiles |  | project

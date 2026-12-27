@@ -13,6 +13,8 @@ pub mod lceda_shop;
 pub mod library;
 mod model;
 mod named;
+pub mod online;
+pub mod partreel;
 mod pin_types;
 mod step_marks;
 mod stock;

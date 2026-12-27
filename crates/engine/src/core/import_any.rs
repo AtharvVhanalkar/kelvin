@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
@@ -192,22 +191,6 @@ pub fn altium_design(opened: &Path) -> Option<PathBuf> {
     Some(opened.to_path_buf())
 }
 
-pub(super) fn text_altium(input: &Path) -> Option<String> {
-    let altium = matches!(extension(input).as_str(), "pcbdoc" | "schdoc");
-    let mut first = [0];
-    if altium && fs::File::open(input).and_then(|mut file| file.read_exact(&mut first)).is_ok() && first == [b'|'] {
-        return Some(format!("{} is saved as text (ASCII), which Kelvin does not read. Save it as binary in Altium and try again", input.file_name().unwrap_or_default().to_string_lossy()));
-    }
-    None
-}
-
-fn unread(input: &Path) -> String {
-    if let Some(message) = text_altium(input) {
-        return message;
-    }
-    format!("No importer reads {}. Kelvin imports Eagle, Altium, CADSTAR, PADS, EasyEDA, gEDA, LTspice, Allegro, Fabmaster, P-Cad, SolidWorks PCB and legacy KiCad files, and a folder or zip of Gerbers and drills", input.display())
-}
-
 fn altium_pair(board: &Path, project: &Path, sch_id: Option<&str>, confined: bool) -> Result<Value, CommandError> {
     let Some(schematic) = altium_schematic(board) else { return Err(CommandError::Refused(format!("{} has no schematic beside it", board.display()))) };
     let shown = schematic.file_name().unwrap_or_default().to_string_lossy().into_owned();
@@ -311,7 +294,7 @@ pub fn import_any(input: &Path, to: &Path, sch_id: Option<&str>, overwrite: bool
     if !input.is_file() && !input.is_dir() {
         return Err(CommandError::Refused(format!("{} is not a file or folder", input.display())));
     }
-    let source = source_of(input).ok_or_else(|| CommandError::Refused(unread(input)))?;
+    let source = source_of(input).ok_or_else(|| CommandError::Refused(format!("No importer reads {}. Kelvin imports Eagle, Altium, CADSTAR, PADS, EasyEDA, gEDA, LTspice, Allegro, Fabmaster, P-Cad, SolidWorks PCB and legacy KiCad files, and a folder or zip of Gerbers and drills", input.display())))?;
     let stem = if ["kicad_pro", "kicad_pcb", "kicad_sch"].contains(&extension(to).as_str()) { to.with_extension("") } else { to.to_path_buf() };
     let project = new_project_file(&stem, false);
     let folder = project.parent().filter(|folder| !folder.as_os_str().is_empty()).unwrap_or(Path::new(".")).to_path_buf();

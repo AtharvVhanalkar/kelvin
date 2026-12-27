@@ -345,6 +345,7 @@ pub fn object_rows(s: &State) -> El {
 const FOOT_PAD: f32 = 8.0;
 const FOOT_ROWS_CLOSED: f32 = 3.0;
 const LIST_ROWS_MIN: f32 = 4.0;
+const LIST_H_MIN: f32 = 96.0;
 
 fn display_options_height(s: &State) -> f32 {
     if s.ui.view == View::Footprint {
@@ -367,7 +368,7 @@ pub fn split(s: &State, upper: f32) -> (f32, f32) {
     let closed = FOOT_PAD + FOOT_ROWS_CLOSED * space::ROW_H;
     let list_min = space::CONTROL + LIST_ROWS_MIN * space::ROW_H + 4.0;
     let shown = foot_height(s).min((upper - list_min).max(closed));
-    ((upper - shown).max(list_min), shown)
+    ((upper - shown).max(LIST_H_MIN), shown)
 }
 
 pub fn foot(s: &State, cap: f32) -> El {

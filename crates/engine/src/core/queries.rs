@@ -652,6 +652,7 @@ pub static QUERIES: &[QueryDef] = &[
     super::design_block::INFO,
     super::design_block::LAYOUT,
     super::parts_library::PART_SEARCH,
+    super::partreel::ONLINE_SEARCH,
     super::lceda::DEVICE_SEARCH,
     super::lceda::FOOTPRINT_SEARCH,
     super::lceda::BLOCK_SEARCH,

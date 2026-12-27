@@ -6,6 +6,12 @@ Kelvin puts all of its editors in one window. The title bar holds the project na
 
 ![The Board view of a demo project: the appearance panel at the left, the Schematic, Board, and 3D switch in the title bar, the tool strip at the bottom of the canvas, and the Checks button at the top right.](images/window-board.png)
 
+## Build your first board
+
+Choose **Build your first board** on the welcome screen or in the Help menu. Kelvin opens a small LED project of its own and guides you through nine steps, from placing three parts to exporting Gerber and drill files. A step completes when your design shows that the work is done.
+
+Choose **Pause** to save and hide the guide. Choose **Build your first board** again to continue where you left off, even after closing Kelvin. **Start the first board tutorial again** in the Help menu makes a new copy and keeps your earlier one.
+
 ## Projects and tabs
 
 When you start Kelvin, the start screen lists **Recent projects**, or **Demo projects** if you have none. Choose **New project** or **Open Project** to create or open a `.kicad_pro` file.

@@ -756,6 +756,8 @@ pub fn left(s: &State, frame: &Frame) -> Option<El> {
     let c = &s.theme.c;
     let content_h = frame.free()[3] + frame.dock;
     let width = frame.sidebar;
+    let route = super::tools::route::inspector(s);
+    let route_h = route.as_ref().map_or(0.0, |(_, height)| *height);
     let body = if let Some(vcs) = crate::vcs::view(s, content_h) {
         col().key("sidebar-vcs").grow(1.0).min_h(96.0).min_w(0.0).child(vcs)
     } else {
@@ -766,7 +768,7 @@ pub fn left(s: &State, frame: &Frame) -> Option<El> {
                         .child(header_row(s, "Layers", Action::ToggleDesignBlocks))
                         .child(col().grow(1.0).min_h(96.0).min_w(0.0).child(blocks))
                 } else {
-                    let (room, foot) = layers_panel::split(s, inspector::navigator_room(s, content_h));
+                    let (room, foot) = layers_panel::split(s, inspector::navigator_room(s, content_h) - route_h);
                     col().grow(1.0).min_h(0.0).min_w(0.0)
                         .child(col().grow(1.0).min_h(96.0).min_w(0.0).child(layers_panel::view(s, room)))
                         .child(layers_panel::foot(s, foot))
@@ -786,7 +788,7 @@ pub fn left(s: &State, frame: &Frame) -> Option<El> {
         }
     };
     let body = if matches!(s.ui.view, View::Board | View::Schematic) && !s.vcs.open {
-        let upper = if let Some(route) = super::tools::route::inspector(s) {
+        let upper = if let Some((route, _)) = route {
             col().grow(1.0).min_h(0.0).child(body).child(route)
         } else {
             body
