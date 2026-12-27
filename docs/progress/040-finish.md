@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-Kelvin found both wire changes on the finished Thor board, keeping all 2,946 connections and raising paired length to 95.077%. The full run from a blank board is still under way. On VME another six connections closed in a separate run, leaving 126, but 12 of 42 pairs still lack a complete route.
+VME now keeps the USB data pair connected, bringing this run to 35 of 42 pairs, but it still has 163 gaps. KiCad confirmed that a hand-routed memory clock fits beside those other wires. On Thor, repeating the same four-core run changed which routes survived the first check, and I’m tracing the first difference.
 
 ## Starting point
 
@@ -525,6 +525,20 @@ Branch `040-finish` at `c6a4562f83` contains the [VME chip recovery](040-finish-
 
 C-1 `/tmp/mix040/a150b32k4` is an automatic repair of the 94.436% Thor result. Run `ALONG=150 BEND=32 DRYPAIR=mix.kicad_pcb ~/finish/bin/salt pcb autoroute judged.kicad_pcb --max-seconds 1200 --check full --json` in a copy of drift-full-t/thor/judged. This diagnostic stops after writing the repair. It follows the negative USB wire on In7, then puts both display wires on In5 without their middle via. A wider search around the first wire and a charge for bends balance the lengths. Run `~/finish/bin/judge2 router-arena --set core --from /tmp/jointmix/changes --board thor --limit 1200 --cores 2 --jobs 1 --no-pictures --out /tmp/jointmix/replayed`. The replay measured 95.076600%, all 144 pairs and 2,946 connections closed, zero new errors, two width warnings and no lost join, locked item or shape. Copper f3212092a10. The judge reports 0.027257 mm difference on the display pair and 24.849469 mm on USB. The initial production route and automatic repair still need measuring together. The stored replay has zero route time by construction.
 
+## 27 December, 06:50 UTC. The difference at the first check
+
+`4447973888` brings both legs of a pair back together once all the wires connect. Only new, unlocked tracks can move. The new length difference must be no larger, all pads must still connect, and the saved result has to pass the placement, refill, isolation and voltage checks. On a copy of the closed Thor result, `~/finish/bin/buoy` again found the changes to the display pair and USB in `/tmp/mix040/crosslayer/log`. On a bare board, `joint-full-t` on c-1 never reached this step. Its 194 proposals lost four sections in the first check. A further build, `buoy-full-t`, proposed the same count but lost just one section. The three input file hashes match each other and `drift-full-t`. Test the first pass across core counts before judging the cause.
+
+C-1 `runs/salt-full-v` on `bin/salt` with `JOIN=1` reconnected 10 wires after the last round removed conflicting tracks. It left 143 gaps in 4,651 in 1,206.64 s wall and 1,884.45 CPU, peak 5,093 MB. The judge found 34 of 42 complete pairs at 75.937% side by side, five width warnings and no new errors or lost joins, shapes or locked copper. Copper 9669f83b20c. The benchmark rows in this section used `~/finish/bin/judge2 router-arena --set core --board vme --cores 4 --limit 1200 --jobs 1 --no-pictures` or `--board thor` with `--kelvin` and `--out` set to that run. Both `salt` and `dory` hit the time budget. `5b2786070a` contains the first implementation of the [VME power search](040-finish-supply.md), awaiting the Linux build and replay. The [receiver study](040-finish-optical.md) separately proves there is room for both missing RX pairs. Kelvin has yet to find these automatically.
+
+## 27 December, 07:00 UTC. An extra pair and a repeatability failure
+
+`34246aa590` treats all the branches of the USB data pair together. On c-1, `TURN=70` with `bin/wake` closed that pair in `runs/wake-full-v`. It also met the short lead rule on BCLK_B1_DBG before refill. That clock still cuts a piece off a power plane. The result kept 35 of 42 pairs at 77.204%, 163 gaps, five width warnings, zero new errors and no lost copper, locks or joins. It took 1,207.95 s and 2,039.77 CPU, peak 5,524 MB, copper 79b12a74881. The first refill blamed SansDAC B2 and the next attempt gave up its long section. Try the closest ordinary path before breaking up a pair, then repeat the full check without exceptions. The [four strobe pairs](040-finish-strobes.md) already survive and pass their timing rules.
+
+C-1 `python3 ~/finish/ckcheck.py old both` replays the [memory clock](040-finish-memory-pairs.md) on the original 58-section proposal with every via and a fresh refill. Use one short fold on each of the two branches. The private KiCad 10.0.8 check went from 45 errors and 253 warnings to 45 and 252. The 7.4815 mm uncoupled warning went away with no timing errors. The reports in `/tmp/ck040` cap the open count at 499, so check pad groups separately. This is a feasibility result.
+
+C-1 `PART=1 ~/finish/bin/port pcb autoroute board.kicad_pcb -o routed.kicad_pcb --json --force --max-seconds 1200` on copies of the same Thor arena input stops just after screening. `/tmp/port040/port-two` and `port-four` agreed at 190 sections, ordered geometry f7c54249a14ad7af, 76.24 and 56.33 s. A second four-core run in `repeat` kept 192 at 46.91 s, 25d9465358a056ee. The difference is real even with no change in core count. The first trial of the supply search on a saved VME board still counted only 150 requests, so its threshold left the new holes untested. The four ground wires that join existing pads brought this to 146.
+
 ## Refuted
 
 | Experiment | Measurement |
@@ -610,7 +624,10 @@ C-1 `/tmp/mix040/a150b32k4` is an automatic repair of the 94.436% Thor result. R
 | Smaller reservation on Thor, or reduce the price of separating the pair | At price 105 and PASS=2, middle-full-t left one open, 93.105%, 15 width warnings, 1192.56 s wall and 1612.08 CPU, 91e1180bb68. At 65 and PASS=3, slack-full-t finished at 92.614%, ten width and one dangling warning, 839.87 s wall and 1274.36 CPU, fa5b5a771db. Each kept 144 pairs without a new error or join loss. |
 | Reserve chip exits on dense timed boards before routing | On c-3, 274 pads competed for exits. Reserving space changed 132 gaps to 133. Starting 116 wires through those holes left 142. No new KiCad errors. |
 | Keep the search for a new paired path on one layer as narrow as the final check | Thor’s two display wires differed by 0.377032 mm after the move against 0.227208 before. Widening the search by 35% still left 0.250255 mm. Both rejected. |
+| Skip the third exit beside a supply pad on Thor | `crisp-full-t` with `SKIPPOUR=1` and `joint-full-t` both left the U8 control wire open. Both gave 93.946%, 144 pairs, six width and two dangling warnings, 0 new errors, no lost joins, shapes or locks, copper 907d7583774. Respectively 1,202.13 and 1,201.50 s wall, 1,690.91 and 1,692.95 CPU. |
+| Prefer paired wires that avoid all thin pieces of a fill | VME `scar-full-v` left 158 open with 31/42 pairs at 69.292%, seven width warnings in 1,208.30 s wall, 1,882.37 CPU. No new errors or losses. Copper 9ece5549fda. |
+| More frequent intermediate saves with a rotated VME layer order | `dory-full-v` at `TURN=70 RATE=3 INTERVAL=3` left 162 open, 34 pairs at 75.216% and six width warnings in 1,207.03 s, 1,951.46 CPU. No new errors or losses. Copper 68edee19101. |
 
 ## Next
 
-Run the combined Thor repair with the normal commit and save checks. Compare the two-sided USB repair and shorter clock junction on VME with the last accepted board, then use the measured causes of losses after cleanup. Check integrated Zynq, Sisu and VME strobes. The sealed set remains closed.
+Trace the earliest differing Thor pair with `bin/helm`. Measure the supply search with the dense threshold removed only in the replay diagnostic. Compare `pier-full-v` and `dock-full-v`, then integrate the memory clock, receiver, Zynq and Sisu work. Sealed stays closed.
