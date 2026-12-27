@@ -717,7 +717,7 @@ pub fn plan_device_import(library: &PartLibrary, fetcher: &Fetcher, id: &str, re
     let mut writes = Vec::new();
     let mut notes = Vec::new();
     attach_model(library, &mut footprint, &footprint_info, fetcher, &mut writes, &mut notes);
-    writes.push(library.footprint_write(&footprint, &footprint_name));
+    writes.push(library.footprint_write(&footprint, &footprint_name)?);
     let saved_symbol = match existing {
         Some(existing) if !replace => {
             if !existing.field(FieldId::Footprint).is_some_and(|field| field.text.text == format!("{LIBRARY_NICKNAME}:{footprint_name}")) {
@@ -778,7 +778,7 @@ pub fn plan_footprint_import(library: &PartLibrary, fetcher: &Fetcher, id: &str,
     let mut writes = Vec::new();
     let mut notes = Vec::new();
     attach_model(library, &mut footprint, &detail, fetcher, &mut writes, &mut notes);
-    writes.push(library.footprint_write(&footprint, &footprint_name));
+    writes.push(library.footprint_write(&footprint, &footprint_name)?);
     writes.extend(library.table_writes()?);
     let verification = verify(None, Some(&footprint));
     let report = ImportReport {
