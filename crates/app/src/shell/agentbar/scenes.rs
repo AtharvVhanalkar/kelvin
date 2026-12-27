@@ -189,6 +189,12 @@ pub fn provider_menu(s: &mut State) {
     s.agent_bar.menu = Some(Menu::Provider);
 }
 
+pub fn show_edits(s: &mut State) {
+    tick_until(s, |s| s.agents.proposing.is_none());
+    s.agent_bar.open = true;
+    s.agent_bar.menu = Some(Menu::Edits);
+}
+
 pub fn mode_menu(s: &mut State) {
     bar(s);
     s.agent_bar.menu = Some(Menu::Mode);

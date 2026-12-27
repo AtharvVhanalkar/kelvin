@@ -91,7 +91,7 @@ impl State {
             panel.said = None;
             panel.listing = None;
         }
-        if matches!(origin, Origin::Agent { .. }) && self.doc.agent.mode.applies_at_once() && !self.doc.agent.mode.saves_unasked() {
+        if let Origin::Agent { session: by, .. } = origin && self.mode_of(by).applies_at_once() && !self.mode_of(by).saves_unasked() {
             session.review_file_writes();
         }
         let stop = session.stop_handle();
