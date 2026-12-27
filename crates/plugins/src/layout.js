@@ -636,7 +636,12 @@
     const route = (names_, seconds) => {
       const whole = names_.filter((net) => !parted.has(net));
       const rest = names_.filter((net) => parted.has(net));
-      const left = (nets) => [...new Set(edgesOf(nets).filter(mine).map((edge) => { const end = moved.has(edge.source.pad) ? edge.source : edge.target; return end.pad ?? end.id; }))];
+      const left = (nets) => {
+        const edges = edgesOf(nets).filter(mine);
+        const zones = new Set(edges.length ? [...k.find({ kind: "zone", fields: ["id"], limit: 1000000 })].map((zone) => zone.id) : []);
+        const routable = (end) => end.pad !== undefined || !zones.has(end.id);
+        return [...new Set(edges.flatMap(({ source, target }) => (moved.has(source.pad) ? [source, target] : [target, source]).filter(routable).slice(0, 1)).map((end) => end.pad ?? end.id))];
+      };
       const items = rest.length ? left(rest) : [];
       const runs = [whole.length && reroute_nets(whole, seconds, undefined, widths), items.length && reroute_nets(undefined, seconds, { items }, widths)].filter(Boolean);
       let failed = runs.flatMap((run) => run.failed);
