@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-Ocellus now connects all 661 links in 45 seconds, and the two smaller control boards keep identical copper. Thor kept the two halves of its pairs together for 90.68% of their length and needed a separate repair to close its last power connection. VME still misses the 95% target and has open connections.
+VME matched the best result so far at 127 open connections, and KiCad no longer reports the two unused holes at the clock chip. Thor reached 91.84% together on a different route that left two gaps. The 95% target still needs work on both boards.
 
 ## Starting point
 
@@ -376,6 +376,19 @@ On `040-finish`, `3288b90cd3` brings in `c623dbb4ec`. The planner now follows sh
 
 C-4 ran the arena judge from c-1 under `/tmp/040-freeroute/judge2`. The initial `/dev/shm/free040/open` results are invalid. Java on PATH is 25 but JAVA_HOME selected 21, so the jar refused to start. Repeated with `JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64` in `/dev/shm/free040/fr25-open`, three jobs, two cores each and 900 s. Java processes started on the assigned cores. Results pending.
 
+## 27 December, 03:02 UTC. Two unused clock exits
+
+On `040-finish`, `963e98e279` assigns each chip exit to the section that uses it. The older code put every exit on the first section of a net. When another section failed, its exits could survive, leaving two holes with no connection to a second layer. On c-1 `python3 bclk.py cuts-full-v owner-full-v` shows the six old pieces and the two that should stay. Both runs kept the 1.76 mm top tracks joining pads. Only the older run kept the two remote holes and their two short tracks. This reproduces the [loose exits on VME](040-finish-vme-loose.md).
+
+| VME, four cores, 1,200 s | Open | Length | Pair | Fill | Other | Added warnings | Wall / CPU s | MB | Copper |
+| --- | ---: | ---: | ---: | ---: | ---: | --- | ---: | ---: | --- |
+| cuts-full-v before | 137 | 39 | 41 | 29 | 28 | 6 narrow joins, 2 unused holes | 1,223.77 / 1,700.49 | 4,925 | 693f7de4b96 |
+| owner-full-v after | 127 | 39 | 40 | 30 | 18 | 4 narrow joins | 1,220.10 / 1,722.82 | 4,510 | 368f5e33121 |
+
+These c-1 development builds included the same experimental check for wires cutting a fill. Each stopped at the limit. Both completed 21/42 pairs, 46.147% together, and both checks agreed on the remaining connections out of 4,651. Reproduce with `HOLES=1 LOSSES=1 EARLYCHECK=1 FOLD=0.5 NECK=1 LATER=1 GAP=1 TOGETHER=1 NODROP=1` using the arena command above and `bin/stagger.zst` or `bin/shore`. The saved boards have different search depths. Credit the clock fix for the two holes, not all ten connections.
+
+On Thor `touch-full-t` let a track end inside the copper of its own through via. It finished all 144 pairs at 91.842% together, c4dd5949750. KiCad and the independent count found two gaps in 2,946. Seven new narrow joins. On 144 pairs with measurable lengths the median, 90th percentile and largest difference were 0.566, 1.766 and 24.212 mm. The arena recorded 1,169.83 wall and 1,708.58 CPU s, 2,087 MB and a time limit. All three boards above had zero new errors, broken original joins, lost shapes or lost locked copper.
+
 ## Refuted
 
 | Experiment | Measurement |
@@ -440,7 +453,8 @@ C-4 ran the arena judge from c-1 under `/tmp/040-freeroute/judge2`. The initial 
 | Protect local holes without changing the final whole-board checks | C-1 deflect-full-v saved 227 gaps against 145 on hold-full-v. Its faster length pass closed four more, but the ordinary routes ran out of time. |
 | Pull ordinary mesh paths toward their partner during the dense VME search | mate-full-v closed one more pair and left five more gaps than gap-full-v. |
 | Move traces into the ring around a via and still test for exact contact at its centre | row-full-t rejected 98 paired sections, leaving 45.19% together. It also left U56.22 open. |
+| Treat contact anywhere inside a via as sufficient to recover missing pair routes | touch-full-t recovered 91.84% together but still left two gaps, and one pair differed in length by 24.21 mm. |
 
 ## Next
 
-Check c-1 cuts-full-v against owner-full-v for the two unused VME holes. Compare touch-full-t and fuse-full-t with spare-full-t, including filled power areas. Improve pair exits before taking them into the combined build. Recover Ocellus and Zynq, and continue OpenRX, Sisu and VME. Rerun the signal and bus checks followed by public comparisons on the production build. Keep the sealed set closed during tuning.
+Check Thor's fuse-full-t for a complete power fill. Check VME round-full-v for placement, connected pairs and length-rule failures. Improve long pairs through split fills and the pin exits on short pairs. Continue Zynq, Sisu and OpenRX. Rebuild the combined branch, repeat the signal and bus checks, then compare all public boards. Keep sealed closed while tuning.
