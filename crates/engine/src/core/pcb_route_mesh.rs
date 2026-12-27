@@ -23,6 +23,7 @@ mod hunt;
 mod judge;
 mod lattice;
 mod lay;
+mod limited;
 mod negotiate;
 mod nets;
 pub(super) mod openings;
@@ -185,6 +186,12 @@ impl Desk<'_> {
         checkpoints.offer(plan, original, inputs, checked, job)
     }
 
+    fn submit(&self, mesh: &Mesh<'_>, checked: Checked, checkpoints: &mut Checkpoints) {
+        if self.offer(checked, checkpoints) {
+            limited::extend(self, mesh, checkpoints);
+        }
+    }
+
     fn look(&self, mesh: &mut Mesh<'_>) -> Option<Found> {
         let placed = self.judge.placed(mesh, &lay::lay(mesh, self.base));
         mesh.remove(&placed.bad);
@@ -285,7 +292,7 @@ impl Desk<'_> {
             let Verdict { mut bad, mut couples, detached, mut lost, .. } = match self.inspect(mesh, hasty) {
                 None => return,
                 Some(Ok(checked)) => {
-                    self.offer(checked, checkpoints);
+                    self.submit(mesh, checked, checkpoints);
                     return;
                 }
                 Some(Err(verdict)) => verdict,
@@ -363,7 +370,7 @@ impl Desk<'_> {
             let changes = mesh.polish(via_cost);
             let (settled, checked) = self.settle(mesh, changes, &mut LOOKS.clone());
             if settled > 0 && let Some(Ok(checked)) = checked.map(Ok).or_else(|| self.inspect(mesh, false)) {
-                self.offer(checked, checkpoints);
+                self.submit(mesh, checked, checkpoints);
             }
             let now = mesh.vias();
             if job.cancelled() || 100 * vias.saturating_sub(now) < vias {
@@ -425,7 +432,7 @@ fn attempt(request: &Request<'_>, recipe: Recipe, starts: &BTreeMap<i32, V2>, tr
         let Some(found) = desk.look(&mut mesh) else { break };
         let mut verdict = match found {
             Ok(checked) => {
-                desk.offer(checked, checkpoints);
+                desk.submit(&mesh, checked, checkpoints);
                 Verdict::default()
             }
             Err(verdict) => verdict,
