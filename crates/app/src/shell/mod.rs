@@ -74,7 +74,7 @@ pub(crate) mod explain;
 pub(crate) mod workspace; pub(crate) mod tour;
 pub use engine_away::{holds, holds_input};
 mod history;
-mod hud; mod rail; mod sequence; mod whats_new;
+mod hud; mod rail; mod sequence; mod whats_new; mod work;
 pub(crate) mod dock;
 pub(crate) mod frame;
 pub(crate) mod titlebar;

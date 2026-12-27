@@ -245,6 +245,22 @@
         settled(&mut s);
         let said = next.recv().unwrap();
         assert!(said.is_ok(), "{said:?}");
+
+        let (woken, wakes) = channel();
+        let (looked, look) = channel::<()>();
+        let look = std::sync::Mutex::new(look);
+        s.agents.wake_window = Some(Arc::new(move || {
+            let _ = woken.send(());
+            let _ = look.lock().unwrap().recv();
+        }));
+        let (_running, _waiting) = (ask("check"), ask("summary"));
+        s.agent_events();
+        assert_eq!(s.agents.queued.len(), 1);
+        wakes.recv().unwrap();
+        s.agent_events();
+        assert!(s.agents.queued.is_empty(), "the window looked when the running call woke it and began no next call");
+        drop(looked);
+        settled(&mut s);
         kelvin_engine::fs_retry::remove_dir_all(project.parent().unwrap()).unwrap();
     }
 
