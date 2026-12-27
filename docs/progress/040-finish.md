@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-Thor now connects all 2,946 points on the integrated build. A VME experiment kept 30 of 42 signal pairs together for most of their run, but left 153 gaps against our best 127. Both boards passed KiCad with no new errors.
+Thor connected all 2,946 points and kept paired wires side by side for 93.76% of their length in the best complete experiment. VME has 154 gaps on the integrated build, against a best of 127. The same update that improved VME reopened eight connections on OpenRX, and the two machines agree on exactly which eight.
 
 ## Starting point
 
@@ -446,6 +446,23 @@ On c-1, `bin/kite` passed all ten source checks and the [bus proof](040-finish-b
 
 Freerouting 2.6.0 completed the 20 public open boards on c-4 at 900 seconds and two cores. Four had zero gaps. Two of the four had errors. `~/finish/free/records.jsonl` and `fr25.log` contain these results. The core run is separate. The integrated Kelvin open run uses the same judge, prepared designs and limits. No sealed board was read.
 
+## 27 December, 04:34 UTC. Measuring what survived on the board
+
+All these c-1 runs used four cores and a 1,200 second limit. There were zero new KiCad errors, zero broken joins and no lost shapes or locked copper. KiCad and the second count agreed. Both VME runs stopped at the time limit. `turn` is the production build described above. The others are experiments.
+
+| Run | Gaps | Closed pairs | Together | Added warnings | Wall / CPU s | Peak MB | Copper |
+| --- | ---: | ---: | ---: | --- | ---: | ---: | --- |
+| lead75-full-t | 0 | 144 | 93.760% | 4 narrow | 592.02 / 898.51 | 2,285 | 4f8f19fa2a9 |
+| lead15-full-t | 1 | 144 | 91.060% | 5 narrow | 790.07 / 1,165.21 | 2,436 | 7399571fc26 |
+| turn-full-v | 154 | 30 | 67.045% | 7 narrow | 1,208.50 / 1,638.63 | 5,585 | 34518c9f7b0 |
+| lean-full-v | 137 | 30 | 67.045% | 7 narrow, 2 loose ends | 1,206.54 / 1,733.58 | 5,817 | 75d2150014f |
+
+On c-1 use `~/finish/bin/aid` with `ROW=mask BROAD=1 PINCH=1 LAND=1 RIM=1 CORNER=1 RULED=1 MEND=1 MATE=105 LOSSES=1 FUSE=1 RESTORE=1 SAVED=1 CUTROW=1 TIGHT=7.5` for lead75, or change TIGHT to 1.5 for lead15. On lead75 the middle pair differed in length by 0.489 mm, nine in ten differed by at most 1.949 mm and the worst difference was 13.835 mm. [Three edits to a copy](040-finish-thor-recover.md) reach 95.0344% but cut ground planes. That does not pass the automatic test. The [memory clock trials](040-finish-clock.md) still miss the 5 mm limit.
+
+On VME `python3 classV.py turn-full-v lean-full-v` counts 37 and 25 gaps on timed nets, 24 and 22 on other paired nets, 40 and 37 on copper areas and 53 each elsewhere. Lean uses `bin/aid` with the tend settings and `ORDINARY=1 LEADS=2`. The first stow build ran out of memory beside several whole board checks. Seven build jobs and a single concurrent VME run finished the build in 259 s.
+
+The public two-core check at 900 s found an OpenRX regression. `rep-kite` on c-1 and `rep-account-open` on c-4 both closed all 136 with copper a67f645f5f81 in 232.30 and 234.12 s. `rep-turn` and `turn-open` on the same machines left eight with d3737b26fc3 in 199.93 and 196 s. No new warnings or errors on either. The change lies between `c8d4009fb4` and `2c31367309`. C-4 keeps its 20 public Freerouting 2.6.0 results in `~/finish/free/records.jsonl`. Only Mochi and OpenAirScope closed cleanly. They reach the physical maximum, so a strict win on connection count is impossible on those two.
+
 ## Refuted
 
 | Experiment | Measurement |
@@ -518,7 +535,9 @@ Freerouting 2.6.0 completed the 20 public open boards on c-4 at 900 seconds and 
 | Fix the position of a wire that meets its timing rule before checking both its ends | `guide-full-v` never saved a VME route. The repeated loose end was on BA0. |
 | Change the price of leaving a pair to 2.3 on Thor | The proposal sampled at 95.88%. The saved result reached 94.339% with USBC2_ADDR open at timeout. |
 | Plan Sisu's modem pair before the separate routes | [Two runs](040-finish-modem-route.md) kept 394/396 and did not repeat a timing gain. |
+| Reduce the price of leaving a pair to 1.5 | Thor left one opening and only 91.060% together. |
+| Extend the memory clock with one taller bend | At best 6.3314 mm exposed against 5 mm. It also left two loose vias on a neighbouring pair. |
 
 ## Next
 
-Finish the paired retries, compare the new board-level checkpoint and bridge against the VCC witness, and compare whole public sets on matching inputs. Continue Zynq and Sisu. Run sealed only once tuning is over.
+Isolate which decision in `2c31367309` reopened OpenRX. Verify the power-area bridge on a copy of the one-gap Thor result. Compare the public core and open sets, test rerouting missing VME pairs after the accepted pairs are fixed, and try to keep Thor pairs on signal layers. Continue the Zynq and Sisu work. Keep sealed closed until the router is fixed.
