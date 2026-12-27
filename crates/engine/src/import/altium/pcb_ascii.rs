@@ -351,7 +351,7 @@ fn raw_holes(props: &Props, holecount: i32) -> Vec<Vec<AltiumVertice>> {
     let mut holes = Vec::new();
     for h in 0..holecount.max(0) {
         let count = read_int(props, &format!("HOLE{h}VERTEXCOUNT"), 0).max(0);
-        let mut hole = Vec::with_capacity(count as usize);
+        let mut hole = Vec::with_capacity(count.min(4096) as usize);
         for i in 0..count {
             let x = raw_prop(props, &format!("H{h}VX{i}"));
             let y = raw_prop(props, &format!("H{h}VY{i}"));
@@ -387,7 +387,7 @@ fn region_from_props(props: &Props, extended: bool, log: &mut Log) -> ARegion6 {
         outline
     } else {
         let count = read_int(props, "MAINCONTOURVERTEXCOUNT", 0).max(0);
-        let mut outline = Vec::with_capacity(count as usize);
+        let mut outline = Vec::with_capacity(count.min(4096) as usize);
         for i in 0..count {
             let x = raw_prop(props, &format!("MVX{i}"));
             let y = raw_prop(props, &format!("MVY{i}"));

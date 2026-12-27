@@ -89,11 +89,10 @@ fn parse_mall(bytes: &[u8], what: &str) -> Result<MallSearch, PartError> {
     let root: Value = serde_json::from_slice(bytes).map_err(|error| PartError::BadResponse { what: what.to_string(), message: error.to_string() })?;
     let ok = root.get("ok").and_then(Value::as_bool).unwrap_or(false) || root.get("code").and_then(Value::as_i64) == Some(200);
     let result = root.get("result").filter(|result| result.is_object());
-    if !ok || result.is_none() {
+    let Some(result) = result.filter(|_| ok) else {
         let message = root.get("msg").and_then(Value::as_str).unwrap_or("the API refused the request");
         return Err(PartError::BadResponse { what: what.to_string(), message: message.to_string() });
-    }
-    let result = result.ok_or_else(|| PartError::BadResponse { what: what.to_string(), message: "the answer holds no result".to_string() })?;
+    };
     let items = result.get("productList").and_then(Value::as_array).into_iter().flatten().filter_map(mall_row).collect();
     Ok(MallSearch { total: result.get("total").and_then(Value::as_u64).unwrap_or(0), items })
 }

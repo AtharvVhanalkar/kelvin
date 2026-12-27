@@ -2001,3 +2001,39 @@ KiCad 10.0.8 rebuilds net classes, stackup and board finish from the dialog cont
 - Test: `save_as_to_a_new_folder_writes_what_was_loaded_and_save_as_beside_the_file_leaves_it_and_its_project_opens_the_new_sheet` (`crates/engine/src/core/incomplete_sheet_tests.rs`).
 - Outputs: only that list entry of the new `.kicad_pro` differs. The sheets, the `.kicad_prl` and the files of the board's Save As are the same.
 - Decided: orchestrator, 2026-12-25.
+
+### A ZIP archive exported by LiChuang EDA: entry names are decoded as GB18030 when they are not UTF-8
+
+- Lane: lceda
+- Reason class: loses or corrupts work
+- KiCad source: `common/project/project_archiver.cpp` (the entry name is used as the archive stores it).
+- KiCad does: reads a name that is not valid UTF-8 as CP437, so a Chinese file name from a LiChuang EDA export reaches the user's folder under a different name.
+- Kelvin does: decodes the name as GB18030 before it is used as a path, in `crates/engine/src/project/zip.rs` (`decode_entry_name`, note `// Forced by LiChuang EDA exports:`).
+- Why: the archives LCEDA exports carry GB18030 names without the UTF-8 flag; CP437 turns them into a different name, and the project then names files the design refers to by the original name.
+- Outputs: archives Kelvin writes are unchanged; only names read from such an archive differ, and they are the ones the export meant.
+- Test: none. Unverified: no archive with a GB18030 entry name was run through it.
+- Decided: 2026-12-27, by the orchestrator.
+
+### A `.PrjPcb` exported by LiChuang EDA: the ini text is decoded as GB18030 when it is not UTF-8
+
+- Lane: lceda
+- Reason class: loses or corrupts work
+- KiCad source: `common/settings/settings_manager.cpp` and the Altium project reader (`wxFileConfig`, which decodes as UTF-8).
+- KiCad does: reads the `.PrjPcb` text as UTF-8; a Chinese document path becomes replacement characters and the document is not found.
+- Kelvin does: decodes the bytes as GB18030 before parsing, in `crates/engine/src/import/altium/project_files.rs` (`decode_ini_bytes`, note `// Forced by LiChuang EDA exports:`).
+- Why: without it the Altium project import finds no schematic and no board for an export whose paths are Chinese.
+- Outputs: only which documents the import opens. Nothing Kelvin writes changes.
+- Test: none. Unverified: no project with a Chinese document path was run through it.
+- Decided: 2026-12-27, by the orchestrator.
+
+### A board exported by LiChuang EDA as ASCII PcbDoc: Kelvin reads a format KiCad cannot read
+
+- Lane: lceda
+- Reason class: cannot exist outside KiCad's own program
+- KiCad source: none. KiCad's Altium reader takes the binary compound document only.
+- KiCad does: refuses an ASCII PcbDoc, so the user's exported board cannot be opened at all.
+- Kelvin does: reads it (`crates/engine/src/import/altium/pcb_ascii.rs`) into the same board model the binary reader fills.
+- Why: the export a user gets from LCEDA for a board they own is otherwise unreadable, which loses the work.
+- Outputs: no file Kelvin writes changes. Only `project.import` of such a file succeeds where it used to be refused.
+- Test: none. Unverified: one exported board was tried; records it does not handle are dropped (see docs/progress/lceda.md).
+- Decided: 2026-12-27, by the orchestrator.

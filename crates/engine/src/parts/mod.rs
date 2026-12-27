@@ -153,6 +153,7 @@ pub(crate) fn file_safe_name(name: &str, keep: &str) -> String {
 
 pub(crate) fn suffixed_name(name: &str, tail: &str) -> String {
     let safe = cleaned(name);
+    let tail = cleaned(tail);
     let head = cut(&safe, NAME_BYTES.saturating_sub(tail.len() + 1)).trim_end_matches('.');
     format!("{head}_{tail}")
 }

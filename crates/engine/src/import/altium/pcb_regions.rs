@@ -471,7 +471,9 @@ impl AltiumPcb<'_> {
                 for vertex in vertices {
                     chain.append(vertex.position, false);
                 }
-                chain.append(vertices[0].position, false);
+                if let Some(first) = vertices.first() {
+                    chain.append(first.position, false);
+                }
                 chain.set_closed(true);
                 chain
             };

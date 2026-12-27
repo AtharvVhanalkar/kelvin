@@ -220,6 +220,7 @@ pub fn entries(bytes: &[u8]) -> Result<Vec<ZipEntry>, ZipError> {
     Ok(list)
 }
 
+// Forced by LiChuang EDA exports: their archives carry GB18030 entry names without the UTF-8 flag, and KiCad decodes those as CP437, which would write the wrong names into the user's project.
 fn decode_entry_name(name: &[u8], utf8_flagged: bool) -> String {
     if utf8_flagged {
         return String::from_utf8_lossy(name).into_owned();

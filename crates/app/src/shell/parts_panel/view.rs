@@ -229,7 +229,7 @@ fn row_line(s: &State, at: usize) -> El {
     let Some(found) = panel.rows.get(at) else { return el() };
     let lit = at == panel.cursor;
     let price = match found.price {
-        Some(price) => format!("${price:.4}"),
+        Some(price) => crate::shell::workspace::bom::price_text(price),
         None => "\u{2014}".to_owned(),
     };
     let stock = match found.stock {

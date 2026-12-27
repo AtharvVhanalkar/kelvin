@@ -293,10 +293,10 @@ fn doc_source(info: &Value, what: &str) -> Result<DocSource, PartError> {
     }
     let url = if id.starts_with("http://") || id.starts_with("https://") {
         id
-    } else if id.len() > 8 {
+    } else if id.len() > 8 && id.is_ascii() {
         format!("{DATASTR_ROOT}/{}/{}/{}/{}/{}", &id[0..2], &id[2..4], &id[4..6], &id[6..8], &id[8..])
     } else {
-        return Err(PartError::BadResponse { what: what.to_string(), message: format!("the document id {id:?} is too short") });
+        return Err(PartError::BadResponse { what: what.to_string(), message: format!("the document id {id:?} is not a usable path") });
     };
     Ok(DocSource { inline: None, url, key, iv })
 }
@@ -308,6 +308,8 @@ fn hex_bytes(text: &str) -> Option<Vec<u8>> {
     (0..text.len()).step_by(2).map(|at| u8::from_str_radix(&text[at..at + 2], 16).ok()).collect()
 }
 
+const MAX_DOC_BYTES: u64 = 64 * 1024 * 1024;
+
 fn decrypt_doc(bytes: &[u8], key_hex: &str, iv_hex: &str, what: &str) -> Result<String, PartError> {
     let bad = |message: String| PartError::BadResponse { what: what.to_string(), message };
     let key = hex_bytes(key_hex).ok_or_else(|| bad("the document key is not hexadecimal".to_string()))?;
@@ -318,7 +320,10 @@ fn decrypt_doc(bytes: &[u8], key_hex: &str, iv_hex: &str, what: &str) -> Result<
     let cipher = Aes256Gcm::new_from_slice(&key).map_err(|_| bad("the document key is not 32 bytes".to_string()))?;
     let plain = cipher.decrypt(Nonce::from_slice(&iv), bytes).map_err(|_| bad("the document did not decrypt".to_string()))?;
     let mut out = Vec::new();
-    flate2::read::GzDecoder::new(&plain[..]).read_to_end(&mut out).map_err(|error| bad(format!("the document did not decompress: {error}")))?;
+    flate2::read::GzDecoder::new(&plain[..]).take(MAX_DOC_BYTES + 1).read_to_end(&mut out).map_err(|error| bad(format!("the document did not decompress: {error}")))?;
+    if out.len() as u64 > MAX_DOC_BYTES {
+        return Err(bad("the document decompresses past the size limit".to_string()));
+    }
     String::from_utf8(out).map_err(|error| bad(error.to_string()))
 }
 

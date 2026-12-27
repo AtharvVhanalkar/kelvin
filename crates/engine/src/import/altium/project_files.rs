@@ -22,6 +22,7 @@ fn absolute_document_path(path: &str, project_directory: &Path) -> PathBuf {
     if converted.is_absolute() { normalize(&converted) } else { normalize(&project_directory.join(converted)) }
 }
 
+// Forced by LiChuang EDA exports: their .PrjPcb files are written in GB18030, and reading them as UTF-8 loses every non-ASCII document path, so the import would find no schematic or board.
 pub(super) fn decode_ini_bytes(bytes: &[u8]) -> String {
     match std::str::from_utf8(bytes) {
         Ok(text) => text.to_string(),

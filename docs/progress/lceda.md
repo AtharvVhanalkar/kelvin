@@ -106,7 +106,7 @@ Build dir: `D:/tmp/kelvin-lceda/target`; temp: `D:/tmp/kelvin-lceda/tmp` (user: 
       `file-size` 0, `dead-pub` 0, `dup-fn` 0, `swallow` 0, `test-bar` 0;
       `network-check` says its guard did not run because `cargo te` has not
       been run in this tmp yet (no self-test line in the network-refused log).
-      New files: parts/lceda.rs 553, core/lceda.rs 143, altium/pcb_ascii.rs 416
+      New files: parts/lceda.rs 806, core/lceda.rs 143, altium/pcb_ascii.rs 417
       lines (under 1000).
 - Note: `kelvin ax query` in Shell syntax refuses queries with effects
   ("ax query only reads the open design"), so lceda searches are called through
@@ -195,3 +195,11 @@ Build dir: `D:/tmp/kelvin-lceda/target`; temp: `D:/tmp/kelvin-lceda/tmp` (user: 
   easyeda.com API (not via browser).
 - `docs/deviations.md`: adds LCEDA ASCII PcbDoc support; document if it changes
   behaviour of existing exact port paths (it does not: new input format only).
+
+## Unverified
+
+unverified: the LCEDA protocol client ran against one device (C2891839) and one footprint uuid; no other part was imported, and no other variant of the answer shape was seen.
+unverified: the Altium ASCII PcbDoc reader ran on one exported board; no other export was tried, and no export whose records it does not handle.
+unverified: the GB18030 fallbacks (ZIP entry names, `.PrjPcb` ini text) have no test and no corpus file with a GB18030 name behind them.
+unverified: `network-check` says its guard did not run in this tree, so the offline refusal of the LCEDA client is unproven by a gate.
+unverified: the ASCII reader drops records it does not map (fills, component bodies, dimensions, net classes) without a line in the log; how much copper that loses is not measured.

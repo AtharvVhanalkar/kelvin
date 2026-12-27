@@ -111,6 +111,17 @@ fn extract_zip_project(input: &Path) -> Result<(PathBuf, PathBuf), CommandError>
     let bytes = fs::read(input).map_err(|_| CommandError::Refused(format!("Cannot read file '{}'.", input.display())))?;
     let entries = crate::project::zip::entries(&bytes)
         .map_err(|error| CommandError::Refused(format!("Cannot read ZIP archive '{}': {error}.", input.display())))?;
+    const MAX_ENTRIES: usize = 4096;
+    const MAX_ENTRY_BYTES: u64 = 256 * 1024 * 1024;
+    const MAX_TOTAL_BYTES: u64 = 512 * 1024 * 1024;
+    let total = entries.iter().map(|entry| entry.size).sum::<u64>();
+    if entries.len() > MAX_ENTRIES || total > MAX_TOTAL_BYTES || entries.iter().any(|entry| entry.size > MAX_ENTRY_BYTES) {
+        return Err(CommandError::Refused(format!(
+            "Refusing to extract '{}': {} entries and {total} bytes is past what a project archive may hold.",
+            input.display(),
+            entries.len()
+        )));
+    }
     let destination = std::env::temp_dir().join(format!("kelvin-lceda-{}", crate::kiid::Kiid::random()));
     let mut project = None;
     for entry in &entries {
