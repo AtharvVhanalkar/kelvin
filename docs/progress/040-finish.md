@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-Thor connected every gap and kept all 144 pairs side by side for 95.07% of their length on both two and four cores. Two short manual links cleared its remaining narrow spots without moving a hole. VME still has 174 gaps on the same build, so the next work targets wires lost during cleanup.
+On a trial VME route, 38 of the 42 pairs connected and ran together for 83.77% of the total target. It left 143 gaps, compared with 174 on the Thor build and 126 on the best earlier VME run. KiCad found no new errors, but the trial still needs both better pairing and fewer gaps.
 
 ## Starting point
 
@@ -588,6 +588,12 @@ The Thor build `harbor` (code `7261cc5faa`) on VME at four cores and a 1,200 s l
 
 The [Thor contact replay](040-finish-thor-contact.md) at `20b9c3dc22` checked all 1,809 via drills against 4,808 pads. The closest gap was 0.1740003 mm. Two hand-drawn links restored full contact where a via rim grazed a pad. KiCad's 223 findings became 221, removing exactly the two width warnings. No pair copper changed. The second link runs at an arbitrary angle. Both improvements need an automatic route before they count as a router result.
 
+## 27 December, 21:41 UTC. Which wire cuts a copper area
+
+On c-1 `bin/edge` with `BORDER=1 DEFER=2 JOIN=1 TURN=00` examined the full outline around each detached piece of copper. It then retried ordinary signals after removing clashes. Four cores and a 1,200 s limit gave `edge-full-v`, copper `e97e2f85dfec`, 143 by both counts, 38 of 42 pairs at 83.7721%, 0 new errors or losses, 5 width warnings. Wall 1,205.38 s, CPU 2,065.70 s, peak 5,101 MB. Of the 143 gaps, 60 were ordinary, 40 in power areas, 33 length-constrained and 10 paired. Only SFP0.RX, SFP1.RX, WR_CLK.MAIN and BCLK_B1_DBG were open among the pairs. The 174-gap control reproduced on c-2 at the same hash and count.
+
+The isolated piece at (147.543037, 212.502018) on P0V85 appeared in 18 successive reports. The minimum distance to its boundary picked different wires and through holes as their clearance changed by one or two nanometres. It identified SansDAC_BCLK_B2 twice. A later clean candidate kept that pair. The next experiment looks for a second piece across each wire and penalizes crossing the actual cut on the next search.
+
 ## Refuted
 
 | Experiment | Measurement |
@@ -685,4 +691,4 @@ The [Thor contact replay](040-finish-thor-contact.md) at `20b9c3dc22` checked al
 
 ## Next
 
-C-1 is checking the edges of disconnected copper areas, late supply connections after a checked save and two schedules for resolving crossings. Read runs edge-full-v, moor-full-v, cove-tight-v, cove-long-v including the second count. Compare both sides of the cut and trial timing pressure near trapped power pads. C-2 owns the third clock contact, c-3 the optical pair detours and c-4 the Zynq delay pass. Repeat all public boards on one build before the sealed exam. No push, publish, tag or merge to main.
+C-1 has a stock test of late power connections in moor-full-v and two attempts to resolve clashes before the first save, cove-tight-v and cove-long-v. Check the second count for each. Then test two-sided boundary detection, crossings over small copper areas and timing pressure at power pads with pilot. C-2 and c-3 each reproduced the 174-gap control and are working on the four open pairs. C-4 is checking deferred Zynq length adjustment. Repeat the public boards before the sealed exam. No push, publish, tag or merge to main.
