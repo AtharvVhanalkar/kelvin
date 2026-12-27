@@ -1283,8 +1283,9 @@ def _save_project_files(board, stem):
     layers, forced = board._visible_layers_hex()
     files = board._session.query("board.project_files", stem=os.path.basename(stem), visible_layers=layers, visible_layers_forced=forced, visible_items=board._changed_visible_items(), design_overrides=legacy_project_overrides(board))
     if files is not None:
-        for extension, key in (("kicad_pro", "project"), ("kicad_prl", "local_settings")):
-            _files.write(f"{stem}.{extension}", files[key], newline="")
+        _files.write(f"{stem}.kicad_pro", files["project"], newline="")
+        board._session.query("board.project_written", text=files["project"])
+        _files.write(f"{stem}.kicad_prl", files["local_settings"], newline="")
 
 
 def Refresh():

@@ -120,6 +120,9 @@ window.stdin.close()
 window.wait()
 first = pcbnew.LoadBoard(path)
 second = pcbnew.LoadBoard(path)
+pcbnew.SaveBoard(path, first)
+pcbnew.SaveBoard(path, first)
+print("saved twice")
 del first
 gc.collect()
 print("first closed, lock kept:", os.path.exists(lock))
@@ -130,7 +133,7 @@ print("both closed, lock kept:", os.path.exists(lock))
 "#;
 
 #[test]
-fn a_script_loads_one_board_twice_while_a_window_on_it_is_still_refused() {
+fn a_script_loads_one_board_twice_and_saves_it_twice_while_a_window_on_it_is_still_refused() {
     let dir = project("serve-twice");
     std::fs::write(dir.join("t.kicad_pro"), "{}").unwrap();
     let ran = Command::new(if cfg!(windows) { "python" } else { "python3" })
@@ -143,7 +146,7 @@ fn a_script_loads_one_board_twice_while_a_window_on_it_is_still_refused() {
         .expect("Python starts");
     assert_eq!(
         String::from_utf8_lossy(&ran.stdout).replace("\r\n", "\n"),
-        "window: refused\nfirst closed, lock kept: True\nboth closed, lock kept: False\n",
+        "window: refused\nsaved twice\nfirst closed, lock kept: True\nboth closed, lock kept: False\n",
         "{}",
         String::from_utf8_lossy(&ran.stderr)
     );
