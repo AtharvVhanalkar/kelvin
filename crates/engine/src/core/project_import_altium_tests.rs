@@ -40,8 +40,8 @@ fn board_footprint_names(board: &str) -> BTreeSet<String> {
 #[test]
 fn an_altium_project_or_its_zip_imports_the_board() {
     let cases: &[(&str, fn())] = &[
-        ("a_project_imports_its_board_and_caches_the_footprints_of_the_board", a_project_imports_its_board_and_caches_the_footprints_of_the_board),
-        ("a_project_zip_imports_its_schematic_and_board_and_refuses_a_zip_without_a_project", a_project_zip_imports_its_schematic_and_board_and_refuses_a_zip_without_a_project),
+        ("a_project_imports_its_board_and_caches_the_footprints_of_the_board", || a_project_imports_its_board_and_caches_the_footprints_of_the_board()),
+        ("a_project_zip_imports_its_schematic_and_board_and_refuses_a_zip_without_a_project", || a_project_zip_imports_its_schematic_and_board_and_refuses_a_zip_without_a_project()),
     ];
     crate::test_ref::run_cases(cases);
 }
