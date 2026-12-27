@@ -111,10 +111,6 @@ fn locked<T>(held: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Owner {
-    pub(super) fn from_bar(&self) -> bool {
-        self.run.is_some()
-    }
-
     pub(super) fn tell(&self, news: String) {
         locked(&self.news).push(news);
     }

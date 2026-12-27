@@ -946,7 +946,7 @@ impl State {
 
     fn apply_preferences(&mut self, preferences: &Preferences) {
         self.ui.hints_on = preferences.hints_on;
-        self.ui.outside_review = preferences.outside_review;
+        self.set_outside_review_mode(preferences.outside_review);
         if preferences.work_like.is_none() {
             self.ui.habits = preferences.habits;
             self.apply_habits();

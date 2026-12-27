@@ -106,7 +106,9 @@ impl State {
     }
 
     pub(in crate::shell) fn follow_agent(&mut self, session: u64) {
-        self.agents.follow = Follow { session: Some(session), due: true, framed: None, flew: false };
+        let view = self.ui.view;
+        let framed = Some((view, self.canvases[view.canvas()].destination()));
+        self.agents.follow = Follow { session: Some(session), due: true, framed, flew: false };
     }
 
     pub(in crate::shell) fn toggle_follow(&mut self) {
@@ -148,14 +150,11 @@ impl State {
 
     pub(in crate::shell) fn follow_tick(&mut self) -> bool {
         let Some(session) = self.agents.follow.session else { return false };
-        if !self.agents.follow.due {
-            let moved = self.agents.follow.framed.is_some_and(|(view, to)| self.ui.view != view || self.canvases[view.canvas()].destination() != to);
-            if moved {
-                self.agents.follow = Follow::default();
-            }
-            return moved;
+        if self.agents.follow.framed.is_some_and(|(view, to)| self.ui.view != view || self.canvases[view.canvas()].destination() != to) {
+            self.agents.follow = Follow::default();
+            return true;
         }
-        if self.rebuilding.is_some() || modal_open(self) || crate::shell::tools::gesture_active(self) {
+        if !self.agents.follow.due || self.rebuilding.is_some() || modal_open(self) || crate::shell::tools::gesture_active(self) {
             return false;
         }
         let Some(sheet) = self.agents.cursors.get(&session).map(|cursor| cursor.sheet) else { return false };

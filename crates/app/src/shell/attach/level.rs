@@ -11,16 +11,23 @@ use super::owner::Answer;
 use super::{AgentMode, State, calls_of};
 
 impl State {
+    pub(crate) fn set_outside_review_mode(&mut self, mode: AgentMode) {
+        self.ui.outside_review = mode;
+        for parked in self.workspace.parked_mut() {
+            parked.ui.outside_review = mode;
+        }
+    }
+
     pub(in crate::shell) fn mode_of(&self, session: u64) -> AgentMode {
         match self.agents.owners.get(session) {
-            Some(owner) if owner.from_bar() => self.doc.agent.mode,
+            Some(_) if crate::shell::agentbar::serves_run(self, session) => self.doc.agent.mode,
             Some(_) => self.ui.outside_review,
             None => AgentMode::Review,
         }
     }
 
     pub(in crate::shell) fn outside_agent(&self, session: u64) -> bool {
-        self.agents.owners.get(session).is_some_and(|owner| !owner.from_bar())
+        self.agents.owners.get(session).is_some() && !crate::shell::agentbar::serves_run(self, session)
     }
 
     pub(in crate::shell) fn level_of(&mut self, session: u64) -> Level {
