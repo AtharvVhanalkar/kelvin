@@ -92,6 +92,7 @@ enum Ask {
 classified! {
 pub struct Manager {
     Window pub shown: bool,
+    Tab pub run_example_when_loaded: Option<PathBuf>,
     Window pub pane: Pane,
     Window pub recent: Vec<Recent>,
     Window pub templates: Vec<ProjectTemplate>,
@@ -133,6 +134,7 @@ impl Default for Manager {
         Manager {
             shown: false,
             pane: Pane::New,
+            run_example_when_loaded: None,
             recent: Vec::new(),
             templates: Vec::new(),
             template: None,

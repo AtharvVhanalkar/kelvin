@@ -119,6 +119,7 @@ simulator-dark	extra	dark
 simulator-missing	design	sim-rc	
 simulator-focus	design	sim-rc	
 simulator-dock	needs	ngspice	
+simulator-guide-dock	needs	ngspice
 simulator-dock	differs	simulator-ac 0.05,0.15,0.7,0.5 5	
 simulator-op	design	sim-rc	
 simulator-failed	needs	ngspice	
@@ -153,6 +154,7 @@ simulator-tune	design	sim-rc
 simulator-run	needs	ngspice	
 simulator-run	differs	simulator-ac 0.05,0.15,0.7,0.5 5	
 simulator-dock	design	sim-rc	
+simulator-guide-dock	design	sim-rc
 simulator-signal-menu	needs	ngspice	
 simulator-signal-menu	differs	simulator-ac 0.05,0.15,0.7,0.5 5	
 simulator-format	design	sim-rc	
