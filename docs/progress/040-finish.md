@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-Thor connected every planned pair and kept the two traces together for 90.68% of their length. A separate repair connected the last split power area, and KiCad then counted no gaps and no new errors. I still need the first router run to do both jobs and to reach 95% on Thor and VME.
+Ocellus now connects all 661 links in 45 seconds, and the two smaller control boards keep identical copper. Thor kept the two halves of its pairs together for 90.68% of their length and needed a separate repair to close its last power connection. VME still misses the 95% target and has open connections.
 
 ## Starting point
 
@@ -369,6 +369,12 @@ On VME, `python3 classV.py gap-full-v` counted 51 ordinary gaps, 37 on pairs, 29
 Thor's spare-full-t protected short exits from crowded rows of pads, allowed the natural distance between holes at the ends of pairs, and omitted optional length tuning. It reached 176 paired sections with all 2,886 planned jobs complete at 560 s and 184 at 1,000 s. A third attempt ran out the clock. U56 pad 22 was connected. The only open connection was between two pieces of one B.Cu power fill, `/Power/USBPD2_HV`, UUID `2d3d1b86-0783-4a9b-81a5-e96cc550a370`. The plan does not include edges between fills. On this path the final repair also skipped boards saved by the mesh.
 
 Copied the three project files from `runs/spare-full-t/thor/judged` to `bridges/spare`. Ran `../../bin/socket pcb autoroute judged.kicad_pcb --net /Power/USBPD2_HV --not-hv /Power/USBPD2_HV --max-seconds 120 --check full --json` under a 145 s timeout. This used the project's own rules. The command connected the pieces in 15.242 s with one hole and 8.089188 mm of wire. A fresh `timeout 75 "$KICAD_CLI" pcb drc --format json --refill-zones -o drc.json judged.kicad_pcb` counted zero gaps. The three pre-existing component courtyard overlaps had the same item IDs, and there were still 234 findings in total. This is a two-command proof only.
+
+## 27 December, 02:54 UTC. Ocellus restored
+
+On `040-finish`, `3288b90cd3` brings in `c623dbb4ec`. The planner now follows short pieces through a turn before counting how many wires would move. It can reduce the outside diameter of one unlocked via it made, retaining its drill and the required copper ring. The [automatic Ocellus check](040-finish-ocellus-delta.md) kept the 0.40 mm power trace. On c-4 `/tmp/occlusion040/{baseline,final}-open` records show 660 to 661 of 661 in 192.72 to 45.34 s, 178.39 to 54.34 CPU s. Both used two cores, 900 s. All 21 pairs stayed connected at 57.865% together. Final copper 48c2197868b, 467.51 MB peak. Falera finished 235/235, c7d4380cc33, in 97.33 s. Stickhub finished 128/128, a463dbb64cd, in 26.74 s. Their copper is unchanged. No new KiCad errors, warnings, lost previous joins, lost locked items or shapes across the three.
+
+C-4 ran the arena judge from c-1 under `/tmp/040-freeroute/judge2`. The initial `/dev/shm/free040/open` results are invalid. Java on PATH is 25 but JAVA_HOME selected 21, so the jar refused to start. Repeated with `JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64` in `/dev/shm/free040/fr25-open`, three jobs, two cores each and 900 s. Java processes started on the assigned cores. Results pending.
 
 ## Refuted
 
