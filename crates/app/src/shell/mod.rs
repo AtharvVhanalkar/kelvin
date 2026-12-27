@@ -1136,7 +1136,7 @@ impl State {
         if self.ui.view == view {
             return;
         }
-        let split_open = self.split.on; whats_new::withdraw(self);
+        let split_open = self.split.on; whats_new::withdraw(self); self.remember_footprint_preset();
         workspace::split::on_view_chosen(self, view);
         tools::close_cards(self);
         tools::selection_tool(self);
@@ -1420,7 +1420,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     let plain_tab = ev.key == rune::Key::Tab && !ev.mods.ctrl && !ev.mods.alt && !ev.mods.cmd;
     let tab_is_a_tool_key = s.tools.active.is_some()
-        || s.appearance.switcher.is_some()
+        || s.shown_appearance().switcher.is_some()
         || (s.ui.view == View::Schematic && s.net_navigator.is_some())
         || (ev.mods.shift && s.ui.view == View::Board && !layers_panel::viewports::mru(s).is_empty());
     if plain_tab && (!tab_is_a_tool_key || tx.focused().is_some_and(|key| !key.starts_with("canvas"))) {
