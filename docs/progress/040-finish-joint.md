@@ -53,3 +53,11 @@ j1 reproduced en3 copper on all five inputs. OpenRX 135/136 in 280.86 s, Falera 
 j2 puts BUSY last, checks every transferred via against its new net and shares the site search with the existing chain. All ten source checks passed on c-3 in /tmp/pockets/joint/checks2.
 
 j2 and the diagnostic j3 still gave en3 copper, in 285.01 and 285.98 s respectively. The j2 run overlapped a baseline build. The j3 router/log.txt reports that the drill check passed but the router found copper at the old MISO site. In enbase, one In4 segment from (103.975, 112.465) to (104.020, 112.465) sits inside the via without sharing an endpoint with any of its In4 legs. The graph walk missed it. j4 includes eligible generated segments with both ends inside the old via on a layer being rerouted. It tries a reverse search if an inner connection fails in the forward direction.
+
+## Paired control runs
+
+On c-3, /tmp/pockets/joint/matched ran each control three times per version, two cores each, reversing launch order on the second pass. See matched4.log and m4.results. The baseline was a fresh perf build from `git archive 4de5c43a0d`. Its binary hash starts 405b6cd2, different from the saved en3 binary 32a26ccf. The trial used the j4 binary 70274fe5. All 24 runs matched the en3 input and copper hashes and passed the arena checks. The first round overlapped the end of the j4 OpenRX run.
+
+Median wall seconds, baseline then j4, were 96.512 and 94.536 for Falera, 5.569 and 5.304 for PIC, 0.745 and 0.736 for sonde, and 3.685 and 3.688 for mixer. Mixer took 3 ms longer by median, within a range of 3.149 to 5.700 s. Its median CPU time fell from 5.293 to 5.233 s. The measurements show no consistent slowdown. They cannot establish an exact zero difference.
+
+The perf target was 1.9 GB. The box is paused.
