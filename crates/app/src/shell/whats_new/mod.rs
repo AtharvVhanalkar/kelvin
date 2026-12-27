@@ -213,7 +213,7 @@ impl State {
     }
 
     pub(super) fn whats_new_row(&self) -> f32 {
-        if self.whats_new.takes_a_row() && !self.manager.shown { ROW } else { 0.0 }
+        if self.whats_new.takes_a_row() && !self.manager.shown && self.tutorial_row() == 0.0 { ROW } else { 0.0 }
     }
 }
 

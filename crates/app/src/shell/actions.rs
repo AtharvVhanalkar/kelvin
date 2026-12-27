@@ -666,7 +666,7 @@ impl State {
             Action::ToggleOverrideItemColors => self.toggle_override_item_colors(),
             Action::RemapSymbols => crate::dialogs::sch::open_remap(self),
             Action::DiffSymbol => self.diff_selected_symbol(),
-            Action::ComingFromKicad => palette::hotkeys::open_differs(self), Action::TakeTour => self.start_tour(),
+            Action::ComingFromKicad => palette::hotkeys::open_differs(self), Action::TakeTour => self.start_tour(), Action::FirstBoard => self.start_tutorial(false), Action::RestartFirstBoard => self.start_tutorial(true),
             Action::BringKicadSettingsAgain => self.open_first_run_again(),
             Action::KicadImport => self.open_kicad_import(),
             Action::ShowFirstRun => self.show_first_run(),
