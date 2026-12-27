@@ -59,7 +59,7 @@ fn tap(board: &Board, items: &[BoardTrack], trace: &Track, along: V2) -> Option<
     Some(Tap { at, margin, remove })
 }
 
-pub(in crate::core) fn straighten(board: &Board, items: &mut Vec<BoardTrack>, nets: [i32; 2]) -> bool {
+pub(in crate::core) fn straighten(board: &Board, items: &mut Vec<BoardTrack>, nets: [i32; 2], target: i32) -> bool {
     let runs = |net| {
         items
             .iter()
@@ -92,7 +92,7 @@ pub(in crate::core) fn straighten(board: &Board, items: &mut Vec<BoardTrack>, ne
             if count == 0 {
                 continue;
             }
-            let shift = ((pitch - 27 * a.width / 10).max(0) / count).min(3 * a.width / 2);
+            let shift = (pitch - target).max(0) / count;
             let mut remove = Vec::new();
             let mut add = Vec::new();
             for ((index, t, along, side), tap) in [(i, a, u, inward), (j, b, v, -inward)].into_iter().zip(taps) {

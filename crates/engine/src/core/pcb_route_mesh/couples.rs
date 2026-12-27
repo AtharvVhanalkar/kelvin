@@ -21,6 +21,10 @@ use super::super::pcb_route_limits::{CopperIds, written};
 use super::{Plan, Request, Spec};
 use super::negotiate::Mesh;
 
+mod approach;
+
+pub(super) use approach::close_ends;
+
 const SHARE: u32 = 4;
 
 pub(super) struct Couple {

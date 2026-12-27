@@ -1,4 +1,6 @@
 mod both;
+mod branches;
+mod fan;
 mod chips;
 mod classes;
 mod command;
@@ -29,6 +31,7 @@ mod world;
 
 pub(super) use command::ROUTE_PAIRS;
 pub(super) use direct::contact;
+pub(super) use fan::gather;
 pub(super) use tails::shorten;
 pub(super) use return_path::reunite;
 pub(super) use lengths::windows;

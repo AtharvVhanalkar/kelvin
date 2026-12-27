@@ -137,6 +137,7 @@ pub(super) fn route(plan: &Plan, original: &Board, inputs: &RouterInputs, spec: 
         let whole = Whole::guarded(original, inputs, job, guard.clone());
         if timed && dense && !couples.is_empty() {
             couples::complete(plan, original, inputs, spec, &whole, &mut couples, job)?;
+            couples::close_ends(plan, original, inputs, spec, &whole, &mut couples, job)?;
         } else {
             couples::screen(&mut couples, original, &whole, timed)?;
         }
