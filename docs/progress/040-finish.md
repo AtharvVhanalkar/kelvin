@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-A repaired copy of Thor connects all 2,946 points and keeps paired wires together for 96.011% of their length. The automatic run reached 95.415% with three gaps, and a new search fixed the ground wiring on a second copy. VME passed the error checks but still has over a hundred gaps.
+Kelvin now connects all of Thor in 658 seconds with 94.436% of paired wires together, just short of 95%. On Zynq the same repair closed 12 more connections on two and four cores with exactly the same saved board. Two repairs that previously failed to save now preserve all 1,544 coil items and close the missing connection.
 
 ## Starting point
 
@@ -497,6 +497,18 @@ The first board came from c-4 `/dev/shm/free040/near75`, the lead75 options with
 
 The full `stern-full-t` run at 105 reached 144/144 paired, 95.415%, 3 gaps on the same ground row and USB interrupt, six width warnings, no new errors or lost objects, 812.48 s wall, 1,288.93 CPU, 2,242 MB, copper a056c2e8636. All ten source checks passed before that run. On VME, `keel-full-v` left 132/4,651 open (40 ordinary, 37 timed, 31 on filled nets and 24 paired). 30/42 pairs at 67.045%, seven width warnings, no new errors or broken joins. Copper a5f8aef519e in 1,207.17 s wall, 1,894 CPU, 6,979 MB, hit the limit. Both are independent public trials, ahead of the combined check.
 
+## 27 December, 05:45 UTC. Paired exits, ordinary repairs and coil safety
+
+On branch `040-finish`, `1912fe088a` restricts a refill to the connected layers and nets when all changes are additional tracks, the previous fills are current and no teardrops can change. It leaves the save guard alone. [Independent checks](040-finish-coil-recheck.md) and [the cause](040-finish-coil-save.md) show why the difference matters. On c-1 in `/tmp/coil040/shell`, run `python3 ~/finish/qaCompare.py` to compare the previous and saved geometry and private KiCad reports. The old KiCad 8 RX1 and LED2 cases, each refused with 128 extra clearance faults in keel, both saved with `~/finish/bin/shell pcb autoroute issue22475.kicad_pcb --max-seconds 84 --json` without forcing a write. Each added three 0.2 mm front wires, kept 666 locked arcs, 849 tracks and 543 vias, and left both inner fills untouched. KiCad on the saved copies counted zero opens against one before, 1,355 errors against 1,356 before with caps. All 16 uncapped partitions found no new errors. The In2.Cu ground area still has 26,506 coordinates and hash prefix 46f725311f00. KiCad's own full refill creates the same 128 clearance errors both before and after. They remain real limits of refilling that design.
+
+`613cbd7b23` and `22e3351208` integrate [the ordinary repair](040-finish-ordinary.md). The worker's Zynq went from 463 to 451 of 1,243 open. Both 900 s runs hit the limit. On two cores it took 921.43 s wall and 1,487.84 CPU, on four 911.76 wall and 2,129.27 CPU. Both judged files have SHA-256 prefix 5a9b0a14438886c and copper 2b4095d9cb63. No new errors, warnings or lost joins. The changed areas used 587 safe drills. It still trails the older stack-base result of 446. Of 17 lost connections versus that build, nine are absent signals and eight are on two power nets. The new build gained 12. The old missing tracks clash with new copper. The four independently proven timed connections still need combining.
+
+[The 21 core and 20 open comparisons](040-finish-public.md) now include all Freerouting controls. At the turn milestone Kelvin wins on gaps 29 times and ties 12 times at zero. The sealed set is still closed.
+
+C-1 `bin/tide` (at 65) reproduced the c-4 Thor geometry 13bb4dd384c with four gaps, 96.011% paired, no new errors and five width warnings, in 876.00 s wall and 1,492.22 CPU. On VME it cut the bad branch after failed length matching and retried missing pairs. The normal layer order, `tide-full-v`, gave 150 gaps in 4,651, 33/42 pairs and 73.829%, 1,208.12 wall, 1,985.78 CPU, 4,850 MB, eight width warnings, 637f765d35c. In `~/finish` run `python3 classmore.py tide-full-v`. There are 56 plane gaps including 25 ground and 20 P1V2, 55 ordinary gaps, 23 timed and 16 on remaining pairs. The reversed trial now saves copper, but has more gaps. Both hit the limit.
+
+For Thor, c-1 `bin/pass` reserves the width of a third ordinary exit beside closely spaced pins on the layer with the pads. `PASS=3` added a clearance width to this lane. In `runs/drift-full-t` the automatic route finished 2,946/2,946 and 144/144 at 94.436%, two width warnings, copper 65cd9eed61f in 657.51 s wall, 1,049.55 CPU, 2,460 MB. The last surface bridge closed two ground pads. The worst length difference was 27.749 mm on USB1.D, median 0.460 and 90th percentile 1.515. The narrower lane at `PASS=1` in `pass-full-t` finished 2,946/2,946 but only 90.929%, six width warnings, cd87ea65326, 870.65 s wall, 1,294.92 CPU, 2,256 MB. All four VME and Thor trials here used the core arena at four cores and 1,200 s with no new errors, broken pad groups, lost locked copper or shapes. The experimental binaries and sources stay on c-1. `bin/clip` also removes a corner on the longer side of [the VME debug clock](040-finish-debug-clock.md). KiCad accepted just the two end edits on N in `/tmp/kelvin-debug-clock/shorter`, removing the same coupling warning without editing P. The full run is in progress.
+
 ## Refuted
 
 | Experiment | Measurement |
@@ -577,7 +589,8 @@ The full `stern-full-t` run at 105 reached 144/144 paired, 95.415%, 3 gaps on th
 | VME reverse the order of inner layers for re-planning (exchange-full-v) | The pair count before timing rose from 43 to 45. The length check then removed 78 tracks and one join. An unowned BA0 segment blocked every later candidate. The router saved no new copper after 1,192.73 s. |
 | Thor row joined to the closest pin on the left | This took a hole from the +5V fill and opened that net. Going to the right preserves it. |
 | Sort signal layers by local crowding on VME, RESTACK=200 | quiet-full-v gave 164 gaps, 33 pairs at 71.652%, 19 width warnings and two loose items in 1,206.89 s wall, 1,879.05 CPU, copper 4b37e1baa75. No error or join loss. |
+| Reverse VME's inner-layer order after discarding failed groups | reverse-full-v saved 34 pairs at 76.472%, but 167 gaps (72 ordinary, 55 pours, 23 timed and 17 paired), five width warnings, copper cc60c5fbeb1 in 1,211.41 s wall, 2,064.81 CPU, 4,277 MB. |
 
 ## Next
 
-Check the automatic surface repair with a reserved lane for the third ordinary pin next to a pair. On VME measure whole-net timing rejection with both inner-layer orders, track stranded branches and compare the open counts. Combine the ordinary and timed Zynq repairs. Keep the sealed set closed through public tuning.
+Test the shorter clock ends in the VME arena. Try short surface connections to existing vias on the two largest power nets. Verify the width of the lane left beside tight pads on Thor and reduce the 27.749 mm length difference. Integrate Zynq timing and Sisu when tested. Keep the sealed set closed until public tuning ends.
