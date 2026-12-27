@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-Sisu connects 395 of 396 gaps and OpenRX closes all 136. The last Sisu pad has no legal exit, and the two modem wires still run apart. On VME, KiCad confirmed 11 extra joins on a saved board, while the best run from scratch still leaves 126 gaps.
+The VME clock now passes its length and spacing checks in the first routing pass. On Thor, two and four cores choose the same 192 sections at the first check. The whole-board results are still running, and on Zynq four cores finished 17 more connections than two.
 
 ## Starting point
 
@@ -549,6 +549,16 @@ On Thor I recorded the copper on both sides of each operation before the main se
 
 The [long clock arm](040-finish-long-clock.md) at `e50efa81c5` combined with a sketch of the short one passes the clock limits in the unscreened 58-section VME proposal. KiCad after refill counted 45 errors, 252 warnings and 499 opens on that partial board. The original had 45, 253 and 499. The open report is capped. This does not prove that the complete router will keep the clock.
 
+## Repeated crossings and both clock branches
+
+`4e18c55444` uses the proposal list to settle ties when temporary copper crosses. One two-core and one four-core pass in `/tmp/port040/ferry-{0,1}` on c-1 kept 93 pieces before chip exits, hash df973726db0e19b7, then 192 sections, hash 25d9465358a056ee. Reversing priority in `ferry-2` left 193 sections, 55c2db340fc835aa. Each used the same stripped Thor and settings up to the first check. Whole-board timing may still affect checkpoint selection.
+
+`7261cc5faa` replaces a second trip through the back of a resistor pad with a direct continuation through its other hole. A common turn on the longer branch keeps the two wires together. All 137 old pieces came from the current proposal. The replacement has 75. Kelvin measured 42.577952/42.577950 mm between the first two chips and 16.999999/17.000000 mm on the last section. The permitted ranges are 42.5–43.5 and 16.5–17.5 mm. All three clock sections survived, 52 in total, 96.67 s before timing. The scratch perf build `barge` on c-1 ran `TURN=00 DUMPAIRS=$PWD TRIALONLY=1 timeout 270 taskset -c 8-11 ~/finish/bin/barge pcb autoroute board.kicad_pcb -o routed.kicad_pcb --json --force --max-seconds 1200` on a copy under `/tmp/pair040/barge`.
+
+The independent KiCad 10.0.8 check copied each `m0-58-{true,false}.kicad_pcb` to its own folder as `board.kicad_pcb` with the same project and rules. `timeout 175 "$KICAD_CLI" pcb drc --refill-zones --format json -o r board.kicad_pcb` found the 7.4815 mm warning before and no clock finding after. All edits in that check together took 46 errors and 254 warnings to 45 and 251, with 499 opens at the reporting limit both times. These are partial drafts. A wholly routed board must still have no new errors. The ten source gates passed with no change to the number of tests.
+
+`f7d516bfc3` contains the [Zynq timing results](040-finish-delay-joined.md). From 1,243 opens, two cores saved 451 and four saved 434, all 17 new routes inside their time limits, including four with a change of layer. The normal judge still flags 16 additional length errors. The second list beyond KiCad's display limit found all 16 on the original board. The combined total changed from 360 to 343 with no new or changed failure. Fix the two-core delay and keep the original gate visible.
+
 ## Refuted
 
 | Experiment | Measurement |
@@ -639,7 +649,8 @@ The [long clock arm](040-finish-long-clock.md) at `e50efa81c5` combined with a s
 | More frequent intermediate saves with a rotated VME layer order | `dory-full-v` at `TURN=70 RATE=3 INTERVAL=3` left 162 open, 34 pairs at 75.216% and six width warnings in 1,207.03 s, 1,951.46 CPU. No new errors or losses. Copper 68edee19101. |
 | Reserve both conflicting pairs with repeatable item IDs | All three checks dropped both. Two and four cores kept the same 190 sections, hash f7c54249a14ad7af. Two more proposal sections survive when DP2 takes priority. |
 | Defer the VME checkpoint and protect all pairs from isolated copper blame | `pier-full-v` kept 36/42 pairs at 79.316%, but 157 opens with 14 width warnings in 1,206.80 s wall, 1,939.93 CPU. No errors or lost joins. Copper 12ae8d030bc. |
+| Let isolated copper remove the nearby VME pair while recovering ordinary tracks | `dock-full-v` needed 16 rounds of cleanup on one attempt. 278 open, 32/42 pairs, 70.66%, 8 width warnings, 1,206.81 s wall, 1,832.70 CPU, no new errors or losses, 5d784300e70. |
 
 ## Next
 
-Check both priorities and the full Thor run with `bin/ferry`. Check the two automatic clock arms on the initial VME proposal with `bin/barge`. Compare `dock-full-v`, integrate the receiver and Zynq work, then try the late supply pass inside the normal limit. Sealed stays closed.
+Finish the whole runs on c-1, `ferry-full-t`, `ferry-last-t` and `barge-full-v`. `bin/bank` tests contacts along attached tracks on `tide-full-v`. Check stock copper and timings across core counts, integrate the remaining pair and timing work. Sealed stays closed.
