@@ -5,7 +5,7 @@ use crate::sch::{LibSymbol, screen::SchItem};
 use super::args::{ArgDef, ArgKind, Args};
 use super::commit::Commit;
 use super::design::{DocId, Item};
-pub(super) use super::zone_merge::{fill_zones, merge_filled, report_refused, zone_fill};
+pub(super) use super::zone_merge::{merge_filled, report_refused, zone_fill};
 use super::zone_merge::zone_merge_filled;
 use super::{pcb_item::BoardItem, pcb_transform::FlipContext};
 use super::{
