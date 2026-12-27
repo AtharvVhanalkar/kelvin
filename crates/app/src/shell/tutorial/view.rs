@@ -46,7 +46,7 @@ fn run_in(view: View, action: Action) -> impl Fn(&mut State, &mut rune::Tx) {
 fn saved_then(action: Action) -> impl Fn(&mut State, &mut rune::Tx) {
     let run = run_in(View::Board, action);
     move |s, tx| {
-        s.run(Action::Save);
+        s.save_tutorial();
         run(s, tx);
     }
 }

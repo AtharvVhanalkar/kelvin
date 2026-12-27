@@ -83,8 +83,14 @@ impl State {
         self.say_error(Explained { title: title.into(), cause: "Check that Kelvin can read and write its settings folder.".into(), next: None, details: error.to_string() });
     }
 
+    fn save_tutorial(&mut self) {
+        if self.unsaved_work() {
+            self.run(Action::Save);
+        }
+    }
+
     pub(super) fn pause_tutorial(&mut self) {
-        self.run(Action::Save);
+        self.save_tutorial();
         let Some(open) = self.tutorial.open.as_mut() else { return };
         open.progress.paused = true;
         if let Err(error) = files::write(&open.project, &open.progress) {
