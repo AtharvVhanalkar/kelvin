@@ -52,6 +52,14 @@ fn complete(file: &Path, saved: &mut Saved) -> Result<(), String> {
     fs::remove_file(&flag).map_err(|error| words("remove", &flag, error))
 }
 
+fn interrupt(journal: &mut Journal, result: u64) -> Result<(), String> {
+    if journal.crew().full_at_finish() && journal.crew().lead().is_some_and(|lead| lead.result == result) {
+        if let Some(why) = journal.broken() { return Err(why.to_owned()); }
+        journal.append(now(), &[Event::Full { on: false }]).map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
 pub(super) fn receipt(journal: &mut Journal, resave: bool) -> Result<Option<Saved>, String> {
     let file = journal.dir().join("project.json");
     let Some(record) = load::<Receipt>(&file)? else { return Ok(None) };
@@ -81,10 +89,7 @@ pub(super) fn receipt(journal: &mut Journal, resave: bool) -> Result<Option<Save
             Err(error) => return Err(words("find", folder, error)),
         };
         if !published {
-            if journal.crew().full_at_finish() && journal.crew().lead().is_some_and(|lead| lead.result == saved.result) {
-                if let Some(why) = journal.broken() { return Err(why.to_owned()); }
-                journal.append(now(), &[Event::Full { on: false }]).map_err(|error| error.to_string())?;
-            }
+            interrupt(journal, saved.result)?;
             let stage = marker(folder.parent().ok_or("The project has no parent folder.")?, id);
             if stage.symlink_metadata().is_ok_and(|meta| meta.is_dir()) && marker(&stage, id).is_file() {
                 fs::remove_dir_all(&stage).map_err(|error| words("clear", &stage, error))?;
@@ -109,6 +114,7 @@ pub fn save_with_intent(crew_dir: &Path, result: u64, to: &Path, intent: SaveInt
     let crew = journal.crew();
     let lead = crew.lead().ok_or("This crew has no lead.")?;
     if let Some(state) = &intent.0 && (!crew.full_at_finish() || state.load(Ordering::Acquire) != 0) {
+        interrupt(&mut journal, result)?;
         return Err(REVOKED.into());
     }
     if lead.phase != Phase::Done || lead.result != result || lead.seat.project.is_some() || !super::super::at_rest(crew)
