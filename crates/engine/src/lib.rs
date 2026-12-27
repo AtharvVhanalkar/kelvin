@@ -4,6 +4,7 @@ pub mod ax;
 pub mod background_jobs;
 pub mod bitmap2component;
 pub mod cache;
+pub mod circuit_json;
 pub mod calc;
 pub(crate) mod claimed;
 pub mod command_line;
