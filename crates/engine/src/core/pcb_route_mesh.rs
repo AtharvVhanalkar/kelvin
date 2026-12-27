@@ -380,7 +380,9 @@ fn attempt(request: &Request<'_>, recipe: Recipe, starts: &BTreeMap<i32, V2>, tr
         };
         mesh.negotiate(&order, check == 0, if check == 0 { FIRST_PRESSURE } else { REPAIR_PRESSURE * check as u32 }, &mut between);
         trapped.extend(mesh.unreachable.iter().map(|&(index, _)| &mesh.nets[index]).filter(|net| !net.poured).map(|net| net.code));
-        mesh.prune();
+        if mesh.prune() > 0 {
+            mesh.repair();
+        }
         if best.as_ref().is_some_and(|&(_, at, _)| check > at + PATIENCE) {
             break;
         }

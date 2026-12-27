@@ -21,6 +21,7 @@ use super::search::STEP;
 use super::style::Style;
 use super::walls::{OPEN, SHUT, Walls};
 
+mod repair;
 mod spare;
 
 const BEYOND: i32 = 3_000_000;
