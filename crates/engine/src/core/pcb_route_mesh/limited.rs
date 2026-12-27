@@ -5,7 +5,7 @@ use crate::pcb::layer::F_CU;
 use super::super::pcb_route_check::Joins;
 use super::{Checkpoints, Desk, Mesh, couples, lay};
 
-pub(super) fn extend(desk: &Desk<'_>, mesh: &Mesh<'_>, checkpoints: &mut Checkpoints) {
+pub(super) fn extend(desk: &Desk<'_>, mesh: &mut Mesh<'_>, checkpoints: &mut Checkpoints, improving: bool) {
     let request = desk.request;
     let mut spec = request.spec.borrow_mut();
     let mut pending = BTreeSet::new();
@@ -49,8 +49,8 @@ pub(super) fn extend(desk: &Desk<'_>, mesh: &Mesh<'_>, checkpoints: &mut Checkpo
                     let gained = request.plan.connections.iter().any(|c| {
                         nets.contains(&c.net) && !before.joined(c.source, c.target) && after.joined(c.source, c.target)
                     });
-                    if gained && before.lost_pad(&after).is_none() {
-                        updated.offer(checked, checkpoints);
+                    if gained && before.lost_pad(&after).is_none() && updated.offer(checked, checkpoints) && improving {
+                        super::ordinary::extend(&updated, mesh, checkpoints, &after, &poured);
                     }
                     return;
                 }

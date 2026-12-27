@@ -1,10 +1,33 @@
 # Ordinary Zynq connections
 
+The combined repair closes 12 more connections than link-z4, keeps every existing join and removes the copper sliver. Two and four cores saved identical boards with **451 of 1,243 gaps left**. That is five more than stack-base, which used different source and left six more constrained gaps open.
+
+## Final proof
+
+The repair runs after an improving mesh checkpoint gains a checked pair. It tries each open non-pour net with prior search work once, starting with the shortest spans. It keeps the paths already on the board and checks proposed additions against each other and the accepted copper. If one sliver lies beside a generated via, the repair tries extending its track by one grid step, checking the actual via size. The same full inspections cover both changes. Up to five passes remove implicated proposals. Any split of the accepted pad groups blocks the offer. The search resumes from the original mesh.
+
+On c-2 the binary SHA-256 starts with `2d7f05ee8b21`. Both runs hit the 900 s limit. The judged files have SHA-256 `5a9b0a14438886c882957ea0516fe02285119469be4b584237600beb296660ae`. Their geometry hash starts with `2b4095d9cb63`, the same as the separately partitioned four-core small-via result below. Both counts agreed on all four runs. No new errors, broken pad groups, lost locked items or missing shapes.
+
+| Public open board | Cores | Open / input | Wall s | CPU s | Peak MB | New warnings against stripped input |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Zynq | 2 | 451 / 1,243 | 921.43 | 1,487.84 | 916 | None |
+| Zynq | 4 | 451 / 1,243 | 911.76 | 2,129.27 | 1,001 | None |
+| Falera | 2 | 0 / 235 | 73.69 | 102.26 | 856 | None |
+| Sisu SSE 9 | 2 | 2 / 396 | 685.88 | 997.78 | 866 | Same 12 off-center tracks and four width warnings |
+
+Falera and Sisu retained their integrated hashes `c7d4380cc33f` and `152d19facf35`. The two Zynq results have 3,281 elements. Of 3,133 link elements, only the generated feedback via and its inner segment changed. KiCad found the same 700 remaining issues by type, severity and item IDs. The 587 drills cleared all 3,000 pads by at least 0.098522 mm. The 12 gains are listed below. No net lost a join.
+
+Evidence on paused kelvin-c-2 is under `~/finish/ordinary/analysis`. Extract `joint.tar.zst` in a scratch folder and run `python3 verify.py joint`. The source files are in `joint.tgz`. Build with `CARGO_INCREMENTAL=1 CARGO_TARGET_DIR=/dev/shm/limited/target cargo build --offline --profile perf -p kelvin-cli -p kelvin-app --bin kelvin` in the box-sh environment. From the checkout run `KELVIN_ARENA=$HOME/arena ~/finish/bin/judge2 router-arena --set open --board zynq7035-hardware --limit 900 --cores 2 --jobs 1 --no-pictures --kelvin /dev/shm/limited/target/perf/kelvin --out /tmp/fresh-z2`. Repeat with four cores and a fresh output directory.
+
+unverified: No sealed boards or full corpus. This does not establish that the remaining five-gap difference is unavoidable. The current repair never displaces an accepted route to make room for another net.
+
+## Starting point
+
 The two and four core link runs left 463 openings. The earlier four core stack-base run left 446. The category totals in [the repair log](040-finish-limited-repair.md) put the difference at 23 more ordinary gaps and six fewer constrained gaps.
 
 The link-z4 judged board has 3,133 track and via records across 153 nets. Its only generated front copper within 0.7 mm of the reported sliver at (154.11, 98.8637) mm belongs to Net-(U8-FB). Removing this net in the prior diagnostic also reopened three connections. Any repair must preserve those joins.
 
-Next compare geometry and open counts by net on stack-base. Measure openings before and after the mesh removes conflicting paths, then test whether those paths can rejoin around the remaining copper. The existing repair in stubs/repair.rs requires at most four openings and runs outside the intermediate checkpoint.
+I compared geometry and open counts by net on stack-base and measured openings before and after the mesh removed conflicting paths. The existing repair in stubs/repair.rs requires at most four openings and runs outside the intermediate checkpoint.
 
 ## Compare the saved boards
 
@@ -51,3 +74,15 @@ The `kept` build (`a5f36c26e1b7`) runs the added search only after an improving 
 The gains were PL_DDR_DRST_B, PL_DDR_A5_TERM, PL_DDR_A7_TERM, PS_DDR_A0_TERM, PS_DDR_A13_TERM, VREF_DDR_2, PG_1V0_GTX, PG_1V8_AUX, PS_DDR_CKE_TERM, PS_DDR_A12_TERM, PS_B501_MIO29 and PS_B501_MIO23. Ten recover joins from stack-base. PL_DDR_A5_TERM and PS_DDR_A0_TERM were open in both prior results.
 
 The two-core controls retained the integrated hashes. Falera closed 235/235 with zero new findings in 74.53 wall and 103.23 CPU seconds. Sisu closed 394/396 in 691.82 wall and 989.30 CPU seconds with the same 12 off-center track and four width warnings. Neither lost a pad group, shape or locked item. See `kept.tgz` and `kept.tar.zst`.
+
+## Move a small via without losing the repaired checkpoint
+
+The `small` binary (`5cfe552c6218`) used the wall map for the actual via size and extended the adjacent tracks one step. Four cores retained 451 openings, removed the sliver and added no finding. CPU time was 2,105.94 s and wall time 912.03 s. The two-core run kept the unchanged link result at 463, with the sliver, in 920.56 wall and 1,463.45 CPU seconds. Both ran to the limit. Checking the via separately requires a second full inspection before the offer. The combined version proposes the move before the ordinary paths go through the same inspection. No constraint or judge change.
+
+The four-core copper hash starts with `2b4095d9cb63`. The only two link elements replaced were the generated feedback via and its inner segment. All 12 added joins survived. KiCad on new distinct-name partitions counted 94, 83, 84 and 101 length errors for the stripped input and 93, 83, 84 and 100 for the result. The only two cleared names were PL_B13_L15_N and PL_B13_L15_P. No new name or changed measurement. See `small-partition.tar.zst`.
+
+Keeping the negotiation cost history instead of using the settled costs left exactly the 463-gap link copper on both core counts, with one sliver and no new errors. Binary `be21f4855474`, two cores 919.84 wall and 1,472.29 CPU seconds, four 911.74 and 2,111.18. Reject this option.
+
+## Why the old copper cannot simply be restored
+
+The 451-gap board has 17 missing joins relative to stack-base and 12 gains. Eight losses are on +1V8_AUX and +1V5_DDR_2. The other nine nets have no tracks left. I copied the 181 stack-base elements on just these nine nets to an isolated scratch copy and reran KiCad with the original rules. Each old route conflicts with one to ten other nets. KiCad reported 110 shorts, 106 clearance errors, 89 hole clearance errors, 54 crossings and six holes too close to each other. This board fails and must never be used. The conflicts on PS_DDR_A2_TERM are all with PS_DDR_A0_TERM, and those on PS_DDR_BA1_TERM all with PS_DDR_A12_TERM. PS_B501_MIO26 touches ten other nets. See `lost.tar.zst` for the script, log and full report.
