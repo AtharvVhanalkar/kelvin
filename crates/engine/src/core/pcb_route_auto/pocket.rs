@@ -191,7 +191,7 @@ impl Pass<'_> {
         Ok(true)
     }
 
-    fn pocket(&mut self, log: &[Entry], board: &Board, index: usize, ends: [ItemRef; 2], chain: bool) -> Result<Option<Vec<Entry>>, CommandError> {
+    fn pocket(&mut self, log: &[Entry], board: &Board, index: usize, ends: [ItemRef; 2], chain: Option<&BTreeMap<usize, String>>) -> Result<Option<Vec<Entry>>, CommandError> {
         let c = self.plan.connections[index];
         let net = c.net;
         let [Item::Pad(a), Item::Pad(b)] = ends.map(|e| board.item(e)) else {
@@ -220,9 +220,9 @@ impl Pass<'_> {
             local_solder_mask_margin: None,
             uuid: Kiid::NIL,
         };
-        if chain {
+        if let Some(pending) = chain {
             return if la == lb && diameter <= i32::MAX / 16 {
-                self.chain(log, board, index, &stub(a.pos, b.pos, la), &sizes)
+                self.chain(log, board, index, &stub(a.pos, b.pos, la), &sizes, pending)
             } else {
                 Ok(None)
             };
@@ -413,7 +413,12 @@ pub(super) fn recover(
             continue;
         }
         for ends in [[c.source, c.target], [c.target, c.source]] {
-            if let Some(trial) = pass.pocket(log, board, index, ends, chain)? {
+            if let Some(trial) = pass.pocket(log, board, index, ends, chain.then_some(&*failed))? {
+                for entry in trial.iter().skip(log.len()) {
+                    for i in &entry.of {
+                        failed.remove(i);
+                    }
+                }
                 *log = trial;
                 failed.remove(&index);
                 current = None;

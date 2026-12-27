@@ -1,3 +1,5 @@
+mod joint;
+
 use super::*;
 use crate::pcb::layer::PcbLayerId;
 
@@ -44,7 +46,7 @@ fn branch(via: &Via, slot: usize, tracks: &[&Track], face: PcbLayerId) -> Option
 }
 
 impl Pass<'_> {
-    pub(super) fn chain(&mut self, log: &[Entry], board: &Board, index: usize, stub: &Track, sizes: &Sizes) -> Result<Option<Vec<Entry>>, CommandError> {
+    pub(super) fn chain(&mut self, log: &[Entry], board: &Board, index: usize, stub: &Track, sizes: &Sizes, pending: &BTreeMap<usize, String>) -> Result<Option<Vec<Entry>>, CommandError> {
         let face = if stub.layer == F_CU { B_CU } else { F_CU };
         let diameter = sizes.via_diameter;
         let d = f64::from(diameter);
@@ -112,11 +114,17 @@ impl Pass<'_> {
                                 && tracks.iter().any(|t| t.net == v.net && t.layer == face && (t.start == v.pos || t.end == v.pos))
                         })
                         .min_by_key(|(_, v)| apart(v.pos, last.face.end) as i64);
-                    let Some((_, v)) = alt else { continue };
+                    let Some((alt_slot, v)) = alt else { continue };
                     if budget == 0 || self.job.cancelled() {
                         return Ok(None);
                     }
                     budget -= 1;
+                    if pending.len() > 1
+                        && let Some(other) = branch(v, *alt_slot, &tracks, face)
+                        && let Some(ok) = self.joint(log, board, index, stub, sizes, pending, &vias, &tracks, [first, second, last, &other], target)?
+                    {
+                        return Ok(Some(ok));
+                    }
                     let mut trial = log.to_vec();
                     for e in &mut trial {
                         e.changes
@@ -188,32 +196,40 @@ impl Pass<'_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn site(&self, log: &[Entry], net: i32, center: V2, sizes: &Sizes, radius: i32, step: i32, skip: i32) -> Result<Option<V2>, CommandError> {
-        let board = board_with(self.base, log);
-        let mut tool = self.inputs.build(&board)?;
+    fn sites(&self, board: &Board, net: i32, center: V2, sizes: &Sizes, range: std::ops::RangeInclusive<i32>, step: i32, approach: bool) -> Result<BTreeSet<V2>, CommandError> {
+        let mut tool = self.inputs.build(board)?;
         tool.use_command_settings();
         let (d, h) = (sizes.via_diameter, sizes.via_drill);
-        let ban = ViaBan::of(&board, &[], d, h, tool.hole_to_hole_min());
-        let n = (radius / step).min(50);
+        let mut ban = ViaBan::of(board, &[], d, h, tool.hole_to_hole_min());
+        if approach {
+            ban.approach(&BTreeSet::from([net]), h);
+        }
+        let n = (range.end() / step).min(if approach { 150 } else { 50 });
         let mut points = BTreeSet::new();
         for x in -n..=n {
             if self.job.cancelled() {
-                return Ok(None);
+                return Ok(BTreeSet::new());
             }
             for y in -n..=n {
                 let p = center + V2::new(x, y) * step;
                 let distance = apart(p, center) as i32;
-                if distance >= skip
-                    && distance <= radius
+                if range.contains(&distance)
                     && ban.clear(p)
                     && tool.via_free(p, net_handle(net), d, h)
-                    && !self.plan.protect.kept(&board, &through(net, p, sizes))
+                    && !self.plan.protect.kept(board, &through(net, p, sizes))
                     && self.rules.borrow_mut().permits_via(net, p, d, h)
                 {
                     points.insert(p);
                 }
             }
         }
+        Ok(points)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn site(&self, log: &[Entry], net: i32, center: V2, sizes: &Sizes, radius: i32, step: i32, skip: i32) -> Result<Option<V2>, CommandError> {
+        let board = board_with(self.base, log);
+        let points = self.sites(&board, net, center, sizes, skip..=radius, step, false)?;
         let site = points.iter().copied().min_by_key(|&p| {
             let neighbors = (-3..=3)
                 .flat_map(|x| (-3..=3).map(move |y| (x, y)))
@@ -262,7 +278,11 @@ impl Pass<'_> {
                 let changes = &mut log[slot].changes;
                 let start = changes.len();
                 trace(ids, changes, &t, &points);
-                return Ok(changes[start..].iter().filter_map(written).all(|item| !self.plan.protect.kept(&board, item)));
+                if changes[start..].iter().filter_map(written).all(|item| !self.plan.protect.kept(&board, item)) {
+                    return Ok(true);
+                }
+                changes.truncate(start);
+                return Ok(false);
             }
         }
         Ok(false)
