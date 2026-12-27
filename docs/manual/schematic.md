@@ -85,6 +85,18 @@ To reuse a circuit together with its PCB layout, select it in the schematic and 
 
 Open **Inspect > Simulator** to run SPICE simulations with ngspice. Use **Probe Schematic...** (`Shift+P`) and **Add Tuned Value...** (`Shift+T`) directly on the schematic. The Windows, macOS and Linux packages include ngspice.
 
+The first time the simulator opens, a guide takes you through the setup:
+
+1. **A source.** Place a voltage source (**Add voltage source**) and wire it into the circuit.
+2. **Ground.** Every circuit needs a GND symbol. **Add ground** places one.
+3. **Analysis.** Choose **Over time (transient)**, **Over frequency (AC)**, **Sweep a source (DC)** or **Steady values (operating point)**. AC needs a source with an AC value, such as `ac=1`. If the schematic holds a SPICE directive such as `.tran 5u 5m`, **As the schematic says** uses it.
+4. **Signals.** Pick the net voltages to plot. If you pick none, Kelvin plots the first two.
+5. **Run simulation.**
+
+Press **Guide** in the simulator header to show or hide these steps.
+
+To try a circuit that already works, choose **Open example circuit**. Kelvin copies an RC low-pass filter (1 kΩ, 159 nF, corner at 1 kHz) into `Kelvin demos` in your projects folder, opens it and runs it. The output is about 71 % of the input and 45° behind it.
+
 ## Bill of materials
 
 Press `Alt+B` to hide or show the bill of materials. Run **Tools > Generate Bill of Materials...** to open KiCad's BOM generator from the schematic, or run **Fabrication Outputs > Bill of Materials...** from the board editor to generate a BOM from the board. See [Fabrication output](fabrication.md).

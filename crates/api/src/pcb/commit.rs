@@ -2,9 +2,9 @@
 // deleteItemsInternal), with CreateItemForType of pcbnew/api/api_pcb_utils.cpp, TypeNameFromAny of
 // common/api/api_utils.cpp, and the CHT_REMOVE rules of BOARD_COMMIT::Push in pcbnew/board_commit.cpp.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
-use kelvin_engine::core::pcb_item::BoardItem;
+use kelvin_engine::core::pcb_item::{self, BoardItem, BoardRef};
 use kelvin_engine::core::typed_items::{ADD_TYPED, REPLACE_TYPED};
 use kelvin_engine::core::{Call, Engine};
 use kelvin_engine::import::common::render_cache::{fill_drawing_render_cache, fill_footprint_render_caches};
@@ -342,40 +342,52 @@ fn deserialize(kind: KicadT, any: &Any, container: Container, board: &Board, boa
     }
 }
 
-fn set_drawing_uuid(drawing: &mut Drawing) {
-    match drawing {
-        Drawing::Shape(shape) => shape.uuid = Kiid::random(),
-        Drawing::Text(text) => text.uuid = Kiid::random(),
-        Drawing::Dimension(dimension) => dimension.text.uuid = Kiid::random(),
-        Drawing::Target(target) => target.uuid = Kiid::random(),
-        Drawing::TextBox(textbox) => textbox.uuid = Kiid::random(),
-        Drawing::ReferenceImage(image) => image.uuid = Kiid::random(),
-        Drawing::Table(table) => {
-            table.uuid = Kiid::random();
-            for cell in &mut table.cells {
-                cell.textbox.uuid = Kiid::random();
-            }
+fn reset_child_uuids(footprint: &mut Footprint, mut replace: impl FnMut(Kiid) -> bool) {
+    let mut reset = |uuid: &mut Kiid| {
+        if replace(*uuid) {
+            *uuid = Kiid::random();
         }
-        Drawing::Barcode(barcode) => barcode.uuid = Kiid::random(),
+    };
+    footprint.fields.iter_mut().for_each(|field| reset(&mut field.text.uuid));
+    footprint.pads.iter_mut().for_each(|pad| reset(&mut pad.uuid));
+    footprint.zones.iter_mut().for_each(|zone| reset(&mut zone.uuid));
+    footprint.points.iter_mut().for_each(|point| reset(&mut point.uuid));
+    footprint.groups.iter_mut().for_each(|group| reset(&mut group.uuid));
+    for drawing in &mut footprint.drawings {
+        match drawing {
+            Drawing::Shape(shape) => reset(&mut shape.uuid),
+            Drawing::Text(text) => reset(&mut text.uuid),
+            Drawing::Dimension(dimension) => reset(&mut dimension.text.uuid),
+            Drawing::Target(target) => reset(&mut target.uuid),
+            Drawing::TextBox(textbox) => reset(&mut textbox.uuid),
+            Drawing::ReferenceImage(image) => reset(&mut image.uuid),
+            Drawing::Table(table) => {
+                reset(&mut table.uuid);
+                for cell in &mut table.cells {
+                    reset(&mut cell.textbox.uuid);
+                }
+            }
+            Drawing::Barcode(barcode) => reset(&mut barcode.uuid),
+        }
     }
 }
 
-fn reset_child_uuids(footprint: &mut Footprint) {
-    for field in &mut footprint.fields {
-        field.text.uuid = Kiid::random();
+fn taken_uuids(engine: &Engine, pending: &PendingCommit) -> HashSet<Kiid> {
+    let board = engine.design().board_items().map(|(_, item)| item);
+    let staged = pending.footprints.values().map(BoardRef::Footprint);
+    let mut taken = HashSet::new();
+    for item in board.chain(pending.typed.iter().map(BoardItem::as_ref)).chain(staged) {
+        taken.insert(item.uuid());
+        pcb_item::each_child_id(item, |id| { taken.insert(id); });
     }
-    for pad in &mut footprint.pads {
-        pad.uuid = Kiid::random();
-    }
-    footprint.drawings.iter_mut().for_each(set_drawing_uuid);
-    for zone in &mut footprint.zones {
-        zone.uuid = Kiid::random();
-    }
-    for point in &mut footprint.points {
-        point.uuid = Kiid::random();
-    }
-    for group in &mut footprint.groups {
-        group.uuid = Kiid::random();
+    taken
+}
+
+fn unlock_zones(item: &mut NewItem) {
+    match item {
+        NewItem::Zone(zone) => zone.locked = false,
+        NewItem::Footprint(footprint) => footprint.zones.iter_mut().for_each(|zone| zone.locked = false),
+        _ => {}
     }
 }
 
@@ -509,6 +521,9 @@ impl PcbHandler {
                     return Err(bad_request(format!("could not unpack {} from request", class_name(kind))));
                 }
             };
+            if !pcbnew_python_session {
+                unlock_zones(&mut item);
+            }
             if let Err(error) = apply_item_settings(&mut self.item_settings, &mut item) {
                 results.push((item_status(cmd::ItemStatusCode::IscInvalidData, error.to_string()), any.clone()));
                 continue;
@@ -537,7 +552,14 @@ impl PcbHandler {
             let ok = item_status(cmd::ItemStatusCode::IscOk, "");
             if create {
                 if let NewItem::Footprint(footprint) = &mut item {
-                    reset_child_uuids(footprint);
+                    if pcbnew_python_session {
+                        let mut taken = taken_uuids(engine, pending);
+                        taken.insert(self.board_uuid);
+                        taken.insert(footprint.uuid);
+                        reset_child_uuids(footprint, |uuid| !taken.insert(uuid));
+                    } else {
+                        reset_child_uuids(footprint, |_| true);
+                    }
                 }
                 match container {
                     Container::Footprint(footprint) => {
