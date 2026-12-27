@@ -1017,7 +1017,7 @@ impl State {
         self.start_first_save_backup();
         workspace::sync::baseline(self);
         workspace::split_memory::restore(self);
-        self.clear_checks_for_a_new_document(); self.remember_what_was_opened(); self.repaint_if_opened_in(opened.appearance);
+        self.clear_checks_for_a_new_document(); self.remember_what_was_opened(); self.repaint_if_opened_in(opened.appearance); old_files::report_converted(self);
         kelvin_engine::trace::mark("install: done");
     }
 

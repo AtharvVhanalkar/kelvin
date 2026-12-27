@@ -180,6 +180,11 @@ pub(crate) fn reopen(s: &mut State, file: PathBuf, reload: impl FnOnce(&mut Stat
 }
 
 pub(crate) fn launch_file(s: &mut State, path: PathBuf) -> Option<PathBuf> {
+    if crate::shell::os_open::is_altium(&path) {
+        super::launch(s);
+        super::open(s, &path, false);
+        return None;
+    }
     match working_file(&path, s.manager.welcome.demo_root.as_deref()) {
         Ok(file) => super::claim_at_launch(s, &file).then_some(file),
         Err(error) => {

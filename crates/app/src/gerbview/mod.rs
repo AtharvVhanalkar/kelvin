@@ -158,7 +158,7 @@ pub fn is_gerber_set(paths: &[PathBuf]) -> bool {
     !paths.is_empty()
         && paths.iter().all(|p| {
             let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-            !p.is_dir() && !ext.starts_with("kicad_")
+            !p.is_dir() && !ext.starts_with("kicad_") && !crate::shell::os_open::is_altium(p)
         })
 }
 
