@@ -163,6 +163,9 @@ impl Export<'_> {
         if pad.attribute == PadAttrib::Npth {
             fields.remove("port_hints");
             fields.remove("pcb_port_id");
+            if !pad.padstack.layer_set.contains(F_CU) && !pad.padstack.layer_set.contains(B_CU) {
+                self.report.changed("unplated hole without copper layers: an import gives it the usual ones", id);
+            }
             if props.size != drill {
                 self.report.changed("unplated hole with a pad larger than the drill: only the drill is exported", id);
             }

@@ -249,6 +249,9 @@ fn components(import: &mut Import, parts: &HashMap<String, SourcePart>) {
         });
         let mut footprint = new_footprint(&reference, value, name.as_deref().unwrap_or(&reference), point(x, y), layer);
         footprint.orient = EdaAngle(rotation).normalized();
+        if let Some(name) = &name {
+            footprint.fpid = LibId::parse(name);
+        }
         let mut dnp = component.flag("do_not_place").unwrap_or(false);
         if let Some(part) = part {
             for (name, value) in &part.fields {
