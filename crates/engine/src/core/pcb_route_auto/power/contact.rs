@@ -2,6 +2,7 @@ use super::*;
 use crate::core::pcb_route_check::Joins;
 use crate::core::pcb_route_mesh::openings::bare_openings;
 use crate::geom::shape::ErrorLoc;
+use crate::geom::seg::Seg;
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::{B_CU, B_MASK, F_MASK};
 use crate::pcb::text_polygons::transform_text_to_poly_set;
@@ -22,6 +23,12 @@ impl Check<'_> {
         if planes::refill(&mut board, self.inputs, self.job, true).is_err() { return Ok(false); }
         let joins = Joins::new(&board);
         if joins.joined(c.source, c.target) { return Ok(false); }
+        if let Some(mut trial) = self.crossing(log, &board, index)
+            && self.improves(&mut trial, &joins, c)
+        {
+            *log = trial;
+            return Ok(true);
+        }
         for source in [c.source, c.target] {
             if !joins.pads().any(|pads| pads == [source]) { continue; }
             let Item::Pad(pad) = board.item(source) else { continue };
@@ -78,16 +85,56 @@ impl Check<'_> {
                 if changes.iter().filter_map(written).any(|item| self.plan.protect.kept(&board, item)) { continue; }
                 let mut trial = log.clone();
                 trial.push(Entry { of: vec![index], changes, narrowed: None });
-                if !self.valid(&mut trial) { continue; }
-                let mut after = board_with(self.base, &trial);
-                if planes::refill(&mut after, self.inputs, self.job, true).is_err() { return Ok(false); }
-                let next = Joins::new(&after);
-                if next.joined(c.source, c.target) && joins.lost_pad(&next).is_none() {
+                if self.improves(&mut trial, &joins, c) {
                     *log = trial;
                     return Ok(true);
                 }
             }
         }
         Ok(false)
+    }
+
+    fn improves(&mut self, trial: &mut Vec<Entry>, before: &Joins, c: Connection) -> bool {
+        if !self.valid(trial) { return false; }
+        let mut after = board_with(self.base, trial);
+        if planes::refill(&mut after, self.inputs, self.job, true).is_err() { return false; }
+        let next = Joins::new(&after);
+        next.joined(c.source, c.target) && before.lost_pad(&next).is_none()
+    }
+
+    fn crossing(&self, log: &[Entry], board: &Board, index: usize) -> Option<Vec<Entry>> {
+        let c = self.plan.connections[index];
+        let [layer] = layers_of(board, c.source)[..] else { return None };
+        if !self.plan.allows(c.net, layer) || layers_of(board, c.target) != [layer] { return None; }
+        let Item::Pad(target) = board.item(c.target) else { return None };
+        let start = c.from;
+        let delta = c.to - start;
+        let run = delta.x.abs().min(delta.y.abs());
+        let end = start + V2::new(delta.x.signum() * run, delta.y.signum() * run);
+        if run == 0 || !target.hit_test(end, 0, board.design.max_error) { return None; }
+        let path = Seg::new(start, end);
+        let mut crossings = log.iter().enumerate().flat_map(|(slot, entry)| {
+            entry.changes.iter().enumerate().filter_map(move |(part, change)| {
+                let BoardChange::Add { item: item @ BoardTrack::Track(t), group: None } = change else { return None };
+                (t.layer == layer && t.net != c.net && t.mid.is_none() && path.intersects(&Seg::new(t.start, t.end))).then_some((slot, part, item))
+            })
+        });
+        let (slot, part, item) = crossings.next()?;
+        if crossings.next().is_some() || self.plan.protect.kept(board, item) || !self.eligible(item.net())
+            || self.plan.windows.contains_key(&item.net()) || self.plan.net_intent(item.net())?.role != NetRole::Ground
+            || log.iter().flat_map(|e| &e.changes).filter_map(replaced).any(|id| id == item.uuid())
+        {
+            return None;
+        }
+        let net = c.net;
+        let sizes = self.rules.borrow_mut().sizes(net, layer, start);
+        let width = self.plan.net_intent(net)?.width(sizes.width);
+        let track = BoardTrack::Track(Track { start, end, mid: None, width, layer, net, locked: false, has_solder_mask: false, local_solder_mask_margin: None, uuid: Kiid::NIL });
+        if self.plan.protect.kept(board, &track) { return None; }
+        let mut trial = log.to_vec();
+        trial[slot].changes.remove(part);
+        let mut ids = CopperIds::new(board, &[]);
+        trial.push(Entry { of: vec![index], changes: vec![add(&mut ids, track)], narrowed: None });
+        Some(trial)
     }
 }

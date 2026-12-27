@@ -26,3 +26,9 @@ On c-3, jog.py and combine made alljog0.225_0. This copy includes the ground cro
 ## First automatic repair
 
 The local via search closed R12.1. The independent arena and KiCad refill agreed on 131/136, zero errors, 92 warnings and 89 drills clear of the pads. Falera kept 235/235, identical copper, zero errors and 143 warnings. No new warnings, input joins broken, shapes lost or locked copper lost on either board. OpenRX took 327.10 s and Falera 84.92 s during the next build. See first-check.log. The next trial tests the crossing ground segment. The first version repeats a refill for each failed pair.
+
+## Second automatic repair
+
+The crossing search closed C5.1 to C16.1. In /tmp/lp040/second, the arena and KiCad both report 132/136 in 297.41 s, copper 41b0fcf23c, zero errors, 92 warnings and all 89 drills clear of the pads. No broken input joins, lost shapes, lost locked copper or new warnings. A saved copper diff shows a single ground segment removed, a 0.09 mm diagonal added and the R12.1 connection at the full 0.300387 mm preferred width. The scratch binary printed candidates to stderr. No diagnostics ship.
+
+The remaining power gap separates the C5 group from U3.15. The third trial tests the short bend around a via in the geometry proof. It caches the last successful refill and checks minimum copper connection width.
