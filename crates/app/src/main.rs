@@ -178,6 +178,7 @@ fn main() {
         println!("{}", env!("CARGO_PKG_VERSION"));
         return;
     }
+    rune::set_app_id("dev.kelvin.Kelvin");
     let smoke = smoke::start();
     #[cfg(feature = "mem-probe")]
     kprobe::start();
