@@ -317,7 +317,8 @@ fn diagonal(board: &Board, pair: &Couple, line: &Track, turns: usize, spec: &mut
     Some(routes)
 }
 
-pub(super) fn adjust(board: &Board, mut rejected: Vec<Couple>, spec: &mut Spec) -> Vec<Vec<Couple>> {
+pub(super) fn adjust(board: &Board, mut rejected: Vec<Couple>, spec: &mut Spec) -> (Vec<Vec<Couple>>, Vec<Vec<Couple>>) {
+    let mut detours = Vec::new();
     let mut repairs = Vec::new();
     for turns in 0..4 {
         for pair in &rejected {
@@ -331,7 +332,7 @@ pub(super) fn adjust(board: &Board, mut rejected: Vec<Couple>, spec: &mut Spec) 
                         for route in routes {
                             let mut group = vec![route];
                             rotate_tracks(&mut group, (4 - turns) % 4);
-                            repairs.push(group);
+                            detours.push(group);
                         }
                     }
                     continue;
@@ -353,5 +354,5 @@ pub(super) fn adjust(board: &Board, mut rejected: Vec<Couple>, spec: &mut Spec) 
         }
         rotate_tracks(&mut rejected, 1);
     }
-    repairs
+    (repairs, detours)
 }
