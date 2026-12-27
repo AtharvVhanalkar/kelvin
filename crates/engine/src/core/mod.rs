@@ -22,6 +22,7 @@ pub mod commit;
 pub mod typed_items;
 mod design_block;
 mod lceda;
+mod partreel;
 mod part_limits;
 mod parts_library;
 pub mod design;

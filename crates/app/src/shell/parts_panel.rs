@@ -3,18 +3,21 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
 use kelvin_engine::background_jobs::BackgroundJob;
-use kelvin_engine::parts::lceda::{self, DeviceRow, ModelRef};
-use kelvin_engine::parts::lceda_shop::{self, CatalogNode, MallRow};
-use kelvin_engine::parts::{Fetcher, PartData, PartError, PartLibrary, SearchResult, search};
+use kelvin_engine::parts::lceda::{self, ModelRef};
+use kelvin_engine::parts::lceda_shop::{self, CatalogNode};
+use kelvin_engine::parts::{Fetcher, PartError, PartLibrary, search};
 use kelvin_engine::pcb::footprint::{Footprint, Model3d};
 use kelvin_engine::sch::lib_symbol::LibSymbol;
 use rune::{Pixels, TextEdit};
-use serde_json::Value;
 
 use super::{PREVIEW, PREVIEW_FOOTPRINT, State};
 use crate::theme::schematic::sheet_colors;
 
+mod online;
+mod rows;
 mod view;
+
+use rows::{join_rows, mall_part_row};
 
 pub(super) const TILE_W: f32 = 138.0;
 pub(super) const TILE_H: f32 = 130.0;
@@ -26,8 +29,10 @@ const PARTS_HEIGHT: f32 = 420.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
+    All,
     Mall,
     Eda,
+    Reel,
 }
 
 pub struct PartsPanel {
@@ -35,6 +40,8 @@ pub struct PartsPanel {
     pub source: Source,
     pub page: u64,
     pub total: u64,
+    pub pages: Option<u64>,
+    pub source_note: Option<String>,
     pub rows: Vec<PartRow>,
     pub cursor: usize,
     pub stage: Stage,
@@ -135,6 +142,8 @@ enum Reply {
 
 struct SearchPayload {
     total: u64,
+    pages: Option<u64>,
+    note: Option<String>,
     rows: Vec<PartRow>,
 }
 
@@ -143,6 +152,7 @@ struct PreviewPayload {
     footprint: Box<Footprint>,
     model: Option<ModelRef>,
     photo: Option<(u32, u32, Vec<u8>)>,
+    notes: Vec<String>,
 }
 
 struct ImportOutcome {
@@ -159,6 +169,8 @@ impl Default for PartsPanel {
             source: Source::Mall,
             page: 1,
             total: 0,
+            pages: None,
+            source_note: None,
             rows: Vec::new(),
             cursor: 0,
             stage: Stage::Idle,
@@ -259,9 +271,9 @@ fn desired(panel: &PartsPanel) -> Option<Ask> {
                 None
             }
         }
-        Source::Eda => {
+        Source::Eda | Source::All | Source::Reel => {
             if query.chars().count() >= SHORTEST_QUERY {
-                Some(Ask { source: Source::Eda, query, catalog: None, page })
+                Some(Ask { source: panel.source, query, catalog: None, page })
             } else {
                 None
             }
@@ -324,6 +336,8 @@ fn start_search(s: &mut State, ask: Ask) {
     let label = match ask.source {
         Source::Mall => format!("Searching LCSC Mall for {}", ask.query),
         Source::Eda => format!("Searching LCEDA for {}", ask.query),
+        Source::Reel => format!("Searching PartReel for {}", ask.query),
+        Source::All => format!("Searching LCSC and PartReel for {}", ask.query),
     };
     let fetcher = Fetcher::for_user();
     let work_ask = ask.clone();
@@ -351,62 +365,16 @@ fn search_work(fetcher: &Fetcher, ask: Ask) -> Reply {
         Source::Mall => {
             let catalog = ask.catalog.map(|id| id.to_string());
             lceda_shop::search_mall(fetcher, &ask.query, catalog.as_deref(), ask.page, PAGE_SIZE)
-                .map(|found| SearchPayload { total: found.total, rows: found.items.into_iter().map(mall_part_row).collect() })
+                .map(|found| SearchPayload { total: found.total, pages: None, note: None, rows: found.items.into_iter().map(mall_part_row).collect() })
         }
         Source::Eda => lceda::search_devices(fetcher, &ask.query, ask.page, PAGE_SIZE).map(|devices| {
             let lookup = search(fetcher, &ask.query, LOOKUP_LIMIT).ok();
-            SearchPayload { total: devices.total, rows: join_rows(devices.items, lookup.as_ref()) }
+            SearchPayload { total: devices.total, pages: None, note: None, rows: join_rows(devices.items, lookup.as_ref()) }
         }),
+        Source::Reel => online::search_reel(fetcher, &ask.query, ask.page),
+        Source::All => online::search_all(fetcher, &ask.query, ask.page),
     };
     Reply::Searched { ask, result }
-}
-
-fn mall_part_row(row: MallRow) -> PartRow {
-    let title = if row.mpn.is_empty() { row.name.clone() } else { row.mpn.clone() };
-    let description = if row.description.is_empty() { row.name } else { row.description };
-    PartRow {
-        number: row.number,
-        title,
-        mpn: row.mpn,
-        package: row.package,
-        manufacturer: row.brand,
-        library_class: row.library_class,
-        price: row.price,
-        stock: Some(row.stock),
-        image: row.image,
-        description,
-    }
-}
-
-fn join_rows(items: Vec<DeviceRow>, lookup: Option<&SearchResult>) -> Vec<PartRow> {
-    let find = |number: &str| -> Option<&PartData> { lookup.and_then(|found| found.parts.iter().find(|part| part.number.eq_ignore_ascii_case(number))) };
-    items
-        .into_iter()
-        .map(|device| {
-            let supply = find(&device.number);
-            let class = device.raw.get("attributes").and_then(|attributes| attributes.get("JLCPCB Part Class")).and_then(Value::as_str).unwrap_or("").trim();
-            let library_class = match (supply, class) {
-                (Some(part), _) if part.basic => "Basic".to_owned(),
-                (Some(_), _) => "Extended".to_owned(),
-                (None, "Basic Part") => "Basic".to_owned(),
-                (None, "Extended Part") => "Extended".to_owned(),
-                _ => String::new(),
-            };
-            let image = device.raw.get("images").and_then(Value::as_array).and_then(|list| list.iter().filter_map(Value::as_str).find(|url| !url.trim().is_empty())).map(str::to_string);
-            PartRow {
-                number: device.number,
-                title: if device.title.is_empty() { device.mpn.clone() } else { device.title },
-                mpn: device.mpn,
-                package: device.package,
-                manufacturer: device.manufacturer,
-                library_class,
-                price: supply.and_then(|part| part.price),
-                stock: supply.map(|part| part.stock),
-                image,
-                description: device.description,
-            }
-        })
-        .collect()
 }
 
 pub(super) fn select_row(s: &mut State, at: usize) {
@@ -465,7 +433,7 @@ pub(super) fn set_source(s: &mut State, source: Source) {
     }
     let Some(panel) = s.parts_panel.as_mut() else { return };
     panel.source = source;
-    if source == Source::Eda {
+    if source != Source::Mall {
         panel.catalog = None;
         panel.catalog_name.clear();
         panel.expanded = None;
@@ -523,10 +491,14 @@ fn request_preview(s: &mut State) {
 }
 
 fn preview_work(fetcher: &Fetcher, number: String, photo_fallback: Option<String>) -> Reply {
+    if online::is_partreel(&number) {
+        let result = online::preview(fetcher, &number);
+        return Reply::Preview { number, result };
+    }
     let result = lceda::preview_device(fetcher, &number).map_err(|error| error.to_string()).map(|preview| {
         let url = preview.photo.clone().or(photo_fallback);
         let photo = url.as_deref().and_then(|url| lceda_shop::fetch_image(fetcher, url).ok()).and_then(|bytes| decode_photo(&bytes));
-        PreviewPayload { symbol: Box::new(preview.symbol), footprint: Box::new(preview.footprint), model: preview.model, photo }
+        PreviewPayload { symbol: Box::new(preview.symbol), footprint: Box::new(preview.footprint), model: preview.model, photo, notes: Vec::new() }
     });
     Reply::Preview { number, result }
 }
@@ -564,7 +536,7 @@ fn start_import(s: &mut State, number: String) {
         return;
     }
     let asked = number.clone();
-    let Some(job) = spawn(s, &format!("Importing {number} from LCEDA"), move || import_work(&library, &fetcher, asked)) else { return };
+    let Some(job) = spawn(s, &format!("Importing {} from {}", online::part_name(&number), online::source_name(&number)), move || import_work(&library, &fetcher, asked)) else { return };
     if let Some(panel) = s.parts_panel.as_mut() {
         panel.stage = Stage::Importing(number);
         panel.import_job = Some(job);
@@ -580,6 +552,10 @@ fn project_library(s: &State) -> Result<PartLibrary, String> {
 }
 
 fn import_work(library: &PartLibrary, fetcher: &Fetcher, number: String) -> Reply {
+    if online::is_partreel(&number) {
+        let result = online::import(library, fetcher, &number).map_err(|error| error.to_string());
+        return Reply::Imported { number, result };
+    }
     let outcome = lceda::plan_device_import(library, fetcher, &number, false)
         .and_then(|imported| {
             let report = imported.report;
@@ -643,10 +619,14 @@ fn ensure_catalogs(s: &mut State) -> bool {
     true
 }
 
+fn page_count(panel: &PartsPanel) -> u64 {
+    panel.pages.filter(|_| panel.total > 0).unwrap_or_else(|| panel.total.div_ceil(PAGE_SIZE)).max(1)
+}
+
 pub fn go_page(s: &mut State, delta: i64) {
     let next = {
         let Some(panel) = s.parts_panel.as_mut() else { return };
-        let pages = panel.total.div_ceil(PAGE_SIZE).max(1);
+        let pages = page_count(panel);
         (i64::try_from(panel.page).unwrap_or(1) + delta).clamp(1, i64::try_from(pages).unwrap_or(1)) as u64
     };
     {
@@ -706,6 +686,8 @@ fn apply(s: &mut State, reply: Reply) {
                     if let Some(panel) = s.parts_panel.as_mut() {
                         panel.rows = payload.rows;
                         panel.total = payload.total;
+                        panel.pages = payload.pages;
+                        panel.source_note = payload.note;
                         panel.cursor = panel.cursor.min(panel.rows.len().saturating_sub(1));
                         if !matches!(panel.stage, Stage::Failed { retry: Some(_), .. }) {
                             panel.stage = Stage::Found;
@@ -733,7 +715,7 @@ fn apply(s: &mut State, reply: Reply) {
                 if let Some(engine) = s.engine.as_mut() {
                     engine.reread_parts_library();
                 }
-                let mut message = format!("Imported {number} as {}.", outcome.symbol_id);
+                let mut message = format!("Imported {} as {}.", online::part_name(&number), outcome.symbol_id);
                 if !outcome.footprint_id.is_empty() {
                     message.push_str(&format!(" Footprint: {}.", outcome.footprint_id));
                 }
@@ -784,7 +766,7 @@ fn apply_preview(s: &mut State, number: String, result: Result<PreviewPayload, S
             return;
         }
     };
-    let PreviewPayload { symbol, footprint, model, photo } = payload;
+    let PreviewPayload { symbol, footprint, model, photo, notes } = payload;
     let symbol_scene = build_symbol_scene(s, &symbol);
     let footprint_scene = build_footprint_scene(s, &footprint);
     let (symbol_ok, footprint_ok) = (symbol_scene.is_some(), footprint_scene.is_some());
@@ -814,7 +796,7 @@ fn apply_preview(s: &mut State, number: String, result: Result<PreviewPayload, S
         panel.preview.footprint3d = footprint_for_3d;
         panel.preview.model = model;
         panel.preview.model_requested = false;
-        panel.preview.notes.clear();
+        panel.preview.notes = notes;
     }
 }
 
@@ -946,7 +928,7 @@ fn demo_preview(s: &mut State) {
     if let Some(panel) = s.parts_panel.as_mut() {
         panel.preview.number = number.clone();
     }
-    let payload = PreviewPayload { symbol: Box::new(symbol), footprint: Box::new(footprint), model: None, photo: None };
+    let payload = PreviewPayload { symbol: Box::new(symbol), footprint: Box::new(footprint), model: None, photo: None, notes: Vec::new() };
     apply_preview(s, number, Ok(payload));
     request_model_3d(s);
 }
