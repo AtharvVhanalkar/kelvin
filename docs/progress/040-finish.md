@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-OpenRX now connects all 136 gaps automatically, with no new errors or warnings. Thor also finished with every connection closed and its pairs together for 93.04% of their length. VME’s latest finished trial left 311 gaps, so the best there remains 127.
+OpenRX now reports every connection it made, including three that joined through other wires. KiCad and a second check found no gaps on OpenRX, Ocellus, Neo or Falera. The newest VME experiment got stuck on a loose wire, so its best result is still 127 gaps.
 
 ## Starting point
 
@@ -410,6 +410,23 @@ On VME, [four reconstructed memory pairs](040-finish-memory-pairs.md) cleared al
 
 C-1 `runs/round-full-v` at 1,200 s and four cores closed 25/42 pairs for 55.891% together but left 311 of 4,651 open, with no new errors or losses, eight narrow-connection warnings and copper `ec3152c9d1e`. Length rules accounted for 25, other pairs 34, fills 99 and ordinary signals 153. Wall 1,199.90 s, CPU 1,533.29 s, peak 5,278 MB. Its last saved board came from an early attempt. A later draft with 148 opens had 47 outstanding faults. It did not qualify. C-1 `logs/glide-v` now automatically adjusts the two RS485 bends by 0.2875 and 0.0575 mm. One of the previous six pair warnings remains in the first check, the memory clock. The full result is pending.
 
+## 27 December, 03:43 UTC. Counting finished connections
+
+At `6c5db9beb8` the final check reads which pads the saved wires and filled copper actually connect. It preserves deliberate exclusions. Before this fix, OpenRX reported 132 of 135 planned wires, three failures and a skipped connection to a filled copper area. Afterward it reported 135 of 135, no failed or skipped wires and no gaps on the board. The independent count starts from 136 because it includes the area. The [prior OpenRX result](040-finish-joint.md) has the same copper.
+
+On c-1 use `KELVIN_ARENA=$HOME/arena ~/finish/bin/judge2 router-arena --set open --board openrx,ocellus,neo-81,falera --limit 900 --cores 2 --jobs 3 --no-pictures --kelvin ~/finish/bin/account --out ~/finish/runs/account-open`. All four outputs agreed with KiCad after refill and the independent count. Zero new errors and warnings, broken joins, changed shapes or missing locked copper. All four copper hashes match the earlier finished boards. Times include concurrent work. This is not a controlled timing comparison. All ten source checks passed.
+
+| Board | Planned wires joined | Gaps closed | Wall s | CPU s | Peak MB | Copper |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| OpenRX | 135 | 136 | 329.21 | 311.56 | 414 | a67f645f5f8 |
+| Ocellus | 659 | 661 | 48.13 | 54.12 | 450 | 48c2197868b |
+| Neo | 387 | 400 | 586.52 | 785.71 | 851 | 6271787e0a9 |
+| Falera | 234 | 235 | 102.22 | 126.76 | 862 | c7d4380cc33 |
+
+C-1 `guide-full-v` proposed 39 usable stretches of paired wire. The log lists the same loose track at (174.427, 194.347) mm 50 times. The fixes targeted nearby ordinary wires after the timed paths were already fixed in place. At 1,197.90 s, 2,017.71 CPU s and 4,999 MB peak, the router had no checked result. It left the input unchanged with all 4,651 gaps. The next run, `tend-full-v`, checks the timed paths before fixing them in place. It caught BA0, a memory address line, at connection 2615. Its second timing pass kept 48 entries.
+
+See the [Zynq repair trial](040-finish-limited-repair.md). An edit to the checked copy reached 461 gaps, but its automatic counterpart gave 463 and 467, so it was discarded. On c-4 the inactive experiments in `~/finish/{ztune,zgap,exits,bin,z-delay,oc040,z-tie}` are now verified tar.zst archives beside their original paths.
+
 ## Refuted
 
 | Experiment | Measurement |
@@ -478,7 +495,9 @@ C-1 `runs/round-full-v` at 1,200 s and four cores closed 25/42 pairs for 55.891%
 | Charge for all copper crossing a small internal power area | The c-1 flow-v, dike-v, waters-v and channel-v proposals kept 22, 31, 22 and 25 pairs, against 32 on loop-v. |
 | Use a single sharp detour whenever it fits | On VME slim-v that added a DQS1 gap warning to the three remaining pair warnings in folds-v with two detours. |
 | Wait for deeper negotiation on VME's revised chip exits | With `bin/socket` and `SOCKET=1 MULTI=1 NECK=1 RULED=1 HARBOR=2 HOLES=1 LOSSES=1 EARLYCHECK=1 TOGETHER=1 FRESH=1 LATER=1` the result was 311 opens. More finished pairs did not yield a better board. |
+| Double the cost of exposed wire at a Thor pad and allow a second retry | `plus-full-t` gave 93.807% together, 143 of 144 pairs and four gaps with 15 width warnings at 1,203.66 s. The earlier 93.04% board had zero gaps. |
+| Fix the position of a wire that meets its timing rule before checking both its ends | `guide-full-v` never saved a VME route. The repeated loose end was on BA0. |
 
 ## Next
 
-Check the later Thor and VME trials and OpenRX's three indirect joins. Recover missing pairs without blocking ordinary chip exits. Continue Zynq and Sisu, then recheck the combined branch including signals, bus and public boards. Keep sealed closed while tuning.
+Check the early cleanup on VME and the cost of bringing pairs together on Thor. Bring proven work into the production router, continue Zynq and Sisu, and recheck the combined branch including signals, bus and public boards. Keep sealed closed while tuning.
