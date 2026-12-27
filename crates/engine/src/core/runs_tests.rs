@@ -67,6 +67,16 @@ fn changes_equal_the_diff_of_the_files_on_disk_after_a_save() {
     engine.save().unwrap();
     change(&mut engine, agent(), "item.move", "C1", json!({ "dx": 1_000_000 }));
     assert!(!warned(&mut engine), "undo all back to the saved design passes no save");
+    change(&mut engine, agent(), "item.move", "C1", json!({ "dx": 1_000_000 }));
+    engine.save().unwrap();
+    engine.set_agent_run(Some(RUN + 1));
+    engine.save().unwrap();
+    engine.set_agent_run(Some(RUN));
+    assert!(warned(&mut engine), "a save by another session does not hide the save that undo all passed");
+    engine.save().unwrap();
+    change(&mut engine, Author::Human, "item.move", "R2", json!({ "dx": 1_000_000 }));
+    change(&mut engine, agent(), "item.move", "C1", json!({ "dx": 1_000_000 }));
+    assert!(!warned(&mut engine), "a change of the user that is not saved is not a save that undo all passed");
 }
 
 #[test]

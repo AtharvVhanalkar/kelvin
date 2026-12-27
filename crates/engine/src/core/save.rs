@@ -224,6 +224,7 @@ impl Engine {
             self.backup_before_first_save()?;
         }
         self.keep_files_of_run();
+        self.mark_saved();
         let mut written = Vec::new();
         while let Some(doc) = self.modified.iter().copied().find(|doc| !held.contains(doc)) {
             if let DocId::Footprint(_) = doc {

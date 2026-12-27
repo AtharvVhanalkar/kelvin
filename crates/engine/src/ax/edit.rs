@@ -721,9 +721,9 @@ pub fn undo_run(engine: &mut Engine, to: Option<&str>) -> Result<(Edited, Applie
     })?;
     let mut edited = undone(engine, &taken.applied, false);
     after_change(&mut edited, &before, engine, &taken.applied.diff);
-    let files: Vec<String> = engine.undone_past_save().iter().filter_map(|file| Some(file.file_name()?.to_string_lossy().into_owned())).collect();
+    let files: Vec<String> = taken.past_save.iter().filter_map(|file| Some(file.file_name()?.to_string_lossy().into_owned())).collect();
     if !files.is_empty() {
-        edited.warnings.push(format!("this went back past a save of this session, and the next save would write over the saved design in {}; do {{undo: \"redo\"}} brings the changes back", files.join(", ")));
+        edited.warnings.push(format!("this went back past a save, and the next save would write over the saved design in {}; do {{undo: \"redo\"}} brings the changes back", files.join(", ")));
     }
     edited.steps = Some(taken.steps);
     edited.stopped_at = taken.stopped_at;
