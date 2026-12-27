@@ -23,6 +23,7 @@ mod hunt;
 mod judge;
 mod lattice;
 mod lay;
+mod detour;
 mod limited;
 mod negotiate;
 mod nets;
@@ -196,6 +197,7 @@ impl Desk<'_> {
     fn submit(&self, mesh: &Mesh<'_>, checked: Checked, checkpoints: &mut Checkpoints) {
         if self.offer(checked, checkpoints) {
             limited::extend(self, mesh, checkpoints);
+            detour::extend(self, mesh, checkpoints);
         }
     }
 
