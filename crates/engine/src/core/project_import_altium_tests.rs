@@ -40,32 +40,49 @@ fn board_footprint_names(board: &str) -> BTreeSet<String> {
 #[test]
 fn an_altium_project_or_its_zip_imports_the_board() {
     let cases: &[(&str, fn())] = &[
-        ("a_project_imports_its_board_and_caches_the_footprints_of_the_board", || a_project_imports_its_board_and_caches_the_footprints_of_the_board()),
-        ("a_project_zip_imports_its_schematic_and_board_and_refuses_a_zip_without_a_project", || a_project_zip_imports_its_schematic_and_board_and_refuses_a_zip_without_a_project()),
+        ("a_project_imports_its_board_and_caches_the_footprints_of_the_board", || {
+        let source = private_dir("source").join("eDP");
+        crate::test_ref::copy_dir(&corpus("eDP_adapter_dvt1_source"), &source);
+        let target = private_dir("target");
+        let project = target.join("imported.kicad_pro");
+        let result = import(&source.join("eDP_adapter_dvt1.PrjPcb"), &project);
+
+        let board = fs::read_to_string(target.join("imported.kicad_pcb")).expect("the board is written");
+        let names = board_footprint_names(&board);
+        assert!(!names.is_empty());
+        assert!(names.iter().all(|name| name.starts_with("imported-import-fps:")), "{names:?}");
+        let saved = fs::read_dir(target.join("imported-import-fps.pretty")).expect("the cache library exists").count();
+        assert_eq!(saved, names.len());
+        assert_eq!(result["footprints_saved_to_cache"], saved);
+        assert_eq!(result["footprints_linked_to_source"], 0);
+        assert_eq!(result["footprints_unresolved"], 0);
+        let row = table(&target, LibraryTableType::Footprint).row("imported-import-fps").cloned().expect("the cache has a row");
+        assert!(row.options_map().contains_key("kicad_import_cache"));
+        assert_eq!(row.uri, "${KIPRJMOD}/imported-import-fps.pretty");
+        assert_eq!(result["schematics"].as_array().expect("schematic files").len(), 2);
+    }),
+        ("a_project_zip_imports_its_schematic_and_board_and_refuses_a_zip_without_a_project", || {
+        let source = corpus("eDP_adapter_dvt1_source");
+        let mut zip = ZipWriter::new(Vec::new());
+        add_folder_to_zip(&mut zip, &source, &source);
+        let archive = private_dir("zip-source").join("eDP_adapter_dvt1.zip");
+        fs::write(&archive, zip.finish().expect("the archive finishes")).expect("the archive is written");
+        let target = private_dir("zip-target");
+        let result = import(&archive, &target.join("imported.kicad_pro"));
+        let board = fs::read_to_string(target.join("imported.kicad_pcb")).expect("the board is written");
+        assert!(!board_footprint_names(&board).is_empty());
+        assert_eq!(result["schematics"].as_array().expect("schematic files").len(), 2);
+        assert_eq!(result["footprints_unresolved"], 0);
+        let empty_archive = private_dir("zip-empty").join("empty.zip");
+        let mut zip = ZipWriter::new(Vec::new());
+        zip.add("notes.txt", LocalTime::now(), b"no project").expect("the entry enters the archive");
+        fs::write(&empty_archive, zip.finish().expect("the empty archive finishes")).expect("the empty archive is written");
+        let project = private_dir("zip-empty-target").join("imported.kicad_pro");
+        let refused = project_op("project.import", &json!({ "format": "altium", "input": empty_archive, "path": project, "create_folder": false })).expect_err("a zip without a PrjPcb is refused");
+        assert!(refused.to_string().contains("no Altium project file (.PrjPcb)"), "{refused}");
+    }),
     ];
     crate::test_ref::run_cases(cases);
-}
-
-fn a_project_imports_its_board_and_caches_the_footprints_of_the_board() {
-    let source = private_dir("source").join("eDP");
-    crate::test_ref::copy_dir(&corpus("eDP_adapter_dvt1_source"), &source);
-    let target = private_dir("target");
-    let project = target.join("imported.kicad_pro");
-    let result = import(&source.join("eDP_adapter_dvt1.PrjPcb"), &project);
-
-    let board = fs::read_to_string(target.join("imported.kicad_pcb")).expect("the board is written");
-    let names = board_footprint_names(&board);
-    assert!(!names.is_empty());
-    assert!(names.iter().all(|name| name.starts_with("imported-import-fps:")), "{names:?}");
-    let saved = fs::read_dir(target.join("imported-import-fps.pretty")).expect("the cache library exists").count();
-    assert_eq!(saved, names.len());
-    assert_eq!(result["footprints_saved_to_cache"], saved);
-    assert_eq!(result["footprints_linked_to_source"], 0);
-    assert_eq!(result["footprints_unresolved"], 0);
-    let row = table(&target, LibraryTableType::Footprint).row("imported-import-fps").cloned().expect("the cache has a row");
-    assert!(row.options_map().contains_key("kicad_import_cache"));
-    assert_eq!(row.uri, "${KIPRJMOD}/imported-import-fps.pretty");
-    assert_eq!(result["schematics"].as_array().expect("schematic files").len(), 2);
 }
 
 #[test]
@@ -186,25 +203,4 @@ fn add_folder_to_zip(zip: &mut ZipWriter<Vec<u8>>, root: &Path, folder: &Path) {
             zip.add(&name, LocalTime::now(), &data).expect("the source file enters the archive");
         }
     }
-}
-
-fn a_project_zip_imports_its_schematic_and_board_and_refuses_a_zip_without_a_project() {
-    let source = corpus("eDP_adapter_dvt1_source");
-    let mut zip = ZipWriter::new(Vec::new());
-    add_folder_to_zip(&mut zip, &source, &source);
-    let archive = private_dir("zip-source").join("eDP_adapter_dvt1.zip");
-    fs::write(&archive, zip.finish().expect("the archive finishes")).expect("the archive is written");
-    let target = private_dir("zip-target");
-    let result = import(&archive, &target.join("imported.kicad_pro"));
-    let board = fs::read_to_string(target.join("imported.kicad_pcb")).expect("the board is written");
-    assert!(!board_footprint_names(&board).is_empty());
-    assert_eq!(result["schematics"].as_array().expect("schematic files").len(), 2);
-    assert_eq!(result["footprints_unresolved"], 0);
-    let empty_archive = private_dir("zip-empty").join("empty.zip");
-    let mut zip = ZipWriter::new(Vec::new());
-    zip.add("notes.txt", LocalTime::now(), b"no project").expect("the entry enters the archive");
-    fs::write(&empty_archive, zip.finish().expect("the empty archive finishes")).expect("the empty archive is written");
-    let project = private_dir("zip-empty-target").join("imported.kicad_pro");
-    let refused = project_op("project.import", &json!({ "format": "altium", "input": empty_archive, "path": project, "create_folder": false })).expect_err("a zip without a PrjPcb is refused");
-    assert!(refused.to_string().contains("no Altium project file (.PrjPcb)"), "{refused}");
 }
