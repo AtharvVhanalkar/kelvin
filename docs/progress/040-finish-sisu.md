@@ -38,3 +38,24 @@ The first three have no outer path between y = 60 and 105 mm in this model. Expa
 ## Experiments
 
 The first strict field search used the minimum through hole and annular ring, then checked every segment and hole against the routing tool. It searched both directions, restricting differential pairs to the outer layers. On the historical copy, `taskset -c 2,3 timeout 360 ./trial2 pcb autoroute pilot-trial2/judged.kicad_pcb -o pilot-trial2/routed.kicad_pcb --json --force --max-seconds 330` took 214 s. The normal search had already closed I2S before the new pass ran. Both modem paths reached the final check in each direction and failed it. The three RP paths and LS1 had no strict grid path. The drawing was skipped because the pass excluded nets marked protect. The plan uses protect to hold existing copper in place and skip to exclude a net. The next experiment only adds copper and checks both the keep regions and skip.
+
+## Combined baseline and repair
+
+The new baseline at 869e8f5c9d joins 388 of 396 in 798.18 s wall, 1,109.21 s CPU, with no timeout. Its copper starts 04416fa9e46d. The refill found 0 errors, 199 library warnings, 12 off-centre tracks and 4 width warnings. All 757 drills clear the 1,089 pads. One GND drill crosses a drawn GND rectangle at (60.087, 94.975). The earlier and current boards have different gaps. I2S and RP_USB_PHY_N now join. RP_USB_PHY_P and MODEM_USB_PHY_N now fail the pair rule.
+
+The trial4 diagnostic build on that judged copy closed RP_USB_PHY_P, RF and MODEM_USB_PHY_N with six through holes. See fresh/log and freshproof. Refill found five gaps, the same warnings, zero errors and no new drill overlap. The earlier copy in pilot-trial4 closed RF only. The four modem paths on that copy would all disconnect ground. A separate second command on the earlier board closed I2S with normal 0.40/0.30 mm vias and no new error (proof2). These selected repairs do not establish an arena score.
+
+The integrated build d57c343eaa uses whole-board routing only. It tries the outer layers on pairs with skew or uncoupled-length rules, and the allowed layers for pad-to-drawing connections. It never moves a track. The minimum drill, annulus and diameter come from the project. Each proposed hole must clear the pads, existing holes and exposed same-net drawings. After the router checks the copper, the pass refills the board, checks that the whole net joins and checks that every existing group of pads stays together. Running the command above with direct in place of base. The debug cache is restored.
+
+## Four remaining USB connections
+
+On the five-gap pilot, scan.py adds the exposed polygons and U11 and J2 keepouts, checks the same-net pad exclusion, and uses 0.12 mm clearance against the mate and 0.15 elsewhere. With movable fills ignored, the minimum outer layer changes in this model were 5, 5, 4 and 6 for J5 pads 2, 3, 5 and 6 respectively. This does not prove that any of them must stay open.
+
+The independent grid.sh probe routed each alone against the same pilot in a 0.05 mm grid. The checks ran with the original board rules and full refill. Each route passed spacing but lost ground. All four used the same two holes near (40.7, 66.34) and (41.2, 66.94) in separate runs. They cannot share those sites.
+
+| Start | End | Outer route mm | New holes | Ground splits | Gaps after refill |
+| --- | --- | ---: | ---: | ---: | ---: |
+| J5.2 | U6.1 | 54.276 | 9 | 1 | 5 |
+| J5.3 | U6.3 | 57.733 | 9 | 1 | 5 |
+| J5.5 | U14.1 | 131.260 | 12 | 2 | 6 |
+| J5.6 | U14.3 | 129.835 | 14 | 1 | 5 |
