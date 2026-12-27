@@ -2,11 +2,13 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 use kelvin_engine::core::DocId;
+use kelvin_engine::fab::FabError;
 use kelvin_engine::fab::house::House;
 use kelvin_engine::fab::order::{self, Staged};
 
 use super::State;
 use super::confirm::{self, Dialog, Icon, Reply};
+use super::explain::{ErrorKind, explain};
 use crate::project_manager::files;
 use crate::shell::feedback::Kind;
 
@@ -68,7 +70,8 @@ impl State {
         let Some(board) = self.order_source() else { return };
         match order::stage(report, &board) {
             Ok(staged) => self.ask_to_order(staged),
-            Err(error) => self.say(Kind::Refusal { near: None }, "Cannot order this export", error.to_string()),
+            Err(FabError::Io(path, error)) => self.say_error(explain(ErrorKind::CannotRead, &error.to_string(), Some(&path))),
+            Err(FabError::Load(message) | FabError::Export(message) | FabError::Invalid(message)) => self.say(Kind::Refusal { near: None }, "Cannot order this export", message),
         }
     }
 

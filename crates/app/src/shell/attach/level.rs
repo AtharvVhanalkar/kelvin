@@ -21,8 +21,8 @@ impl State {
     pub(in crate::shell) fn mode_of(&self, session: u64) -> AgentMode {
         match self.agents.owners.get(session) {
             Some(_) if crate::shell::agentbar::serves_run(self, session) => self.doc.agent.mode,
-            Some(_) => self.ui.outside_review,
-            None => AgentMode::Review,
+            Some(owner) if owner.run.is_none() => self.ui.outside_review,
+            _ => AgentMode::Review,
         }
     }
 
