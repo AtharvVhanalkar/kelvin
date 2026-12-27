@@ -361,7 +361,7 @@ impl Scratch {
                 continue;
             }
             let goal = cell.mark & (GOAL | DOOR) != 0 || (errand.lands)(node);
-            if goal || (terrain.allowed >> other & 1 == 1 && terrain.ground(node).is_some()) {
+            if goal || (terrain.allowed >> other & 1 == 1 && terrain.can_enter(node as usize)) {
                 cell.improve(&mut self.heap, node, cost, 8 + layer as u8, || distance.left(other, x, y));
             }
         }
@@ -425,6 +425,10 @@ impl Terrain<'_> {
         }
         let small = self.walls.small.as_ref().filter(|small| self.passes(small[spot])).map(|_| (SMALL + self.pressure(self.crowd[1], at), true));
         wide.into_iter().chain(small).min()
+    }
+
+    fn can_enter(&self, at: usize) -> bool {
+        self.passes(self.walls.track[at]) || self.walls.neck.as_ref().is_some_and(|neck| self.passes(neck[at]))
     }
 
     fn wide(&self, at: usize) -> Option<u32> {
