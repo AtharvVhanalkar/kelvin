@@ -64,3 +64,75 @@ pub(super) fn parallel(ends: &[End; 2], width: i32, pitch: i32) -> Option<[Vec<V
     }
     Some(lines)
 }
+
+pub(super) fn shifted(ends: &[End; 2], width: i32, pitch: i32) -> Vec<[Vec<V2>; 2]> {
+    let mut candidates = Vec::new();
+    if ends[0].layers & ends[1].layers == 0 || pitch < width || width <= 0 {
+        return candidates;
+    }
+    let middle = ends.each_ref().map(|end| {
+        let [a, b] = end.at;
+        V2::new(a.x + (b.x - a.x) / 2, a.y + (b.y - a.y) / 2)
+    });
+    let delta = middle[1] - middle[0];
+    let axes = |p: V2| if delta.x.abs() >= delta.y.abs() { p } else { V2::new(p.y, p.x) };
+    let [a, b] = middle.map(axes);
+    let order = axes(ends[0].at[1] - ends[0].at[0]).y.signum();
+    if order == 0 {
+        return candidates;
+    }
+    let mut half = (pitch + 1) / 2;
+    let mut limit = i32::MAX;
+    for (end, centre) in ends.iter().zip([a, b]) {
+        for (side, sign) in [-order, order].into_iter().enumerate() {
+            let Some(size) = end.half_pad[side].map(axes) else { return candidates };
+            let offset = axes(end.at[side]) - centre;
+            let radius = size.x.min(size.y);
+            let dx = (offset.x.abs() - (size.x - radius)).max(0);
+            if dx >= radius || offset.y * sign < 0 {
+                return candidates;
+            }
+            let chord = (f64::from(radius).powi(2) - f64::from(dx).powi(2)).sqrt() as i32;
+            let reach = size.y - radius + chord - (width / 16).max(1);
+            half = half.max(offset.y.abs() - reach);
+            limit = limit.min(offset.y.abs() + reach);
+        }
+    }
+    if half > limit {
+        return candidates;
+    }
+    let run = b.x - a.x;
+    let rise = b.y - a.y;
+    let stagger = (f64::from(half) * (std::f64::consts::SQRT_2 - 1.0)).ceil() as i32;
+    let slack = run.abs() - rise.abs() - 2 * stagger;
+    if run == 0 || (rise != 0 && slack < 0) {
+        return candidates;
+    }
+    for eighth in [4, 2, 6, 1, 7, 3, 5, 0, 8] {
+        let slide = (i64::from(slack) * eighth / 8) as i32;
+        let lines = [-order, order].map(|sign| {
+            let y = a.y + sign * half;
+            let z = b.y + sign * half;
+            let mut line = vec![axes(V2::new(a.x, y))];
+            if rise != 0 {
+                let x = a.x + run.signum() * (slide + stagger * (1 - sign * rise.signum()));
+                let end = x + run.signum() * rise.abs();
+                if x != a.x {
+                    line.push(axes(V2::new(x, y)));
+                }
+                if end != b.x {
+                    line.push(axes(V2::new(end, z)));
+                }
+            }
+            line.push(axes(V2::new(b.x, z)));
+            line
+        });
+        if !candidates.contains(&lines) {
+            candidates.push(lines);
+        }
+        if rise == 0 {
+            break;
+        }
+    }
+    candidates
+}
