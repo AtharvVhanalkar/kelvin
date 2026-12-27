@@ -46,6 +46,7 @@ pub(super) fn complete(plan: &Plan, board: &Board, inputs: &RouterInputs, spec: 
     join_leads(plan, board, inputs, spec, proposals, job)?;
     check_pairs(plan, proposals, board, inputs, spec, job);
     screen(proposals, board, whole, true)?;
+    let mut retry = Vec::new();
     for _ in 0..2 {
         missing.retain(|net| !proposals.iter().any(|pair| pair.nets.contains(net)));
         if missing.is_empty() || job.cancelled() {
@@ -56,6 +57,8 @@ pub(super) fn complete(plan: &Plan, board: &Board, inputs: &RouterInputs, spec: 
         if fresh.is_empty() {
             break;
         }
+        retry = fresh.iter().filter(|pair| fresh.iter().filter(|other| other.nets == pair.nets).count() == 2)
+            .map(|pair| Couple { nets: pair.nets, copper: pair.copper.clone() }).collect();
         join_leads(plan, &anchored, inputs, spec, &mut fresh, job)?;
         check_pairs(plan, &mut fresh, &anchored, inputs, spec, job);
         screen(&mut fresh, &anchored, &Whole::of(&anchored, inputs, job)?, true)?;
@@ -63,6 +66,23 @@ pub(super) fn complete(plan: &Plan, board: &Board, inputs: &RouterInputs, spec: 
             break;
         }
         proposals.extend(fresh);
+    }
+    while let Some(mut a) = retry.pop() {
+        if job.cancelled() {
+            break;
+        }
+        let Some(index) = retry.iter().position(|b| b.nets == a.nets) else { continue };
+        let mut b = retry.remove(index);
+        if proposals.iter().any(|pair| pair.nets == a.nets) {
+            continue;
+        }
+        let anchored = with_couples(board, &proposals.iter().collect::<Vec<_>>());
+        if pcb_pair::complete_branch(&anchored, inputs, &mut spec.borrow_mut(), a.nets, [&mut a.copper, &mut b.copper], job)? {
+            let mut branch = vec![a, b];
+            check_pairs(plan, &mut branch, &anchored, inputs, spec, job);
+            screen(&mut branch, &anchored, &Whole::of(&anchored, inputs, job)?, true)?;
+            proposals.extend(branch);
+        }
     }
     Ok(())
 }
