@@ -1,4 +1,4 @@
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::super::job::Job;
 use super::distance::Distance;
@@ -9,6 +9,7 @@ use super::walls::{OPEN, Walls};
 
 pub(super) const STEP: u32 = 100;
 pub(super) const DIAGONAL: u32 = 141;
+const UNCOUPLED: u32 = 105;
 const HARD_TURN: u32 = 400;
 const NECK: u32 = 200;
 const SMALL: u32 = 800;
@@ -71,6 +72,7 @@ pub(super) struct Terrain<'a> {
     pub(super) via_cost: u32,
     pub(super) lone: u32,
     pub(super) soft: u32,
+    pub(super) beside_mate: Option<&'a FxHashSet<u32>>,
 }
 
 #[derive(Clone, Copy)]
@@ -270,7 +272,8 @@ impl Scratch {
                         continue;
                     }
                     let alone = if terrain.lone != 0 && alone(lattice, terrain.crowd[0], next, usize::from(direction)) { base * terrain.lone / STEP } else { 0 };
-                    cell.improve(&mut self.heap, next, reached.saturating_add(alone), direction, || left(layer, tx, ty));
+                    let exposed = if terrain.beside_mate.is_some_and(|nodes| !nodes.contains(&next)) { base * UNCOUPLED / STEP } else { 0 };
+                    cell.improve(&mut self.heap, next, reached.saturating_add(alone + exposed), direction, || left(layer, tx, ty));
                 }
             }
             if from < 8 || from == START {

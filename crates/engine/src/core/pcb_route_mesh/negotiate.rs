@@ -4,7 +4,7 @@ use std::ops::Range;
 use std::sync::Mutex;
 
 use rayon::prelude::*;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::geom::V2;
 use super::judge::{Scar, Verdict};
@@ -230,6 +230,25 @@ impl<'a> Mesh<'a> {
         near.map(|(_, node)| spot(node))
     }
 
+    fn beside_mate(&self, net: &Net) -> FxHashSet<u32> {
+        let mut nodes = FxHashSet::default();
+        let Some(mate) = &net.mate else { return nodes };
+        let lattice = self.lattice;
+        for &node in self.nets[mate.index].paths.iter().flat_map(|path| &path.nodes) {
+            let (layer, x, y) = lattice.split(node);
+            let limit = mate.reach[layer];
+            let radius = limit / lattice.pitch;
+            for dx in -radius..=radius {
+                for dy in -radius..=radius {
+                    if i64::from(dx * dx + dy * dy) * i64::from(lattice.pitch).pow(2) <= i64::from(limit).pow(2) && lattice.holds(x + dx, y + dy) {
+                        nodes.insert(lattice.node(layer, x + dx, y + dy));
+                    }
+                }
+            }
+        }
+        nodes
+    }
+
     fn leg(&self, net: &Net, paths: &[Path], source: &Part, parts: &[&Part], roots: &[usize], (present, prices): (u32, &[OnceCell<u32>]), scratch: &mut Scratch) -> Option<Path> {
         let lattice = self.lattice;
         let others: Vec<&Part> = parts.iter().copied().filter(|part| part.root != source.root).collect();
@@ -242,7 +261,9 @@ impl<'a> Mesh<'a> {
         let vias: Vec<(i32, i32)> = paths.iter().flat_map(|path| path.vias(lattice)).collect();
         let apart = (i64::from(style.via.1 + self.hole_to_hole) / i64::from(lattice.pitch) + 1).pow(2);
         let via_clear = |x: i32, y: i32| vias.iter().all(|&(vx, vy)| i64::from(x - vx).pow(2) + i64::from(y - vy).pow(2) >= apart);
+        let beside_mate = self.beside_mate(net);
         let terrain = Terrain {
+            beside_mate: (!beside_mate.is_empty()).then_some(&beside_mate),
             lattice,
             walls: &self.walls[net.style],
             crowd: self.seen_by(net.style),
@@ -335,7 +356,7 @@ impl<'a> Mesh<'a> {
             }
             let Some(bounds) = net.bounds(self.lattice) else { continue };
             let bounds = net.paths.iter().map(|path| path.bounds(self.lattice)).fold(bounds, Bounds::with).grown(APART);
-            if spread && taken.iter().any(|taken| taken.meets(bounds)) {
+            if net.mate.as_ref().is_some_and(|mate| batch.contains(&mate.index)) || spread && taken.iter().any(|taken| taken.meets(bounds)) {
                 later.push(index);
                 continue;
             }

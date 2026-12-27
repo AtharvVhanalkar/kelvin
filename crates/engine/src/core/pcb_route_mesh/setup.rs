@@ -16,7 +16,7 @@ use super::super::pcb_route_spec::Spec;
 use super::crew::Crew;
 use super::lattice::{self, Lattice, SIDE, TILE_NODES};
 use super::negotiate::{BATCH, Mesh};
-use super::nets::Net;
+use super::nets::{Mate, Net};
 use super::style::{self, Gaps, Style};
 use super::walls::{Mason, Ties};
 use super::{Recipe, couples, openings, search, stubs};
@@ -142,6 +142,18 @@ impl Survey<'_> {
         openings::price_openings(base, lattice, room, OPENING, &mut mesh.history);
         mesh.calm = mesh.history.clone();
         mesh.coupled = coupled > 0;
+        if plan.connections.len() > super::DENSE && plan.windows.is_empty() {
+            let mut spec = spec.borrow_mut();
+            for net in &mut mesh.nets {
+                let Some(index) = spec.net(net.code).and_then(|n| n.partner).and_then(|other| codes.binary_search(&other).ok()) else { continue };
+                let reach = lattice.layers.iter().zip(&mesh.styles[net.style].width).map(|(&layer, &width)| {
+                    let size = spec.sizes(net.code, layer, starts[&net.code]);
+                    let gap = size.pair_gap.unwrap_or(size.clearance);
+                    width.saturating_add(gap).saturating_add(lattice.pitch / 2).clamp(0, 12 * lattice.pitch)
+                }).collect();
+                net.mate = Some(Mate { index, reach });
+            }
+        }
         mesh
     }
 

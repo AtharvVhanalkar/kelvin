@@ -7,7 +7,7 @@ use super::grid::{WAYS, aside};
 use super::pace::Pace;
 use super::world::{Mode, Piece, World};
 
-const APART: f64 = 3.0;
+const APART: f64 = 7.5;
 const EACH_WAY: usize = 12;
 const THIN: i32 = 3;
 const LOOSE_EACH_WAY: usize = 3;
