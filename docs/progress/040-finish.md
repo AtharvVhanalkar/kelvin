@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-The latest Thor trial kept 74% of each pair together on average, up from 14%. It left 13 connections open instead of two, so it failed. We traced all 29 length-related gaps on the best VME board to 17 signals and found no proof that any must remain open.
+Thor now keeps 80% of paired tracks together, up from 14%. Eight connections stayed open on that run, six more than before. The best VME run left 127 open, down from 621, and neither board gained a KiCad error.
 
 ## Starting point
 
@@ -269,6 +269,14 @@ On Zynq [192 of 236 gap findings](040-finish-zgap.md) involved a short segment t
 
 Read the actual open list in the record. The summary line for Thor counts three pairs with a gap. Across the whole board the independent check found **13 open connections** in `runs/proof-t` on c-1, 73.92% together, 1,171 s, 6e431c0e0d, zero new errors or split groups. The [breakdown by link](040-finish-thor-loss.md) shows 1,238 mm apart on eleven incompletely planned pairs. Saving all 190 proposed sections would not by itself pass the test. The [VME timing analysis](040-finish-vme-bound.md) verified all 46 pad identifiers on the 23 paths at risk. It excludes two full trips to the bottom and back on six short legs. It leaves other paths available.
 
+## Measurements on 27 December
+
+On c-1 `runs/pad-trial/thor/record.json` reports 142 of 144 pairs complete and 80.05% side by side. The board has eight open connections, including C2_CLK on both sides, the positive side of DP2.TX3_C and five other signals. At 1,202 s wall and 1,922 CPU s, hash 782df3c76e, the check found four new width warnings and one dangling track. No new errors, split groups, lost shapes or missing locked copper. The [clock probe](040-finish-thor-clock.md) proved both clock gaps avoidable on a copy. The [short offset](040-finish-offset.md) is in 4faaeba94c. The remaining choices are still experiments.
+
+On c-1 compare `cd ~/finish && python3 classV.py storm after`. Moving the spacing check after length tuning in `runs/after/vme` left 130 actual gaps. Of those, 29 had length rules, 43 were paired, 32 shared a filled area and 26 were other signals. The run took 1,214 s wall, 1,928 CPU s and 5,224 MB peak, with 12 extra width warnings, no new errors or lost copper, and 17 of 42 pairs closed at 36.58% together. In [the chip contact check](040-finish-vme-fill.md), 43 of the 56 ordinary and filled-area gaps on `storm` touch just 38 contacts. The alternative with more room there opened more memory and paired signals.
+
+The private `logs/{retime-v,pocket-v}` on c-1 both retained 53 of the 59 memory signals. A second pass with a lower price per hole joined DQ16 after the initial 52. A smaller search area with 0.05 mm spacing reduced this run from 246 s to 201 s. DQ8, DQ0, BG0, A6, A8 and A11 still failed this stage. The effect on the whole board is under test. `logs/clock-t` projected 89.13% from 143 proposed pairs with two new 0.1 mm clock traces. This includes incomplete proposals. Only the saved copper counts.
+
 ## Refuted
 
 | Experiment | Measurement |
@@ -314,7 +322,10 @@ Read the actual open list in the record. The summary line for Thor counts three 
 | Wait for full rounds before collecting every partial solution | In c-1 `mark` the first salvage ran 30 refills from 559 to 818 s with no solution. The result left 168 gaps at 1,206 s and 32.54% together. Zero new errors. Track which conflicts cause the repeated removal of one section. |
 | Remove every incomplete pair before adjusting lengths | On c-1, `proof` left 133 open on VME, 34.23% together at 1,195 s (6939ced2a6). Zero new errors or splits. The 57 gaps with length rules outweighed the reduction to 15 fill and 12 ordinary gaps. Thor `proof-t` also fails with 13 gaps. |
 | Add full-width pad contacts throughout the grid | C-2 closed Neo +5V with 1 mm copper. Moving the surrounding tracks opened I2C1_SCL and SYS. Three open instead of two, no new findings or pad drills. Five control boards retained identical copper. |
+| Divide the length adjustments into batches of four | C-1 logs/fan-v kept 52 of 59 in 183 s, the same count and time as the serial search, with a different failed signal. |
+| Reserve 1.2 mm around future power connections during the memory search | C-1 logs/hold-v tuned 50 but only kept 47 of 59, at 237 s. |
+| Extend the direct paired turn to 12 mm | C-1 logs/smooth-t improved USBC2_TX1 from 7.8% to 75.2%, but left 137 proposed pairs at 83.85%. Six sections split filled copper. Limiting direct turns to 2.5 mm gave 140 proposals at 86.36% in logs/pad-t-all. |
 
 ## Next
 
-C-1 is testing shorter paired exits, earlier removal of blocked exits and simultaneous adjustment of up to four lengths. See logs/fan-v and runs/{after,pad-trial,cut-t} under ~/finish. Archive overlays with tar before syncing the worktree again. The private RUSTC_WRAPPER=$HOME/finish/raminc keeps the engine cache under /dev/shm/finish-040-engine. C-2 is testing full-width power contacts on the laid board. C-3 is testing the exact two-track gap and c-4 the length turns. Check the combined build on the bus, signal exam and whole arena at the milestone. Leave sealed alone while tuning.
+On c-1 compare runs/{cut-t,back-t,exact-t} on Thor and rise on VME. Read record.json and router/log.txt. See logs/fine-v and bin/clock with clock-src.tgz under ~/finish. The private RUSTC_WRAPPER=$HOME/finish/raminc keeps the engine cache under /dev/shm/finish-040-engine. Integrate only choices that survive the full judge. On c-2 one full-width repair closed Neo +5V. Check the last gap between two VBUS copper areas. C-3 is testing the OpenRX two-track gap. C-4 is testing the length turns. Repeat the integrated bus and signal exams and arena controls. Keep sealed untouched during tuning.
