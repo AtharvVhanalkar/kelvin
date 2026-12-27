@@ -81,6 +81,15 @@ fn an_altium_project_or_its_zip_imports_the_board() {
         let refused = project_op("project.import", &json!({ "format": "altium", "input": empty_archive, "path": project, "create_folder": false })).expect_err("a zip without a PrjPcb is refused");
         assert!(refused.to_string().contains("no Altium project file (.PrjPcb)"), "{refused}");
     }),
+        ("a_project_with_a_text_sheet_imports_what_the_sheet_holds", || {
+        let source = private_dir("text-source").join("eDP");
+        crate::test_ref::copy_dir(&corpus("eDP_adapter_dvt1_source"), &source);
+        fs::write(source.join("power.SchDoc"), "|HEADER=Protel for Windows - Schematic Capture Ascii File Version 5.0\r\n|RECORD=31|SHEETSTYLE=5\r\n|RECORD=25|OWNERPARTID=-1|LOCATION.X=100|LOCATION.Y=100|TEXT=FROM_TEXT_SHEET\r\n").expect("the text sheet is written");
+        let target = private_dir("text-target");
+        let result = import(&source.join("eDP_adapter_dvt1.PrjPcb"), &target.join("imported.kicad_pro"));
+        let sheets: String = result["schematics"].as_array().expect("schematic files").iter().map(|file| fs::read_to_string(file.as_str().expect("a path")).expect("the schematic is read")).collect();
+        assert!(sheets.contains("FROM_TEXT_SHEET"), "the label of the text sheet is missing");
+    }),
     ];
     crate::test_ref::run_cases(cases);
 }
