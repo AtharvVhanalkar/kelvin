@@ -767,6 +767,24 @@
   };
 
   const TEXT_HINT = 'kelvin.board.text({text: "REV B"}) or {text: "5V", near: "J1.1"}, {text: "TOP", at_mm: [105, 103]}';
+  const CELL = 2;
+  const nearby = (rows, w, h, reach) => {
+    const cells = new Map();
+    const cell = (v) => Math.floor(v / CELL);
+    for (const row of rows) {
+      for (let i = cell(row.x1 - w / 2 - reach); i <= cell(row.x2 + w / 2 + reach); i++) for (let j = cell(row.y1 - h / 2 - reach); j <= cell(row.y2 + h / 2 + reach); j++) {
+        const key = `${i},${j}`;
+        if (!cells.has(key)) cells.set(key, []);
+        cells.get(key).push(row);
+      }
+    }
+    return (x, y) => {
+      let gap = reach;
+      for (const row of cells.get(`${cell(x)},${cell(y)}`) ?? []) gap = Math.min(gap, Math.max(row.x1 - x - w / 2, x - w / 2 - row.x2, row.y1 - y - h / 2, y - h / 2 - row.y2));
+      return gap;
+    };
+  };
+  const around = (x, y, w, h) => ({ x1: x - w / 2, x2: x + w / 2, y1: y - h / 2, y2: y + h / 2 });
   const text = (given) => {
     const target = "kelvin.board.text";
     const wanted = Array.isArray(given) ? given : [given];
@@ -774,6 +792,16 @@
     const edge = area?.outline.map(([x, y]) => [x / 1e6, y / 1e6]);
     const placed = [];
     const left = [];
+    const sides = {}, printed = {};
+    const partsOf = (side) => sides[side] ??= [...k.find({ kind: "part", fields: ["id", "x1", "y1", "x2", "y2", "side"], limit: 1000000 })].filter((part) => part.side === side);
+    let pads;
+    const padsOf = (back) => (pads ??= [...k.find({ kind: "pad", fields: ["x", "y", "w", "h", "drill", "layers"], limit: 1000000 })]
+      .map(({ x, y, w, h, drill, layers }) => ({ drill, layers, ...around(x, y, Math.max(w, h), Math.max(w, h)) }))).filter((pad) => pad.drill || pad.layers.includes(back ? "B.Cu" : "F.Cu"));
+    const printedOn = (layer, side) => printed[layer] ??= (() => {
+      const ids = partsOf(side).flatMap((part) => k.query("board.footprint_field_table", { footprint: part.id }).fields).filter((field) => field.shown && field.layer === layer).map((field) => field.id);
+      for (const note of k.find({ kind: "text", layer, fields: ["id", "on"], limit: 1000000 })) if (note.on === "board") ids.push(note.id);
+      return ids.length ? k.query("item.bounding_box", { ids }).items.map(({ x, y, width, height }) => ({ x1: x / 1e6, y1: y / 1e6, x2: (x + width) / 1e6, y2: (y + height) / 1e6 })) : [];
+    })();
     for (const one of wanted) {
       const o = options(target, one, ["text", "near", "at_mm", "layer", "size_mm", "angle"], TEXT_HINT);
       if (typeof o.text !== "string" || !o.text.trim()) throw refuse(target, `text is ${shown(o.text)}; expected the words to print`, TEXT_HINT);
@@ -784,6 +812,7 @@
       if (o.at_mm !== undefined) {
         k.apply("board.add_text", make(point(target, "at_mm", o.at_mm, TEXT_HINT)));
         placed.push({ text: o.text, at_mm: o.at_mm });
+        delete printed[layer];
         continue;
       }
       if (!edge) throw refuse(target, "the board has no closed outline to search", "give at_mm, or draw the outline first");
@@ -796,17 +825,15 @@
       const ys = edge.map(([, y]) => y);
       const box = [Math.min(...xs) + 0.5 + w / 2, Math.min(...ys) + 0.5 + h / 2, Math.max(...xs) - 0.5 - w / 2, Math.max(...ys) - 0.5 - h / 2];
       const side = back ? "back" : "front";
-      const parts = [...k.find({ kind: "part", fields: ["x1", "y1", "x2", "y2", "side"], limit: 1000000 })].filter((part) => part.side === side);
-      const pads = [...k.find({ kind: "pad", fields: ["x", "y", "w", "h", "drill", "layers"], limit: 1000000 })].filter((pad) => pad.drill || pad.layers.includes(back ? "B.Cu" : "F.Cu"))
-        .map((pad) => ({ x1: pad.x - Math.max(pad.w, pad.h) / 2, x2: pad.x + Math.max(pad.w, pad.h) / 2, y1: pad.y - Math.max(pad.w, pad.h) / 2, y2: pad.y + Math.max(pad.w, pad.h) / 2 }));
+      const partsNear = nearby(partsOf(side), w, h, 2);
+      const padsNear = nearby(padsOf(back), w, h, 0.2);
+      const printNear = nearby(printedOn(layer, side), w, h, 0);
       const step = Math.max(0.5, Math.sqrt(Math.max(0, box[2] - box[0]) * Math.max(0, box[3] - box[1]) / 4000));
       const spots = [];
       for (let y = box[1]; y <= box[3]; y += step) for (let x = box[0]; x <= box[2]; x += step) {
-        const gap = (row) => Math.max(row.x1 - x - w / 2, x - w / 2 - row.x2, row.y1 - y - h / 2, y - h / 2 - row.y2);
-        const pad = Math.min(5, ...pads.map(gap));
-        if (pad < 0.2) continue;
-        const part = Math.min(5, ...parts.map(gap));
-        spots.push({ at: [Math.round(x * 100) / 100, Math.round(y * 100) / 100], cost: (part < 0.1 ? 100 : 0) + (hub ? Math.hypot(x - hub[0], y - hub[1]) : -Math.min(part, 2) + Math.abs(y - box[3]) / 100) });
+        if (padsNear(x, y) < 0.2) continue;
+        const part = partsNear(x, y);
+        spots.push({ at: [Math.round(x * 100) / 100, Math.round(y * 100) / 100], cost: (part < 0.1 ? 100 : 0) + (printNear(x, y) < 0 ? 50 : 0) + (hub ? Math.hypot(x - hub[0], y - hub[1]) : -part + Math.abs(y - box[3]) / 100) });
       }
       spots.sort((a, b) => a.cost - b.cost);
       let at;
@@ -815,7 +842,10 @@
         const { accepted } = k.tryLabels({ candidates: batch.map((spot) => [make(spot.at)]) });
         if (accepted != null) at = batch[accepted].at;
       }
-      if (at) placed.push({ text: o.text, at_mm: at });
+      if (at) {
+        placed.push({ text: o.text, at_mm: at });
+        printed[layer].push(around(...at, w, h));
+      }
       else left.push({ text: o.text, why: `no clean spot for ${long.toFixed(1)} x ${tall.toFixed(1)} mm on ${layer}; try a smaller size_mm, angle: 90 or another layer` });
     }
     return { placed, ...(left.length ? { left } : {}) };
