@@ -633,4 +633,5 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             [left, frame::BAR_H, (window_w - left).max(0.0), window_h - frame::BAR_H - space::STATUS_H]
         }))
         .children(s.ui.palette_open.then(|| palette::view(s, window_h)))
+        .children(palette::menu::view(s, [window_w, window_h], s.palette.menu.as_ref().and_then(|menu| menu.anchor).and_then(|key| cx.layout(key))))
 }
