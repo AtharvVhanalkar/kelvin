@@ -9,9 +9,9 @@ use crate::geom::box2::Box2I;
 use crate::router::router_tool::FieldProbe;
 
 const PITCH: i32 = 12_500;
-const MARGIN: i32 = 600_000;
+pub(super) const MARGIN: i32 = 600_000;
 
-pub(super) fn line(desk: &Desk<'_>, tool: &mut RouterTool, track: &Track) -> Option<Vec<V2>> {
+pub(super) fn line(desk: &Desk<'_>, tool: &mut RouterTool, track: &Track, margin: i32) -> Option<Vec<V2>> {
     let Track { net, layer, start, end, width, .. } = *track;
     let handle = net_handle(net);
     let delta = end - start;
@@ -20,7 +20,7 @@ pub(super) fn line(desk: &Desk<'_>, tool: &mut RouterTool, track: &Track) -> Opt
             return Some(vec![start, end]);
         }
     }
-    let area = Box2I::by_corners(start, end).inflated_by(MARGIN);
+    let area = Box2I::by_corners(start, end).inflated_by(margin);
     if area.size_max() > 8_000_000 {
         return None;
     }

@@ -109,7 +109,7 @@ impl Exit {
                         blocked = true;
                     }
                 });
-                if !blocked && hits.len() <= 3 {
+                if !blocked && hits.len() <= 6 {
                     sites.push((at, hits));
                 }
             }
@@ -146,13 +146,13 @@ impl Draft<'_> {
         Some(())
     }
 
-    fn route(&mut self, desk: &Desk<'_>, track: &Track) -> Option<()> {
+    fn route(&mut self, desk: &Desk<'_>, track: &Track, margin: i32) -> Option<()> {
         if track.start == track.end || track.width <= 0 || !desk.request.plan.allows(track.net, track.layer) || desk.request.job.cancelled() {
             return None;
         }
         let mut tool = desk.request.inputs.build(&self.board).ok()?;
         tool.use_command_settings();
-        let points = fine::line(desk, &mut tool, track)?;
+        let points = fine::line(desk, &mut tool, track, margin)?;
         for pair in points.windows(2) {
             if !desk.request.spec.borrow_mut().permits_track(track.net, track.layer, pair[0], track.width) {
                 return None;
@@ -204,15 +204,18 @@ impl Draft<'_> {
                     break;
                 }
             }
-            if let Some(previous) =
-                displaced.iter_mut().find(|t| t.layer == leg.layer && t.net == leg.net && [t.start, t.end].iter().any(|&p| p == leg.start || p == leg.end))
-            {
-                let shared = if previous.start == leg.start || previous.start == leg.end { &mut previous.start } else { &mut previous.end };
-                *shared = if *shared == leg.start { leg.end } else { leg.start };
-                previous.width = previous.width.min(leg.width);
-            } else {
-                displaced.push(leg);
+            while let Some(index) = displaced.iter().position(|t| {
+                t.layer == leg.layer && t.net == leg.net && [t.start, t.end].iter().any(|&p| p == leg.start || p == leg.end)
+            }) {
+                let previous = displaced.remove(index);
+                let shared = if leg.start == previous.start || leg.start == previous.end { &mut leg.start } else { &mut leg.end };
+                *shared = if *shared == previous.start { previous.end } else { previous.start };
+                leg.width = leg.width.min(previous.width);
             }
+            displaced.push(leg);
+        }
+        if displaced.len() > 3 {
+            return None;
         }
         self.board.tracks.retain(|item| !hits.contains(&item.uuid()));
         remove(&mut self.laid, &hits);
@@ -220,11 +223,11 @@ impl Draft<'_> {
             return None;
         }
         self.add(lay::through(at, exit.rail, size))?;
-        for track in displaced {
-            self.route(desk, &track)?;
+        for track in &displaced {
+            self.route(desk, track, fine::MARGIN)?;
         }
         let [width, neck] = self.widths(exit.rail, exit.layer)?;
-        self.route(desk, &segment(exit.rail, exit.layer, neck, exit.neighbour, at))?;
+        self.route(desk, &segment(exit.rail, exit.layer, neck, exit.neighbour, at), fine::MARGIN)?;
         if !exit.moves_via {
             let other = self
                 .board
@@ -237,12 +240,38 @@ impl Draft<'_> {
                 .min_by_key(|&p| (p - at).euclidean_norm())?;
             let layers = &self.mesh.lattice.layers;
             let mut inner = layers.iter().copied().filter(|layer| ![F_CU, B_CU].contains(layer) && !desk.request.plan.planes().contains(layer));
-            if !inner.any(|layer| self.route(desk, &segment(exit.rail, layer, width, at, other)).is_some()) {
+            if !inner.any(|layer| self.route(desk, &segment(exit.rail, layer, width, at, other), fine::MARGIN).is_some()) {
                 return None;
             }
         }
         let [_, neck] = self.widths(exit.signal, exit.layer)?;
-        self.route(desk, &segment(exit.signal, exit.layer, neck, exit.start, exit.end))
+        let signal = segment(exit.signal, exit.layer, neck, exit.start, exit.end);
+        if self.route(desk, &signal, fine::MARGIN).is_some() {
+            return Some(());
+        }
+        let span = Seg::new(exit.start, exit.end);
+        let via = self
+            .laid
+            .iter()
+            .flat_map(|path| &path.changes)
+            .filter_map(|change| match change {
+                BoardChange::Add { item: BoardTrack::Via(via), .. }
+                    if !via.locked
+                        && via.width(F_CU) > size.0
+                        && via.padstack.drill.size == V2::new(size.1, size.1)
+                        && displaced.iter().any(|track| track.net == via.net)
+                        && span.distance(via.pos) <= via.width(F_CU) / 2 => Some(via),
+                _ => None,
+            })
+            .min_by_key(|via| span.distance(via.pos))?;
+        let (id, pos, net) = (via.uuid, via.pos, via.net);
+        if !desk.request.spec.borrow_mut().permits_via(net, pos, size.0, size.1) {
+            return None;
+        }
+        self.board.tracks.retain(|item| item.uuid() != id);
+        remove(&mut self.laid, &BTreeSet::from([id]));
+        self.add(lay::through(pos, net, size))?;
+        self.route(desk, &signal, fine::MARGIN + size.0 / 2)
     }
 }
 
