@@ -50,7 +50,7 @@ fn a_command_is_not_done(s: &State) -> bool {
 }
 
 pub fn holds(s: &State) -> bool {
-    s.tour_holds() || a_command_is_not_done(s) || !s.palette.exports.is_empty() || s.saving.is_some() || a_dialog_is_open(s) || s.unsaved_work() || s.waits_for_the_backup() || super::workspace::holds(s)
+    s.tour_holds() || s.order.sending() || a_command_is_not_done(s) || !s.palette.exports.is_empty() || s.saving.is_some() || a_dialog_is_open(s) || s.unsaved_work() || s.waits_for_the_backup() || super::workspace::holds(s)
 }
 
 pub fn asked(s: &mut State, _: &mut Tx) {
@@ -170,6 +170,10 @@ fn ask_about_dialog_edits(s: &mut State) -> Option<&'static str> {
 }
 
 fn ask(s: &mut State) {
+    if s.order.sending() {
+        s.say(Kind::Refusal { near: None }, "Still sending to PCBWay", "Wait for the upload to finish, then quit again.");
+        return;
+    }
     s.tour_give_up();
     if a_command_is_not_done(s) {
         s.leaving.after_command = true;

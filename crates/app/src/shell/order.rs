@@ -12,7 +12,7 @@ use crate::shell::feedback::Kind;
 
 #[derive(Default)]
 pub struct Order {
-    sending: Option<(u64, Receiver<Result<String, String>>)>,
+    sending: Option<Receiver<Result<String, String>>>,
 }
 
 impl Order {
@@ -51,16 +51,22 @@ fn details(staged: &Staged) -> String {
 }
 
 impl State {
-    pub(super) fn order_board(&mut self, report: &Path) {
+    fn order_source(&mut self) -> Option<PathBuf> {
         if self.order.sending() {
-            return;
+            self.say(Kind::Refusal { near: None }, "Still sending to PCBWay", "Wait for the current upload to finish.");
+            return None;
         }
-        let Some(engine) = &self.engine else { return };
-        if engine.modified().contains(&DocId::Board) {
-            self.say(Kind::Refusal { near: None }, "Save the board first", "Then run Fab Bundle again, so the order matches the board.");
-            return;
+        let engine = self.engine.as_ref()?;
+        if engine.modified().contains(&DocId::Board) || engine.settings_modified() {
+            self.say(Kind::Refusal { near: None }, "Save the board and settings first", "Then run Fab Bundle again so the order includes your changes.");
+            return None;
         }
-        match order::stage(report, &engine.design().file(DocId::Board)) {
+        Some(engine.design().file(DocId::Board).to_owned())
+    }
+
+    pub(super) fn order_board(&mut self, report: &Path) {
+        let Some(board) = self.order_source() else { return };
+        match order::stage(report, &board) {
             Ok(staged) => self.ask_to_order(staged),
             Err(error) => self.say(Kind::Refusal { near: None }, "Cannot order this export", error.to_string()),
         }
@@ -77,7 +83,7 @@ impl State {
                 staged.files
             );
             Dialog::new("Send Gerbers to PCBWay?", &message, move |s, answer| {
-                if answer.reply == Reply::Ok && s.engine_nonce == nonce {
+                if answer.reply == Reply::Ok && s.engine_nonce == nonce && s.order_source().is_some() {
                     s.send_order(staged);
                 }
             })
@@ -85,7 +91,7 @@ impl State {
         } else {
             let message = format!("Kelvin sends nothing to JLCPCB: it has no upload open to Kelvin. Upload {name} on the quote page yourself, check the order and pay there.");
             Dialog::new("Order from JLCPCB", &message, move |s, answer| {
-                if answer.reply == Reply::Ok && s.engine_nonce == nonce {
+                if answer.reply == Reply::Ok && s.engine_nonce == nonce && s.order_source().is_some() {
                     if let Some(folder) = staged.zip.parent() {
                         files::launch(folder);
                     }
@@ -109,7 +115,7 @@ impl State {
         });
         match started {
             Ok(_) => {
-                self.order.sending = Some((self.engine_nonce, receive));
+                self.order.sending = Some(receive);
                 self.say(Kind::Progress, "Sending to PCBWay", "Your browser opens when the upload is done.");
             }
             Err(error) => self.say(Kind::Refusal { near: None }, "The upload did not start", error.to_string()),
@@ -122,20 +128,18 @@ fn open_page(address: &str) {
 }
 
 pub(super) fn poll(s: &mut State) -> bool {
-    let Some((nonce, receive)) = &s.order.sending else { return false };
+    let Some(receive) = &s.order.sending else { return false };
     let result = match receive.try_recv() {
         Ok(result) => result,
         Err(TryRecvError::Empty) => return false,
         Err(TryRecvError::Disconnected) => Err("the upload stopped without an answer".to_owned()),
     };
-    let same_project = *nonce == s.engine_nonce;
     s.order.sending = None;
     match result {
-        Ok(page) if same_project => {
+        Ok(page) => {
             open_page(&page);
             s.say(Kind::Info, "Sent to PCBWay", "Check the options and pay in your browser.");
         }
-        Ok(_) => s.say(Kind::Info, "Sent to PCBWay", "The project changed, so Kelvin did not open the order page."),
         Err(error) => confirm::display_error_message(s, "Kelvin could not send the files to PCBWay. PCBWay may have received them. Check your PCBWay cart before you send again.", &error),
     }
     true

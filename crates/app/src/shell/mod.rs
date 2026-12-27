@@ -475,7 +475,7 @@ pub struct State {
     Tab saving: Option<saving::Saving>,
     Tab after_backup: Option<saving::Deferred>,
     Tab library_load: Option<library_load::LibraryLoad>,
-    Tab parts_job: Option<chooser_online::PartsJob>, Tab order: order::Order,
+    Tab parts_job: Option<chooser_online::PartsJob>, Window order: order::Order,
     Handed pub waker: Option<Waker>,
     Handed pub(crate) leaving: leaving::Leaving,
     Window pub(crate) native_menu: native_menu::Refresh,
