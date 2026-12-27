@@ -139,5 +139,46 @@ fn pin_properties_adds_alternate_functions_refuses_one_without_a_name_and_writes
     s.run(Action::Properties);
     let draft = s.palette.form.as_ref().unwrap().alternates.as_ref().unwrap();
     assert_eq!(draft.rows.len(), 1, "the dialog lists the alternate that the pin has");
+    s.palette.form = None;
+    the_panel_writes_one_property_of_the_selected_item(&mut s, pin.uuid);
     let _ = std::fs::remove_dir_all(&directory);
+}
+
+fn the_panel_writes_one_property_of_the_selected_item(s: &mut State, id: kelvin_engine::kiid::Kiid) {
+    use super::item::{ItemChoice, ItemText};
+    use crate::shell::model::Units;
+    use kelvin_engine::sch::lib_symbol::{LibItem, Pin};
+    let items = |s: &State| s.symbol_view("pic_programmer", "24C16").unwrap().items;
+    let pin = |s: &State| -> Pin { items(s).into_iter().find_map(|item| match item { LibItem::Pin(pin) if pin.uuid == id => Some(pin), _ => None }).unwrap() };
+    let shape = |s: &State| items(s).into_iter().find_map(|item| match item { LibItem::Shape(shape) => Some(shape), _ => None }).unwrap();
+    let (before, drawn) = (pin(s), shape(s));
+    let begin = |s: &mut State, id, property, text: &str| {
+        s.begin_symbol_item_edit(id, property, &mut rune::Tx::default());
+        s.symbol_editor.field_text = rune::TextEdit::new(text);
+    };
+
+    s.doc.cursor.units = Units::Mm;
+    begin(s, id, ItemText::PinX, "12.7");
+    s.set_selection([drawn.uuid].into_iter().collect());
+    s.doc.cursor.units = Units::Inch;
+    assert!(s.commit_symbol_field());
+    assert_eq!(pin(s), Pin { position: kelvin_engine::geom::V2::new(127_000, before.position.y), ..before.clone() }, "the text goes to the pin it was typed for, in the units it was typed in, and changes nothing else");
+
+    s.doc.cursor.units = Units::Mm;
+    begin(s, id, ItemText::PinNameSize, "abc");
+    s.set_selection([drawn.uuid].into_iter().collect());
+    s.open_library_symbol("pic_programmer:7805".into(), true);
+    assert_eq!((s.symbol_editor.open.as_deref(), s.shown_selection()), (Some("pic_programmer:24C16"), vec![id]), "refused text brings its pin back into view");
+    assert_eq!(s.symbol_editor.field_text.text, "abc", "and is kept until it is corrected");
+    s.symbol_editor.field_text = rune::TextEdit::new("2");
+    assert!(s.commit_symbol_field());
+    s.choose_symbol_item(id, ItemChoice::PinType, "output");
+    let after = pin(s);
+    assert_eq!((after.name_text_size, kelvin_engine::sch::pin_type_token(after.kind), after.alternates.len()), (20_000, "output", 1), "a choice keeps the alternates");
+
+    begin(s, drawn.uuid, ItemText::LineWidth, "0.5");
+    assert!(s.commit_symbol_field());
+    s.choose_symbol_item(drawn.uuid, ItemChoice::LineStyle, "dash");
+    let after = shape(s);
+    assert_eq!((after.stroke.width, after.stroke.style.token(), after.fill == drawn.fill), (5_000, "dash", true));
 }
