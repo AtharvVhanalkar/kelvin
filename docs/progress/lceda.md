@@ -203,3 +203,23 @@ unverified: the Altium ASCII PcbDoc reader ran on one exported board; no other e
 unverified: the GB18030 fallbacks (ZIP entry names, `.PrjPcb` ini text) have no test and no corpus file with a GB18030 name behind them.
 unverified: `network-check` says its guard did not run in this tree, so the offline refusal of the LCEDA client is unproven by a gate.
 unverified: the ASCII reader drops records it does not map (fills, component bodies, dimensions, net classes) without a line in the log; how much copper that loses is not measured.
+
+## Audit 2026-12-27 (two subagent passes: rules, then adversarial)
+
+Fixed in `f8264f6b4`:
+- `parts/lceda.rs`: `dataStrId` was sliced by bytes, so a non-ASCII id panicked; it is rejected now. The decrypted gzip read had no limit; capped at 64 MiB.
+- `import/altium/pcb_regions.rs`: an empty Region outline indexed `vertices[0]` and panicked; empty outlines and holes are skipped.
+- `import/altium/pcb_ascii.rs`: `Vec::with_capacity` took the count from the file; capped at 4096.
+- `core/project_import.rs`: the Altium project ZIP had no entry or size limits; 4096 entries, 256 MiB each, 512 MiB total.
+- `parts/mod.rs`: `suffixed_name` left its `tail` uncleaned, so a number from the server could carry `/`; the tail goes through `cleaned` now.
+- `parts/lceda_shop.rs`: the `ok_or_else` after the `is_none` guard was unreachable; removed.
+- `shell/parts_panel/view.rs`: the price cell used `format!("${price:.4}")`; it uses `bom::price_text` now.
+- `docs/deviations.md`: three entries added (GB18030 archive names, GB18030 `.PrjPcb`, the ASCII PcbDoc reader).
+
+Open, not fixed here:
+- `theme-check`: 193 problems, all introduced by this lane (`main` is 0). 187 glyph rows in `shell/parts_panel.rs`, 2 in `shell/parts_panel/view.rs` (Chinese literals in UI source; they belong in the i18n catalogue with English source strings), 3 headless `job.reply.recv()` in `parts_panel.rs` (blocking the frame thread), and one `ink_muted` value over the budget.
+- `xtask/checks/test-count.txt`: this lane raised `crates/app` 450→452 and `crates/engine` 2222→2226; AGENTS.md says only the orchestrator raises a line, at the merge.
+- The ASCII reader silently drops records it does not map (fills, component bodies, dimensions, net classes) and ignores `BOTTOMLAYERSHAPE`, so a pad whose bottom shape differs is drawn from its top shape.
+- `len_of_value` returns 0 for a malformed number, so a broken `LOCATION.X` lands the part at the origin instead of failing.
+- `find_device` and `find_footprint` fall back to the first search hit without saying so in the report.
+- SSRF surface: `dataStrId` is accepted as any `http(s)://` URL, GET redirects are followed across origins, and `transport::open` still allows loopback while `KELVIN_OFFLINE=1`.
