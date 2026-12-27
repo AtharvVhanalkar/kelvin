@@ -113,3 +113,22 @@ The 68 signals admitted for this trial comprise the 32 J2 pairs plus REFCLK and 
 The individual search proposed 64 single paths and four two-path clocks. Only single paths entered the tuner. Three pairs survived congestion. PL_B12_L03 measured 360.23 and 365.17 ps against a maximum of 350. PL_B12_L16 still differed by 2.78 ps after tuning against a maximum of 2. PL_B13_L08 started at 291.54 and 312.56 ps, passed measurement after tuning, then failed the final route checks. The resulting copper matched fit exactly.
 
 The coupled planner proposed 36 sections. Two inspections discarded 30 and then three. The surviving REFCLK section closed one connection on each member. The other two sections left four dangling tracks on SYSCLK and PL_B12_L11. Those are real new warnings. The independent counts agreed. Neither run lost existing pad groups, locked copper or shapes. Both had zero drill overlaps, with 0.098074 mm minimum margin. Both traded away the same eight ordinary joins as fit. Reject both.
+
+## Keep the ordinary survey intact
+
+Commit `6140a0c9b6` runs the existing coupled planner against an accepted checkpoint. It requires time-domain skew within pairs on both members. It skips sections with unattached tips, checks the remaining sections together and removes rejected sections. Before offering new copper it checks pad connectivity against the previous pour. It never changes the survey, board settings or judge.
+
+The closed run reached **463 of 1,243 open** in 915.67 wall seconds and 2190.93 CPU seconds including the judge. KiCad and the second count agreed. One join on each REFCLK member accounts for the entire difference from 465. Comparing segments, arcs and vias without UUIDs retained all 3,427 control elements and added four per member. Zero new errors or warnings, broken groups, lost shapes or lost locked copper. All 569 drills cleared all 3,000 pads by at least 0.098074 mm.
+
+This is a small gain. It leaves 88 byte and 74 timed pair connections open, including one on each REFCLK member. It does not beat the separate 446 result or establish how the changes combine. J2 still needs a coupled path with pad-safe escapes and delay tuning that preserves the gap. DDR and storage still face the report bound above.
+
+| Open control | Open / input | Base wall / CPU s | Pair wall / CPU s | Closed wall / CPU s | Added warnings vs input |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Falera | 0 / 235 | 88.03 / 132.94 | 87.32 / 131.56 | 92.56 / 137.20 | 0 |
+| Sisu SSE 9 | 8 / 396 | 714.55 / 1173.08 | 712.80 / 1166.52 | 641.07 / 1180.14 | 16 |
+
+All three binaries produced identical copper hashes per control and identical finding multisets by severity, type and item IDs. Sisu already had 12 off-center track warnings and four connection width warnings from the baseline router. Neither candidate added any. Both counts agreed, with no new errors, losses or drill overlaps. Minimum drill margins were 0.075532 mm on Falera and 0.002461 mm on Sisu.
+
+Evidence is in `~/finish/limited` on paused kelvin-c-2. Each run archive holds the judge record, copper, DRC and logs. Extract them next to `compare.py`, `coverage.py`, `subset.py`, `control.py` and `drills.py`. Use `python3 compare.py base closed`, `python3 subset.py` and `python3 control.py pair-controls closed-controls`. The proof archive holds the separate KiCad diagnostics. Binary SHA-256 prefixes are f37bf7ea2d25 (base), 6f9a9d21fe4b (early and late), 426f6445583c (raw and fit), 52eff181fa3f (pair and coupled), 50f35c622718 (closed) and 520d2b89ed54 (judge2). The source archives preserve experimental hooks. Only whitespace changed after the closed build. The private target measured 1.9 GB.
+
+unverified: Only these three open boards ran. No sealed data, combined stack run or full corpus.
