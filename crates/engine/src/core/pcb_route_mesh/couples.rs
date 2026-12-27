@@ -27,9 +27,10 @@ pub(super) use approach::close_ends;
 
 const SHARE: u32 = 4;
 
+#[derive(Clone)]
 pub(super) struct Couple {
     pub(super) nets: [i32; 2],
-    copper: Vec<BoardTrack>,
+    pub(super) copper: Vec<BoardTrack>,
 }
 
 pub(super) fn couples(base: &Board, inputs: &RouterInputs, nets: &BTreeSet<i32>, dense: bool, job: &Job) -> Result<Vec<Couple>, CommandError> {
@@ -49,7 +50,31 @@ pub(super) fn complete(plan: &Plan, board: &Board, inputs: &RouterInputs, spec: 
     let mut missing: BTreeSet<_> = proposals.iter().filter(|p| p.nets.iter().all(|n| !plan.windows.contains_key(n))).flat_map(|p| p.nets).collect();
     join_leads(plan, board, inputs, spec, proposals, job)?;
     check_pairs(plan, proposals, board, inputs, spec, job);
+    let mut rejected = proposals.clone();
     screen(proposals, board, whole, true)?;
+    rejected.retain(|r| !proposals.iter().any(|p| p.nets == r.nets));
+    let (repairs, detours) = super::skirts::adjust(board, rejected, &mut spec.borrow_mut());
+    let restore = |proposals: &mut Vec<Couple>, repairs: Vec<Vec<Couple>>| -> Result<(), CommandError> {
+        for mut retry in repairs {
+            if job.cancelled() {
+                break;
+            }
+            if proposals.iter().any(|p| retry.iter().any(|r| r.nets == p.nets)) {
+                continue;
+            }
+            let anchored = with_couples(board, &proposals.iter().collect::<Vec<_>>());
+            let count = retry.len();
+            check_pairs(plan, &mut retry, &anchored, inputs, spec, job);
+            if retry.len() == count {
+                screen(&mut retry, &anchored, &Whole::of(&anchored, inputs, job)?, true)?;
+                if retry.len() == count {
+                    proposals.extend(retry);
+                }
+            }
+        }
+        Ok(())
+    };
+    restore(proposals, repairs)?;
     for _ in 0..2 {
         missing.retain(|net| !proposals.iter().any(|pair| pair.nets.contains(net)));
         if missing.is_empty() || job.cancelled() {
@@ -68,6 +93,7 @@ pub(super) fn complete(plan: &Plan, board: &Board, inputs: &RouterInputs, spec: 
         }
         proposals.extend(fresh);
     }
+    restore(proposals, detours)?;
     Ok(())
 }
 
