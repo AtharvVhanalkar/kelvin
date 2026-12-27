@@ -68,10 +68,35 @@ pub(super) fn parallel(ends: &[End; 2], width: i32, pitch: i32) -> Option<[Vec<V
 }
 
 pub(super) fn shifted(ends: &[End; 2], width: i32, pitch: i32, matched: bool) -> Vec<[Vec<V2>; 2]> {
-    let mut candidates = Vec::new();
     if ends[0].layers & ends[1].layers == 0 || pitch < width || width <= 0 {
-        return candidates;
+        return Vec::new();
     }
+    let mut candidates = sliding(ends, width, pitch, matched);
+    if matched && let Some(lines) = tightened(ends, width, pitch) {
+        candidates.push(lines);
+    }
+    candidates
+}
+
+fn tightened(ends: &[End; 2], width: i32, pitch: i32) -> Option<[Vec<V2>; 2]> {
+    let [p, n] = parallel(ends, width, pitch)?;
+    let (&[a, b], &[c, d]) = (p.as_slice(), n.as_slice()) else { return None };
+    let run = b - a;
+    let across = c - a;
+    if run != d - c || run.x != 0 && run.y != 0 || run.dot(across) != 0 {
+        return None;
+    }
+    let shift = (across.euclidean_norm() - pitch) / 2 - width / 3;
+    if shift <= 0 || run.euclidean_norm() <= 2 * shift {
+        return None;
+    }
+    let advance = run.resize(shift);
+    let inward = across.resize(shift);
+    Some([(a, b, inward), (c, d, -inward)].map(|(from, to, offset)| vec![from, from + advance + offset, to - advance + offset, to]))
+}
+
+fn sliding(ends: &[End; 2], width: i32, pitch: i32, matched: bool) -> Vec<[Vec<V2>; 2]> {
+    let mut candidates = Vec::new();
     if !matched {
         candidates.extend(corner(ends, width, pitch));
     }
