@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-Ocellus connected all 661 points in the latest automatic trial, and KiCad confirmed it. OpenRX reached 134 of 136 without a new warning or a hole on a pad. Thor still has one gap in its best automatic run, though a separate hand repair closed it.
+Ocellus now connects all 661 points, and KiCad confirmed every one. Thor still has one gap and its paired wires run together for 85% of their length. The latest VME trial left 199 gaps, 72 more than the best trial, so that change still needs work.
 
 ## Starting point
 
@@ -312,6 +312,21 @@ On c-1 the [hand check at U56.22](040-finish-thor-last.md) closed the last Thor 
 
 On c-2 the 199 length reports from the stripped Zynq board mask 163 other nets with length failures. H16 has just one pad and a minimum delay of 225 ps. With 162 of the hidden nets restored on a copy, restoring PS_QSPI_CS0_B exposed H16 as the only new length report. This limits what the unmodified judge can show, even with legitimate copper. It says nothing about how many other routes fit.
 
+## 27 December, 01:55 UTC. Distinguish the first usable route from the saved result
+
+On c-4 the repair in `db90badfd2` moved two holes to let the last three signals out of the chip on Ocellus. The automatic route closed 661 of 661 connections. KiCad's refill found zero errors and zero gaps. The independent check compared 348 holes with 1,073 contacts and found zero overlaps. See [Ocellus](040-finish-ocellus.md) for the controls. I merged that work in `869e8f5c9d`. A rerun with all the other work is still due.
+
+On c-1 the arena used four cores and a 1,200 second limit. See `~/finish/runs/<name>/<board>/{record.json,router/log.txt,judged}`. KiCad and the second count agree on both runs. Neither introduced an error or broke a join.
+
+| Trial | Gaps | Pairs complete | Length together | New warnings | Seconds wall / CPU | Peak MB | Copper |
+| --- | ---: | ---: | ---: | --- | --- | ---: | --- |
+| bed-full-v, VME | 199 of 4,651 | 16 of 42 | 26.07% | 4 thin connections and 2 unused holes | 1,210.69 / 2,187.08 | 4,939 | c511f11f19 |
+| fitted-full-t, Thor | 1 of 2,946 | 144 of 144 | 85.28% | 8 thin connections | 746.89 / 1,021.15 | 2,327 | d264c02bda |
+
+VME ran out of time. `python3 classV.py bed-full-v` counted 37 gaps on signals with length rules, 46 on pairs, 46 on copper areas and 70 elsewhere. The final board-check loop kept blaming one fault for 16 rounds. [Unused exits](040-finish-vme-loose.md) explains both unused holes and a KiCad control with the same 199 gaps. Thor again missed U56 pad 22. The paired proposal at 92% included paths that failed later checks. The final number is 85.28%.
+
+The timed part of `logs/deflect-v` on c-1 kept 54 of 59 signals in 174 s. The trial used 0.4 mm pads around 0.2 mm holes to find 32 places worth saving for other wires. This measures just the length stage. The router still has to finish those wires and pass the fill check.
+
 ## Refuted
 
 | Experiment | Measurement |
@@ -369,7 +384,10 @@ On c-2 the 199 length reports from the stripped Zynq board mask 163 other nets w
 | Use tighter turns in the VME length retry without checking the other end | C-1 logs/fold-v kept 52 of 59 at 147 s. Combining sliding starts and fitted pad contacts in logs/fold-fit-v kept none of the first 50 tuned signals and 47 on the retry at 255 s. The earlier local grid in logs/pocket-v kept 53. |
 | Tighten every pair of contacts at the start on VME | Four short optical pairs went from 0 to 99% in the proposal, but only 18 sections passed the independent early check, down from 23. Two memory pairs missed their lengths. See c-1 logs/landing-v versus logs/bed-v. |
 | Steeper bends on all short legs of memory pairs | With chamfers half a track wide, all four DQS pairs fell outside their length limits. At 0.8 times the width, two still did. See logs/bed-crease-v and logs/sweep8-v. |
+| Rely on the last check to find every problematic pair | C-1 bed-full-v lost 72 more connections than storm at the same limit. Two unused exits survived. |
+| Use the default 0.6 mm via to identify sites to protect | C-1 logs/hold-v found zero sites in the chip. Its allowed 0.4 mm alternative found 232 candidates. |
+| Treat a direct landing and a steeper bend as enough to fix Thor | C-1 fitted-full-t still left U56.22 disconnected. Its 85.28% share is below steep-full-t's 85.55%. |
 
 ## Next
 
-Finish the VME run bed-full-v. Test shorter, paired bends without losing the timing on memory signals. Run a full Thor trial with the new exits. Repeat Ocellus, OpenRX, Neo, power checks, bus and signal exams on one combined branch. Continue J2 and REF/SYS on Zynq. Keep the sealed set closed until the public comparisons finish.
+Compare the c-1 hold-full-v checkpoint with bed-full-v. Investigate which checker removed each pair and why. Try matching the distance between two vias to the measured separation of the pads. Rerun the combined Ocellus, OpenRX, Neo, power, bus and signal checks. Keep working on Sisu and on the length-limited connections on Zynq. Keep the sealed set closed until the public comparisons finish.
