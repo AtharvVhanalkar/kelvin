@@ -313,7 +313,6 @@ pub fn import(source: &str) -> Result<(Board, Report), Error> {
     let mut ports = HashMap::new();
     let nets = source_netlist(&mut pending, &parts, &mut ports, &names, &mut report);
     let mut import = Import { board: Board::default(), report, pending, ports, footprints: Vec::new(), components: HashMap::new(), nets, copper };
-    import.board.design.aux_origin = ORIGIN;
     import.board_outline();
     components(&mut import, &parts);
     import.pads();

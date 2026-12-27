@@ -181,7 +181,7 @@ pub fn export(source: &str) -> Result<(Value, Report), Error> {
     audit(source, &mut report)?;
     let mut export = Export { board: &board, report, elements: Vec::new(), counters: BTreeMap::new(), net_ports: BTreeMap::new() };
     let origin = board.design.aux_origin;
-    if origin != ORIGIN && origin != V2::default() {
+    if origin != V2::default() {
         export.report.add(Category::Field, format!("board file: drill/place origin ({}, {}) mm", mm(origin.x), mm(origin.y)), "");
     }
     export.outline();
