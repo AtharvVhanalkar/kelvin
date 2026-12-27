@@ -175,15 +175,15 @@ fn extract_zip_project(input: &Path) -> Result<(PathBuf, PathBuf), CommandError>
 pub(super) fn import_project(format: SchematicFormat, input: &Path, path: &Path, create_folder: bool, sch_id: Option<&str>, unmapped: UnmappedLayers) -> Result<Value, CommandError> {
     if format == SchematicFormat::Altium && zip_archive_input(input) {
         let (root, project) = extract_zip_project(input)?;
-        let result = import_project_files(format, &project, path, create_folder, sch_id, unmapped);
+        let result = import_project_files(format, &project, path, create_folder, sch_id, unmapped, Some(&root));
         let _ = fs::remove_dir_all(&root);
         result
     } else {
-        import_project_files(format, input, path, create_folder, sch_id, unmapped)
+        import_project_files(format, input, path, create_folder, sch_id, unmapped, None)
     }
 }
 
-fn import_project_files(format: SchematicFormat, input: &Path, path: &Path, create_folder: bool, sch_id: Option<&str>, unmapped: UnmappedLayers) -> Result<Value, CommandError> {
+fn import_project_files(format: SchematicFormat, input: &Path, path: &Path, create_folder: bool, sch_id: Option<&str>, unmapped: UnmappedLayers, archive: Option<&Path>) -> Result<Value, CommandError> {
     let (schematic_input, board_input, properties) = source_files(format, input)?;
     let project_file = new_project_file(path, create_folder);
     let project_dir = project_file.parent().unwrap_or(Path::new(""));
@@ -198,9 +198,11 @@ fn import_project_files(format: SchematicFormat, input: &Path, path: &Path, crea
     if altium_project {
         let documents = altium_project_documents(input);
         let source_dir = input.parent().unwrap_or(Path::new(""));
-        add_local_libraries(LibraryTableType::Symbol, &documents.schematic_libraries, source_dir, project_dir, &mut log)?;
-        add_local_libraries(LibraryTableType::Footprint, &documents.footprint_libraries, source_dir, project_dir, &mut log)?;
+        add_local_libraries(LibraryTableType::Symbol, &documents.schematic_libraries, source_dir, project_dir, archive, &mut log)?;
+        let renamed = add_local_libraries(LibraryTableType::Footprint, &documents.footprint_libraries, source_dir, project_dir, archive, &mut log)?;
         source_libs = source_library_nicknames(&documents.footprint_libraries);
+        source_libs.extend(renamed);
+        source_libs.dedup();
         schematics = documents.schematics.iter().map(PathBuf::from).filter(|file| file.is_file()).collect();
     }
     let relink_cache = if format == SchematicFormat::Eagle || altium_project { cache.as_str() } else { "" };

@@ -2026,6 +2026,17 @@ KiCad 10.0.8 rebuilds net classes, stackup and board finish from the dialog cont
 - Test: none; the eDP project with its sheet path in GB18030 was imported by hand on 2026-12-27 and gave the same board and sheets as the original.
 - Decided: 2026-12-27, written by the audit repair, ratified by the orchestrator.
 
+### An Altium project imported from a ZIP: its libraries are copied into the project
+
+- Lane: lceda
+- Reason class: cannot exist outside KiCad's own program
+- KiCad source: none. KiCad's project import takes no ZIP; for a project on disk it links a library outside the project folder by its path.
+- Kelvin does: copies each library that the ZIP holds into the new project and links it with `${KIPRJMOD}`. A second library with the same file name gets a number (`Parts_2`). A library that the project names but the ZIP lacks is left out with a warning. See `add_local_libraries` in `crates/engine/src/core/project_import_libs.rs`.
+- Why: the ZIP is unpacked in a temporary folder that is deleted after the import, so a link to it would name a file that no longer exists.
+- Outputs: only projects imported from a ZIP. The import of a project folder is unchanged.
+- Test: `an_altium_project_or_its_zip_imports_the_board` (`crates/engine/src/core/project_import_altium_tests.rs`), case `libraries_beside_the_project_folder_in_a_zip_are_copied_and_no_temporary_path_is_written`.
+- Decided: orchestrator, 2026-12-27.
+
 ### A board exported by LiChuang EDA as ASCII PcbDoc: Kelvin reads a format KiCad cannot read
 
 - Lane: lceda

@@ -3,8 +3,8 @@ use std::borrow::Cow;
 use rune::{Color, Cursor, El, GrowthSpec, Key, SurfaceFit, col, edit_access, el, row, text, text_input};
 
 use super::super::chrome::{self, Cut, Weight};
-use super::super::{PREVIEW, PREVIEW_FOOTPRINT, State};
-use super::{PartsPanel, PreviewStage, Source, Stage, TILE_H, TILE_W, edited, escape_clears, go_page, grouped, open_row, reload_catalogs, request_model_3d, retry, retry_preview, select_category, select_row, set_source, submit};
+use super::super::{PARTS_FOOTPRINT, PARTS_SYMBOL, State};
+use super::{PartsPanel, PreviewStage, Source, Stage, TILE_H, TILE_W, edited, escape_clears, go_page, grouped, model_key, open_row, reload_catalogs, request_model_3d, retry, retry_preview, select_category, select_row, set_source, submit};
 use super::{online, page_count};
 use crate::theme::{radius, space, step, text as ty};
 use kelvin_app::canvas::CANVAS_MARK;
@@ -300,7 +300,7 @@ fn idle_hint(panel: &PartsPanel) -> String {
 fn status(s: &State, panel: &PartsPanel) -> Option<El> {
     let c = &s.theme.c;
     let message = |value: String, color: Color| {
-        row().key("parts-panel-status").grow(1.0).min_h(space::ROW_H * 2.0).px(step::S3).gap(step::S2).items_center().role("status").child(text(value).font(ty::LABEL).color(color).wrap().grow(1.0).min_w(0.0))
+        row().key("parts-panel-status").w_full().grow(1.0).min_h(space::ROW_H * 2.0).px(step::S3).gap(step::S2).items_center().role("status").child(text(value).font(ty::LABEL).color(color).wrap().grow(1.0).min_w(0.0))
     };
     match &panel.stage {
         Stage::Idle => Some(message(idle_hint(panel), c.ink_muted)),
@@ -318,6 +318,7 @@ fn status(s: &State, panel: &PartsPanel) -> Option<El> {
         Stage::Failed { message: text_value, .. } => Some(
             row()
                 .key("parts-panel-status")
+                .w_full()
                 .grow(1.0)
                 .min_h(space::ROW_H * 2.0)
                 .px(step::S3)
@@ -363,6 +364,7 @@ fn tile_hint(panel: &PartsPanel, what: &str) -> String {
     }
     match what {
         "3D" => "No 3D model".to_owned(),
+        "Photo" if panel.photo_job.is_some() => "Loading\u{2026}".to_owned(),
         "Photo" => "No photo".to_owned(),
         _ => "Unavailable".to_owned(),
     }
@@ -379,11 +381,14 @@ fn tile(s: &State, key: &str, label: &str, content: Option<El>, hint: String) ->
 
 fn model_tile(s: &State, panel: &PartsPanel) -> El {
     let c = &s.theme.c;
-    let key = format!("parts-panel:{}", panel.preview.number);
-    let built = s.viewer3d.preview.lib_id == key && s.viewer3d.preview.built.is_some();
-    if panel.preview.three_d && panel.preview.model_requested && built {
+    let viewer = &s.viewer3d.preview;
+    let requested = panel.preview.three_d && panel.preview.model_requested;
+    let mine = requested && viewer.lib_id == model_key(&panel.preview.number);
+    if mine && viewer.built.is_some() {
         return tile(s, "parts-preview-3d", "3D", Some(crate::shell::viewer3d::preview::slot()), String::new());
     }
+    let failed = mine.then(|| viewer.failed.clone()).flatten();
+    let loading = panel.model_job.is_some() || mine && viewer.building();
     let hint = if panel.preview.stage == PreviewStage::Waiting {
         "Loading\u{2026}".to_owned()
     } else if matches!(panel.preview.stage, PreviewStage::Failed(_)) {
@@ -392,28 +397,33 @@ fn model_tile(s: &State, panel: &PartsPanel) -> El {
         "Select a part".to_owned()
     } else if !panel.preview.three_d {
         "No 3D model".to_owned()
-    } else if panel.preview.model_requested {
+    } else if loading {
         "Loading 3D\u{2026}".to_owned()
     } else {
         "Click to preview 3D".to_owned()
     };
-    let well = if panel.preview.three_d && !panel.preview.model_requested {
-        row()
-            .key("parts-preview-3d-well")
-            .w(TILE_W)
-            .h(TILE_H)
-            .radius(radius::ROW)
-            .fill(c.well)
-            .hover(c.hover)
+    let well = row().key("parts-preview-3d-well").w(TILE_W).h(TILE_H).radius(radius::ROW).fill(c.well).center();
+    let well = if let Some(message) = failed {
+        well.child(
+            col()
+                .key("parts-preview-3d-failed")
+                .w_full()
+                .px(step::S1H)
+                .gap(step::S1H)
+                .items_center()
+                .child(text(message).font(ty::LABEL).color(c.error).wrap())
+                .child(chrome::button(&s.theme.kit, "parts-preview-3d-retry", "Try again", Weight::Secondary).on_press(|s: &mut State| request_model_3d(s))),
+        )
+    } else if panel.preview.three_d && !loading && panel.preview.stage == PreviewStage::Ready {
+        well.hover(c.hover)
             .press(c.pressed)
             .cursor(Cursor::Pointer)
             .role("button")
             .label("Preview 3D model")
             .on_press(|s: &mut State| request_model_3d(s))
-            .center()
             .child(text(hint).font(ty::LABEL).color(c.ink_muted))
     } else {
-        row().key("parts-preview-3d-well").w(TILE_W).h(TILE_H).radius(radius::ROW).fill(c.well).center().child(text(hint).font(ty::LABEL).color(c.ink_muted))
+        well.child(text(hint).font(ty::LABEL).color(c.ink_muted))
     };
     col().key("parts-preview-3d").gap(step::HALF).child(text("3D").font(ty::LABEL_STRONG).color(c.ink_muted)).child(well)
 }
@@ -437,8 +447,8 @@ fn preview(s: &State, panel: &PartsPanel) -> El {
         .child(text("F").font(ty::LABEL_STRONG).color(c.ink_muted))
         .child(text("P").font(ty::LABEL_STRONG).color(c.ink_muted))
         .child(text("3D").font(ty::LABEL_STRONG).color(c.ink_muted));
-    let symbol_content = panel.preview.shown_symbol.then(|| rune::effect(CANVAS_MARK + PREVIEW as u32).w_full().h_full());
-    let footprint_content = panel.preview.shown_footprint.then(|| rune::effect(CANVAS_MARK + PREVIEW_FOOTPRINT as u32).w_full().h_full());
+    let symbol_content = panel.preview.shown_symbol.then(|| rune::effect(CANVAS_MARK + PARTS_SYMBOL as u32).w_full().h_full());
+    let footprint_content = panel.preview.shown_footprint.then(|| rune::effect(CANVAS_MARK + PARTS_FOOTPRINT as u32).w_full().h_full());
     let photo_content = panel.preview.photo.as_ref().map(|pixels| el().key("parts-preview-photo-img").w_full().h_full().pixels_fit(pixels, SurfaceFit::Fit));
     let grid = col()
         .key("parts-preview-grid")

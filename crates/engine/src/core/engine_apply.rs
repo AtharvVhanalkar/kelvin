@@ -145,6 +145,10 @@ impl Engine {
         Ok(Applied { revision: self.revision, description: tx.label, diff, output })
     }
 
+    pub fn write_parts(&mut self, writes: Vec<crate::parts::FileWrite>) -> Result<(), String> {
+        self.write_files(&[crate::design_block::FileOp::Parts(writes)])
+    }
+
     pub(super) fn write_files(&mut self, files: &[crate::design_block::FileOp]) -> Result<(), String> {
         use crate::design_block::FileOp;
         let parts = files.iter().any(|op| matches!(op, FileOp::Parts(_)));

@@ -166,3 +166,18 @@ impl Scroll {
         gestures
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use rune::Mods;
+
+    use super::*;
+
+    #[test]
+    fn shift_wheel_that_the_platform_turned_sideways_pans_vertically_or_reversed_horizontally_as_set() {
+        let sideways = WheelEvent::new(10.0, 0.0).mods(Mods { shift: true, ..Mods::default() });
+        assert_eq!(Scroll::MOUSE.gestures(&sideways), [Gesture::Pan(0.0, 10.0)]);
+        let reversed = Scroll { pan_horizontal_modifier: SHIFT, reverse_pan_horizontal: true, horizontal_pan: true, ..Scroll::MOUSE };
+        assert_eq!(reversed.gestures(&sideways), [Gesture::Pan(-10.0, 0.0)]);
+    }
+}

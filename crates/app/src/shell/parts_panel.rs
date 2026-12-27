@@ -1,17 +1,18 @@
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
 use kelvin_engine::background_jobs::BackgroundJob;
-use kelvin_engine::parts::lceda::{self, ModelRef};
+use kelvin_engine::parts::lceda::{self, FetchedDevice, ModelRef};
 use kelvin_engine::parts::lceda_shop::{self, CatalogNode};
-use kelvin_engine::parts::partreel;
-use kelvin_engine::parts::{Fetcher, PartError, PartLibrary, search};
+use kelvin_engine::parts::partreel::{self, FetchedReel};
+use kelvin_engine::parts::{Fetcher, ImportReport, PartError, PartLibrary, search};
 use kelvin_engine::pcb::footprint::{Footprint, Model3d};
 use kelvin_engine::sch::lib_symbol::LibSymbol;
 use rune::{Pixels, TextEdit};
 
-use super::{PREVIEW, PREVIEW_FOOTPRINT, State};
+use super::{PARTS_FOOTPRINT, PARTS_SYMBOL, State};
 use crate::theme::schematic::sheet_colors;
 
 mod online;
@@ -59,6 +60,7 @@ pub struct PartsPanel {
     catalog_job: Option<PartsJob>,
     preview_job: Option<PartsJob>,
     model_job: Option<PartsJob>,
+    photo_job: Option<PartsJob>,
     import_job: Option<PartsJob>,
 }
 
@@ -133,9 +135,15 @@ struct PartsJob {
     job: Arc<BackgroundJob>,
 }
 
+enum Fetched {
+    Lceda(Box<FetchedDevice>),
+    Reel(Box<FetchedReel>),
+}
+
 enum Reply {
     Searched { ask: Ask, result: Result<SearchPayload, PartError> },
-    Imported { number: String, result: Result<ImportOutcome, String> },
+    Imported { number: String, project: PathBuf, result: Result<Fetched, String> },
+    Photo { number: String, photo: Option<(u32, u32, Vec<u8>)> },
     Catalogs(Result<Vec<CatalogNode>, String>),
     Preview { number: String, result: Result<PreviewPayload, String> },
     Model { number: String, result: Result<Model3d, String> },
@@ -152,14 +160,7 @@ struct PreviewPayload {
     symbol: Box<LibSymbol>,
     footprint: Box<Footprint>,
     model: Option<ModelRef>,
-    photo: Option<(u32, u32, Vec<u8>)>,
-    notes: Vec<String>,
-}
-
-struct ImportOutcome {
-    symbol_id: String,
-    footprint_id: String,
-    model: Option<String>,
+    photo: Option<String>,
     notes: Vec<String>,
 }
 
@@ -188,6 +189,7 @@ impl Default for PartsPanel {
             catalog_job: None,
             preview_job: None,
             model_job: None,
+            photo_job: None,
             import_job: None,
         }
     }
@@ -285,6 +287,7 @@ fn desired(panel: &PartsPanel) -> Option<Ask> {
 fn drop_preview_jobs(s: &mut State) {
     drop_slot(s, |panel| &mut panel.preview_job);
     drop_slot(s, |panel| &mut panel.model_job);
+    drop_slot(s, |panel| &mut panel.photo_job);
 }
 
 fn clear_preview(s: &mut State) {
@@ -497,8 +500,7 @@ fn preview_work(fetcher: &Fetcher, number: String, photo_fallback: Option<String
         return Reply::Preview { number, result };
     }
     let result = lceda::preview_device(fetcher, &number).map_err(|error| error.to_string()).map(|preview| {
-        let url = preview.photo.clone().or(photo_fallback);
-        let photo = url.as_deref().and_then(|url| lceda_shop::fetch_image(fetcher, url).ok()).and_then(|bytes| decode_photo(&bytes));
+        let photo = preview.photo.clone().or(photo_fallback);
         PreviewPayload { symbol: Box::new(preview.symbol), footprint: Box::new(preview.footprint), model: preview.model, photo, notes: Vec::new() }
     });
     Reply::Preview { number, result }
@@ -521,8 +523,8 @@ fn start_import(s: &mut State, number: String) {
     if number.is_empty() || s.parts_panel.as_ref().is_none_or(|panel| panel.import_job.is_some()) {
         return;
     }
-    let library = match project_library(s) {
-        Ok(library) => library,
+    let project = match project_library(s) {
+        Ok((project, _)) => project,
         Err(message) => {
             if let Some(panel) = s.parts_panel.as_mut() {
                 panel.stage = Stage::Failed { message, retry: Some(number) };
@@ -532,45 +534,56 @@ fn start_import(s: &mut State, number: String) {
     };
     let fetcher = Fetcher::for_user();
     if s.waker.is_none() {
-        let reply = import_work(&library, &fetcher, number);
+        let reply = import_work(project, &fetcher, number);
         apply(s, reply);
         return;
     }
     let asked = number.clone();
-    let Some(job) = spawn(s, &format!("Importing {} from {}", online::part_name(&number), online::source_name(&number)), move || import_work(&library, &fetcher, asked)) else { return };
+    let Some(job) = spawn(s, &format!("Importing {} from {}", online::part_name(&number), online::source_name(&number)), move || import_work(project, &fetcher, asked)) else { return };
     if let Some(panel) = s.parts_panel.as_mut() {
         panel.stage = Stage::Importing(number);
         panel.import_job = Some(job);
     }
 }
 
-fn project_library(s: &State) -> Result<PartLibrary, String> {
+fn project_library(s: &State) -> Result<(PathBuf, PartLibrary), String> {
     let engine = s.engine.as_ref().ok_or("Open a project first.".to_owned())?;
     if engine.parts_library_has_unsaved_edits() {
         return Err("The kelvin-parts library has unsaved edits. Save it in the symbol editor, then import again.".to_owned());
     }
-    PartLibrary::open(&engine.design().dir).map_err(|error| error.to_string())
+    let dir = engine.design().dir.clone();
+    let library = PartLibrary::open(&dir).map_err(|error| error.to_string())?;
+    Ok((dir, library))
 }
 
-fn import_work(library: &PartLibrary, fetcher: &Fetcher, number: String) -> Reply {
-    let planned = if online::is_partreel(&number) {
-        partreel::plan_import(library, fetcher, &number, false).map(|planned| (planned.report, planned.writes))
+fn import_work(project: PathBuf, fetcher: &Fetcher, number: String) -> Reply {
+    let fetched = if online::is_partreel(&number) {
+        partreel::fetch(fetcher, &number).map(|part| Fetched::Reel(Box::new(part)))
     } else {
-        lceda::plan_device_import(library, fetcher, &number, false).map(|imported| (imported.report, imported.writes))
+        lceda::fetch_device(fetcher, &number).map(|part| Fetched::Lceda(Box::new(part)))
     };
-    let outcome = planned
-        .and_then(|(report, writes)| {
-            kelvin_engine::parts::write_all(&writes)?;
-            Ok(ImportOutcome { symbol_id: report.symbol_id, footprint_id: report.footprint_id, model: report.model, notes: report.notes })
-        })
-        .map_err(|error| error.to_string());
-    Reply::Imported { number, result: outcome }
+    Reply::Imported { number, project, result: fetched.map_err(|error| error.to_string()) }
+}
+
+fn commit_import(s: &mut State, project: &Path, fetched: Fetched) -> Result<ImportReport, String> {
+    let (dir, library) = project_library(s)?;
+    if dir != project {
+        return Err("Another project was opened during the download. Nothing was written.".to_owned());
+    }
+    let (report, writes) = match fetched {
+        Fetched::Reel(part) => partreel::plan_fetched(&library, *part, false).map(|planned| (planned.report, planned.writes)),
+        Fetched::Lceda(part) => lceda::plan_fetched_device(&library, *part, false).map(|imported| (imported.report, imported.writes)),
+    }
+    .map_err(|error| error.to_string())?;
+    s.engine.as_mut().ok_or("Open a project first.".to_owned())?.write_parts(writes)?;
+    Ok(report)
 }
 
 pub(super) fn take(s: &mut State, now: f64) -> bool {
     let mut changed = collect(s, |panel| &mut panel.job);
     changed |= collect(s, |panel| &mut panel.catalog_job);
     changed |= collect(s, |panel| &mut panel.preview_job);
+    changed |= collect(s, |panel| &mut panel.photo_job);
     changed |= collect(s, |panel| &mut panel.model_job);
     changed |= collect(s, |panel| &mut panel.import_job);
     changed |= ensure_catalogs(s);
@@ -710,11 +723,8 @@ fn apply(s: &mut State, reply: Reply) {
                 request_preview(s);
             }
         }
-        Reply::Imported { number, result } => match result {
+        Reply::Imported { number, project, result } => match result.and_then(|fetched| commit_import(s, &project, fetched)) {
             Ok(outcome) => {
-                if let Some(engine) = s.engine.as_mut() {
-                    engine.reread_parts_library();
-                }
                 let mut message = format!("Imported {} as {}.", online::part_name(&number), outcome.symbol_id);
                 if !outcome.footprint_id.is_empty() {
                     message.push_str(&format!(" Footprint: {}.", outcome.footprint_id));
@@ -750,6 +760,13 @@ fn apply(s: &mut State, reply: Reply) {
         }
         Reply::Preview { number, result } => apply_preview(s, number, result),
         Reply::Model { number, result } => apply_model(s, number, result),
+        Reply::Photo { number, photo } => {
+            if let (Some(panel), Some((width, height, rgba))) = (s.parts_panel.as_mut().filter(|panel| panel.preview.number == number), photo) {
+                let pixels = Pixels::new();
+                pixels.set(width, height, rgba);
+                panel.preview.photo = Some(pixels);
+            }
+        }
     }
 }
 
@@ -771,41 +788,51 @@ fn apply_preview(s: &mut State, number: String, result: Result<PreviewPayload, S
     let footprint_scene = build_footprint_scene(s, &footprint);
     let (symbol_ok, footprint_ok) = (symbol_scene.is_some(), footprint_scene.is_some());
     if let Some(shown) = symbol_scene {
-        let canvas = &mut s.canvases[PREVIEW];
+        let canvas = &mut s.canvases[PARTS_SYMBOL];
         canvas.scene = shown.scene;
         canvas.jump_to((shown.camera.center, shown.camera.pixels_per_nm));
     }
     if let Some(shown) = footprint_scene {
-        let canvas = &mut s.canvases[PREVIEW_FOOTPRINT];
+        let canvas = &mut s.canvases[PARTS_FOOTPRINT];
         canvas.scene = shown.scene;
         canvas.jump_to((shown.camera.center, shown.camera.pixels_per_nm));
     }
-    let pixels = photo.map(|(width, height, rgba)| {
-        let pixels = Pixels::new();
-        pixels.set(width, height, rgba);
-        pixels
-    });
     let three_d = model.is_some() || !footprint.models.is_empty();
     let footprint_for_3d = three_d.then(|| (*footprint).clone());
     if let Some(panel) = s.parts_panel.as_mut() {
         panel.preview.stage = PreviewStage::Ready;
         panel.preview.shown_symbol = symbol_ok;
         panel.preview.shown_footprint = footprint_ok;
-        panel.preview.photo = pixels;
         panel.preview.three_d = three_d;
         panel.preview.footprint3d = footprint_for_3d;
         panel.preview.model = model;
         panel.preview.model_requested = false;
         panel.preview.notes = notes;
     }
+    if let Some(url) = photo {
+        request_photo(s, number, url);
+    }
+}
+
+fn request_photo(s: &mut State, number: String, url: String) {
+    let fetcher = Fetcher::for_user();
+    let label = format!("Loading the photo of {number}");
+    let Some(job) = spawn(s, &label, move || Reply::Photo { number, photo: lceda_shop::fetch_image(&fetcher, &url).ok().and_then(|bytes| decode_photo(&bytes)) }) else { return };
+    if let Some(panel) = s.parts_panel.as_mut() {
+        panel.photo_job = Some(job);
+    }
 }
 
 pub(super) fn request_model_3d(s: &mut State) {
     let Some(panel) = s.parts_panel.as_ref() else { return };
-    if panel.preview.model_requested || !panel.preview.three_d {
+    if panel.model_job.is_some() || !panel.preview.three_d {
         return;
     }
     let number = panel.preview.number.clone();
+    let viewer = &s.viewer3d.preview;
+    if panel.preview.model_requested && viewer.lib_id == model_key(&number) && (viewer.built.is_some() || viewer.building()) {
+        return;
+    }
     let Some(reference) = panel.preview.model.clone() else {
         show_model(s, None);
         return;
@@ -829,7 +856,10 @@ pub(super) fn request_model_3d(s: &mut State) {
 fn apply_model(s: &mut State, number: String, result: Result<Model3d, String>) {
     let Some(panel) = s.parts_panel.as_mut().filter(|panel| panel.preview.number == number) else { return };
     match result {
-        Ok(model) => show_model(s, Some(model)),
+        Ok(model) => {
+            panel.preview.model = None;
+            show_model(s, Some(model));
+        }
         Err(message) => {
             panel.preview.model_requested = false;
             panel.preview.notes = vec![sentence(&format!("no 3D model: {message}"))];
@@ -837,12 +867,16 @@ fn apply_model(s: &mut State, number: String, result: Result<Model3d, String>) {
     }
 }
 
+fn model_key(number: &str) -> String {
+    format!("parts-panel:{number}")
+}
+
 fn show_model(s: &mut State, model: Option<Model3d>) {
     let Some(panel) = s.parts_panel.as_mut() else { return };
     let Some(footprint) = panel.preview.footprint3d.as_mut() else { return };
     footprint.models.extend(model);
     let footprint = footprint.clone();
-    let key = format!("parts-panel:{}", panel.preview.number);
+    let key = model_key(&panel.preview.number);
     panel.preview.model_requested = true;
     s.start_parts_3d(&key, footprint);
 }

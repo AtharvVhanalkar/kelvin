@@ -5,12 +5,13 @@ use super::parser_pcb::{
     text_position, text_type,
 };
 use super::parser_pcb_props::{ABoard6, AComponent6, ANet6, APolygon6, ARule6};
-use super::parser_pcb_records::{AArc6, APad6, APad6SizeAndShape, ARegion6, AText6, ATrack6, AVia6, StrokeFontType};
+use super::parser_pcb_records::{AArc6, AFill6, APad6, APad6SizeAndShape, ARegion6, AText6, ATrack6, AVia6, StrokeFontType};
 use super::pcb::AltiumPcb;
 use super::props_utils::{Props, convert_to_kicad_unit, read_bool, read_double, read_int, read_string, stream_double, to_c_double};
 use crate::io_error::IoError;
 use super::Log;
 use crate::geom::V2;
+use crate::pcb::export::Severity;
 
 pub fn is_ascii_pcb(bytes: &[u8]) -> bool {
     let start = bytes.iter().position(|b| !b.is_ascii_whitespace()).unwrap_or(bytes.len());
@@ -29,6 +30,7 @@ pub fn parse_ascii_pcb(bytes: &[u8], pcb: &mut AltiumPcb<'_>) -> Result<(), IoEr
     let mut vias: Vec<AVia6> = Vec::new();
     let mut tracks: Vec<ATrack6> = Vec::new();
     let mut texts: Vec<AText6> = Vec::new();
+    let mut fills: Vec<AFill6> = Vec::new();
     let mut shape_regions: Vec<ARegion6> = Vec::new();
     let mut fill_regions: Vec<ARegion6> = Vec::new();
     let mut unread: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
@@ -51,6 +53,7 @@ pub fn parse_ascii_pcb(bytes: &[u8], pcb: &mut AltiumPcb<'_>) -> Result<(), IoEr
             "Via" => vias.push(via_from_props(&props, &mut pcb.log)),
             "Track" => tracks.push(track_from_props(&props, &mut pcb.log)),
             "Text" => texts.push(text_from_props(&props, &mut pcb.log)),
+            "Fill" => fills.push(fill_from_props(&props, &mut pcb.log)),
             "Region" if props.contains_key("POLYGON") => fill_regions.push(region_from_props(&props, false, &mut pcb.log)),
             "Region" => shape_regions.push(region_from_props(&props, true, &mut pcb.log)),
             other => *unread.entry(other.to_owned()).or_default() += 1,
@@ -60,7 +63,7 @@ pub fn parse_ascii_pcb(bytes: &[u8], pcb: &mut AltiumPcb<'_>) -> Result<(), IoEr
         return Err(IoError::new("the ASCII PcbDoc could not be parsed"));
     }
     for (kind, count) in &unread {
-        pcb.log.push(format!("{count} {kind} records of the ASCII PcbDoc are not read"));
+        pcb.report(format!("{count} {kind} records of the ASCII PcbDoc are not read"), Severity::Warning);
     }
     let Some(mut board) = board else { return Err(IoError::new("the ASCII PcbDoc has no Board record")) };
     pcb.apply_board6(&mut board)?;
@@ -93,13 +96,35 @@ pub fn parse_ascii_pcb(bytes: &[u8], pcb: &mut AltiumPcb<'_>) -> Result<(), IoEr
     for text in &texts {
         pcb.apply_text6(text)?;
     }
+    for fill in &fills {
+        pcb.apply_fill6(fill)?;
+    }
     for (index, region) in shape_regions.iter().enumerate() {
         pcb.apply_shape_region6(region, index as i32)?;
     }
     for region in &fill_regions {
         pcb.apply_region6(region)?;
     }
-    pcb.finish_parse()
+    let finished = pcb.finish_parse();
+    pcb.drain_log();
+    finished
+}
+
+fn fill_from_props(props: &Props, log: &mut Log) -> AFill6 {
+    let layer = altium_layer_from_name(&read_string(props, "LAYER", ""), log);
+    AFill6 {
+        is_locked: read_bool(props, "LOCKED", false),
+        is_keepout: read_bool(props, "KEEPOUT", false),
+        layer_v6: layer,
+        layer_v7: layer::UNKNOWN,
+        layer,
+        component: component_of(props),
+        net: net_of(props),
+        keepoutrestrictions: read_int(props, "KEEPOUTRESTRICTIONS", i32::from(ALTIUM_KEEPOUT_ALL)) as u8,
+        pos1: V2::new(read_len(props, "X1", "0mil", log), -read_len(props, "Y1", "0mil", log)),
+        pos2: V2::new(read_len(props, "X2", "0mil", log), -read_len(props, "Y2", "0mil", log)),
+        rotation: read_double(props, "ROTATION", 0.0),
+    }
 }
 
 fn len_of_value(raw: &str) -> i32 {

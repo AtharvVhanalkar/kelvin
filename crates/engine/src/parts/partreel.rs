@@ -231,7 +231,7 @@ fn attribution(detail: &Detail) -> &str {
     detail.provenance.pointer("/import/attribution").and_then(serde_json::Value::as_str).unwrap_or("PartReel")
 }
 
-struct Verified {
+pub struct FetchedReel {
     detail: Detail,
     symbol: LibSymbol,
     footprint: Footprint,
@@ -240,7 +240,7 @@ struct Verified {
     notes: Vec<String>,
 }
 
-fn verified(fetcher: &Fetcher, id: &str) -> Result<Verified, PartError> {
+pub fn fetch(fetcher: &Fetcher, id: &str) -> Result<FetchedReel, PartError> {
     let id = check_id(id)?;
     let detail = detail(fetcher, id)?;
     let mut symbol = symbol_of(fetcher, &detail)?;
@@ -267,11 +267,11 @@ fn verified(fetcher: &Fetcher, id: &str) -> Result<Verified, PartError> {
             None => Model3d { filename, offset: [0.0; 3], scale: [1.0; 3], rotation: [0.0; 3], opacity: 1.0, show: true },
         });
     }
-    Ok(Verified { detail, symbol, footprint, model, verification, notes })
+    Ok(FetchedReel { detail, symbol, footprint, model, verification, notes })
 }
 
 pub fn preview(fetcher: &Fetcher, id: &str) -> Result<ReelPreview, PartError> {
-    let part = verified(fetcher, id)?;
+    let part = fetch(fetcher, id)?;
     Ok(ReelPreview { symbol: part.symbol, footprint: part.footprint, notes: part.notes })
 }
 
@@ -295,7 +295,12 @@ fn set_mandatory(symbol: &mut LibSymbol, id: FieldId, value: &str) {
 
 pub fn plan_import(library: &PartLibrary, fetcher: &Fetcher, id: &str, replace: bool) -> Result<PlannedImport, PartError> {
     library.check_tables()?;
-    let Verified { detail, mut symbol, mut footprint, model, verification, mut notes } = verified(fetcher, id)?;
+    plan_fetched(library, fetch(fetcher, id)?, replace)
+}
+
+pub fn plan_fetched(library: &PartLibrary, fetched: FetchedReel, replace: bool) -> Result<PlannedImport, PartError> {
+    library.check_tables()?;
+    let FetchedReel { detail, mut symbol, mut footprint, model, verification, mut notes } = fetched;
     let id = detail.id.clone();
     let mpn = mpn_of(&detail).to_string();
     let manufacturer = detail.manufacturer.clone().unwrap_or_default();

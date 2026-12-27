@@ -286,7 +286,7 @@ pub const GERBER: usize = 2;
 pub const FOOTPRINT: usize = 3;
 pub const SYMBOL: usize = 4;
 pub const PREVIEW: usize = 5;
-pub const PREVIEW_FOOTPRINT: usize = 6;
+pub const PREVIEW_FOOTPRINT: usize = 6; const PARTS_SYMBOL: usize = 10; const PARTS_FOOTPRINT: usize = 11;
 const HEADLESS_OPEN_AT: f64 = 0.3;
 const COVER_PICTURE_SECONDS: f64 = 1.0;
 const HEADLESS_REBUILD_WAIT: f64 = 0.5;
@@ -760,7 +760,7 @@ impl State {
             net_inspector: None,
             search_pane: None, parts_panel: None,
             pcb: None,
-            canvases: vec![empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas()],
+            canvases: std::iter::repeat_with(empty_canvas).take(12).collect(),
             opening: Opening::Empty,
             selected: Default::default(),
             selection_order: Vec::new(),
