@@ -204,6 +204,7 @@ impl State {
             Action::ViewBoard => self.set_view(View::Board),
             Action::ViewSchematic => self.set_view(View::Schematic),
             Action::FootprintEditor => self.show_footprint_editor(),
+            Action::ExportFootprint | Action::InsertFootprint | Action::FootprintExportView if self.ui.view == View::Footprint && !self.commit_footprint_text() => {}
             Action::ExportFootprint if self.ui.view == View::Footprint => self.footprint_editor.export_requested = true,
             Action::InsertFootprint if self.ui.view == View::Footprint => self.save_footprint_to_board(true),
             Action::ImportSheetGraphics => self.open_sheet_import(),
