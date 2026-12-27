@@ -1,6 +1,6 @@
 # Sisu through holes
 
-The historical board still has eight gaps after an independent refill. Five are USB connections. Each has a possible detour in a simplified model of the whole board.
+The full run at d57c343eaa closes four of the eight baseline openings. LS1, the RP USB pair and MODEM_USB_P remain open.
 
 ## Reproduce on kelvin-c-4
 
@@ -45,7 +45,7 @@ The new baseline at 869e8f5c9d joins 388 of 396 in 798.18 s wall, 1,109.21 s CPU
 
 The trial4 diagnostic build on that judged copy closed RP_USB_PHY_P, RF and MODEM_USB_PHY_N with six through holes. See fresh/log and freshproof. Refill found five gaps, the same warnings, zero errors and no new drill overlap. The earlier copy in pilot-trial4 closed RF only. The four modem paths on that copy would all disconnect ground. A separate second command on the earlier board closed I2S with normal 0.40/0.30 mm vias and no new error (proof2). These selected repairs do not establish an arena score.
 
-The integrated build d57c343eaa uses whole-board routing only. It tries the outer layers on pairs with skew or uncoupled-length rules, and the allowed layers for pad-to-drawing connections. It never moves a track. The minimum drill, annulus and diameter come from the project. Each proposed hole must clear the pads, existing holes and exposed same-net drawings. After the router checks the copper, the pass refills the board, checks that the whole net joins and checks that every existing group of pads stays together. Running the command above with direct in place of base. The debug cache is restored.
+The integrated build d57c343eaa uses whole-board routing only. It tries the outer layers on pairs with skew or uncoupled-length rules, and the allowed layers for pad-to-drawing connections. It never moves a track. The minimum drill, annulus and diameter come from the project. Each proposed hole must clear the pads, existing holes and exposed same-net drawings. After the router checks the copper, the pass refills the board, checks that the whole net joins and checks that every existing group of pads stays together. Use direct in place of base in the command above.
 
 ## Four remaining USB connections
 
@@ -69,3 +69,9 @@ On the same pilot, jump.sh found a 94.799 mm route for J5.6 with 19 holes and a 
 For each endpoint, surface.py intersects the reachable outer copper area with the available through sites. With fixed tracks, movable fills omitted and 0.3 µm slack in the buffers, the closest modeled sites for U14.1 and U14.3 are 4.578 mm apart near (54.853, 135.138) and (54.577, 130.568). Even spending the entire 2 mm uncoupled allowance at each end of that separation gives only 4.23 mm including the largest permitted pitch. This excludes a single inner trunk that must converge immediately after those first changes in this model. It says nothing about multiple jumps or moving other tracks. U6.1 and U6.3 can get within 1.096 mm.
 
 The three controls produced identical copper hashes before and after d57c343eaa. Ocellus held 660/661 (154.95 to 141.62 s), Koppar 171/171 (41.59 to 42.77 s) and Radian 496/496 (18.79 to 14.35 s). The judge used the same command with --jobs 1 --board ocellus,koppar-lte-modem,radian and outputs base-open-controls and direct-open-controls.
+
+## Full run at d57c343eaa
+
+The unchanged arena scored 392/396 in 795.599 s wall, 1148.165 s CPU and 877 MB peak. The combined baseline took 798.18 s wall and 1109 s CPU. The recovery used more CPU but stayed inside the same two-core budget. The full run also joined J5.5 to U14.1, which the pilot missed. The other gains were U7.67 to R23.2, the RF drawing to J1.2 and U11.C15 to U14.6.
+
+The independent check in directproof used bash verify direct. KiCad found no errors after refill, 199 library warnings, 12 tracks off center and four connection width warnings, unchanged from baseline. The 780 drills avoided all 1097 pads. The exposed ground rectangle still has the same inherited hole. The board hash in direct-open/records.jsonl is e91e0c1e0fc6eebc9ebb901c0738ea2e7a4e5689cfd9cd4980850e3d1c8da35f. Repeating Koppar alone took 41.763 s base and 41.751 s direct with identical copper.
