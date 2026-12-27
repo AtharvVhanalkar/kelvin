@@ -31,6 +31,7 @@ from ._maps import NETCODES_MAP, NETNAMES_MAP
 from ._plot import PCB_PLOT_PARAMS
 from ._session import Session
 from ._shape_engine import _EMPTY_BOARD
+from ._table import give_copied_tables_ids_of_their_own
 
 __all__ = [
     "BOARD",
@@ -793,6 +794,7 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
         copied = getattr(item, "_unplaced_copy", False) or isinstance(item, items.FOOTPRINT)
         if copied and any(member is not item and member.m_Uuid.AsString() == item.m_Uuid.AsString() for member in self._pool_for(item)):
             item._proto.id.value = str(uuid.uuid4())
+        give_copied_tables_ids_of_their_own(self, item)
         item._board = self
         if getattr(item, "_home", None) is not None or getattr(item, "_unplaced_copy", False):
             item._placed()
@@ -990,6 +992,7 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
     def _commit_edits(self, created, changed, removed):
         session = self._session
         response = None
+        created = sorted(created, key=lambda item: isinstance(item, items.FOOTPRINT))
         with session.commit():
             created_ids = {id(item) for item in created}
             for item in changed + created:
@@ -1281,8 +1284,9 @@ def _save_project_files(board, stem):
     layers, forced = board._visible_layers_hex()
     files = board._session.query("board.project_files", stem=os.path.basename(stem), visible_layers=layers, visible_layers_forced=forced, visible_items=board._changed_visible_items(), design_overrides=legacy_project_overrides(board))
     if files is not None:
-        for extension, key in (("kicad_pro", "project"), ("kicad_prl", "local_settings")):
-            _files.write(f"{stem}.{extension}", files[key], newline="")
+        _files.write(f"{stem}.kicad_pro", files["project"], newline="")
+        board._session.query("board.project_written", text=files["project"])
+        _files.write(f"{stem}.kicad_prl", files["local_settings"], newline="")
 
 
 def Refresh():
