@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-The new trial leaves 127 VME connections open, down from 621 when work started. KiCad found no new errors, and all original connections survived. Only 36.58% of the paired wires run side by side, well short of the 95% goal.
+The board editor now shows the same written signal rules as the command, even with no automatic signals selected. A new drill check kept a hole out of an OpenRX test pad and preserved all 130 connected points. The best VME experiment still leaves 127 connections open and keeps 36.58% of paired wires together.
 
 ## Starting point
 
@@ -257,6 +257,14 @@ On c-1 `runs/storm` left 127 actual open connections in 1,210 s wall time, 2,112
 
 The paired exits left room for 52 of 59 memory signals to meet their limits. The first full check then rejected 12 of 35 proposed pair sections. In `runs/proof` the separate gap check ran before the memory search. Fourteen distinct pairs had a spacing or length finding then, including two RS485 signals with parallel sections 1.345 mm apart where the rule sets a 1 mm maximum gap. This can change the shape of later routes. Just 42 of the 59 memory signals survived that order. No acceptance rule has been relaxed.
 
+### Integration through 254d750b78
+
+The [Signal panel](040-finish-signal-ui.md) omitted the KiCad rule on case 19 before the fix. The board snapshot now includes the rule file. A rule error still appears in red after unchecking the last signal on case 01. The automatic warnings appear in amber. I inspected the three final 1120 by 720 filter and selection images. Tab and Enter toggled the filtered net. The engine and editor share a typed result. This removed a second parse, and the panel uses the board's display units. All ten source checks passed after initially flagging formatting, raw names and the query boundary. Repeat the 60-board command exam on the combined build.
+
+The [drill check](040-finish-drills.md) found one overlap on the starting OpenRX copper. With 3a6a06305e, zero overlaps and no change to the 130 of 136 joined connections. Minimum distance to any pad was 0.073698 mm. Independent KiCad refill found zero errors on OpenRX and Falera. Falera retained all 235 connections, identical copper and times of 70.48 and 69.70 s.
+
+On Zynq [192 of 236 gap findings](040-finish-zgap.md) involved a short segment twice the width of the trace. That is the top of a turn inserted to equalize lengths. Removing the flat part and restricting pad exits cut the first draft to 0 and 5 gap warnings, but the larger draft also had 106 more clearance findings. Test both changes with the real maximum gap before keeping either.
+
 ## Refuted
 
 | Experiment | Measurement |
@@ -299,7 +307,8 @@ The paired exits left room for 52 of 59 memory signals to meet their limits. The
 | Repeat the fast pair trial with only the three-pad correction | On c-1, `braid-guard` spent 1,195 s and saved nothing, 3,745 open at the reporting cap. It followed the previous run through the first seven discarded pairs. The clock crossed the halfway point earlier in the second search and triggered a costly series of refills. |
 | Add paired exits through adjacent layers at all surface pads before searching the rest | In c-1 `door`, 28 of 42 pairs proposed at 57.92% together became 17 closed at 36.55%. At 1,205 s, 289 gaps and zero new errors. The reference trial left 137 gaps. |
 | Broaden tight-corner choices from trapped pads to every slot, pads with no nearby hole or every failed signal | See the 21 runs above. Two variants dropped Stickhub from 71.17% to 27.12% paired. The third matched the starting gap counts. |
+| Wait for full rounds before collecting every partial solution | In c-1 `mark` the first salvage ran 30 refills from 559 to 818 s with no solution. The result left 168 gaps at 1,206 s and 32.54% together. Zero new errors. Track which conflicts cause the repeated removal of one section. |
 
 ## Next
 
-On c-1, measure mark and proof, then try the same spacing check after the memory search in after. Confirm the editor snapshot reads the rule file on c-2. Continue the hole and narrow power checks, Zynq and short pair contacts. Never use sealed in development.
+On c-1 finish judging proof, proof-t and after. Measure short contacts and redundant vias with bin/pads. Keep the results under ~/finish. The engine cache for the latest builds is in /dev/shm/finish-040-engine using RUSTC_WRAPPER=$HOME/finish/raminc. C-2 is testing full-width power contacts, c-3 a precise two-track channel, and c-4 Zynq length turns. Run the combined exam after the new planner is ready. No sealed boards until the final test.
