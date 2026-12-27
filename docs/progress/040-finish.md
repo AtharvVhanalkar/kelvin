@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-The best VME trial left 118 gaps, down from 621 at the start and 126 in the best earlier trial. It kept 38 of 42 pairs connected and had no new KiCad errors. We are checking whether the same route survives on two and four cores, and four pairs still need work.
+VME is down from 621 missing connections to 117 in the best trial. KiCad and a second count agree, with no new errors and 38 of 42 pairs connected. The production run still differs on two and four cores, so this result is not ready to ship.
 
 ## Starting point
 
@@ -608,6 +608,20 @@ On [a copy of Edge](040-finish-vme-legs.md), changing 15 pairs lifted the mean o
 
 C-1 pilot started with 52 paired sections. Treating the available space beside power pads as free during memory routing kept 46 timed routes covering 72 requested connections. Charging for all available exits in inverse proportion to the number of choices kept 49 routes and 81 connections. Charging 1,800 in the quadrant with the most sites at each pad kept 53 and 91. These are counts before routing the rest of the board. See /tmp/early040/pilot/log and ~/finish/pilot-src.tgz on c-1.
 
+### Replaying the automatic end edits
+
+On c-1 the small Rust driver in /tmp/fork040 reads the Edge board with Kelvin's engine, loads the new path functions, and uses the 0.125 mm space between these wires. The first version changed 11 of the 38 connected pairs. The private KiCad 10.0.8 refill found the same 143 gaps by net, 12 errors and 254 warnings as before. One width warning named another neighbour and two open lines changed the items named. A second version in nearby.rs also considers pairs of pads in separate parts. It changed 17 pairs and took the measured mean on connected pairs from 92.5902% to 94.8356%. The mean over all 42 was 85.8037%. The second version still needs the full checks. This driver starts on already routed copper.
+
+For the [debug clock](040-finish-debug-bend.md), the new rectangle search took the unchanged barge draft m0-58-false from /tmp/pair040/barge. It chose six segments on each leg from the edges of the zone, the pitch of the existing pair and its terminal bends. The private refill in /tmp/fork040/bar removed exactly one of the 296 findings and added none. That was the second isolated piece of 5VREG. The graph kept both endpoint chains. Lengths rose from 106.7493 and 104.9795 mm to 121.1049 and 119.3351. Both reports stop at 499 unconnected items.
+
+In /tmp/early040/power, 600 and 1,200 at the quadrant with the most room both gave 53 timed routes and 91 requests. They retained different memory pins. At 3,000 the count dropped to 52 and 90. A full-board run must show which survives. The contact and detour probes make no changes to arena inputs or rules.
+
+### Check both sides of an isolated area, 27 December, 22:13 UTC
+
+The c-1 diagnostic build pilot with BORDER=1 JOIN=1 FEED=1 PRECISION=4 BOOK=1 ENDROUND=1 EXACT=1 on VME at four cores and 1,200 s left 117 of 4,651 missing by both counts. The only new reports were four width warnings. No lost shape, lock or joined group. Copper 9a6a83bcc975 in runs/pilot-seam-v. Wall 1,206.72 s, CPU 1,874.62 s, peak 4,697 MB. The remaining gaps are 46 ordinary, 29 power, 33 timed and nine paired. The same 38 pairs remain at 83.7721%. The method looks for a wire or through hole between two pieces of the same poured area. This may matter on layouts where the nearest obstacle lies along the edge rather than across the break. The gain over 118 is only one and the run hit the deadline. Test on matched work before attributing it to that choice.
+
+The production run raft (code 9e50ccb828) reported 140 gaps on four cores and 142 on two. This is a failure of repeatability under the 1,200 s limit. The full external counts and timing are next. The early results also show that routing the memory first and choosing the clean layout only at the end can leave too little time for the second repair. The next test combines the optical detours, main clock retry, debug pair and contact work on the same source snapshot. The experimental binary is ribbon. Its controls stay outside the repository.
+
 ## Refuted
 
 | Experiment | Measurement |
@@ -707,4 +721,4 @@ C-1 pilot started with 52 paired sections. Treating the available space beside p
 
 ## Next
 
-Compare raft-4-v and raft-2-v on c-1 on both counts and the full copper hash. Compare pilot-seam-v and pilot-feed-v, then the early power tests. Check the automatic connector edits and the branch worker's changes on VME. C-2 owns the third clock contact, c-3 the optical detours and c-4 the Zynq time checks. Repeat all public boards on the integrated build before the sealed exam. No push, publish, tag or merge to main.
+Read the independent counts for raft-4-v, raft-2-v and pilot-feed-v on c-1. Inspect the combined pair and memory results in ribbon-full-v. Establish a fixed amount of routing work that fits on two cores and repeat on four. Resolve all broken or skipped pairs, test Zynq's timing change, then repeat the public boards on the integrated build before the sealed exam. No push, publish, tag or merge to main.
