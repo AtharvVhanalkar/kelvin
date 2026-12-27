@@ -75,3 +75,5 @@ One line per pin of `xtask/checks/agent-text-hash.txt`: the new hash, then the r
 - 76324435a7e66f371a1f7d58e1e64138f885233812db3311c54502c38b919767 has the same words as the pin above. The check now leaves out the line that lists the files of the start folder with their sizes, because any change to a file in the repository root moved the hash.
 
 - 8c998208c2c665a7c9e235c2ef9a46dc9a2a4e3853997cf609e0496fbaaf566c says in the IMPORT line that `kelvin.import` takes a folder of projects and returns `reply.check`, the comparison with the old Gerber and drill files. The tool list grows from 11,575 to 11,586 bytes.
+
+- 931eab7086f4196eb14ef829fdc5f64a293637fad6887051e825ab307db4e324 names `kelvin parts search` and `kelvin parts import` for a part that is sold, before `kelvin.lib.create`, and no longer tells an agent to raise its own access level. Six phrases of the script API are shorter, which pays for the board label hint added on main after the pin above. The tool list goes from 11,586 to 11,573 bytes and the instructions from 946 to 1,060.

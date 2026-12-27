@@ -118,7 +118,7 @@ fn toolbar(s: &State, c: &Colors, compact: bool) -> El {
     let command = TextInput::new(&simulator.command)
         .width(None)
         .label("Simulation command")
-        .placeholder(if compact { ".tran 1u 10m" } else { "Use the schematic directive or enter a command, such as .tran 1u 10m" })
+        .placeholder(if compact { "Schematic directive" } else { "Use the schematic directive or enter a command, such as .tran 1u 10m" })
         .on_edit(|s: &mut State| &mut sim(s).command)
         .on_key(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
             let enter = ev.key == Key::Enter;
