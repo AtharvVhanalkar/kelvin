@@ -279,7 +279,7 @@ fn input(at: usize, field: &Field, c: &Colors) -> El {
         .h(space::FIELD_H)
         .radius(radius::ROW)
         .fill(c.hover)
-        .caret(c.accent, c.accent_wash)
+        .caret(c.accent, c.text_selection)
         .on_edit(move |s: &mut State| &mut s.native.panel.as_mut().expect("the field is shown").fields[at].text)
         .on_input_change(move |s: &mut State, _| {
             if let Some(panel) = s.native.panel.as_mut() {

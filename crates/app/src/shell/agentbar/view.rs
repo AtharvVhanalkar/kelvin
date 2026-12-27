@@ -194,7 +194,7 @@ pub(super) fn input(s: &State) -> El {
         .key("agent-input")
         .label(format!("Ask {name}"))
         .placeholder("Ask about this design…", c.ink_muted)
-        .caret(c.accent, c.accent_wash)
+        .caret(c.accent, c.text_selection)
         .on_edit(edit_access(|s: &mut State| &mut s.agent_bar.edit))
         .on_input_key(on_key);
     let field = if bar.docked { field } else { field.autofocus() };

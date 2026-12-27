@@ -421,7 +421,7 @@ pub(super) fn name_row(s: &State, key: &str, placeholder: &str, idle: &str, valu
         .radius(radius::KEYCAP)
         .fill(c.well)
         .border(0.5, c.edge)
-        .caret(c.accent, c.accent_wash)
+        .caret(c.accent, c.text_selection)
         .on_edit(edit)
         .on_input_key(move |s: &mut State, ev, _| match ev.key {
             Key::Enter => {
