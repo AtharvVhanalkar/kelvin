@@ -13,7 +13,7 @@ use crate::theme::{radius, space, step, stroke, text as ty};
 const PAGE: &str = "https://cart.jlcpcb.com/quote";
 const LABEL_W: f32 = 168.0;
 
-type Key = (String, u64);
+type Key = (String, u64, Option<(u64, u64)>);
 
 #[derive(Default)]
 pub struct Own {
@@ -31,7 +31,9 @@ impl Own {
 
 pub(super) fn key(s: &State) -> Option<Key> {
     let chat = s.bots.chat()?;
-    Some((chat.id.clone(), chat.crew.lead()?.result))
+    let open = chat.project.is_some() && crate::shell::workspace::opened_file(s) == chat.project;
+    let edit = s.engine.as_ref().filter(|_| open).map(|engine| (s.engine_nonce, engine.revision()));
+    Some((chat.id.clone(), chat.crew.lead()?.result, edit))
 }
 
 pub(super) fn board(s: &State) -> Result<PathBuf, String> {

@@ -132,6 +132,7 @@ pub fn remove(work: &Path, id: &str) -> Result<(), String> {
     for member in journal.crew().members().filter(|member| !member.seat.run.is_empty()) {
         let task = work.join("tasks").join(&member.seat.run);
         if task.exists() {
+            kelvin_engine::datasheet_check::sheets::forget_downloads(&task.join("design")).map_err(|error| error.to_string())?;
             fs::remove_dir_all(&task).map_err(|error| error.to_string())?;
         }
     }
