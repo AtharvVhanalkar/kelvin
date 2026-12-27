@@ -223,7 +223,7 @@ impl<'a> Judge<'a> {
         credit(&mut log, &joined, |index| connections[index].net);
         let mut tried: BTreeSet<_> = mesh.nets.iter().filter(|net| net.tries > 0).map(|net| net.code).collect();
         tried.extend(fixed.iter().flat_map(|entry| entry.of.iter().map(|&index| connections[index].net)));
-        Ok(Checked { open, pairs: couples.len(), log, tried })
+        Ok(Checked { open, board_open: now.unconnected_nets().count(), pairs: couples.len(), log, tried })
     }
 
     pub(super) fn splits(&self, mesh: &Mesh<'_>, poured: &Board) -> Vec<Lost> {

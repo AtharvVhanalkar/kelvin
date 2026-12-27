@@ -37,6 +37,24 @@ fn sites(fill: &ZoneLayer, from: V2) -> Vec<V2> {
     sites
 }
 
+fn closes(pass: &Pass, board: &Board, net: i32, trial: &[Entry]) -> bool {
+    let mut filled = board_with(pass.base, trial);
+    if super::refill(&mut filled, pass.inputs, pass.job, true).is_err() { return false; }
+    let joins = Joins::new(&filled);
+    let mut extra = BTreeMap::<i32, usize>::new();
+    for open in joins.unconnected_nets() {
+        if open == net { return false; }
+        *extra.entry(open).or_default() += 1;
+    }
+    let Some(guard) = Guard::new(&pass.plan.file, pass.inputs, board, pass.job) else { return false };
+    for open in guard.joins().unconnected_nets() {
+        if let Some(count) = extra.get_mut(&open) {
+            *count = count.saturating_sub(1);
+        }
+    }
+    extra.values().all(|n| *n == 0) && guard.harms_poured(&filled, &joins, pass.job).is_some_and(|harms| harms.is_empty())
+}
+
 fn connect(pass: &mut Pass, board: &Board, log: &mut Vec<Entry>, net: i32, source: ItemRef, fill: &ZoneLayer, of: &[usize]) -> Result<bool, CommandError> {
     let Item::Via(start) = board.item(source) else { return Ok(false) };
     let from = start.pos;
@@ -94,12 +112,7 @@ fn connect(pass: &mut Pass, board: &Board, log: &mut Vec<Entry>, net: i32, sourc
         let mut trial = log.clone();
         trial.push(Entry { of: of.to_vec(), changes, narrowed: None });
         let Some(checked) = pass.settled(trial)? else { continue };
-        let mut filled = board_with(pass.base, &checked);
-        if super::refill(&mut filled, pass.inputs, pass.job, true).is_err() { return Ok(false); }
-        let joins = Joins::new(&filled);
-        if joins.unconnected_nets().any(|open| open == net) { continue; }
-        let Some(guard) = Guard::new(&pass.plan.file, pass.inputs, board, pass.job) else { return Ok(false) };
-        if guard.harms_poured(&filled, &joins, pass.job).is_some_and(|harms| harms.is_empty()) {
+        if closes(pass, board, net, &checked) {
             *log = checked;
             return Ok(true);
         }
@@ -121,7 +134,7 @@ pub(in crate::core::pcb_route_auto) fn bridge(pass: &mut Pass, log: &mut Vec<Ent
         if !matches!((edge.source, edge.target), (ItemRef::Zone(_), ItemRef::Zone(_))) || !plan.plane_nets.contains(&net)
             || plan.net_intent(net).is_some_and(|i| i.skip || i.protect || i.vias() > 1) { continue; }
         let of: Vec<_> = failed.keys().copied().filter(|&i| plan.connections[i].net == net).collect();
-        if of.is_empty() && !plan.skipped.iter().any(|s| s.net == board.net_name(net)) { continue; }
+        if of.is_empty() && !plan.skipped.iter().any(|s| s.copper_area == Some(net)) { continue; }
         let clusters: Vec<_> = data.algo.ratsnest_clusters.iter().filter(|c| c.origin_net() == net).collect();
         let [a, b] = clusters[..] else { continue };
         for (source, target) in [(a,b), (b,a)] {

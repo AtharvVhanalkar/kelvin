@@ -10,10 +10,11 @@ use crate::core::pcb_route_verify::board_with;
 
 const BREAKS: &str = "the finished board would break a design rule or split a pad group";
 
-type Score = (usize, Reverse<usize>, usize, i64);
+type Score = (usize, usize, Reverse<usize>, usize, i64);
 
 pub(in crate::core) struct Checked {
     pub(in crate::core) open: usize,
+    pub(in crate::core) board_open: usize,
     pub(in crate::core) pairs: usize,
     pub(in crate::core) log: Vec<Entry>,
     pub(in crate::core) tried: BTreeSet<i32>,
@@ -22,7 +23,7 @@ pub(in crate::core) struct Checked {
 impl Checked {
     fn score(&self) -> Score {
         let changes: Vec<_> = self.log.iter().flat_map(|entry| entry.changes.iter().cloned()).collect();
-        (self.open, Reverse(self.pairs), vias_in(&self.log), added_length(&changes))
+        (self.board_open, self.open, Reverse(self.pairs), vias_in(&self.log), added_length(&changes))
     }
 }
 
@@ -89,7 +90,11 @@ impl Checkpoints {
     }
 
     pub(in crate::core) fn held_open(&self) -> Option<usize> {
-        self.held.map(|(open, ..)| open)
+        self.held.map(|(_, open, ..)| open)
+    }
+
+    pub(super) fn missing_area(&self) -> bool {
+        self.held.is_some_and(|(board_open, open, ..)| open == 0 && board_open > 0)
     }
 
     fn gains(&self, log: &[Entry]) -> bool {

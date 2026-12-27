@@ -783,7 +783,7 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
     let stitched = !from_mesh && stitch::recover(plan, base_board, inputs, &mut log, &mut failed, &rules, &mut fills, job)?;
     let rerouted = !from_mesh && reroute::recover(plan, base_board, inputs, &mut log, &mut failed, &rules, &mut fills, job)?;
     let escaped = !from_mesh && pocket::recover(plan, base_board, inputs, &mut log, &mut failed, &rules, &mut fills, job)?;
-    let bridged = if from_mesh { None } else { escapes::recover(&mut stitch::Pass { plan, base: base_board, inputs, rules: &rules, fills: &mut fills, job }, &mut log, &mut failed)? };
+    let mut bridged = if from_mesh { None } else { escapes::recover(&mut stitch::Pass { plan, base: base_board, inputs, rules: &rules, fills: &mut fills, job }, &mut log, &mut failed)? };
     if power_changed || reshaped || completed || stitched || rerouted || escaped || bridged.is_some() {
         tool = None;
     }
@@ -827,6 +827,14 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
         if log.len() != before {
             tool = None;
             pairs.clear();
+        }
+    }
+    if from_mesh && log == checkpoints.clean && checkpoints.missing_area() && job.stop() == Stop::Run {
+        let mut pass = stitch::Pass { plan, base: base_board, inputs, rules: &rules, fills: &mut fills, job };
+        bridged = planes::bridge(&mut pass, &mut log, &mut failed)?;
+        if bridged.is_some() {
+            super::pcb_route_verify::high_voltage::check(plan, base_board, &log, inputs, job)?;
+            tool = None;
         }
     }
     let verified = job.stop();
