@@ -550,6 +550,22 @@ fn a_field_that_stops_following_its_press_keeps_the_press_until_release() {
 }
 
 #[test]
+fn an_empty_preedit_after_each_click_keeps_the_click_count() {
+    let mut rt = runtime();
+    let pt = point_in_cluster(&rt, "single", 1, 0.5);
+    let mut click_then_ime = || {
+        click(&mut rt, pt);
+        // What winit sends for each `done` of a Wayland input method such as IBus.
+        rt.ime(Ime::Preedit(String::new(), None, Vec::new()));
+        rt.state.single.range()
+    };
+    let one = click_then_ime();
+    assert_eq!(one.0, one.1, "one click places the caret");
+    assert_eq!(click_then_ime(), (0, 4), "two select the word");
+    assert_eq!(click_then_ime(), (0, "make the title smaller".len()), "three select the line");
+}
+
+#[test]
 fn a_double_click_that_opens_a_field_selects_the_word() {
     struct Cell { edit: TextEdit, open: bool }
     fn cell(s: &Cell, _: &mut Cx<Cell>) -> El {
