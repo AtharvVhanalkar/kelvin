@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-Thor closed all 2,946 connections, with both wires running together for 93.04% on average across its 144 pairs. Sisu went from eight missing connections to two on two runs, with no new errors or warnings. VME still needs more memory signals and paired wires to make it through the final checks.
+OpenRX now connects all 136 gaps automatically, with no new errors or warnings. Thor also finished with every connection closed and its pairs together for 93.04% of their length. VME’s latest finished trial left 311 gaps, so the best there remains 127.
 
 ## Starting point
 
@@ -404,6 +404,12 @@ Both are experimental builds from c-1. Replay the core arena with `bin/fuse` and
 
 On VME, [four reconstructed memory pairs](040-finish-memory-pairs.md) cleared all four coupling warnings and two clock path errors. [The contact study](040-finish-vme-contacts.md) rules out treating ten more perfect pairs alone as sufficient. On c-1 a separate partial replay `rsprobe/{orig,shifted}.json` with `slidecheck.py` moved the two sides of one bend per RS485 pair 0.30 and 0.10 mm. KiCad dropped the 1.1748 and 1.0334 mm gap warnings. Both copies still had 499 opens, 90 clearance errors, 28 isolated areas and seven pad errors. The log used for these two scratch boards contained segments only and omitted vias. The first native length trial, `logs/folds-v`, cleared the DQS0, DQS2 and DQS3 coupling warnings in Kelvin. Final routing, actual path lengths and the independent DRC are still pending.
 
+## 27 December, 03:22 UTC. OpenRX complete
+
+`040-finish` at `aed9b8a92c` includes `15a3275cde`, the [joint exit search](040-finish-joint.md). On c-3 the router moved newly generated connections together to free both pads. The new build took 293.17 s to close 136/136 against 266.42 s for 135/136. The arena found no broken original joins or lost locked copper or shapes. An independent KiCad 10.0.8 refill gave zero errors, zero opens and 92 warnings matching the input by type, text and item IDs. All 94 drills cleared 491 pads by at least 4.271 µm. The command reports 132 of 135 planned requests routed directly, with three failed attempts. Refill and readback show no actual opens. Check reporting separately. All 10 source checks passed. Four controls kept identical copper across 24 paired runs, with no consistent time increase. This is the worker build. The combined Sisu and Ocellus changes need another check.
+
+C-1 `runs/round-full-v` at 1,200 s and four cores closed 25/42 pairs for 55.891% together but left 311 of 4,651 open, with no new errors or losses, eight narrow-connection warnings and copper `ec3152c9d1e`. Length rules accounted for 25, other pairs 34, fills 99 and ordinary signals 153. Wall 1,199.90 s, CPU 1,533.29 s, peak 5,278 MB. Its last saved board came from an early attempt. A later draft with 148 opens had 47 outstanding faults. It did not qualify. C-1 `logs/glide-v` now automatically adjusts the two RS485 bends by 0.2875 and 0.0575 mm. One of the previous six pair warnings remains in the first check, the memory clock. The full result is pending.
+
 ## Refuted
 
 | Experiment | Measurement |
@@ -471,7 +477,8 @@ On VME, [four reconstructed memory pairs](040-finish-memory-pairs.md) cleared al
 | Treat contact anywhere inside a via as sufficient to recover missing pair routes | touch-full-t recovered 91.84% together but still left two gaps, and one pair differed in length by 24.21 mm. |
 | Charge for all copper crossing a small internal power area | The c-1 flow-v, dike-v, waters-v and channel-v proposals kept 22, 31, 22 and 25 pairs, against 32 on loop-v. |
 | Use a single sharp detour whenever it fits | On VME slim-v that added a DQS1 gap warning to the three remaining pair warnings in folds-v with two detours. |
+| Wait for deeper negotiation on VME's revised chip exits | With `bin/socket` and `SOCKET=1 MULTI=1 NECK=1 RULED=1 HARBOR=2 HOLES=1 LOSSES=1 EARLYCHECK=1 TOGETHER=1 FRESH=1 LATER=1` the result was 311 opens. More finished pairs did not yield a better board. |
 
 ## Next
 
-Check the later Thor and VME trials. Recover missing pairs without blocking the ordinary chip exits. Continue Zynq, Sisu and OpenRX. Rebuild the combined branch, repeat the signal and bus checks, then compare all public boards. Keep sealed closed while tuning.
+Check the later Thor and VME trials and OpenRX's three indirect joins. Recover missing pairs without blocking ordinary chip exits. Continue Zynq and Sisu, then recheck the combined branch including signals, bus and public boards. Keep sealed closed while tuning.
