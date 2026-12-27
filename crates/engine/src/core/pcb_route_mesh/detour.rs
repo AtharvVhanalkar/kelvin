@@ -237,12 +237,16 @@ fn cuts(board: &Board, before: &Joins, after: &Joins, laid: &[lay::Laid]) -> BTr
     cuts
 }
 
+pub(super) fn defer(desk: &Desk<'_>, mesh: &Mesh<'_>) -> bool {
+    desk.request.plan.connections.len() > super::LARGE
+        && mesh.effort() < super::FIRST_HARVEST
+        && desk.request.inputs.project_file().is_some_and(|p| read_tuning_profiles(p).iter().any(|profile| profile.enable_time_domain_tuning))
+}
+
 pub(super) fn extend(desk: &Desk<'_>, mesh: &Mesh<'_>, checkpoints: &mut Checkpoints) {
     let request = desk.request;
     let Some((pairs, fixed)) = checkpoints.held_copper() else { return };
-    let early = request.plan.connections.len() > super::LARGE && mesh.effort() < super::FIRST_HARVEST;
     if mesh.job.cancelled()
-        || early && mesh.job.search_time_left().is_some_and(|left| left > mesh.job.elapsed())
         || request.inputs.project_file().is_none_or(|p| read_tuning_profiles(p).iter().all(|profile| !profile.enable_time_domain_tuning))
     {
         return;
