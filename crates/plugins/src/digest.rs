@@ -267,7 +267,7 @@ mod tests {
         assert_eq!((shown["routed"].as_u64(), shown["of"].as_u64(), shown["left_more"].as_u64()), (Some(4), Some(11), Some(2)), "{shown}");
         assert_eq!(shown["left"][0], json!({ "net": "N0", "at": [1.5, 2.5], "reason": "blocked by pad P0." }), "{shown}");
         assert!(shown.to_string().len() <= MAX_BYTES, "{shown}");
-        let names = vec!["A_Library_With_A_Long_Name:A_Footprint_With_A_Long_Name_Too"; 5].join(", ");
+        let names = ["A_Library_With_A_Long_Name:A_Footprint_With_A_Long_Name_Too"; 5].join(", ");
         let output = json!({ "report": [{ "severity": "action", "message": "OK" }], "warning": format!("Unsaved library edits were not used (9 edited). Edited: {names}") });
         let (_, shown) = digest("board.exchange_footprints", &output).unwrap();
         assert!(shown.to_string().len() <= MAX_BYTES && shown["warning"].as_str().is_some_and(|text| text.contains("not used (9 edited)")), "a long warning is cut, not dropped: {shown}");
