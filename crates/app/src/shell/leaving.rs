@@ -6,7 +6,7 @@ use rune::{AppHandle, Key, KeyEvent, Tx};
 
 use super::keymap::Action;
 use super::open::Opening;
-use super::{State, bell, confirm, modal_open, palette, plot};
+use super::{State, View, bell, confirm, modal_open, palette, plot};
 use crate::project_manager::jobset;
 use crate::shell::feedback::Kind;
 
@@ -47,6 +47,19 @@ fn a_dialog_is_open(s: &State) -> bool {
 
 fn a_command_is_not_done(s: &State) -> bool {
     super::holds(s) || super::holds_input(s)
+}
+
+impl State {
+    fn commit_footprint_text_to_leave(&mut self) -> bool {
+        if self.commit_footprint_text() {
+            return true;
+        }
+        if self.ui.view != View::Footprint && self.footprint_editor.draft.as_ref().is_some_and(|draft| draft.refused()) {
+            self.show_footprint_editor();
+            self.show_refused_footprint_text();
+        }
+        false
+    }
 }
 
 pub fn holds(s: &State) -> bool {
@@ -178,7 +191,7 @@ fn ask(s: &mut State) {
     if s.confirm.is_open() {
         return;
     }
-    if !s.commit_footprint_text() {
+    if !s.commit_footprint_text_to_leave() {
         bell::ring();
         return;
     }
@@ -300,7 +313,7 @@ impl State {
             return;
         }
         self.finish_saving();
-        if !self.commit_footprint_text() {
+        if !self.commit_footprint_text_to_leave() {
             return;
         }
         if self.symbol_editor.schematic_symbol.is_some() && self.symbol_editor.edited {

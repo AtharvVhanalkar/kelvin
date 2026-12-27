@@ -12,7 +12,7 @@ use crate::shell::feedback::Kind;
 use crate::shell::inspector::switch;
 use crate::shell::keymap::Action;
 use crate::shell::model::{Units, field_length, length_nm};
-use crate::shell::{LayerId, State, View, icons, layers_panel, parts};
+use crate::shell::{LayerId, State, View, dock, icons, layers_panel, parts};
 use crate::theme::{radius, size, space, text as ty};
 
 const TYPES: [&str; 3] = ["through_hole", "smd", "unspecified"];
@@ -135,6 +135,12 @@ pub struct Draft {
     sent: bool,
 }
 
+impl Draft {
+    pub fn refused(&self) -> bool {
+        self.error.is_some()
+    }
+}
+
 impl State {
     fn footprint_hidden_by_3d(&mut self) -> bool {
         if self.footprint_3d_shown() {
@@ -192,6 +198,29 @@ impl State {
             }
             _ => self.footprint_editor.draft = None,
         }
+        self.show_refused_footprint_text();
+    }
+
+    pub fn footprint_text_refused(&self) -> bool {
+        self.ui.view == View::Footprint && self.footprint_editor.draft.as_ref().is_some_and(|draft| draft.error.is_some())
+    }
+
+    pub fn show_refused_footprint_text(&mut self) {
+        if self.footprint_text_refused() {
+            dock::set_open(self, dock::Side::Right, true, dock::via_of(self));
+        }
+    }
+
+    fn toggle_custom_stackup(&mut self) {
+        let Some(footprint) = self.footprint_editor.board.as_ref().and_then(|board| board.footprints.first()) else { return };
+        let value = if footprint.stackup_mode == StackupMode::CustomLayers {
+            Value::Null
+        } else {
+            let count = copper_count(footprint);
+            let copper = if (2..=32).contains(&count) && count % 2 == 0 { count } else { 2 };
+            custom_layers(copper, &layer_names(footprint.stackup_layers.and(Lset::user_defined_layers())))
+        };
+        self.set_open_footprint("custom_layers", value);
     }
 
     pub fn reveal_footprint_text(&mut self, tx: &mut Tx) {
@@ -450,7 +479,7 @@ pub fn tabbed(s: &State, body: El) -> El {
 }
 
 pub fn view(s: &State) -> Option<El> {
-    if s.ui.view != View::Footprint || !s.selected.is_empty() {
+    if s.ui.view != View::Footprint || (!s.selected.is_empty() && !s.footprint_text_refused()) {
         return None;
     }
     let footprint = s.footprint_editor.board.as_ref()?.footprints.first()?;
@@ -507,12 +536,7 @@ pub fn view(s: &State) -> Option<El> {
     body = body.child(section::<3>(s, "Custom stackup"));
     if open[3] {
         let custom = footprint.stackup_mode == StackupMode::CustomLayers;
-        let count = copper_count(footprint);
-        let copper = if (2..=32).contains(&count) && count % 2 == 0 { count } else { 2 };
-        let user = layer_names(footprint.stackup_layers.and(Lset::user_defined_layers()));
-        body = body.child(switch_row(s, "fp-prop-custom-stackup".into(), s.tr("Use custom stackup").to_owned(), custom, None, move |s: &mut State| {
-            s.set_open_footprint("custom_layers", if custom { Value::Null } else { custom_layers(copper, &user) });
-        }));
+        body = body.child(switch_row(s, "fp-prop-custom-stackup".into(), s.tr("Use custom stackup").to_owned(), custom, None, State::toggle_custom_stackup));
         if custom {
             body = body.child(copper_row(s, footprint)).child(group_label(c, s.tr("User layers"))).children(layer_rows(s, footprint, false));
         }
@@ -594,5 +618,60 @@ mod tests {
         s.set_open_footprint("clearance", json!(100_000));
         s.begin_footprint_text(TextProperty::Description, &mut Tx::default());
         assert!(clearance(&s) == Some(250_000) && s.footprint_editor.draft.is_none(), "the panel changes nothing while 3D hides the footprint");
+        s.toggle_footprint_3d();
+
+        let exported = |s: &State| s.engine.as_ref().unwrap().query("footprint.export_file", &json!({ "document": SECOND })).unwrap()["text"].as_str().unwrap().to_owned();
+        let placed = |s: &State| {
+            let engine = s.engine.as_ref().unwrap();
+            engine.design().board.iter().flat_map(|(_, board)| &board.footprints).filter(|footprint| footprint.fpid.format() == SECOND).map(|footprint| footprint.lib_description.clone()).collect::<Vec<_>>()
+        };
+        let bad_clearance = |s: &mut State| {
+            s.begin_footprint_text(TextProperty::Clearance, &mut Tx::default());
+            s.footprint_editor.draft.as_mut().unwrap().text = TextEdit::new("abc");
+        };
+        let before = placed(&s);
+        bad_clearance(&mut s);
+        for action in [Action::ExportFootprint, Action::FootprintExportView, Action::InsertFootprint] {
+            s.run(action);
+        }
+        assert!(!s.footprint_editor.export_requested && !s.footprint_editor.view_png_requested && placed(&s) == before, "nothing is written out while a field is refused");
+
+        s.footprint_editor.sections[0] = true;
+        toggle_section::<0>(&mut s);
+        assert!(s.footprint_editor.sections[0], "a section does not close over a refused field");
+        s.set_selection(std::iter::once(s.footprint_editor.board.as_ref().unwrap().footprints[0].pads[0].uuid).collect());
+        dock::set_open(&mut s, dock::Side::Right, false, dock::Via::Pointer);
+        assert!(!s.commit_footprint_text());
+        assert!(dock::stored_open(&s, dock::Side::Right) && view(&s).is_some(), "a refused field comes back over a hidden Inspector and a selected pad");
+        s.set_view(View::Board);
+        crate::shell::leaving::asked(&mut s, &mut Tx::default());
+        assert!(s.ui.view == View::Footprint && view(&s).is_some(), "a window close on the board shows the field that holds it");
+        s.set_view(View::Board);
+        s.before_quitting_the_tab(|_, _| {});
+        assert!(s.ui.view == View::Footprint, "closing the project on the board shows the field that holds it");
+        s.footprint_editor.draft = None;
+
+        typed(&mut s, "typed before export");
+        s.run(Action::ExportFootprint);
+        assert!(s.footprint_editor.export_requested && exported(&s).contains("typed before export"), "Export writes the pending text");
+        typed(&mut s, "typed before the picture");
+        s.run(Action::FootprintExportView);
+        assert!(s.footprint_editor.view_png_requested && description(&s, SECOND) == "typed before the picture", "View as PNG draws the pending text");
+
+        let stackup = |s: &State| {
+            let footprint = &s.footprint_editor.board.as_ref().unwrap().footprints[0];
+            (footprint.stackup_mode == StackupMode::CustomLayers, copper_count(footprint), layer_names(footprint.stackup_layers.and(Lset::user_defined_layers())).len())
+        };
+        assert_eq!(stackup(&s), (false, 3, 0));
+        s.toggle_custom_stackup();
+        assert_eq!(stackup(&s), (true, 2, 0), "the placeholder of three copper layers starts as two");
+        s.set_open_footprint("custom_layers", json!({ "copper_layers": 4, "user_layers": ["User.1"] }));
+        s.toggle_custom_stackup();
+        s.toggle_custom_stackup();
+        assert!(stackup(&s) == (true, 4, 1) && exported(&s).contains("(layer \"In2.Cu\")") && exported(&s).contains("(layer \"User.1\")"), "custom off and on keeps the layers");
+
+        typed(&mut s, "typed before insert");
+        s.run(Action::InsertFootprint);
+        assert_eq!(placed(&s).last().map(String::as_str), Some("typed before insert"), "Insert puts the pending text on the board");
     }
 }
