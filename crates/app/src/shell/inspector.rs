@@ -173,7 +173,7 @@ fn field(s: &State, name: &str, c: &Colors, unit: Option<String>) -> El {
         .single_line()
         .grow(1.0)
         .min_w(0.0)
-        .caret(c.accent, c.accent_wash)
+        .caret(c.accent, c.text_selection)
         .on_edit(|s: &mut State| &mut s.ui.inspect.field)
         .on_input_change(|s: &mut State, _| s.ui.inspect.error = None)
         .on_input_key(move |s: &mut State, ev, tx| field_keys(s, &keys_for, ev, tx));
