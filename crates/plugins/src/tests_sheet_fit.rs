@@ -26,4 +26,6 @@ fn a_build_in_a_project_with_a_child_sheet_places_on_the_root_below_the_sheet_sy
     let (pins, _) = layout(&mut engine);
     assert_eq!(pins.len(), 4, "{pins:?}");
     assert!(pins.iter().all(|(sheet, _, _, y)| sheet == "/" && *y > 38.1), "{pins:?}");
+    let tidied = value(go(&mut engine, r#"kelvin.tidy_schematic({sheet: "/Child/"}); return "tidied""#, Mode::Apply));
+    assert_eq!(tidied, "tidied", "a sheet is found by its path");
 }
