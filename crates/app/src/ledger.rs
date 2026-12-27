@@ -5,6 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::shell::model::AgentMode;
 use crate::update_notice::{remember_in, section};
 
 #[derive(Debug)]
@@ -86,6 +87,7 @@ pub struct Ledger {
     pub newer_told: Vec<String>,
     pub hints_on: Option<bool>,
     pub ai: Option<bool>,
+    pub outside_review: Option<AgentMode>,
     pub found: Option<FoundRec>,
     pub imported: Option<ImportedRec>,
     pub started_fresh_at: Option<u64>,
@@ -197,6 +199,7 @@ pub(crate) fn read_in(dir: &Path) -> Ledger {
             Some("off") => Some(false),
             _ => field(&held, "ai"),
         },
+        outside_review: field(&held, "outside_review"),
         hints: field(&held, if held.contains_key("hint_counts") { "hint_counts" } else { "hints" }),
         agents: field(&held, "agents"),
         reopened: field(&held, "reopened"),

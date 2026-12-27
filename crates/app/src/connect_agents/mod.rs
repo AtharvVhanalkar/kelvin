@@ -8,6 +8,8 @@ mod tests;
 use kelvin_ax::ax::{Client, Machine, Preview, preview};
 
 use crate::shell::State;
+use crate::shell::feedback::Kind;
+use crate::shell::model::AgentMode;
 
 pub use agents::{Agents, poll};
 pub use view_agents::view;
@@ -39,6 +41,19 @@ impl State {
         let mut agents = Agents::of_this_computer();
         agents.keep_only(&[]);
         self.connect_agents = Some(Box::new(ConnectAgents { agents, ..Default::default() }));
+    }
+
+    pub(crate) fn set_outside_review(&mut self, mode: AgentMode) {
+        if !crate::dialogs::session_only() {
+            let saved = kelvin_engine::project::user_settings_dir()
+                .ok_or_else(|| "The settings folder is missing.".to_owned())
+                .and_then(|dir| crate::ledger::update(&dir, |settings| settings["outside_review"] = serde_json::json!(mode)));
+            if let Err(error) = saved {
+                self.say(Kind::SaveFailed, "Review setting was not saved", error);
+                return;
+            }
+        }
+        self.ui.outside_review = mode;
     }
 
     fn show_change(&mut self, client: Client) {

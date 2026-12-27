@@ -8,9 +8,21 @@ use kelvin_plugins::Failure;
 use serde_json::{Value, json};
 
 use super::owner::Answer;
-use super::{State, calls_of};
+use super::{AgentMode, State, calls_of};
 
 impl State {
+    pub(in crate::shell) fn mode_of(&self, session: u64) -> AgentMode {
+        match self.agents.owners.get(session) {
+            Some(owner) if owner.from_bar() => self.doc.agent.mode,
+            Some(_) => self.ui.outside_review,
+            None => AgentMode::Review,
+        }
+    }
+
+    pub(in crate::shell) fn outside_agent(&self, session: u64) -> bool {
+        self.agents.owners.get(session).is_some_and(|owner| !owner.from_bar())
+    }
+
     pub(in crate::shell) fn level_of(&mut self, session: u64) -> Level {
         self.access_of(session).map_or(Level::Read, |access| access.level())
     }
@@ -110,7 +122,7 @@ impl State {
             "vcs" => kelvin_plugins::operation(&name).is_some_and(|op| op.command),
             _ => !matches!(name.as_str(), "project.templates" | "project.import_board_layers" | "project.tree" | "project.recent" | "project.lock" | "pcm.repositories" | "pcm.packages" | "pcm.installed"),
         };
-        if writes && !reviewed && self.doc.agent.mode.applies_at_once() {
+        if writes && !reviewed && self.mode_of(session).applies_at_once() {
             return self.propose_file_call(session, tool, args.clone(), reply);
         }
         let answer = {

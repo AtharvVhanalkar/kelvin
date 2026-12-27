@@ -49,3 +49,15 @@ pub(in crate::shell) fn dismissed(s: &mut State) {
     part(s);
     s.agents.pointing = None;
 }
+
+fn attached_edit(s: &mut State, args: Value) {
+    s.agents.seat(1, "Claude");
+    let (tx, _answer) = channel();
+    s.agent_call(1, "edit", &args, tx.into());
+}
+
+pub(in crate::shell) fn outside_proposal(s: &mut State) {
+    s.set_view(View::Board);
+    attached_edit(s, json!({ "calls": [{ "command": "item.move", "args": { "ids": ["pcb:U1"], "dx": "3mm" } }] }));
+    crate::shell::agentbar::scenes::show_edits(s);
+}

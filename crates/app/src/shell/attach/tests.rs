@@ -283,6 +283,8 @@
     #[test]
     fn an_agent_edit_waits_for_the_user_and_applies_as_the_agent() {
         let (mut s, symbol) = opened("applies");
+        in_mode(&mut s, AgentMode::TrustedLive);
+        s.ui.outside_review = AgentMode::Review;
         let answer = move_call(&mut s, symbol);
         assert!(s.agents.pending.as_ref().is_some_and(|p| p.changed.contains(&symbol)));
         assert!(s.doc.agent.proposal.is_some());
@@ -316,6 +318,7 @@
         s.agent_bar.home = Some(agentbar::Home::in_folder(&root, Vec::new(), None));
         agentbar::follow_project(s);
         agentbar::set_mode(s, mode);
+        s.ui.outside_review = mode;
         s.agent_bar.project = None;
         s.doc.agent.mode = AgentMode::Review;
     }
