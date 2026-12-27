@@ -1,5 +1,5 @@
 use kelvin_ax::crew::Note;
-use rune::{Cursor, El, Sequence, el, text};
+use rune::{Cursor, El, Sequence, Tx, el, text};
 
 use super::super::preview::Shot;
 use super::super::State;
@@ -32,28 +32,39 @@ fn frame(s: &State, spot: [f32; 4], [x, y, w, h]: [f32; 4]) -> El {
         .radius(radius::MARK).border(stroke::RING, c.accent).fill(c.accent_wash).a11y_hidden().inert()
 }
 
+pub(super) struct Mark {
+    pub spots: Vec<[f32; 4]>,
+    pub words: String,
+    pub label: String,
+    pub press: Box<dyn Fn(&mut State, &mut Tx)>,
+}
+
 pub(super) fn over(s: &State, shot: &Shot, area: [f32; 4]) -> Vec<El> {
     let Some(chat) = s.bots.chat().filter(|_| s.bots.member().is_some_and(|member| finished::applies(s, member))) else { return Vec::new() };
+    laid(s, area, chat.crew.decided().enumerate().map(|(index, note)| {
+        let words = note.text.clone();
+        Mark { spots: boxes(shot, note), words: words.clone(), label: format!("Decision {}, {words}. Change it", index + 1), press: Box::new(move |s, tx| finished::change_this(s, &words, tx)) }
+    }))
+}
+
+pub(super) fn laid(s: &State, area: [f32; 4], marks: impl Iterator<Item = Mark>) -> Vec<El> {
     let lit = finished::lit(s);
     let [x, y, w, h] = area;
     let mut frames = Vec::new();
     let mut placed: Vec<[f32; 2]> = Vec::new();
     let mut pins = Vec::new();
-    for (index, note) in chat.crew.decided().enumerate() {
-        let spots = boxes(shot, note);
+    for (index, Mark { spots, words, label, press }) in marks.enumerate() {
         let Some(spot) = spots.first() else { continue };
         if lit == Some(index) { frames.extend(spots.iter().map(|&spot| frame(s, spot, area))); }
         let mut at = [x + (spot[0] + spot[2] / 2.0) * w, y + (spot[1] + spot[3] / 2.0) * h];
         while placed.iter().any(|other| (other[0] - at[0]).hypot(other[1] - at[1]) < SIZE) { at[0] += SIZE; }
         placed.push(at);
-        let words = note.text.clone();
-        let label = format!("Decision {}, {words}. Change it", index + 1);
         pins.push(badge(s, index + 1, true).key(format!("bots-pin-{index}")).absolute((at[0] - SIZE / 2.0).round(), (at[1] - SIZE / 2.0).round())
-            .cursor(Cursor::Pointer).role("button").label(label).help(words.clone())
+            .cursor(Cursor::Pointer).role("button").label(label).help(words)
             .opacity(if lit.is_none_or(|lit| lit == index) { 1.0 } else { HELD_BACK })
             .sequence(Sequence::new(motion::LAND).delay(FIRST + EACH * pins.len() as f64))
             .on_hover_change(move |s: &mut State, inside, _| finished::light(s, index, inside))
-            .on_press_tx(move |s: &mut State, tx| finished::change_this(s, &words, tx)));
+            .on_press_tx(move |s: &mut State, tx| press(s, tx)));
     }
     frames.extend(pins);
     frames

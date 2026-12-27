@@ -7,12 +7,13 @@ use kelvin_ax::crew::{Choice, Cause, Crew, Event, Launch, Message, Note, Part, P
 use super::super::State;
 use kelvin_ax::programs::agents::Like;
 use super::thread::finished::{Finished, Made};
+use super::thread::order::Stage;
 use super::{Account, Chat, Here, Offered, Side, Standing};
 
 type Row = (&'static str, fn(&mut State));
 
 pub(in crate::shell) const TABLE: &[Row] = &[
-    ("desk-first", first), ("desk-none", none), ("desk-list", list), ("desk-crew", crew), ("desk-crew-chat", crew_chat), ("desk-member", member), ("desk-question", question), ("desk-question-plain", question_plain), ("desk-question-new", question_new), ("desk-stopped", stopped), ("desk-held", held), ("desk-limit", limit), ("desk-done", done), ("desk-put", put), ("desk-put-clash", put_clash), ("desk-one", one), ("desk-page", page), ("desk-new-bot", new_bot), ("desk-accounts", accounts), ("desk-history", history), ("desk-design", design), ("desk-large", large), ("desk-page-stock", stock_page), ("desk-faces", faces), ("desk-models", models), ("desk-none-accounts", none_accounts), ("desk-made", made), ("desk-page-made", page_made), ("desk-taught", taught), ("desk-page-versions", page_versions), ("desk-research", research), ("desk-plan", plan), ("desk-plan-working", plan_working), ("desk-live", live), ("desk-plan-changed", plan_changed), ("desk-plan-done", plan_done), ("desk-finished-short", finished_short), ("desk-full", full), ("desk-full-working", full_working), ("desk-page-full", page_full),
+    ("desk-first", first), ("desk-none", none), ("desk-list", list), ("desk-crew", crew), ("desk-crew-chat", crew_chat), ("desk-member", member), ("desk-question", question), ("desk-question-plain", question_plain), ("desk-question-new", question_new), ("desk-stopped", stopped), ("desk-held", held), ("desk-limit", limit), ("desk-done", done), ("desk-put", put), ("desk-put-clash", put_clash), ("desk-one", one), ("desk-page", page), ("desk-new-bot", new_bot), ("desk-accounts", accounts), ("desk-history", history), ("desk-design", design), ("desk-large", large), ("desk-page-stock", stock_page), ("desk-faces", faces), ("desk-models", models), ("desk-none-accounts", none_accounts), ("desk-made", made), ("desk-page-made", page_made), ("desk-taught", taught), ("desk-page-versions", page_versions), ("desk-research", research), ("desk-plan", plan), ("desk-plan-working", plan_working), ("desk-live", live), ("desk-plan-changed", plan_changed), ("desk-plan-done", plan_done), ("desk-finished-short", finished_short), ("desk-order", order), ("desk-order-clean", order_clean), ("desk-order-ask", order_ask), ("desk-order-files", order_files), ("desk-order-new", order_new), ("desk-full", full), ("desk-full-working", full_working), ("desk-page-full", page_full),
 ];
 
 pub(in crate::shell) const fn joined<const N: usize>(own: &[Row]) -> [Row; N] {
@@ -744,6 +745,45 @@ fn plan_done(s: &mut State) {
     show(s, tale);
     finished_made(s);
     staged(s, index, &[0.15, 0.35, 0.6, 1.0, 2.0]);
+}
+
+fn ordering(s: &mut State, answer: &str, stage: Stage) {
+    charger(s, false);
+    let mut tale = begun(false);
+    tale.ends("lead", Phase::Done, "The board is drawn.", Vec::new());
+    tale.says(Party::Person, bot("lead"), "Check this board before I order 30. Tell me about anything wrong first, then stock, then cost.", false, None, &[], &[]);
+    tale.launch("lead");
+    for words in ["Read 4 datasheets", "Checked 38 pins against them", "Looked up 19 parts at LCSC", "Found 2 parts that do the same job for less"] {
+        tale.does("lead", words);
+    }
+    tale.ends("lead", Phase::Done, answer, vec![Point { want: "drc".into(), claim: None, found: Some((true, "No errors or warnings".into())) }]);
+    let index = tale.crew.lead().map(|lead| lead.entries.len() - 1);
+    show(s, tale);
+    staged(s, index, &[2.0]);
+    let result = s.bots.chat().and_then(|chat| Some((chat.id.clone(), super::accept::result_id(chat.crew.lead()?.result))));
+    s.bots.store.delivered.extend(result);
+    super::thread::order::stage(s, stage);
+}
+
+fn order(s: &mut State) {
+    ordering(s, "Don't order it yet. The SWD connector's reset pin isn't connected, and the board rules can't see that. Two parts are also worth swapping, one because LCSC is nearly out of it.", Stage::Found);
+}
+
+fn order_clean(s: &mut State) {
+    ordering(s, "Both changes are in. I read the datasheets again and found no faults in the pins I checked, and LCSC has enough of every part for 30 boards.", Stage::Clean);
+}
+
+fn order_ask(s: &mut State) {
+    ordering(s, "The SWD connector's reset pin isn't connected. I can't look up stock or prices until you allow it.", Stage::Refused);
+}
+
+fn order_files(s: &mut State) {
+    ordering(s, "Both changes are in. I read the datasheets again and found no faults in the pins I checked, and LCSC has enough of every part for 30 boards.", Stage::Files);
+}
+
+fn order_new(s: &mut State) {
+    charger(s, false);
+    s.bots.here = Here::New { bot: "projects".into(), project: s.engine.as_ref().map(|engine| engine.design().dir.join("pic_programmer.kicad_pro")) };
 }
 
 fn finished_short(s: &mut State) {

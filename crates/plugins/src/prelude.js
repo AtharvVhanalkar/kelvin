@@ -1366,6 +1366,10 @@
       datasheets: (options) => call("check_datasheets", options ?? {}),
       unchecked: (options) => call("check_unchecked", options ?? {}),
     }),
+    order: Object.freeze({
+      check: (options) => call("order_check", options ?? {}),
+      swap: (options) => call("order_swap", options ?? {}),
+    }),
     export: Object.freeze({
       fab: (options) => call("export_fab", options ?? {}),
       ibom: (options) => call("export_ibom", options ?? {}),

@@ -136,12 +136,13 @@ impl Replay {
 }
 
 pub(in crate::shell) fn tick(s: &mut State, tx: &mut Tx) -> bool {
+    let landed = super::super::order::land(s, tx);
     let now = s.ui.now;
     let own = &mut s.bots.thread.reply.replay;
-    let Some(due) = own.due else { return false };
+    let Some(due) = own.due else { return landed };
     if now < due {
         tx.wake_after(std::time::Duration::from_secs_f64(due - now));
-        return false;
+        return landed;
     }
     let next = own.at.map_or(0, |at| at + 1);
     own.seek(next);

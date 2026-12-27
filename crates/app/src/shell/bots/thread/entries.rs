@@ -166,6 +166,7 @@ fn message(s: &State, member: &Member, index: usize, number: u64, column: f32, s
 }
 
 fn point(s: &State, index: usize, point: &Point) -> El {
+    let want = match point.want.to_ascii_lowercase().as_str() { "drc" => "Board checks", "erc" => "Electrical checks", _ => point.want.as_str() };
     let c = &s.theme.c;
     let (mark, state, detail) = match (&point.found, &point.claim) {
         (Some((true, found)), _) => (icon(&glyphs::CHECK_SMALL, MARK).color(c.ink), "Confirmed", Some(found.clone())),
@@ -173,10 +174,10 @@ fn point(s: &State, index: usize, point: &Point) -> El {
         (None, Some((_, claim))) => (ring(c.warning), "Not confirmed", Some(format!("Not confirmed: {claim}"))),
         (None, None) => (ring(c.warning), "Not checked", None),
     };
-    row().key(format!("bots-point-{index}")).gap(step::S2).items_start().min_w(0.0).role("group").label(format!("{state}. {}", point.want))
+    row().key(format!("bots-point-{index}")).gap(step::S2).items_start().min_w(0.0).role("group").label(format!("{state}. {want}"))
         .child(mark.mt(step::HALF))
         .child(col().min_w(0.0).grow(1.0).gap(step::HALF)
-            .child(text(&point.want).font(ty::BODY).color(c.ink).wrap_anywhere().selectable(true))
+            .child(text(want).font(ty::BODY).color(c.ink).wrap_anywhere().selectable(true))
             .children(detail.map(|detail| text(detail).font(ty::LABEL).color(c.ink_muted).wrap_anywhere().selectable(true))))
 }
 
@@ -218,7 +219,7 @@ fn ended(s: &State, member: &Member, index: usize, phase: &Phase, words: &str, l
         Phase::Failed(cause) if latest => failed(s, member, cause, words),
         Phase::Failed(_) => text(words).key(format!("bots-failure-{index}")).font(ty::LABEL).color(c.ink_muted).wrap_anywhere(),
         _ => {
-            let points = (latest && !member.points.is_empty() && !finished::applies(s, member)).then(|| col().gap(step::S2H).min_w(0.0)
+            let points = (latest && !member.points.is_empty() && !finished::applies(s, member) && !(member.parent.is_none() && super::order::shown(s).is_some())).then(|| col().gap(step::S2H).min_w(0.0)
                 .children(member.points.iter().enumerate().map(|(at, item)| point(s, at, item))));
             if words.is_empty() && points.is_none() { return None; }
             col().key(format!("bots-ended-{index}")).gap(step::S3).min_w(0.0)

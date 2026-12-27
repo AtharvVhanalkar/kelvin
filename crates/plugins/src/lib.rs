@@ -22,6 +22,7 @@ mod invoke;
 mod logs;
 mod manifest;
 mod outputs;
+mod order;
 mod outside;
 mod panel;
 mod parts;

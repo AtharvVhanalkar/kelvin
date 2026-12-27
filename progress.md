@@ -1,5 +1,7 @@
 # Progress
 
+[Check a board before ordering](docs/progress/041-agent-mode.md) · A bot lists faults, short stock and cheaper parts, you tick what to change, and Kelvin makes the order files and a panel. Proven in native Windows scenes, not yet with a live model or a live LCSC lookup.
+
 [Bot permissions and the finished sheet](docs/progress/041-agent-mode.md) · The access menu draws where a bot stops for you, every prompt says who asks, and the result is one sheet with decisions, your own checks and the actions. Proven in native Windows scenes, not yet with a live model.
 
 [Agent work you can watch](docs/progress/041-agent-mode.md) · The bots chat shows each run as a trace, the board while it is built, a replay, and each decision on its part. Proven in native Windows scenes, not yet with a live model.

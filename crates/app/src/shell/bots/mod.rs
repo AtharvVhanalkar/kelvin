@@ -286,7 +286,7 @@ pub(super) fn poll(s: &mut State) -> bool {
     } else {
         running::start(s);
     }
-    let heard = programs::poll(&mut s.bots) | running::poll(s) | accept::poll(s) | delivery::poll(s) | thread::reply::poll(s) | preview::poll(s);
+    let heard = programs::poll(&mut s.bots) | running::poll(s) | accept::poll(s) | delivery::poll(s) | thread::order::poll(s) | thread::reply::poll(s) | preview::poll(s);
     store::sync(&mut s.bots);
     heard
 }

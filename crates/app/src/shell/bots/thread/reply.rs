@@ -70,6 +70,7 @@ struct Source {
     result: u64,
     dark: bool,
     live: Option<(String, usize)>,
+    order: bool,
 }
 
 type Drawn = (View, Result<(Shot, Option<Shot>), String>);
@@ -154,7 +155,7 @@ fn latest(s: &State) -> Option<Preview> {
         if let Some(item) = embed(words) {
             return Some(Preview::new(index, item.view, item.focus.map(str::to_owned)));
         }
-        if matches!(entry, Entry::Ended { phase: Phase::Done, .. }) && finished::applies(s, member) && !words.is_empty() {
+        if matches!(entry, Entry::Ended { phase: Phase::Done, .. }) && (finished::applies(s, member) || super::order::shown(s).is_some()) && !words.is_empty() {
             return Some(Preview::new(index, View::Board, None));
         }
     }
@@ -173,7 +174,7 @@ fn dark(s: &State) -> bool {
 
 fn source(s: &State) -> Option<Source> {
     let member = s.bots.member().filter(|_| s.bots.shown && s.bots.store.home.is_some())?;
-    Some(Source { run: member.seat.run.clone(), count: member.entries.len(), result: member.result, dark: dark(s), live: at_work(s).map(|other| (other.seat.run.clone(), other.entries.len())) })
+    Some(Source { run: member.seat.run.clone(), count: member.entries.len(), result: member.result, dark: dark(s), order: super::order::shown(s).is_some(), live: at_work(s).map(|other| (other.seat.run.clone(), other.entries.len())) })
 }
 
 fn turn(s: &mut State, next: Option<Source>) {
@@ -349,7 +350,7 @@ fn picture(s: &State, preview: &Preview, w: f32, h: f32, large: bool) -> El {
     let pixels = &shot.pixels;
     if !large {
         let place = fitted(pixels, w, h);
-        let marks = if preview.live() { s.bots.thread.reply.replay.fresh(s, place) } else if preview.focus().is_none() && preview.view != View::Solid { pins::over(s, shot, place) } else { Vec::new() };
+        let marks = if preview.live() { s.bots.thread.reply.replay.fresh(s, place) } else if preview.focus().is_none() && preview.view != View::Solid { super::order::pins(s, shot, place).unwrap_or_else(|| pins::over(s, shot, place)) } else { Vec::new() };
         return area.fill(shot.ground(c.ground)).key("bots-view-expand").role("button").focusable(true).cursor(Cursor::Pointer)
             .label(format!("Enlarge {label}")).help("Enlarge view")
             .child(el().size(w, h).pixels_fit(pixels, SurfaceFit::Fit))
@@ -418,6 +419,17 @@ pub(super) fn live(s: &State, column: f32) -> Option<El> {
     let p = own.active.as_ref().filter(|p| p.live())?;
     let begun = p.images.values().any(Result::is_ok) && (own.replay.moved() || s.bots.member().is_some_and(|member| member.seat.project.is_none()));
     (begun || p.chosen).then(|| panel(s, p, column.max(1.0)))
+}
+
+impl Own {
+    pub(super) fn drawing(&self) -> bool {
+        self.active.as_ref().is_some_and(|preview| preview.images.is_empty())
+    }
+}
+
+pub(super) fn first(s: &State, index: usize) -> String {
+    let part = if s.bots.thread.reply.active.as_ref().is_some_and(|preview| preview.index == index) { "before" } else { "text" };
+    format!("bots-reply-{index}-{part}")
 }
 
 pub(super) fn body(s: &State, index: usize, words: &str, column: f32, style: &MarkdownStyle) -> El {

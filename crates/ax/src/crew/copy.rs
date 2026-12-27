@@ -5,6 +5,7 @@ use std::path::{Component, Path, PathBuf};
 
 use kelvin_engine::core::task_merge::{self, Capture, Prepared, Snapshot};
 use kelvin_engine::core::{Author, DocId, Engine};
+use kelvin_engine::datasheet_check::sheets;
 use kelvin_engine::library::TABLE_ROW_TYPE;
 use kelvin_engine::project::library_table::{LibraryTable, LibraryTableType};
 use kelvin_engine::sexpr::{self, List};
@@ -241,6 +242,9 @@ pub fn make(task: &Path, from: &Path) -> Result<PathBuf, String> {
         kelvin_engine::atomic_file::write(&target, text.as_bytes()).map_err(|error| words("write", &target, error))?;
     }
     library_inputs(&engine, &design)?;
+    if let Some(owner) = from.parent().filter(|owner| sheets::downloads_allowed(owner)) {
+        sheets::allow_downloads(&design).map_err(|error| format!("The lookups you allowed for {} could not be passed on: {error}", owner.display()))?;
+    }
     let made = design.join(&entry);
     store(&task.join("base.json"), &Basis { from, entry, docs, extra })?;
     Ok(made)

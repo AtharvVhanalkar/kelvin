@@ -103,7 +103,7 @@ fn undo(s: &mut State) {
     act::send(s);
 }
 
-fn section(s: &State, words: &str) -> El {
+pub(super) fn section(s: &State, words: &str) -> El {
     col().px(step::S4).pt(step::S4).pb(step::S2).min_w(0.0)
         .child(text(words).font(ty::BODY_MEDIUM).color(s.theme.c.ink).role("heading").mb(step::S1))
 }
@@ -139,7 +139,7 @@ fn check(s: &State, name: &str, met: bool, detail: &str) -> El {
 
 pub(super) fn verdict(s: &State, shot: Option<&Shot>) -> Option<El> {
     let c = &s.theme.c;
-    let member = s.bots.member().filter(|member| applies(s, member))?;
+    let member = s.bots.member().filter(|member| applies(s, member) || super::order::shown(s).is_some())?;
     let checks = [("erc", "Electrical"), ("drc", "Board")].into_iter().filter_map(|(key, name)| {
         let (met, detail) = member.points.iter().find(|point| point.want.eq_ignore_ascii_case(key))?.found.as_ref()?;
         Some(check(s, name, *met, detail))
@@ -155,7 +155,7 @@ pub(super) fn verdict(s: &State, shot: Option<&Shot>) -> Option<El> {
         .role("group").label("Checks").children(all))
 }
 
-fn glimpse(shot: &Shot, [x, y, w, h]: [f32; 4]) -> El {
+pub(super) fn glimpse(shot: &Shot, [x, y, w, h]: [f32; 4]) -> El {
     let (across, down) = shot.pixels.size();
     let (across, down) = (across.max(1) as f32, down.max(1) as f32);
     let near = (GLIMPSE_W / (w * across * ROUND_IT).max(1.0)).min(GLIMPSE_H / (h * down * ROUND_IT).max(1.0)).min(NEAREST);
@@ -253,11 +253,12 @@ fn actions(s: &State, made: &Finished) -> Option<El> {
     Some(foot(row().flex_wrap().gap(space::BUTTON_GAP).items_center()
         .children(made.saved_version.as_ref().map(|_| composer::quiet(s, "bots-undo-all", "Undo all", true).ml(-step::S2H).on_press(undo)))
         .child(spacer())
+        .children(project.then(|| super::order::button(s, Weight::Secondary)).flatten())
         .children(files)
         .children(project.then(|| button(&s.theme.kit, "bots-open-project", "Open the project", Weight::Primary).h(space::PRIMARY_H).on_press(open_project)))))
 }
 
-fn foot(el: El) -> El {
+pub(super) fn foot(el: El) -> El {
     el.px(step::S4).py(step::S3)
 }
 
@@ -276,11 +277,12 @@ pub(in super::super) fn chip(s: &State) -> Option<El> {
 }
 
 pub(super) fn sections(s: &State) -> Option<El> {
+    if let Some(order) = super::order::sections(s) { return Some(order); }
     let member = s.bots.member().filter(|member| applies(s, member))?;
     let chat = s.bots.chat()?;
     let none = Finished::default();
     let made = s.bots.thread.finished.made.get(&chat.id).unwrap_or(&none);
-    let all = [short(s, member), decided(s), unchecked(s), super::super::delivery::action(s, chat).map(foot), actions(s, made)];
+    let all = [short(s, member), decided(s), unchecked(s), super::order::consent(s).map(foot), super::super::delivery::action(s, chat).map(foot), actions(s, made)];
     Some(col().key("bots-finished").min_w(0.0).role("region").label("The finished work")
         .children(all.into_iter().flatten().map(|section| section.border_sides([1.0, 0.0, 0.0, 0.0], s.theme.c.rule))))
 }

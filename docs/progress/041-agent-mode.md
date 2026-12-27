@@ -1,5 +1,23 @@
 # Agent mode and bots
 
+## Check it before I order, 27 December
+
+The owner asked for a check before ordering, with the person making every decision.
+
+- "Check it before I order" stands under the message box of a new chat with a project, and on the finished sheet. The first press asks before Kelvin sends part numbers to LCSC or gets datasheets.
+- The bot lists faults first (`kelvin.check.*`), then stock and prices (`kelvin.order.check`), then replacement parts (`kelvin.order.swap`). It changes nothing.
+- The sheet shows Fix first, Parts to change, Not checked, and a parts total that follows the ticks and the number of boards. Kelvin works out every price, shortage and saving from LCSC's price breaks; the bot supplies only the replacement and its reason. A fault without a datasheet quote and a part in another package start without a tick.
+- One button sends the ticked changes. With nothing ticked it makes the order files in `<project>/order`: Gerbers, parts list, part positions, an optional panel, and what to enter at JLCPCB. A board that fails the fab checks is shown as "Not ready to order".
+- The chat opens at the start of the answer, not at the end of the sheet.
+
+Code: engine `fab/{order,ready}.rs`, plugins `order.rs`, ax `crew/{copy,prompt}.rs`, app `thread/order.rs` and `thread/order/`. Scenes: `desk-order`, `-clean`, `-ask`, `-files`, `-new`.
+
+Evidence is in `~/kelvin-build/041/ui27/` (`po`, `p2` to `p6`), headless snapshots of the native Windows build. On the RoyalBlue54L Feather demo the order files took 6.5 s and a panel of 3 took 20 s; the fab checks rightly refuse that board. In `p6` a press of "Make the order files" made the real files of the PIC programmer demo. One public LCSC reply was read by hand and has the fields that the parser reads. `cargo check --workspace --all-targets` and 10 of 10 source checks pass, as do the kelvin-ax, kelvin-plugins and kelvin-app library tests.
+
+One engine test fails and did not come from this work: `every_registered_operation_has_one_row_of_phrases_beyond_its_own_name` has no phrases for `board.distances`, `board.set_distance` and `board.release_distance`.
+
+Not proven: a check by a live model, the whole lookup against LCSC from inside Kelvin (the build seats are offline), the panel button in the app, and a Mac or Linux build.
+
 ## Permissions and the finished sheet, 27 December
 
 The owner asked that "permissions UI, decided for you UI should feel well built too".

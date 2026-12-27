@@ -1,6 +1,7 @@
 mod entries;
 pub(super) mod reply;
 mod made;
+pub(super) mod order;
 mod pins;
 mod run;
 pub(super) mod finished;
@@ -32,6 +33,7 @@ pub struct Own {
     pub(super) plan: plan::Own,
     pub(super) finished: finished::Own,
     pub(super) reply: reply::Own,
+    pub(super) order: order::Own,
 }
 
 pub(super) fn who(s: &State, member: &Member) -> String {
@@ -93,6 +95,7 @@ fn empty(s: &State, width: f32, height: f32) -> El {
             .child(faces::face(s, bot, 56.0))
             .child(text(question_for(s, bot)).font(ty::ONBOARD).color(s.theme.c.ink).wrap().align(rune::Align::Center).w(inner).role("heading")))
         .child(composer::view(s, inner))
+        .children(order::offer(s, inner))
         .children(team(s, bot))
 }
 
@@ -115,7 +118,7 @@ pub(super) fn view(s: &State, width: f32, height: f32) -> El {
     let key = format!("bots-list-{chat}-{name}");
     let column = width - 2.0 * step::S6;
     let list = col().key(key.clone()).grow(1.0).min_h(0.0).min_w(0.0)
-        .scroll(ScrollSpec { stick_bottom: true }).scroll_edge_fade(EDGE_FADE).focusable(true).role("region").label("Conversation")
+        .scroll(ScrollSpec { stick_bottom: true }).scroll_margin(2.0 * step::S6).scroll_edge_fade(EDGE_FADE).focusable(true).role("region").label("Conversation")
         .on_at_bottom(|s: &mut State, at| s.bots.thread.scrolled_up = !at)
         .child(col().px(step::S6).py(step::S6).min_w(0.0)
             .children(entries::view(s, member, column, &style(s))));

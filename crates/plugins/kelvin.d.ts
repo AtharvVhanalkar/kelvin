@@ -362,6 +362,28 @@ interface KelvinCheck {
 }
 
 /**
+ * Check the parts of the board before an order: LCSC stock and prices for a number of boards, and replacements to
+ * offer. Kept beside the design; the design does not change and the user picks.
+ * Example: return kelvin.order.check({boards: 30})
+ */
+interface KelvinOrder {
+  /**
+   * Looks up every fitted part with an LCSC number for this many boards. lines puts short and missing parts first, then
+   * the costliest. Prices are USD for the quantity needed; parts_cost adds JLCPCB's $3 for each part type that is not
+   * basic. no_number names the parts without an LCSC number. Refused until the user has allowed lookups for this project.
+   * Example: return kelvin.order.check({boards: 30})
+   */
+  check(options: { boards: number }): { boards: number; parts_cost: number; lines: { parts: string[]; value: string; number: string; need: number; mpn?: string; package?: string; stock?: number; each?: number | null; cost?: number; basic?: boolean; short?: true; not_at_lcsc?: true }[]; no_number: string[]; swaps: { parts: string[]; to: string }[]; next: string; cheaper_lines_left_out?: number };
+  /**
+   * Offer one replacement: parts that share a part number now, to as the LCSC number of the new part, why in one plain
+   * sentence. Kelvin looks the part up and works out the saving. Refused when LCSC has fewer than the boards need. A new
+   * offer for the same parts replaces the earlier one.
+   * Example: return kelvin.order.swap({parts: ["U3"], to: "C2837", why: "Same pins, and LCSC has plenty."})
+   */
+  swap(options: { parts: string[]; to: string; why: string }): { offered: string; package: string; stock: number; saves: number; check?: string };
+}
+
+/**
  * ngspice simulation of the open schematic or of netlist text: no shell and no file.
  * Level project runs only text that cannot read files outside the project or run programs; the refusal names the line. Other sim.* operations need level all.
  * A run never changes the design. The reply is bounded: at most 3 KB by default, 12 KB with detail: true, numbers rounded to
@@ -1078,6 +1100,9 @@ declare namespace kelvin {
 
   /** The datasheet check of the open design; see KelvinCheck. */
   const check: KelvinCheck;
+
+  /** Stock, prices and replacements for an order of the open board; see KelvinOrder. */
+  const order: KelvinOrder;
 
   /** ngspice simulation of the open schematic; see KelvinSim. */
   const sim: KelvinSim;
