@@ -237,3 +237,28 @@ ASCII PcbDoc reader, repaired and then marked:
 - unverified: none of the three was checked against a board exported by LCEDA; no such board exists in this tree, so they are read from the code only.
 
 Owner's decision of 2026-12-27: the raised test counts (`crates/app` 452, `crates/engine` 2226) stand. No test was added in either repair, so `test-bar` is unmoved.
+
+## Greptile on PR #177 (2026-12-27)
+
+The review named commit `f8b7453c3`; the branch is now past it. Eleven findings, each checked against
+the code:
+
+- Already fixed before the review landed: the `MAINCONTOURVERTEXCOUNT` allocation (capped at 4096), and
+  `test-count.txt` (the owner approved the raised lines).
+- Fixed in this pass:
+  - A `PADMODE=2` pad has a full stack whose inner-layer lands are not read; the import log says so now.
+  - `free_footprint_name` returning `Written::Kept` is honoured, so the footprint file is not written
+    again and saved silkscreen, mask or model edits survive a re-import. Both import paths.
+  - A kept symbol keeps its own `Footprint` link; the report names the link it kept instead of silently
+    replacing a custom assignment.
+  - A search, a source switch or a category click no longer drops a running import (which lost its
+    reply, so the library was never reloaded); the panel refuses those while importing.
+  - A query change resets `page` and `cursor`.
+  - `canvas/wheel.rs`: the Shift axis swap is skipped when Shift is the horizontal-pan modifier.
+  - `shell/parts_panel/view.rs`: the search field uses `space::ROW_H` and `space::ROW_PAD`.
+  - Preview model files carry a hash of the model URI, so two parts whose model shares a title no
+    longer overwrite each other.
+- Deferred, with its reason: the preview job still fetches the 3D model before it returns, so a cold
+  cache holds every tile. Moving that into the click job needs an engine call that fetches a model on
+  its own and a panel that fills the 3D tab from it; neither side has a test, so it waits for the
+  polish phase instead of being changed blind.

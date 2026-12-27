@@ -84,7 +84,7 @@ fn options(s: &State, panel: &PartsPanel) -> El {
         .gap(step::S1H)
         .child(mall)
         .child(eda)
-        .child(el().grow(1.0).h(28.0).px(8.0).items_center().radius(radius::ROW).fill(c.well).child(input))
+        .child(el().grow(1.0).h(space::ROW_H).px(space::ROW_PAD).items_center().radius(radius::ROW).fill(c.well).child(input))
 }
 
 fn step_cursor(s: &mut State, by: i32, tx: &mut rune::Tx) {

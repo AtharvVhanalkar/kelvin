@@ -133,7 +133,7 @@ impl Scroll {
         let held = [(e.mods.shift, SHIFT), (e.mods.ctrl || e.mods.cmd, CONTROL), (e.mods.alt, ALT)];
         let modifiers = held.iter().filter(|(down, _)| *down).count();
         let modifier = held.iter().find(|(down, _)| *down).map_or(0, |(_, code)| *code);
-        let shift_pans_vertical = e.mods.shift && self.zoom_modifier != SHIFT;
+        let shift_pans_vertical = e.mods.shift && self.zoom_modifier != SHIFT && self.pan_horizontal_modifier != SHIFT;
         let swapped = shift_pans_vertical && e.dy == 0.0 && e.dx != 0.0;
         let dy = f64::from(if swapped { e.dx } else { e.dy });
         let touchpad = cfg!(target_os = "macos") && e.precise && self.touchpad_pans && self.zoom_modifier == 0;

@@ -213,6 +213,10 @@ fn pad_from_props(props: &Props, log: &mut Log) -> APad6 {
     let holerotation = read_double(props, "HOLEROTATION", 0.0);
     let holeshape = read_int(props, "HOLETYPE", i32::from(pad_hole_shape::ROUND)) as u8;
     let slotsize = read_len(props, "HOLEWIDTH", "0mil", log);
+    let padmode = read_int(props, "PADMODE", 0) as u8;
+    if padmode == 2 {
+        log.push("a PADMODE=2 pad has a full stack; its inner-layer lands are not read".to_string());
+    }
     let size_and_shape = Some(Box::new(APad6SizeAndShape {
         holeshape,
         slotsize,
@@ -243,7 +247,7 @@ fn pad_from_props(props: &Props, log: &mut Log) -> APad6 {
         topshape,
         midshape: topshape,
         botshape,
-        padmode: read_int(props, "PADMODE", 0) as u8,
+        padmode,
         direction: read_double(props, "ROTATION", 0.0),
         plated: read_bool(props, "PLATED", true),
         pastemaskexpansionmode: mode_of(&read_string(props, "PASTEMASKEXPANSIONMODE", "")),

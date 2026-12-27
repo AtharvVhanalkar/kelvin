@@ -211,6 +211,10 @@ fn drop_job(s: &mut State) {
     }
 }
 
+fn importing(s: &State) -> bool {
+    s.parts_panel.as_ref().is_some_and(|panel| matches!(panel.stage, Stage::Importing(_)))
+}
+
 fn drop_catalog_job(s: &mut State) {
     let job = s.parts_panel.as_mut().and_then(|panel| panel.catalog_job.take());
     if let Some(job) = job {
@@ -242,7 +246,12 @@ fn spawn(s: &State, name: &str, work: impl FnOnce() -> Reply + Send + 'static) -
 
 pub(super) fn edited(s: &mut State, tx: &mut rune::Tx) {
     let Some(panel) = s.parts_panel.as_mut() else { return };
-    panel.pending = Some(panel.query.text.trim().to_owned());
+    let typed = panel.query.text.trim().to_owned();
+    if panel.pending.as_ref() != Some(&typed) {
+        panel.page = 1;
+        panel.cursor = 0;
+    }
+    panel.pending = Some(typed);
     panel.pending_since = s.ui.now;
     tx.wake_after(Duration::from_millis(250));
 }
@@ -299,7 +308,7 @@ fn refresh(s: &mut State) -> bool {
             }
             _ => false,
         };
-        if changed {
+        if changed && !importing(s) {
             drop_job(s);
             clear_preview(s);
         }
@@ -314,6 +323,9 @@ fn refresh(s: &mut State) -> bool {
 }
 
 fn start_search(s: &mut State, ask: Ask) {
+    if importing(s) {
+        return;
+    }
     drop_job(s);
     let label = match ask.source {
         Source::Mall => format!("Searching LCSC Mall for {}", ask.query),
@@ -436,6 +448,9 @@ pub(super) fn select_category(s: &mut State, id: Option<i64>, name: String) {
         }
         return;
     }
+    if importing(s) {
+        return;
+    }
     let Some(panel) = s.parts_panel.as_mut() else { return };
     panel.source = Source::Mall;
     panel.catalog = id;
@@ -454,7 +469,7 @@ pub(super) fn select_category(s: &mut State, id: Option<i64>, name: String) {
 
 pub(super) fn set_source(s: &mut State, source: Source) {
     let same = s.parts_panel.as_ref().is_some_and(|panel| panel.source == source);
-    if same {
+    if same || importing(s) {
         return;
     }
     let Some(panel) = s.parts_panel.as_mut() else { return };

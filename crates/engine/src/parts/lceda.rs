@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use super::check::verify;
 use super::fetch::{Fetcher, Freshness, Request};
 use super::import::ImportReport;
-use super::library::{FileWrite, PartLibrary};
+use super::library::{FileWrite, PartLibrary, Written};
 use super::{LIBRARY_NICKNAME, PartError, file_safe_name};
 use crate::import::altium::sch_records::sch_lib_id;
 use crate::import::easyeda::base::{to_c_double, wx_split};
@@ -705,12 +705,13 @@ pub fn preview_device(fetcher: &Fetcher, id: &str) -> Result<DevicePreview, Part
         match fetch_model_vrml(fetcher, &reference) {
             Ok(vrml) => {
                 let dir = fetcher.cache.join("lceda").join("preview");
+                let stamp = sha256_hex(reference.uri.as_bytes());
+                let path = dir.join(format!("{}-{}.wrl", file_safe_name(&title, &row.number), &stamp[..8]));
                 if let Err(error) = std::fs::create_dir_all(&dir) {
                     notes.push(format!("no 3D model: {error}"));
-                } else if let Err(error) = crate::atomic_file::write(&dir.join(format!("{}.wrl", file_safe_name(&title, &row.number))), vrml.as_bytes()) {
+                } else if let Err(error) = crate::atomic_file::write(&path, vrml.as_bytes()) {
                     notes.push(format!("no 3D model: {error}"));
                 } else {
-                    let path = dir.join(format!("{}.wrl", file_safe_name(&title, &row.number)));
                     let (offset, rotation) = model_placement(&reference.transform);
                     footprint.models.push(Model3d { filename: path.to_string_lossy().into_owned(), offset, scale: [1.0; 3], rotation, opacity: 1.0, show: true });
                 }
@@ -731,7 +732,7 @@ pub fn plan_device_import(library: &PartLibrary, fetcher: &Fetcher, id: &str, re
     let fp_wanted = file_safe_name(&fp_title, &row.number);
     footprint.fpid = LibId { library: String::new(), item: fp_wanted.clone() };
     footprint.lib_description = replace_celsius(&row.description);
-    let (footprint_name, _) = library.free_footprint_name(&footprint, &row.number, &row.number, replace);
+    let (footprint_name, footprint_written) = library.free_footprint_name(&footprint, &row.number, &row.number, replace);
     if let Some(value) = footprint.fields.iter_mut().find(|field| field.id == PcbFieldId::Value) {
         value.text.base.text = footprint_name.clone();
     }
@@ -745,17 +746,17 @@ pub fn plan_device_import(library: &PartLibrary, fetcher: &Fetcher, id: &str, re
     let mut writes = Vec::new();
     let mut notes = Vec::new();
     attach_model(library, &mut footprint, &footprint_info, fetcher, &mut writes, &mut notes);
-    writes.push(library.footprint_write(&footprint, &footprint_name)?);
+    if footprint_written != Written::Kept {
+        writes.push(library.footprint_write(&footprint, &footprint_name)?);
+    }
     let saved_symbol = match existing {
         Some(existing) if !replace => {
-            if !existing.field(FieldId::Footprint).is_some_and(|field| field.text.text == format!("{LIBRARY_NICKNAME}:{footprint_name}")) {
-                let mut linked = existing.clone();
-                field_of(&mut linked, FieldId::Footprint).set_text(&format!("{LIBRARY_NICKNAME}:{footprint_name}"));
-                writes.push(library.symbol_write(linked.clone())?);
-                linked
-            } else {
-                existing
+            if let Some(link) = existing.field(FieldId::Footprint).map(|field| field.text.text.clone()) {
+                if link != format!("{LIBRARY_NICKNAME}:{footprint_name}") {
+                    notes.push(format!("the symbol keeps its footprint link {link}, not {footprint_name}"));
+                }
             }
+            existing
         }
         _ => {
             writes.push(library.symbol_write(symbol.clone())?);
@@ -799,14 +800,16 @@ pub fn plan_footprint_import(library: &PartLibrary, fetcher: &Fetcher, id: &str,
     let wanted = file_safe_name(&title, "footprint");
     footprint.fpid = LibId { library: String::new(), item: wanted.clone() };
     footprint.lib_description = replace_celsius(&field_text(detail.get("description")));
-    let (footprint_name, _) = library.free_footprint_name(&footprint, &title, &title, replace);
+    let (footprint_name, footprint_written) = library.free_footprint_name(&footprint, &title, &title, replace);
     if let Some(value) = footprint.fields.iter_mut().find(|field| field.id == PcbFieldId::Value) {
         value.text.base.text = footprint_name.clone();
     }
     let mut writes = Vec::new();
     let mut notes = Vec::new();
     attach_model(library, &mut footprint, &detail, fetcher, &mut writes, &mut notes);
-    writes.push(library.footprint_write(&footprint, &footprint_name)?);
+    if footprint_written != Written::Kept {
+        writes.push(library.footprint_write(&footprint, &footprint_name)?);
+    }
     writes.extend(library.table_writes()?);
     let verification = verify(None, Some(&footprint));
     let report = ImportReport {
