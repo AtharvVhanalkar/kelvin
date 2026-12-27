@@ -1,13 +1,15 @@
+use crate::geom::V2;
+use crate::pcb::board::Board;
+use crate::pcb::layer::PcbLayerId;
+use crate::pcb::pad::PadAttrib;
+use crate::pcb::track::{BoardTrack, Track};
+
 use super::super::pcb_escape::chip::signal_stack;
 use super::super::pcb_escape::laid::through_via;
 use super::super::pcb_escape::problem::Rules;
+use super::super::pcb_route_limits::{CopperIds, ViaBan};
 use super::Spec;
-use crate::pcb::layer::PcbLayerId;
-use super::super::pcb_route_limits::CopperIds;
 use super::couples::Couple;
-use crate::geom::V2;
-use crate::pcb::board::Board;
-use crate::pcb::track::{BoardTrack, Track};
 
 fn lines(pair: &Couple) -> impl Iterator<Item = &Track> {
     pair.copper.iter().filter_map(|item| match item {
@@ -17,10 +19,15 @@ fn lines(pair: &Couple) -> impl Iterator<Item = &Track> {
 }
 
 fn next<'a>(pair: &'a Couple, line: &Track, at: V2) -> Option<(&'a Track, V2)> {
-    let mut ends = lines(pair).filter(|t| t.net == line.net && t.layer == line.layer && t.width == line.width && t.uuid != line.uuid)
-        .filter_map(|t| if t.start == at { Some((t, t.end)) } else if t.end == at { Some((t, t.start)) } else { None });
-    let end = ends.next()?;
-    ends.next().is_none().then_some(end)
+    let mut ends = pair.copper.iter().filter_map(|item| match item {
+        BoardTrack::Track(t) if t.net == line.net && t.layer == line.layer && t.uuid != line.uuid && (t.start == at || t.end == at) => Some(t),
+        _ => None,
+    });
+    let t = ends.next()?;
+    if t.locked || t.mid.is_some() || t.width != line.width || ends.next().is_some() {
+        return None;
+    }
+    Some((t, if t.start == at { t.end } else { t.start }))
 }
 
 fn replace(items: &mut Vec<BoardTrack>, line: &Track, path: &[V2], ids: &mut CopperIds) {
@@ -145,7 +152,7 @@ fn trim_hook(group: &mut [Couple], ids: &mut CopperIds) {
         let mut at = a;
         let mut last = line;
         let mut remove = Vec::new();
-        loop {
+        for _ in 0..pair.copper.len() {
             let (segment, to) = next(pair, last, at)?;
             if to.x < at.x || remove.contains(&segment.uuid) {
                 return None;
@@ -164,6 +171,7 @@ fn trim_hook(group: &mut [Couple], ids: &mut CopperIds) {
             last = segment;
             at = to;
         }
+        None
     });
     if let Some((line, remove, path)) = hook {
         for section in group {
@@ -213,24 +221,36 @@ fn corner(board: &Board, pair: &Couple, line: &Track, turns: usize) -> Option<Co
     Some(Couple { nets: pair.nets, copper })
 }
 
-fn transfer(pair: &Couple, rails: [&Track; 2], target: PcbLayerId, turns: usize, spec: &mut Spec, ids: &mut CopperIds) -> Option<Couple> {
+fn transfer(board: &Board, pair: &Couple, rails: [&Track; 2], target: PcbLayerId, turns: usize, spec: &mut Spec, ids: &mut CopperIds) -> Option<Couple> {
     let mut copper = pair.copper.clone();
     for (index, rail) in rails.into_iter().enumerate() {
         let mut at = rail.end;
         let mut last = rail;
-        let mut moved = Vec::new();
-        while let Some((segment, to)) = next(pair, last, at) {
-            if moved.contains(&segment.uuid) {
+        let world = |p| rotate(p, (4 - turns) % 4);
+        let mut moved = std::collections::BTreeSet::new();
+        let mut landed = false;
+        for _ in 0..pair.copper.len() {
+            let (segment, to) = next(pair, last, at)?;
+            if segment.uuid == rail.uuid || !moved.insert(segment.uuid) {
                 return None;
             }
-            moved.push(segment.uuid);
             at = to;
             last = segment;
-            if pair.copper.iter().any(|t| matches!(t, BoardTrack::Via(v) if v.net == rail.net && v.pos == at)) {
+            if let Some(via) = pair.copper.iter().find_map(|item| match item {
+                BoardTrack::Via(v) if v.net == rail.net && v.pos == at => Some(v),
+                _ => None,
+            }) {
+                let layers = via.layer_set(board.copper_layer_count, false, false);
+                landed = layers.contains(rail.layer) && layers.contains(target);
+                break;
+            }
+            if board.footprints.iter().flat_map(|f| &f.pads).any(|pad| pad.net == rail.net && pad.pos == world(at)
+                && pad.attribute == PadAttrib::Pth && pad.is_on_layer(rail.layer) && pad.is_on_layer(target)) {
+                landed = true;
                 break;
             }
         }
-        if moved.is_empty() {
+        if !landed {
             return None;
         }
         for item in &mut copper {
@@ -239,7 +259,6 @@ fn transfer(pair: &Couple, rails: [&Track; 2], target: PcbLayerId, turns: usize,
                 ids.assign(item);
             }
         }
-        let world = |p| rotate(p, (4 - turns) % 4);
         let sizes = spec.sizes(rail.net, rail.layer, world(rail.end));
         let via = sizes.via_diameter;
         let drill = sizes.via_drill;
@@ -249,7 +268,8 @@ fn transfer(pair: &Couple, rails: [&Track; 2], target: PcbLayerId, turns: usize,
         let start = rail.end + V2::new(lead, lead);
         let end = start + V2::new(spread, spread);
         let site = if index == 0 { V2::new(start.x, end.y) } else { V2::new(end.x, start.y) };
-        if end.x >= rail.start.x || !spec.permits_via(rail.net, world(site), via, drill) {
+        if end.x >= rail.start.x || !spec.permits_via(rail.net, world(site), via, drill)
+            || !ViaBan::of(board, &[], via, drill, sizes.clearance).clear(world(site)) {
             return None;
         }
         replace(&mut copper, rail, &[rail.start, end, site], ids);
@@ -310,7 +330,7 @@ fn diagonal(board: &Board, pair: &Couple, line: &Track, turns: usize, spec: &mut
     layers.retain(|&layer| layer != line.layer && !layer.is_external_copper());
     layers.sort_by_key(|layer| (layer.0 - line.layer.0).abs());
     for layer in layers {
-        if let Some(route) = transfer(&routes[0], [left, right], layer, turns, spec, &mut ids) {
+        if let Some(route) = transfer(board, &routes[0], [left, right], layer, turns, spec, &mut ids) {
             routes.push(route);
         }
     }
