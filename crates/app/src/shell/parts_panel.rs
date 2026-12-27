@@ -1,11 +1,12 @@
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
 use kelvin_engine::background_jobs::BackgroundJob;
-use kelvin_engine::parts::lceda::{self, DeviceRow, ModelRef};
+use kelvin_engine::parts::lceda::{self, DeviceRow, FetchedDevice, ModelRef};
 use kelvin_engine::parts::lceda_shop::{self, CatalogNode, MallRow};
-use kelvin_engine::parts::{Fetcher, PartData, PartError, PartLibrary, SearchResult, search};
+use kelvin_engine::parts::{Fetcher, ImportReport, PartData, PartError, PartLibrary, SearchResult, search};
 use kelvin_engine::pcb::footprint::{Footprint, Model3d};
 use kelvin_engine::sch::lib_symbol::LibSymbol;
 use rune::{Pixels, TextEdit};
@@ -127,7 +128,7 @@ struct PartsJob {
 
 enum Reply {
     Searched { ask: Ask, result: Result<SearchPayload, PartError> },
-    Imported { number: String, result: Result<ImportOutcome, String> },
+    Imported { number: String, project: PathBuf, result: Result<Box<FetchedDevice>, String> },
     Catalogs(Result<Vec<CatalogNode>, String>),
     Preview { number: String, result: Result<PreviewPayload, String> },
     Model { number: String, result: Result<Model3d, String> },
@@ -143,13 +144,6 @@ struct PreviewPayload {
     footprint: Box<Footprint>,
     model: Option<ModelRef>,
     photo: Option<(u32, u32, Vec<u8>)>,
-}
-
-struct ImportOutcome {
-    symbol_id: String,
-    footprint_id: String,
-    model: Option<String>,
-    notes: Vec<String>,
 }
 
 impl Default for PartsPanel {
@@ -548,8 +542,8 @@ fn start_import(s: &mut State, number: String) {
     if number.is_empty() || s.parts_panel.as_ref().is_none_or(|panel| panel.import_job.is_some()) {
         return;
     }
-    let library = match project_library(s) {
-        Ok(library) => library,
+    let project = match project_library(s) {
+        Ok((project, _)) => project,
         Err(message) => {
             if let Some(panel) = s.parts_panel.as_mut() {
                 panel.stage = Stage::Failed { message, retry: Some(number) };
@@ -559,36 +553,41 @@ fn start_import(s: &mut State, number: String) {
     };
     let fetcher = Fetcher::for_user();
     if s.waker.is_none() {
-        let reply = import_work(&library, &fetcher, number);
+        let reply = import_work(project, &fetcher, number);
         apply(s, reply);
         return;
     }
     let asked = number.clone();
-    let Some(job) = spawn(s, &format!("Importing {number} from LCEDA"), move || import_work(&library, &fetcher, asked)) else { return };
+    let Some(job) = spawn(s, &format!("Importing {number} from LCEDA"), move || import_work(project, &fetcher, asked)) else { return };
     if let Some(panel) = s.parts_panel.as_mut() {
         panel.stage = Stage::Importing(number);
         panel.import_job = Some(job);
     }
 }
 
-fn project_library(s: &State) -> Result<PartLibrary, String> {
+fn project_library(s: &State) -> Result<(PathBuf, PartLibrary), String> {
     let engine = s.engine.as_ref().ok_or("Open a project first.".to_owned())?;
     if engine.parts_library_has_unsaved_edits() {
         return Err("The kelvin-parts library has unsaved edits. Save it in the symbol editor, then import again.".to_owned());
     }
-    PartLibrary::open(&engine.design().dir).map_err(|error| error.to_string())
+    let dir = engine.design().dir.clone();
+    let library = PartLibrary::open(&dir).map_err(|error| error.to_string())?;
+    Ok((dir, library))
 }
 
-fn import_work(library: &PartLibrary, fetcher: &Fetcher, number: String) -> Reply {
-    let outcome = lceda::plan_device_import(library, fetcher, &number, false)
-        .and_then(|imported| {
-            let report = imported.report;
-            let writes = imported.writes;
-            kelvin_engine::parts::write_all(&writes)?;
-            Ok(ImportOutcome { symbol_id: report.symbol_id, footprint_id: report.footprint_id, model: report.model, notes: report.notes })
-        })
-        .map_err(|error| error.to_string());
-    Reply::Imported { number, result: outcome }
+fn import_work(project: PathBuf, fetcher: &Fetcher, number: String) -> Reply {
+    let result = lceda::fetch_device(fetcher, &number).map(Box::new).map_err(|error| error.to_string());
+    Reply::Imported { number, project, result }
+}
+
+fn commit_import(s: &mut State, project: &Path, fetched: FetchedDevice) -> Result<ImportReport, String> {
+    let (dir, library) = project_library(s)?;
+    if dir != project {
+        return Err("Another project was opened during the download. Nothing was written.".to_owned());
+    }
+    let imported = lceda::plan_fetched_device(&library, fetched, false).map_err(|error| error.to_string())?;
+    s.engine.as_mut().ok_or("Open a project first.".to_owned())?.write_parts(imported.writes)?;
+    Ok(imported.report)
 }
 
 pub(super) fn take(s: &mut State, now: f64) -> bool {
@@ -728,11 +727,8 @@ fn apply(s: &mut State, reply: Reply) {
                 request_preview(s);
             }
         }
-        Reply::Imported { number, result } => match result {
+        Reply::Imported { number, project, result } => match result.and_then(|fetched| commit_import(s, &project, *fetched)) {
             Ok(outcome) => {
-                if let Some(engine) = s.engine.as_mut() {
-                    engine.reread_parts_library();
-                }
                 let mut message = format!("Imported {number} as {}.", outcome.symbol_id);
                 if !outcome.footprint_id.is_empty() {
                     message.push_str(&format!(" Footprint: {}.", outcome.footprint_id));

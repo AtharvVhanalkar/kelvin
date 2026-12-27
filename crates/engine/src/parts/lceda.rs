@@ -605,15 +605,19 @@ fn model_placement(transform: &str) -> ([f64; 3], [f64; 3]) {
     (offset, [-tilt_x, -tilt_y, -turn])
 }
 
-fn attach_model(library: &PartLibrary, footprint: &mut Footprint, info: &Value, fetcher: &Fetcher, writes: &mut Vec<FileWrite>, notes: &mut Vec<String>) {
-    let Some(reference) = model_ref(info) else {
-        notes.push("the part has no 3D model in the LCEDA library".to_string());
-        return;
-    };
-    let vrml = match fetch_model_vrml(fetcher, &reference) {
-        Ok(vrml) => vrml,
-        Err(error) => {
-            notes.push(format!("no 3D model: {error}"));
+type FetchedModel = Result<(ModelRef, String), String>;
+
+fn fetch_model(info: &Value, fetcher: &Fetcher) -> FetchedModel {
+    let reference = model_ref(info).ok_or_else(|| "the part has no 3D model in the LCEDA library".to_string())?;
+    let vrml = fetch_model_vrml(fetcher, &reference).map_err(|error| format!("no 3D model: {error}"))?;
+    Ok((reference, vrml))
+}
+
+fn attach_model(library: &PartLibrary, footprint: &mut Footprint, fetched: &FetchedModel, writes: &mut Vec<FileWrite>, notes: &mut Vec<String>) {
+    let (reference, vrml) = match fetched {
+        Ok((reference, vrml)) => (reference, vrml),
+        Err(note) => {
+            notes.push(note.clone());
             return;
         }
     };
@@ -718,12 +722,32 @@ pub fn preview_model(fetcher: &Fetcher, reference: &ModelRef) -> Result<Model3d,
     Ok(Model3d { filename: path.to_string_lossy().into_owned(), offset, scale: [1.0; 3], rotation, opacity: 1.0, show: true })
 }
 
+pub struct FetchedDevice {
+    row: DeviceRow,
+    symbol: LibSymbol,
+    attributes: BTreeMap<String, String>,
+    footprint: Footprint,
+    fp_title: String,
+    model: FetchedModel,
+}
+
+pub fn fetch_device(fetcher: &Fetcher, id: &str) -> Result<FetchedDevice, PartError> {
+    let row = find_device(fetcher, id)?;
+    let (symbol, attributes) = build_device_symbol(fetcher, &row)?;
+    let footprint_info = row.raw.get("footprint_info").cloned().unwrap_or(Value::Null);
+    let (footprint, fp_title) = build_footprint_from_info(fetcher, &footprint_info, &format!("the footprint of {}", row.number))?;
+    let model = fetch_model(&footprint_info, fetcher);
+    Ok(FetchedDevice { row, symbol, attributes, footprint, fp_title, model })
+}
+
 pub fn plan_device_import(library: &PartLibrary, fetcher: &Fetcher, id: &str, replace: bool) -> Result<Imported, PartError> {
     library.check_tables()?;
-    let row = find_device(fetcher, id)?;
-    let (mut symbol, attributes) = build_device_symbol(fetcher, &row)?;
-    let footprint_info = row.raw.get("footprint_info").cloned().unwrap_or(Value::Null);
-    let (mut footprint, fp_title) = build_footprint_from_info(fetcher, &footprint_info, &format!("the footprint of {}", row.number))?;
+    plan_fetched_device(library, fetch_device(fetcher, id)?, replace)
+}
+
+pub fn plan_fetched_device(library: &PartLibrary, fetched: FetchedDevice, replace: bool) -> Result<Imported, PartError> {
+    library.check_tables()?;
+    let FetchedDevice { row, mut symbol, attributes, mut footprint, fp_title, model } = fetched;
     let fp_wanted = file_safe_name(&fp_title, &row.number);
     footprint.fpid = LibId { library: String::new(), item: fp_wanted.clone() };
     footprint.lib_description = replace_celsius(&row.description);
@@ -745,7 +769,7 @@ pub fn plan_device_import(library: &PartLibrary, fetcher: &Fetcher, id: &str, re
         _ => None,
     };
     if kept_footprint.is_none() {
-        attach_model(library, &mut footprint, &footprint_info, fetcher, &mut writes, &mut notes);
+        attach_model(library, &mut footprint, &model, &mut writes, &mut notes);
         writes.push(library.footprint_write(&footprint, &footprint_name)?);
     }
     let downloaded_id = format!("{LIBRARY_NICKNAME}:{footprint_name}");
@@ -817,7 +841,7 @@ pub fn plan_footprint_import(library: &PartLibrary, fetcher: &Fetcher, id: &str,
             kept
         }
         None => {
-            attach_model(library, &mut footprint, &detail, fetcher, &mut writes, &mut notes);
+            attach_model(library, &mut footprint, &fetch_model(&detail, fetcher), &mut writes, &mut notes);
             writes.push(library.footprint_write(&footprint, &footprint_name)?);
             footprint
         }
