@@ -264,7 +264,7 @@ use serde_json::json;
 
 pub use model::LayerId;
 pub(crate) use model::BoardChange;
-pub use {palette::menu::text_menu::open as on_text_menu, stage::canvases};
+pub use {palette::menu::text_menu::{field_keeps_focus as text_menu_keeps_focus, open as on_text_menu}, stage::canvases};
 pub use viewer3d::{Viewer3dGpu, preview::slot as footprint_3d_slot};
 
 use classified::{Class, classified};
@@ -1515,7 +1515,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         }
         _ => false,
     };
-    let inspected = s.commit_blurred(tx) | s.simulator_commit_blurred();
+    let inspected = !palette::menu::text_menu::field_keeps_focus(s) && (s.commit_blurred(tx) | s.simulator_commit_blurred());
     chooser::reveal(s, tx);
     s.reveal_footprint(tx);
     s.reveal_symbol(tx);

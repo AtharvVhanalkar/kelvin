@@ -36,9 +36,13 @@ pub(crate) fn is_open(s: &State) -> bool {
 }
 
 pub(super) fn pick(s: &mut State, id: &str, tx: &mut rune::Tx) {
-    if let Some(menu) = s.palette.text_menu.take() {
-        tx.pick_text_menu(&menu, id);
+    if let Some(menu) = &s.palette.text_menu {
+        tx.pick_text_menu(menu, id);
     }
+}
+
+pub fn field_keeps_focus(s: &mut State) -> bool {
+    is_open(s) || s.palette.text_menu.take().is_some()
 }
 
 pub(crate) fn layer(s: &State, window: [f32; 2]) -> Option<rune::El> {

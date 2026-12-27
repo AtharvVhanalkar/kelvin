@@ -500,7 +500,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     tx.set_title(window_title(&s.doc.project, s.doc.dirty));
     let toasts_expired = toasts::expire(&mut s.ui.toasts, now);
     auto_layout(s);
-    let blurred = panel::commit_blurred(s);
+    let blurred = !crate::shell::text_menu_keeps_focus(s) && panel::commit_blurred(s);
     let tracked = tools::track(s);
     let canvas = &s.canvases[SHEET];
     let cursor = match s.ui.pointer {
