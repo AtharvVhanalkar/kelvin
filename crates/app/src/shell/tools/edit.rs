@@ -88,6 +88,14 @@ struct AxisLock {
 }
 
 impl AxisLock {
+    fn constrain(&self, previous: V2, free: V2) -> V2 {
+        match self.axis {
+            Axis::Free => free,
+            Axis::Horizontal => V2::new(free.x, previous.y),
+            Axis::Vertical => V2::new(previous.x, free.y),
+        }
+    }
+
     fn arrow(&mut self, dx: i8, dy: i8, fast: bool) {
         let (wanted, opposite) = if dy == 0 { (Axis::Horizontal, (-dx, 0)) } else { (Axis::Vertical, (0, -dy)) };
         if !fast {
@@ -101,16 +109,16 @@ impl AxisLock {
 }
 
 pub fn arrow(s: &mut State, dx: i8, dy: i8, fast: bool, step: V2) -> Option<V2> {
-    let keyed = s.ui.pointer.is_some_and(|point| keyed(s, point));
     let exact = matches!(s.ui.view, View::Board | View::Footprint);
     let Some(Active::Move(m)) = &mut s.tools.active else { return None };
     m.axis.arrow(dx, dy, fast);
     if !exact {
         return None;
     }
-    let from = m.keyboard.filter(|_| keyed).unwrap_or(m.origin + m.shown);
-    m.keyboard = Some(from + step);
-    m.keyboard.map(|at| at - m.grip)
+    let from = m.origin + m.shown;
+    let target = m.axis.constrain(from, from + step);
+    m.keyboard = Some(target);
+    Some(target - m.grip)
 }
 
 fn keyed(s: &State, point: [f32; 2]) -> bool {
@@ -513,12 +521,7 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let (cursor, anchor) = keyboard.map(|at| (at, None)).or(sheet).unwrap_or_else(|| grid::best_snap_on(s, at, mods, &mut snapper, &|id| !moving.contains(&id), kind));
     let Some(Active::Move(m)) = &mut s.tools.active else { return false };
     let previous = m.origin + m.shown;
-    let locked = |free: V2| match m.axis.axis {
-        Axis::Free => free,
-        Axis::Horizontal => V2::new(free.x, previous.y),
-        Axis::Vertical => V2::new(previous.x, free.y),
-    };
-    let (cursor, raw) = (locked(cursor), locked(at));
+    let (cursor, raw) = (m.axis.constrain(previous, cursor), m.axis.constrain(previous, at));
     let line_snapped = s.ui.view != View::Schematic && keyboard.is_none() && snapper.lines.get_snap_line_end().is_some();
     m.snapper = snapper;
     let (cursor, anchor) = guide(s, point, mods, raw, cursor, anchor, line_snapped);

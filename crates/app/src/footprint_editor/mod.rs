@@ -415,7 +415,7 @@ impl State {
         self.ui.footprint_theme.clone().filter(|_| self.footprint_theme_name() == crate::shell::layers_panel::colors::USER_FOOTPRINTS)
     }
 
-    pub(crate) fn footprint_board_theme(&self) -> Option<std::sync::Arc<std::collections::HashMap<i32, kelvin_engine::settings::color4d::Color4d>>> {
+    fn footprint_board_theme(&self) -> Option<std::sync::Arc<std::collections::HashMap<i32, kelvin_engine::settings::color4d::Color4d>>> {
         self.footprint_theme_chosen().or_else(|| self.board_theme().filter(|_| self.footprint_palette() == self.ui.layer_colors))
     }
 

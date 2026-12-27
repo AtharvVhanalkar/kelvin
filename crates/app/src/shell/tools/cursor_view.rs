@@ -1,5 +1,7 @@
 // Port of KiCad 10.0.8 common/gal/opengl/opengl_gal.cpp (OPENGL_GAL::blitCursor) and common/gal/graphics_abstraction_layer.cpp (GAL::getCursorColor), include/gal/graphics_abstraction_layer.h (IsCursorEnabled), pcbnew/pcb_painter.h, gerbview/gerbview_painter.h and include/sch_render_settings.h (GetCursorColor): the crosshairs at the snapped pointer in the theme's Cursor colour, small, full-window or at 45 degrees; shown while a tool runs or when Always Show Crosshairs is on, and dimmed by half when only that setting shows them.
 
+use std::sync::OnceLock;
+
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::layer_ids::{LAYER_CURSOR, LAYER_SCHEMATIC_CURSOR};
 use rune::{Color, El, LineCap, Shape, canvas};
@@ -43,27 +45,33 @@ pub fn visible(s: &State) -> bool {
     settings(s).is_some_and(|(_, always)| always || tool_runs(s))
 }
 
-fn board_cursor(s: &State, palette: LayerPalette, theme: Option<Theme>) -> Option<Color4d> {
-    match theme {
-        Some(theme) => theme.get(&LAYER_CURSOR).cloned(),
-        None => palette.board(s.theme.c.appearance).theme().remove(&LAYER_CURSOR),
-    }
-}
-
 fn sheet_cursor(s: &State, (palette, user): (LayerPalette, Option<Theme>)) -> Option<Color4d> {
-    sheet_colors(palette, &s.theme.c, user.as_deref()).into_iter().find(|(layer, _)| *layer == LAYER_SCHEMATIC_CURSOR).map(|(_, color)| color)
+    static DEFAULT: OnceLock<Option<Color4d>> = OnceLock::new();
+    static CLASSIC: OnceLock<Option<Color4d>> = OnceLock::new();
+    let cached = match palette {
+        LayerPalette::Kelvin => return None,
+        LayerPalette::User => {
+            if let Some(color) = user.as_ref().and_then(|theme| theme.get(&LAYER_SCHEMATIC_CURSOR)) {
+                return Some(color.clone());
+            }
+            &DEFAULT
+        }
+        LayerPalette::KiCad => &DEFAULT,
+        LayerPalette::KiCadClassic => &CLASSIC,
+    };
+    cached.get_or_init(|| sheet_colors(palette, &s.theme.c, None).into_iter().find(|(layer, _)| *layer == LAYER_SCHEMATIC_CURSOR).map(|(_, color)| color)).clone()
 }
 
 fn color(s: &State) -> Color {
     let own = match s.ui.view {
-        View::Board => board_cursor(s, s.ui.layer_colors, s.board_theme()),
-        View::Footprint => board_cursor(s, s.footprint_palette(), s.footprint_board_theme()),
+        View::Board => s.pcb.as_ref().map(|pcb| pcb.layer_color(LAYER_CURSOR)),
+        View::Footprint => s.footprint_editor.pcb.as_ref().map(|pcb| pcb.layer_color(LAYER_CURSOR)),
         View::Schematic => sheet_cursor(s, (s.ui.layer_colors, s.ui.user_theme.clone())),
         View::Symbol => sheet_cursor(s, s.symbol_palette()),
         View::Gerber => s.gerbview.theme.get(&LAYER_CURSOR).cloned(),
         View::Board3d => None,
     };
-    own.map_or(s.theme.c.ink, |own| shown_color(&own))
+    own.filter(|color| *color != Color4d::UNSPECIFIED).map_or(s.theme.c.ink, |own| shown_color(&own))
 }
 
 pub fn view(s: &State) -> Option<El> {
