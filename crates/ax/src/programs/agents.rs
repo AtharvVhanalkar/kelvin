@@ -355,7 +355,11 @@ impl Agent {
         let work = ask.work.to_string_lossy().into_owned();
         let session = ask.session.filter(|id| session_id_ok(id));
         let home = vars.iter().find(|(key, _)| key == "HOME" || key == "USERPROFILE").map(|(_, value)| PathBuf::from(value));
+        let stock = vars.iter().find(|(key, _)| key == "KICAD_STOCK_DATA_HOME").cloned();
         let mut env = self.environment(vars);
+        if token.is_none() && let Some((key, value)) = stock && !env.iter().any(|(name, _)| *name == key) {
+            env.push((key, value));
+        }
         env.push(("KELVIN_AGENT_NAME".to_owned(), self.name.clone()));
         env.push(("KELVIN_AGENT_RUN".to_owned(), ask.run.to_owned()));
         if let Some(token) = token {
@@ -399,6 +403,8 @@ impl Agent {
                 ]);
                 if token.is_some() {
                     settings.push(format!("mcp_servers.kelvin.env_vars=[\"{TOKEN_VAR}\"]"));
+                } else if env.iter().any(|(key, _)| key == "KICAD_STOCK_DATA_HOME") {
+                    settings.push("mcp_servers.kelvin.env_vars=[\"KICAD_STOCK_DATA_HOME\"]".to_owned());
                 }
                 for setting in settings {
                     args.extend(["-c".to_owned(), setting]);

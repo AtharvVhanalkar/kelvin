@@ -263,7 +263,7 @@ fn hold(words: &[String]) -> Result<Command, String> {
     let folders = folders(&var)?;
     let settings = user_settings(&folders, var("OPENCODE_CONFIG").map(PathBuf::from))?;
     let kelvin = std::env::current_exe().map_err(|error| format!("kelvin: {error}"))?.to_string_lossy().into_owned();
-    let mut server_env: Vec<(&'static str, String)> = ["KELVIN_AGENT_NAME", "KELVIN_AGENT_RUN"].into_iter().filter_map(|key| var(key).map(|value| (key, value))).collect();
+    let mut server_env: Vec<(&'static str, String)> = ["KELVIN_AGENT_NAME", "KELVIN_AGENT_RUN", "KICAD_STOCK_DATA_HOME"].into_iter().filter_map(|key| var(key).map(|value| (key, value))).collect();
     server_env.push(("XDG_CONFIG_HOME", folders.config_home.to_string_lossy().into_owned()));
     let agent = format!("kelvin-{run}");
     let tools = if port == NO_TOOLS {

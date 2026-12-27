@@ -119,6 +119,16 @@ pub fn create(task: &Path, from_words: &str) -> Result<PathBuf, String> {
     directory(&design, true).map_err(|error| words("make", &design, error))?;
     let path = design.join(project_name(from_words)).with_extension("kicad_pro");
     drop(create_project(json!({"path": path}), Syntax::Mcp)?);
+    if let Some(stock) = kelvin_engine::project::env_vars::stock_data_dir() {
+        let settings = kelvin_engine::project::user_settings_dir();
+        for name in ["sym-lib-table", "fp-lib-table"] {
+            let template = stock.join("template").join(name);
+            let target = design.join(name);
+            if template.is_file() && !target.exists() && !settings.as_ref().is_some_and(|dir| dir.join(name).is_file()) {
+                fs::copy(&template, &target).map_err(|error| words("copy", &template, error))?;
+            }
+        }
+    }
     let path = fs::canonicalize(&path).map_err(|error| words("find", &path, error))?;
     let engine = Engine::open(&path).map_err(|error| words("open", &path, error))?;
     let (entry, docs, extra) = held(&engine, &path)?;
