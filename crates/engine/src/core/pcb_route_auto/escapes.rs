@@ -14,6 +14,24 @@ use crate::pcb::track::{BoardTrack, Track, Via};
 use crate::router::pns_kicad_iface::{BoardChange, net_handle};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod pair;
+use crate::pcb::layer::PcbLayerId;
+
+fn trace(start: V2, end: V2, layer: PcbLayerId, net: i32, width: i32) -> BoardTrack {
+    BoardTrack::Track(Track {
+        start,
+        end,
+        net,
+        width,
+        layer,
+        mid: None,
+        locked: false,
+        has_solder_mask: false,
+        local_solder_mask_margin: None,
+        uuid: Kiid::NIL,
+    })
+}
+
 fn through(at: V2, net: i32, diameter: i32, drill: i32) -> BoardTrack {
     let mut via = Via { pos: at, net, ..Via::new() };
     via.padstack.copper_layer_mut(F_CU).shape.size = V2::new(diameter, diameter);
@@ -111,18 +129,7 @@ fn search(pass: &Pass, board: &Board, edge: UnconnectedEdge, outer: bool, revers
             if !tool.segment_free(start, end, layer, net_handle(net), width) {
                 return Ok(None);
             }
-            add(BoardTrack::Track(Track {
-                start,
-                end,
-                net,
-                width,
-                layer,
-                mid: None,
-                locked: false,
-                has_solder_mask: false,
-                local_solder_mask_margin: None,
-                uuid: Kiid::NIL,
-            }));
+            add(trace(start, end, layer, net, width));
         }
         if let Some(other) = next {
             if blocked(end) || !spec.permits_via(net, end, diameter, drill) || !tool.via_free(end, net_handle(net), diameter, drill) {
@@ -233,6 +240,9 @@ pub(super) fn recover(pass: &mut Pass, log: &mut Vec<Entry>, failed: &mut BTreeM
             }
             break;
         }
+    }
+    if let Some(net) = pair::recover(pass, &board, log, failed)? {
+        changed = changed.or(Some(net));
     }
     Ok(changed)
 }
