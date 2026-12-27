@@ -31,3 +31,9 @@ Run `bash check ground5` in /tmp/pockets. SHA-256 78faf73d72e0c0021b92eea64498a0
 The compare script checks each warning by type, description and sorted item UUIDs. ground5 and n134 both matched the baseline exactly. Removing segments and vias from ground5 left the original input S-expression unchanged. KiCad reported that Tokyo was absent and substituted Noto Sans. The project and mask text stayed unchanged.
 
 The mixnets experiment starts with the three open nets from ground5 on 45733c98aa. Each time a new route conflicts with baseline copper, it replaces the entire conflicting net too. The four rounds added 14, 18, 5 and 1 nets. The resulting merged board (b94cc313b9) passed refill with 136 joins, zero errors and 92 warnings, but replacing 41 of 68 routed nets makes this unsuitable for local repair.
+
+## Automatic trial
+
+The first build routed 134/136 in 261.90 s, copper 0ed379d9e1. The search found seven blocked sites beside U1.4. The first failed to move a back-layer trace. The second joined NSS_A with vias at (109.100, 114.050) and (108.130, 109.365) and a path around MOSI on In1. KiCad refill and the arena agreed on two gaps, zero errors, the original 92 warnings and 92 drills clear by at least 4.271 µm. Falera, PIC, sonde and mixer kept identical copper in 83.23, 5.24, 0.87 and 4.54 s. No lost input joins, shapes or locked copper. See /tmp/pockets/summary1 and /dev/shm/pockets/1 on c-3.
+
+The search found no via beside either enable pad with all existing vias in place. A southern exit would have to displace BUSY_A, RST_A or CHIP_EN and keep the back-layer connections to all three. Removing the west branch of MOSI between U1.9 and its via at (105.415, 115.030) lets CHIP_EN reach C28.1 directly. The two remaining MOSI vias can reach each other on each inner layer. This is a geometry probe.
