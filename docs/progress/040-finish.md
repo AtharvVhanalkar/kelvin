@@ -602,6 +602,12 @@ The change kept resolving crossings until 111 paths clashed instead of stopping 
 
 The working version `raft` retains the first clean offer before further repair, reuses the board just checked, and applies the deeper search to dense boards with length constraints. No experimental switches. The ten source checks passed before compilation. These numbers belong to the diagnostic build until the stock runs finish.
 
+### Connector bends and timed connections, 27 December
+
+On [a copy of Edge](040-finish-vme-legs.md), changing 15 pairs lifted the mean on the 38 connected pairs from 92.5902% to 95.0462%. KiCad 10.0.8 found the same 12 errors and 254 warnings by type, severity and affected item IDs, and the same 143 missing connections by net. Across all 42 pairs that is only 85.9942%. The four remaining pairs would need 94.5612% together on average. The next experiment is to let the router choose the last bends from the connector dimensions and try the same edits on stripped input.
+
+C-1 pilot started with 52 paired sections. Treating the available space beside power pads as free during memory routing kept 46 timed routes covering 72 requested connections. Charging for all available exits in inverse proportion to the number of choices kept 49 routes and 81 connections. Charging 1,800 in the quadrant with the most sites at each pad kept 53 and 91. These are counts before routing the rest of the board. See /tmp/early040/pilot/log and ~/finish/pilot-src.tgz on c-1.
+
 ## Refuted
 
 | Experiment | Measurement |
@@ -697,7 +703,8 @@ The working version `raft` retains the first clean offer before further repair, 
 | Exempt every pair from responsibility for isolated copper | With `PROTECT=1 HOLE_FIRST=1 DEFER=2 JOIN=1 TURN=00 CONTACTS=1 SUPPLY=1 BIGPOUR=1`, c-1 `barge-full-v` had 104 gaps after removing 76 conflicts at 792 s. The next pass restored 12 but 22 rounds reported one bad path each. No candidate passed in 1,198.49 seconds. The output was the unchanged input. |
 | Include mid-track targets and mark forbidden holes on the fine grid | `bank` hit no mid-track target. Same 139 gaps and identical copper as `helm`. |
 | Wait for the final fifth of the time allowance to try both ordinary exits and nearby power links on the old search | C-1 `moor-full-v` with the new supply method still gave 174 gaps, 36 of 42 pairs, three narrow spots, no new errors or losses and identical copper `73f0fab9437e`. Wall 1,207.28 s, CPU 2,028.41 s. |
+| Stop resolving crossings at 16 times the unreachable count and wait for a second check before salvage | `cove-long-v` (precision 16 and book 2) reached 214 open, 37 connected pairs, 81.661% together and 11 width warnings. No new errors, splits or losses. Copper d4953f9e6eaa, 1,205.40 s wall, 2,072.59 CPU and 5,042 MB peak. |
 
 ## Next
 
-Read the two fresh full builds raft-4-v and raft-2-v on c-1. Check both counts and copper, then cove-long-v and /tmp/early040/pilot/log. Compare charging for occupied holes near power pads and tracing both sides of a divided fill. C-2 owns the third clock contact, c-3 the optical detours and c-4 the Zynq time checks. Repeat all public boards on the integrated build before the sealed exam. No push, publish, tag or merge to main.
+Compare raft-4-v and raft-2-v on c-1 on both counts and the full copper hash. Compare pilot-seam-v and pilot-feed-v, then the early power tests. Check the automatic connector edits and the branch worker's changes on VME. C-2 owns the third clock contact, c-3 the optical detours and c-4 the Zynq time checks. Repeat all public boards on the integrated build before the sealed exam. No push, publish, tag or merge to main.
