@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-The combined router connected all 400 links on Neo, 135 of 136 on OpenRX and 660 of 661 on Ocellus. The last Ocellus connection fits by hand, so the automatic result is still a regression. Zynq produced identical copper on two and four cores but left 463 connections open, 17 more than an earlier four-core run.
+Thor connected every planned pair and kept the two traces together for 90.68% of their length. A separate repair connected the last split power area, and KiCad then counted no gaps and no new errors. I still need the first router run to do both jobs and to reach 95% on Thor and VME.
 
 ## Starting point
 
@@ -353,6 +353,23 @@ The [Ocellus inspection](040-finish-ocellus-delta.md) in `9f7c8d7a40` found two 
 
 On c-1 `runs/deflect-full-v` kept four more memory connections at the end of the length search than `hold-full-v` but saved a worse board at timeout. KiCad and the second count found 227 gaps, including 27 with length rules, 38 on pairs and 47 on signals with poured copper. The remaining 115 were ordinary connections. The result closed 21 pairs at 46.147% together. There were eight new width warnings, two unused holes, no new errors, no split joins and no missing shapes or locked copper. Time was 1,207.84 s wall and 1,920.38 CPU s, peak 4,881 MB. Copper eda5b4013d.
 
+## 27 December, 02:47 UTC. The missing power connection
+
+All four tests below used the same c-1 arena command, with four cores and 1,200 seconds. These are development builds on top of `869e8f5c9d`. The script and logs for each build are on c-1 under `~/finish`. The judge counted every connection again, including any that crossed copper fills, after a KiCad 10.0.8 refill. All four reached the time limit. There were zero new errors, broken joins, missing shapes or lost locked items.
+
+| Run | Open | Joined pairs | Length together | New warnings | Wall s | CPU s | Peak MB | Copper |
+| --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | --- |
+| gap-full-v | 144 / 4,651 | 21 / 42 | 46.147% | 9 narrow joins, 2 unused holes | 1,221.30 | 1,799.75 | 4,839 | 27342afddc |
+| mate-full-v | 149 / 4,651 | 22 / 42 | 48.19% | 6 narrow joins | 1,218.33 | 1,786.87 | 5,197 | a7ed77a4ab |
+| row-full-t | 1 / 2,946 | 144 / 144 | 45.193% | 2 narrow joins | 1,208.27 | 1,660.93 | 2,553 | c501c24201 |
+| spare-full-t | 1 / 2,946 | 144 / 144 | 90.676% | 13 narrow joins | 1,201.02 | 1,569.41 | 2,156 | 2631f14097 |
+
+On VME, `python3 classV.py gap-full-v` counted 51 ordinary gaps, 37 on pairs, 29 on copper areas and 27 with length rules. The corresponding counts on mate-full-v were 59, 40, 23 and 27. Neither beat the 127-gap run. The search across a severed fill identified the owners of 16 cuts. The pair exits still need the whole-board check.
+
+Thor's spare-full-t protected short exits from crowded rows of pads, allowed the natural distance between holes at the ends of pairs, and omitted optional length tuning. It reached 176 paired sections with all 2,886 planned jobs complete at 560 s and 184 at 1,000 s. A third attempt ran out the clock. U56 pad 22 was connected. The only open connection was between two pieces of one B.Cu power fill, `/Power/USBPD2_HV`, UUID `2d3d1b86-0783-4a9b-81a5-e96cc550a370`. The plan does not include edges between fills. On this path the final repair also skipped boards saved by the mesh.
+
+Copied the three project files from `runs/spare-full-t/thor/judged` to `bridges/spare`. Ran `../../bin/socket pcb autoroute judged.kicad_pcb --net /Power/USBPD2_HV --not-hv /Power/USBPD2_HV --max-seconds 120 --check full --json` under a 145 s timeout. This used the project's own rules. The command connected the pieces in 15.242 s with one hole and 8.089188 mm of wire. A fresh `timeout 75 "$KICAD_CLI" pcb drc --format json --refill-zones -o drc.json judged.kicad_pcb` counted zero gaps. The three pre-existing component courtyard overlaps had the same item IDs, and there were still 234 findings in total. This is a two-command proof only.
+
 ## Refuted
 
 | Experiment | Measurement |
@@ -415,7 +432,9 @@ On c-1 `runs/deflect-full-v` kept four more memory connections at the end of the
 | Treat a direct landing and a steeper bend as enough to fix Thor | C-1 fitted-full-t still left U56.22 disconnected. Its 85.28% share is below steep-full-t's 85.55%. |
 | Try more distances between the two holes at the same pair exit | C-1 logs/many-t offered 142 pairs at 92.01%, below 143 at 92.82% in widen-t. The two trials varied only the distances. Neither number is the final board. |
 | Protect local holes without changing the final whole-board checks | C-1 deflect-full-v saved 227 gaps against 145 on hold-full-v. Its faster length pass closed four more, but the ordinary routes ran out of time. |
+| Pull ordinary mesh paths toward their partner during the dense VME search | mate-full-v closed one more pair and left five more gaps than gap-full-v. |
+| Move traces into the ring around a via and still test for exact contact at its centre | row-full-t rejected 98 paired sections, leaving 45.19% together. It also left U56.22 open. |
 
 ## Next
 
-On c-1 compare gap-full-v, mate-full-v, row-full-t and spare-full-t. Retest the chip exits on the exact VME failure in [the two unused holes](040-finish-vme-loose.md). Check candidate paired exits first for continuity, then for KiCad rules on the final board. Recover the Ocellus and Zynq regressions. Continue OpenRX, Sisu, Thor and VME. Rerun the signal and bus checks, followed by public comparisons on the production build. Keep the sealed set closed during tuning.
+Check c-1 cuts-full-v against owner-full-v for the two unused VME holes. Compare touch-full-t and fuse-full-t with spare-full-t, including filled power areas. Improve pair exits before taking them into the combined build. Recover Ocellus and Zynq, and continue OpenRX, Sisu and VME. Rerun the signal and bus checks followed by public comparisons on the production build. Keep the sealed set closed during tuning.
