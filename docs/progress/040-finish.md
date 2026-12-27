@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-OpenRX now reports every connection it made, including three that joined through other wires. KiCad and a second check found no gaps on OpenRX, Ocellus, Neo or Falera. The newest VME experiment got stuck on a loose wire, so its best result is still 127 gaps.
+Thor now connects all 2,946 points on the integrated build. A VME experiment kept 30 of 42 signal pairs together for most of their run, but left 153 gaps against our best 127. Both boards passed KiCad with no new errors.
 
 ## Starting point
 
@@ -427,6 +427,25 @@ C-1 `guide-full-v` proposed 39 usable stretches of paired wire. The log lists th
 
 See the [Zynq repair trial](040-finish-limited-repair.md). An edit to the checked copy reached 461 gaps, but its automatic counterpart gave 463 and 467, so it was discarded. On c-4 the inactive experiments in `~/finish/{ztune,zgap,exits,bin,z-delay,oc040,z-tie}` are now verified tar.zst archives beside their original paths.
 
+## 27 December, 04:14 UTC. Dense-board integration
+
+`c8d4009fb4` reserves room beside chip contacts and lets two wires approach a pad from different sides. The production build `turn` also includes the next memory-pair changes in the working tree, before the [mesh speed change](040-finish-search.md) in `90ee925538`. Kelvin and KiCad agreed on the gaps below. Each board kept all original connections, shapes and locked copper. No new KiCad error. These four-core runs use c-1 `~/finish/bin/judge2 router-arena --set core --board thor --limit 1200 --cores 4 --jobs 1 --no-pictures --kelvin ~/finish/bin/turn --out ~/finish/runs/turn-full-t` with `KELVIN_ARENA=$HOME/arena`. The VME input name is `vme`.
+
+| Run | Gaps | Closed pairs | Together | Added warnings | Wall / CPU s | Peak MB | Copper |
+| --- | ---: | ---: | ---: | --- | ---: | ---: | --- |
+| turn-full-t | 0 | 144 | 91.895% | 4 narrow, 2 loose ends | 699.35 / 969.88 | 2,071 | 380348aa66d |
+| alone-full-t | 1 | 144 | 92.602% | 6 narrow, 1 loose end | 783.22 / 1,211.37 | 2,220 | 1c0271c59cd |
+| lead23-full-t | 1 | 144 | 94.339% | 4 narrow | 1,204.17 / 1,565.49 | 2,241 | 04cfb888cd4 |
+| tend-full-v | 153 | 30 | 67.045% | 7 narrow | 1,211.39 / 1,672.41 | 6,050 | 74cad46639b |
+
+The last two runs hit their limits. The two Thor experiments used the close-full-t settings without MATE and with TIGHT=2.3 respectively. The integrated build's median, 90th percentile and worst pair length differences were 0.595, 1.930 and 29.265 mm. The [VCC inspection](040-finish-thor-vcc.md) found two fills still apart on alone-full-t despite zero open jobs. A two-hole link on a copy closed the gap. Its single loose end belongs to USB.
+
+For tend-full-v use `bin/tend.zst` after decompression, with `SOCKET=1 MULTI=1 NECK=1 RULED=1 HARBOR=2 HOLES=1 LOSSES=1 EARLYCHECK=1 TOGETHER=1 LATER=1 SLIDE=1 COMPACT=2 GAP=1 NODROP=1 TEND=1`. The early timing cleanup prevented the BA0 failure. `python3 classV.py tend-full-v` attributed 37 to length limits, 24 to pairs, 39 to filled copper and 53 to other wires, in that order. Thirty gaps touch pairs when length-controlled pairs are included. The [pair-by-pair replay](040-finish-vme-retention.md) reproduced 67.045154% and found three complete pairs lost to the refill check. The original proposals top out at 93.2955% even with free leads. Checking the actual saved board matters.
+
+On c-1, `bin/kite` passed all ten source checks and the [bus proof](040-finish-bus.md) with eight 43.7397 mm paths. KiCad 11 counted seven errors on the tight copy before, zero after. KiCad 10 read both, with 12 library warnings and no opens on each. Undo and redo matched. The [fast-signal exam](040-finish-faults.md) caught 30/30, three additional warnings in total, at most one per case. The 24 native cases and 15 additional probes agreed with KiCad. The c-3 search change preserved the returned path and number of expansions. Eight runs repeated the saved copper. Its roughly 12% saving applies to the measured searches. The whole-board times did not show that much improvement.
+
+Freerouting 2.6.0 completed the 20 public open boards on c-4 at 900 seconds and two cores. Four had zero gaps. Two of the four had errors. `~/finish/free/records.jsonl` and `fr25.log` contain these results. The core run is separate. The integrated Kelvin open run uses the same judge, prepared designs and limits. No sealed board was read.
+
 ## Refuted
 
 | Experiment | Measurement |
@@ -497,7 +516,9 @@ See the [Zynq repair trial](040-finish-limited-repair.md). An edit to the checke
 | Wait for deeper negotiation on VME's revised chip exits | With `bin/socket` and `SOCKET=1 MULTI=1 NECK=1 RULED=1 HARBOR=2 HOLES=1 LOSSES=1 EARLYCHECK=1 TOGETHER=1 FRESH=1 LATER=1` the result was 311 opens. More finished pairs did not yield a better board. |
 | Double the cost of exposed wire at a Thor pad and allow a second retry | `plus-full-t` gave 93.807% together, 143 of 144 pairs and four gaps with 15 width warnings at 1,203.66 s. The earlier 93.04% board had zero gaps. |
 | Fix the position of a wire that meets its timing rule before checking both its ends | `guide-full-v` never saved a VME route. The repeated loose end was on BA0. |
+| Change the price of leaving a pair to 2.3 on Thor | The proposal sampled at 95.88%. The saved result reached 94.339% with USBC2_ADDR open at timeout. |
+| Plan Sisu's modem pair before the separate routes | [Two runs](040-finish-modem-route.md) kept 394/396 and did not repeat a timing gain. |
 
 ## Next
 
-Check the early cleanup on VME and the cost of bringing pairs together on Thor. Bring proven work into the production router, continue Zynq and Sisu, and recheck the combined branch including signals, bus and public boards. Keep sealed closed while tuning.
+Finish the paired retries, compare the new board-level checkpoint and bridge against the VCC witness, and compare whole public sets on matching inputs. Continue Zynq and Sisu. Run sealed only once tuning is over.
