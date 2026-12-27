@@ -42,6 +42,7 @@ pub mod item_bbox;
 pub mod item_hit;
 pub mod item_polygons;
 pub mod layer;
+pub mod layer_direction;
 pub mod layer_map;
 pub mod legacy_settings;
 pub mod line_ending;

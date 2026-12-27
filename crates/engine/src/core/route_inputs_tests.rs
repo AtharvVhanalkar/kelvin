@@ -227,7 +227,7 @@ fn track_layers(engine: &Engine, net: &str) -> std::collections::BTreeSet<String
 }
 
 #[test]
-fn new_tracks_stay_on_the_given_layers_or_off_power_layers_and_a_net_with_its_own_layers_uses_those() {
+fn new_tracks_follow_the_given_layers_the_power_layers_and_the_track_directions_and_a_net_with_its_own_layers_uses_those() {
     let items = [outline((90.0,90.0),(120.0,110.0)),
         drilled(1,(100.0,97.0),"A"), drilled(2,(110.0,97.0),"A"),
         drilled(3,(100.0,103.0),"B"), drilled(4,(110.0,103.0),"B")].concat();
@@ -272,6 +272,22 @@ fn new_tracks_stay_on_the_given_layers_or_off_power_layers_and_a_net_with_its_ow
         run(&mut engine,json!({"layers":[signal]}));
         for net in ["D_P","D_N"] {
             assert_eq!(track_layers(&engine,net).into_iter().collect::<Vec<_>>(),[signal],"only {signal} was given: {net}");
+        }
+    }
+    let upright = [outline((90.0,90.0),(120.0,140.0)),
+        smd(1,(95.0,95.0),(1.0,1.0),"A"), smd(2,(95.0,135.0),(1.0,1.0),"A"),
+        smd(3,(110.0,95.0),(0.5,0.5),"D_P"), smd(4,(110.0,135.0),(0.5,0.5),"D_P"),
+        smd(5,(117.0,95.0),(0.5,0.5),"D_N"), smd(6,(117.0,135.0),(0.5,0.5),"D_N")].concat();
+    for (front, back, crosses) in [("none","none",false),("vertical","horizontal",false),("horizontal","vertical",true)] {
+        let (mut engine, _) = on_disk("layers-direction", &upright, "", "{}");
+        for (layer, direction) in [("F.Cu",front),("B.Cu",back)] {
+            engine.apply_batch(&[call("board_layers.set_track_direction",json!({"layer":layer,"direction":direction}))]).unwrap();
+        }
+        let report = run(&mut engine,json!({}));
+        assert_eq!(report["routed"],3,"{report}");
+        assert_eq!(track_layers(&engine,"A").contains("B.Cu"),crosses,"F.Cu prefers {front}: {report}");
+        for net in ["D_P","D_N"] {
+            assert_eq!(track_layers(&engine,net).into_iter().collect::<Vec<_>>(),["F.Cu"],"F.Cu prefers {front}: {net}");
         }
     }
     let cut = [outline((90.0,90.0),(120.0,110.0)), pour(1,"GND","B.Cu",(90.0,97.0),(120.0,103.0)),

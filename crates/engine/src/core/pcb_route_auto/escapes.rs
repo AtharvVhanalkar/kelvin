@@ -69,6 +69,7 @@ fn search(pass: &Pass, board: &Board, edge: UnconnectedEdge, outer: bool, revers
     if drill <= 0 || diameter <= drill || diameter > sizes.via_diameter || width <= 0 {
         return Ok(None);
     }
+    let paired = spec.net(net).is_some_and(|net| net.partner.is_some());
     let mut tool = pass.inputs.build(board)?;
     tool.use_command_settings();
     let mut ban = ViaBan::of(board, &[], diameter, drill, tool.hole_to_hole_min());
@@ -89,6 +90,7 @@ fn search(pass: &Pass, board: &Board, edge: UnconnectedEdge, outer: bool, revers
         job: pass.job,
         keepouts: plan.dfm.then_some(&plan.keepouts),
         experiment: plan.experiment,
+        directions: (!paired).then_some(&plan.directions),
         plane: plan.map.penalty(plan, net, false, None),
         no_via: &blocked,
         net: net_handle(net),
@@ -102,7 +104,7 @@ fn search(pass: &Pass, board: &Board, edge: UnconnectedEdge, outer: bool, revers
         diameter,
         drill,
         vias: true,
-        via_cost: plan.via_cost,
+        via_cost: if paired { plan.pair_via_cost } else { plan.via_cost },
         retry_max: plan.retry_max,
         at_end: &|p| p == from || p == to,
         own: None,
