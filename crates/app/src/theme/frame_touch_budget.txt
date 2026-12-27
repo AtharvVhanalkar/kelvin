@@ -256,6 +256,7 @@ shell/tour/entry.rs	wait	1
 shell/tour/facts.rs	whole design	2
 shell/tour/lamp.rs	file	4
 shell/vertex_pane.rs	whole design	2
+shell/work.rs	wait	1
 shell/workspace/bom.rs	file	2
 shell/workspace/bom.rs	whole design	1
 shell/workspace/circuit.rs	whole design	2

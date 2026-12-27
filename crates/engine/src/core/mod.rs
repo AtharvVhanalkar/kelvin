@@ -298,7 +298,7 @@ pub mod project;
 mod import_any;
 mod import_folder;
 pub use import_folder::{FolderImport, FolderRow, free_folder, import_folder, projects_in};
-pub use import_any::{import_any, import_stays_inside};
+pub use import_any::{altium_design, import_any, import_stays_inside};
 mod project_import;
 mod project_import_board;
 mod project_import_geda;

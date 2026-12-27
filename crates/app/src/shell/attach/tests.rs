@@ -245,6 +245,22 @@
         settled(&mut s);
         let said = next.recv().unwrap();
         assert!(said.is_ok(), "{said:?}");
+
+        let (woken, wakes) = channel();
+        let (looked, look) = channel::<()>();
+        let look = std::sync::Mutex::new(look);
+        s.agents.wake_window = Some(Arc::new(move || {
+            let _ = woken.send(());
+            let _ = look.lock().unwrap().recv();
+        }));
+        let (_running, _waiting) = (ask("check"), ask("summary"));
+        s.agent_events();
+        assert_eq!(s.agents.queued.len(), 1);
+        wakes.recv().unwrap();
+        s.agent_events();
+        assert!(s.agents.queued.is_empty(), "the window looked when the running call woke it and began no next call");
+        drop(looked);
+        settled(&mut s);
         kelvin_engine::fs_retry::remove_dir_all(project.parent().unwrap()).unwrap();
     }
 
@@ -267,6 +283,8 @@
     #[test]
     fn an_agent_edit_waits_for_the_user_and_applies_as_the_agent() {
         let (mut s, symbol) = opened("applies");
+        in_mode(&mut s, AgentMode::TrustedLive);
+        s.ui.outside_review = AgentMode::Review;
         let answer = move_call(&mut s, symbol);
         assert!(s.agents.pending.as_ref().is_some_and(|p| p.changed.contains(&symbol)));
         assert!(s.doc.agent.proposal.is_some());
@@ -300,6 +318,7 @@
         s.agent_bar.home = Some(agentbar::Home::in_folder(&root, Vec::new(), None));
         agentbar::follow_project(s);
         agentbar::set_mode(s, mode);
+        s.ui.outside_review = mode;
         s.agent_bar.project = None;
         s.doc.agent.mode = AgentMode::Review;
     }
@@ -328,6 +347,13 @@
         apply_mode(&mut s);
         let start = u1_x(&s);
         move_step(&mut s);
+        s.finish_board_rebuild();
+        assert!(s.agents.cursors.get(&1).is_some_and(|cursor| !s.areas_of(cursor).is_empty()), "the agent's cursor is on the part it moved");
+        s.follow_agent(1);
+        assert!(s.follow_tick());
+        s.canvases[crate::shell::BOARD].pan_by(400.0, 0.0);
+        s.follow_tick();
+        assert_eq!(s.followed_agent(), None, "following gave the camera back when the person panned");
         move_step(&mut s);
         assert_eq!(u1_x(&s), start + 2_000_000);
         assert_eq!(s.agents.run_card.as_ref().unwrap().steps, 2);

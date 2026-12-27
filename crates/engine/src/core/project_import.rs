@@ -79,8 +79,25 @@ fn source_files(format: SchematicFormat, input: &Path) -> Result<(Option<PathBuf
             existing(input.to_path_buf()).filter(|file| easyeda::pcb::can_read_board(file)),
             "EasyEDA schematic or board",
         ),
-        SchematicFormat::Altium if is_altium_project(input) => (existing(input.to_path_buf()), altium_project_documents(input).board.and_then(existing), ".PrjPcb"),
-        SchematicFormat::Altium => (existing(input.to_path_buf()), None, ".SchDoc"),
+        SchematicFormat::Altium if is_altium_project(input) => {
+            let documents = altium_project_documents(input);
+            let mut sheets = documents.schematics.iter().map(Path::new).filter(|sheet| sheet.is_file()).peekable();
+            let has_sheet = sheets.peek().is_some();
+            if let Some(message) = sheets.find_map(super::import_any::text_altium) {
+                return Err(CommandError::Refused(message));
+            }
+            let mut board = documents.board.and_then(existing);
+            if !has_sheet && board.is_none() {
+                board = super::import_any::with_any_case(input, "pcbdoc").and_then(existing);
+            }
+            (has_sheet.then(|| input.to_path_buf()), board, ".PrjPcb")
+        }
+        SchematicFormat::Altium => {
+            if let Some(message) = super::import_any::text_altium(input) {
+                return Err(CommandError::Refused(message));
+            }
+            (existing(input.to_path_buf()), None, ".SchDoc")
+        }
         SchematicFormat::Easyedapro => {
             let readable = easyedapro::pcb::can_read_board(input);
             (existing(input.to_path_buf()).filter(|_| readable), existing(input.to_path_buf()).filter(|_| readable), "EasyEDA Pro schematic or board")
@@ -193,10 +210,11 @@ fn import_project_files(format: SchematicFormat, input: &Path, path: &Path, crea
         add_local_libraries(LibraryTableType::Symbol, &documents.schematic_libraries, source_dir, project_dir, &mut log)?;
         add_local_libraries(LibraryTableType::Footprint, &documents.footprint_libraries, source_dir, project_dir, &mut log)?;
         source_libs = source_library_nicknames(&documents.footprint_libraries);
-        schematics = documents.schematics.iter().map(PathBuf::from).collect();
+        schematics = documents.schematics.iter().map(PathBuf::from).filter(|file| file.is_file()).collect();
     }
     let relink_cache = if format == SchematicFormat::Eagle || altium_project { cache.as_str() } else { "" };
 
+    let library_notes = if schematic_input.is_none() { std::mem::take(&mut log.lines) } else { Vec::new() };
     let schematic = schematic_input.map(|file| import_schematic(format, &file, &project_file, &project_name, relink_cache, &source_libs, sch_id, &properties, log)).transpose()?;
     let pcb_id = if format == SchematicFormat::Easyedapro { Some(easyedapro::pcb::pcb_of_schematic(input, sch_id).map_err(|error| CommandError::Refused(error.into()))?) } else { None };
     let mut board_failure = None;
@@ -209,7 +227,7 @@ fn import_project_files(format: SchematicFormat, input: &Path, path: &Path, crea
         Err(error) => return Err(error),
     };
 
-    let mut log: Vec<String> = Vec::new();
+    let mut log = library_notes;
     log.extend(schematic.iter().flat_map(|result| result.log.clone()));
     log.extend(board.iter().flat_map(|result| result.log.clone()));
     log.extend(board_failure);
