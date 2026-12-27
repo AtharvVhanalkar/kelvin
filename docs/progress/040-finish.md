@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-Neo now has 399 of 400 connections, with the last gap between two copper areas. Four full-width tracks closed the power connection without changing any other track. The five control boards kept the same copper and KiCad reported no new error or warning on any of the six boards.
+Neo now connects all 400 points, including the two power areas that were apart. OpenRX connects 133 of 136 and still needs space for three signals below the chips. The two hardest boards still fall short of the target for wires that must run side by side.
 
 ## Starting point
 
@@ -283,6 +283,17 @@ In [the Neo check](040-finish-neck.md), bc0e711b4d joined +5V without thinning i
 
 [Six Zynq trials](040-finish-ztune.md) on c-4 used four cores and 900 s. In `constrained-link`, five of seven completed Free IO pairs exceeded the 0.15 mm difference from pad to pad even with the sums of the straight segments equal within 1 nm. One pair differed by 0.240644 mm. A turn can be bypassed when its arms nearly touch or land in the same pad. The check has to follow the connected path including layer changes.
 
+## Power areas and control boards, 27 December
+
+On `040-finish`, `42146df09d` includes the [Neo bridge](040-finish-islands.md) and [OpenRX repair](040-finish-local-power.md). Independent KiCad 10.0.8 refill and the arena found no new errors, broken joins, lost locked items, lost shapes or holes in pads on those tests.
+
+- C-2 Neo reached 400/400 in 531.65 s, copper 6271787e0a98, up from 399/400. Six 1 mm tracks and a 0.46 mm via with a 0.20 mm hole connect VBUS. All previous tracks stayed. PIC 86, Stickhub 128, CM5 208 and Koppar 171 all finished. This change can connect two groups using a via in the first, one bridge per pass. This checks connectivity and spacing. It does not establish current capacity.
+- C-3 `/tmp/lp040/third/openrx` reached 133/136 in 287.72 s, 44.90 s longer than its control. Three power gaps closed. Same 92 warnings. All 90 holes clear the pads. Falera 235/235 and four smaller controls kept their copper. `/tmp/rxs` repeated 133/136 at 260.87 s with hash 45733c98aa. [492 trials](040-finish-rx-signal.md) established why removing any single obstacle cannot free NSS_A. Only removing a three-layer SCK via gave either enable signal an exit. KiCad then found two SCK gaps. This limits one move on that result, not all routing orders.
+- C-1 `~/finish/c2clock/saved-{base,fresh,explicit,anchors}` checks [two clock connections](040-finish-thor-clock.md) on a saved Thor with 13 openings. Kelvin added two 1.379 mm tracks at 0.1 mm, leaving 11 gaps without new errors. Asking for a 5 mm minimum still leaves all 13. The direct track statistic excludes these short tracks.
+- The [shared contact regression](040-finish-offset.md) from `4faaeba94c` changed Stickhub from 71.17% together to 41.61%. C-1 `runs/{solo-stick,offset-stick}` changed only the exit setting on `bin/squeeze`. `09ad22b21c` keeps shared contacts centred. `runs/anchors` restored 128/128 and 71.17% with the original a463dbb64c in 19 s. CM5 finished 208/208 and 77.14% in 225 s (78bef153c9). No new errors or broken joins. This build excluded the unfinished dense routing experiment.
+
+C-1 `bin/fresh` passed all ten source checks. In `~/finish/exam/score-fresh` the signal check found all 30 faults, with one extra report on each of 01 through 03 and none on 30 clean controls. All 24 native comparisons agreed with KiCad 11 RC1. Another 15 matched type, severity and message. In `~/finish/bus/check-fresh`, one and sixteen cores gave the same [bus](040-finish-bus.md). The agent command changed 25 tracks to 501, undo restored 25 and redo restored 501, with both locks. KiCad 10 counted no gaps and 12 missing library warnings. RC1 went from seven length errors to none. Tightening the rule for the audit measured all eight paths at 43.7397 mm. The [VME pair probe](040-finish-vme-pair-rules.md) reproduced ten violations and cleared four on a copy. Full routing is the outstanding check.
+
 ## Refuted
 
 | Experiment | Measurement |
@@ -334,7 +345,10 @@ In [the Neo check](040-finish-neck.md), bc0e711b4d joined +5V without thinning i
 | Use the fine local grid from the first pass on VME | C-1 logs/fine-v routed 59 of 59 before adjusting lengths but kept 43 after adjusting them. A second pass kept four more, 47 total in 479 s. |
 | Search once for trapped contacts and immediately drop the interfering pairs on Thor | C-1 runs/cut-t left 12 open with 78.63% together in 1,212 s, no new errors or broken joins. The early pass still missed seven sections dropped later. |
 | Limit matching turns to the maximum pair gap on Zynq | C-4 constrained-link tied 446 gaps in 921 s, with five excessive pad-to-pad differences. Constrained-plus left 492 and added three length errors and a narrow sliver of copper. See the six runs above. |
+| Stop a pair from returning through the same hole and scout exits first | C-1 runs/back-t left 27 openings on Thor, 83.88% paired in 1,209 s, 074666cad8. |
+| Let a short clock pair shrink the grid across Thor | C-1 runs/exact-t left 257 gaps at 82.60% in 1,198 s, 6e4de507b7. The first pair check rose from 48 to 205 s. |
+| Keep partly finished pairs and scout early on VME | C-1 runs/rise left 722 open at 31.98% in 1,199 s, b8f185f662. The rules cut 47 proposed sections to 31. Only 49 of 59 length adjustments survived by 647 s. These three trials shared a machine with builds. All had zero new errors and no split joins. They cannot measure speed in isolation. |
 
 ## Next
 
-On c-1 check the two saved clock gaps and the explicit width control with the combined build. Compare runs/back-t, exact-t and rise. Test shorter pad exits and the two widths in ~/finish/logs/fit-v and ~/finish/squeeze-src.tgz. The wrapper RUSTC_WRAPPER=$HOME/finish/raminc keeps the engine cache under /dev/shm/finish-040-engine. On c-2 finish VBUS. On c-3 check OpenRX. On c-4 measure which exit is needed on Ocellus. Repeat the integrated bus and signal exams, open and core controls and then sealed after tuning.
+On c-1 compare logs/fold-v and fold-fit-v. Integrate the paired search, rule check and two passes over length limits. Compare VME and Thor alone with their earlier controls and recheck the five small boards. The engine compiler cache uses RUSTC_WRAPPER=$HOME/finish/raminc in /dev/shm. On c-2 check the 164 time limits on Zynq, c-3 plan several exits together on OpenRX, c-4 test contact spacing on Ocellus. Repeat the two public sets and compare to Freerouting. Sealed remains closed until tuning ends.
