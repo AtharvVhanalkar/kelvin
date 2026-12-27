@@ -85,6 +85,21 @@ pub fn external_docs() -> Vec<Doc> {
     docs
 }
 
+pub fn unlisted_functions() -> &'static str {
+    static NAMES: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        let mut groups: std::collections::BTreeMap<String, Vec<String>> = std::collections::BTreeMap::new();
+        for doc in kelvin_plugins::reference::docs() {
+            let Some((group, name)) = doc.name.rsplit_once('.') else { continue };
+            if !group.starts_with("kelvin") || crate::do_tool::SCRIPT.contains(&format!("{name}(")) {
+                continue;
+            }
+            groups.entry(group.to_owned()).or_default().push(name.to_owned());
+        }
+        groups.into_iter().map(|(group, names)| format!("{group}: {}", names.join(" "))).collect::<Vec<_>>().join("\n")
+    });
+    &NAMES
+}
+
 pub fn docs() -> Vec<Doc> {
     let mut docs = engine_docs();
     docs.extend(kelvin_plugins::reference::docs());

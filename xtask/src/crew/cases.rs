@@ -104,9 +104,9 @@ fn prompt_tokens(world: &World) -> Result<usize, String> {
             longest = text.split("----\n").map(|part| part.len() / 4).max().unwrap_or(0).max(longest);
         }
     }
-    require(longest < 450, &format!("a helper's launch says {longest} tokens"))?;
+    require(longest < 600, &format!("a helper's launch says {longest} tokens"))?;
     let lead = world.lines("prompts-lead.log").join("\n").split("----\n").map(|part| part.len() / 4).max().unwrap_or(0);
-    require(lead < 700, &format!("the lead's launch says {lead} tokens"))?;
+    require(lead < 1050, &format!("the lead's launch says {lead} tokens"))?;
     Ok(longest.max(lead))
 }
 

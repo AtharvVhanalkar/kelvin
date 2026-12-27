@@ -9,7 +9,7 @@ const MAX_PARTS: usize = 24;
 const MAX_WORDS: usize = 12_000;
 const REVIEWER: &str = "reviewer";
 
-const FIRST: &str = "Plan first: read, search and start helpers that only read, write what you find as notes with sources, then send plan. Nothing in the design was changed.";
+const FIRST: &str = "Plan first: read, search and start helpers that only read, write what you find as notes with sources, then send plan. For a trial build before that, set preview: true. Nothing in the design was changed.";
 const WAITS: &str = "The person has not agreed to the plan yet. End your turn; Kelvin wakes you when they answer.";
 const BY_PART: &str = "With full access a helper that changes the design works on a part of the plan. Give part, or add one to the plan.";
 const SECOND: &str = "Have a reviewer read the plan before anybody builds: start one with the job to find what would make this fail, wait for it, then change the plan or note why it stands.";

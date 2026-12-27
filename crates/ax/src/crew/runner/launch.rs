@@ -4,9 +4,11 @@ use std::time::{Duration, Instant};
 
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::project::lockfile::{lock_path, project_lock_files};
+use serde_json::json;
 
 use super::super::{Cause, Crew, Event, Journal, Launch, Member, Party, Phase, builds, copy, prompt};
 use super::{Command, Engine, record, Key, busy, crews, turn};
+use crate::ax::Syntax;
 use crate::bots::Model;
 use crate::programs::agents::{Agent, Ask, Like, Target};
 use crate::programs::models::Choice;
@@ -138,11 +140,15 @@ impl Engine {
         let (bot_name, instructions) = bot.map_or_else(|| (now.seat.bot.clone(), String::new()), |bot| (bot.name, bot.instructions));
         let memory = library.memory(&now.seat.bot).unwrap_or_default();
         let session = now.session.as_ref().filter(|(account, _)| *account == agent.key()).map(|(_, session)| session.clone());
+        let project = self.copy_of(&crew, name).map_err(died)?;
+        let design = match &project {
+            Some(project) if session.is_none() => crate::ax::open(json!({ "path": project }), Syntax::Do).map_or_else(|why| why.to_string(), |(_, reply)| reply.text),
+            _ => String::new(),
+        };
         let words = match &session {
             Some(_) => prompt::resumed(&before, member, self.setup.talk),
-            None => prompt::launch(&before, member, &prompt::About { name: &bot_name, instructions: &instructions, memory: &memory, talk: self.setup.talk }),
+            None => prompt::launch(&before, member, &prompt::About { name: &bot_name, instructions: &instructions, memory: &memory, talk: self.setup.talk, design: &design }),
         };
-        let project = self.copy_of(&crew, name).map_err(died)?;
         if attempt > 1 && let Some(project) = &project {
             wait_for_previous_server(project);
         }

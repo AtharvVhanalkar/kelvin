@@ -615,3 +615,17 @@ In logs/weather1.log the 3V3 I²C breakout built and checked: outline, ERC, DRC,
 The settings form, parts pinning and audit note placement are verified in shots/m22 (13 of 14 captures; schedule crashed once) and shots/m23 (account picker at 1024 and 960 widths, schedule guidance at 960 light). Judged: m22/{new,set,stock,settings,memory,access,account,compact,profile,share,create,legacy,small}.png and m23/{account,schedule}.png. The new-bot form keeps instructions, access, account with provider marks, model and effort pickers, schedule segments with real guidance, and Import/Cancel/Create always reachable; the account picker no longer overlaps after an instant transition, and the saved-design warning sits above the composer. Fresh read-only reviews of the settings and renderer changes found nothing.
 
 The intermittent headless SIGSEGV is the Vulkan loader: the core stack in logs/schedule22.log shows wgpu's set_object_name on a new CommandBuffer crashing in libvulkan.so.1 while Rune submits the first frame. The loader on the box predates 1.4.345, the race the loader fix notes. Commit 81d117de4c stops naming on Linux by removing the DEBUG instance flag, which also drops the debug-utils extension. logs/schedule23.log re-runs the failing capture 12 times on the fixed build.
+
+## Fewer turns for a bot, 27 December
+
+The tools answer in milliseconds (debug build, pic_programmer: `open` 1–3 ms, `do` scripts 7–15 ms). The time and tokens of a bot go to model turns. The last live run (small indicator board) took 51 s, 206,968 tokens and 11 calls; three calls only looked up what Kelvin can do, one trial build was refused because the plan was not sent, and two were separate renders.
+
+- A new bot's first message now has a summary of its copy of the design and the names of the functions that `do` does not already describe (about 200 tokens). A resumed session gets neither again. If the design cannot be opened, the message has the reason.
+- It tells the bot to put code, checks, save and picture in one `do`, and to use `preview: true` before the plan is accepted. The refusal says the same.
+- The caps in `cargo xtask crew` rose for this: a helper's first message 450 to 600 tokens, a lead's 700 to 1,050 (measured 1,027).
+
+Checked by script, no model: the board of the live run built, routed, labelled, checked, saved and pictured by one `do` in 4.3 s; a `preview: true` trial of it in 1.7 s. The jetson baseboard (1,125 parts) has a summary of 2,956 characters, read in 1.4 s. `cargo xtask crew` 13 of 13; app 418, ax 114, cli 77, plugins 207 passed; `cargo checks` 0 of 10 failed. `files_that_kelvins_own_git_job_writes_are_reloaded_and_never_blamed_on_another_program` failed once with three builds running, then passed four times.
+
+Not checked: whether a live model takes fewer turns. That needs a run on the owner's account.
+
+Open: bots cannot drive the app (views, panels, selection, settings); `do`'s schema is 8.6k characters of the 11.8k tool list; Claude keeps its own system prompt (`--append-system-prompt`).
