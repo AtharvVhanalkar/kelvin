@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-Thor now keeps 80% of paired tracks together, up from 14%. Eight connections stayed open on that run, six more than before. The best VME run left 127 open, down from 621, and neither board gained a KiCad error.
+Neo now has 399 of 400 connections, with the last gap between two copper areas. Four full-width tracks closed the power connection without changing any other track. The five control boards kept the same copper and KiCad reported no new error or warning on any of the six boards.
 
 ## Starting point
 
@@ -277,6 +277,12 @@ On c-1 compare `cd ~/finish && python3 classV.py storm after`. Moving the spacin
 
 The private `logs/{retime-v,pocket-v}` on c-1 both retained 53 of the 59 memory signals. A second pass with a lower price per hole joined DQ16 after the initial 52. A smaller search area with 0.05 mm spacing reduced this run from 246 s to 201 s. DQ8, DQ0, BG0, A6, A8 and A11 still failed this stage. The effect on the whole board is under test. `logs/clock-t` projected 89.13% from 143 proposed pairs with two new 0.1 mm clock traces. This includes incomplete proposals. Only the saved copper counts.
 
+### Power contacts and timing controls
+
+In [the Neo check](040-finish-neck.md), bc0e711b4d joined +5V without thinning its 1 mm track or adding a hole. The independent replay of just those four tracks left only VBUS open. On the already routed copy the command limited to +5V still failed. The whole board and the command scoped to one net take different paths. Recheck both.
+
+[Six Zynq trials](040-finish-ztune.md) on c-4 used four cores and 900 s. In `constrained-link`, five of seven completed Free IO pairs exceeded the 0.15 mm difference from pad to pad even with the sums of the straight segments equal within 1 nm. One pair differed by 0.240644 mm. A turn can be bypassed when its arms nearly touch or land in the same pad. The check has to follow the connected path including layer changes.
+
 ## Refuted
 
 | Experiment | Measurement |
@@ -325,7 +331,10 @@ The private `logs/{retime-v,pocket-v}` on c-1 both retained 53 of the 59 memory 
 | Divide the length adjustments into batches of four | C-1 logs/fan-v kept 52 of 59 in 183 s, the same count and time as the serial search, with a different failed signal. |
 | Reserve 1.2 mm around future power connections during the memory search | C-1 logs/hold-v tuned 50 but only kept 47 of 59, at 237 s. |
 | Extend the direct paired turn to 12 mm | C-1 logs/smooth-t improved USBC2_TX1 from 7.8% to 75.2%, but left 137 proposed pairs at 83.85%. Six sections split filled copper. Limiting direct turns to 2.5 mm gave 140 proposals at 86.36% in logs/pad-t-all. |
+| Use the fine local grid from the first pass on VME | C-1 logs/fine-v routed 59 of 59 before adjusting lengths but kept 43 after adjusting them. A second pass kept four more, 47 total in 479 s. |
+| Search once for trapped contacts and immediately drop the interfering pairs on Thor | C-1 runs/cut-t left 12 open with 78.63% together in 1,212 s, no new errors or broken joins. The early pass still missed seven sections dropped later. |
+| Limit matching turns to the maximum pair gap on Zynq | C-4 constrained-link tied 446 gaps in 921 s, with five excessive pad-to-pad differences. Constrained-plus left 492 and added three length errors and a narrow sliver of copper. See the six runs above. |
 
 ## Next
 
-On c-1 compare runs/{cut-t,back-t,exact-t} on Thor and rise on VME. Read record.json and router/log.txt. See logs/fine-v and bin/clock with clock-src.tgz under ~/finish. The private RUSTC_WRAPPER=$HOME/finish/raminc keeps the engine cache under /dev/shm/finish-040-engine. Integrate only choices that survive the full judge. On c-2 one full-width repair closed Neo +5V. Check the last gap between two VBUS copper areas. C-3 is testing the OpenRX two-track gap. C-4 is testing the length turns. Repeat the integrated bus and signal exams and arena controls. Keep sealed untouched during tuning.
+On c-1 check the two saved clock gaps and the explicit width control with the combined build. Compare runs/back-t, exact-t and rise. Test shorter pad exits and the two widths in ~/finish/logs/fit-v and ~/finish/squeeze-src.tgz. The wrapper RUSTC_WRAPPER=$HOME/finish/raminc keeps the engine cache under /dev/shm/finish-040-engine. On c-2 finish VBUS. On c-3 check OpenRX. On c-4 measure which exit is needed on Ocellus. Repeat the integrated bus and signal exams, open and core controls and then sealed after tuning.

@@ -8,7 +8,7 @@ Each run uses the open `zynq7035-hardware` board, four cores, 900 seconds and th
 
 ## Final boards
 
-Keep stack-base as the fallback. Only constrained-link tied its 446 open connections. It closed eight of 109 pairs instead of one. Five of its seven closed Free IO pairs still differed by more than 0.1500 mm on the arena's pad-to-pad metric. The broader search added three errors and a warning. No source variant is ready to merge.
+Use stack-base as the control. Only constrained-link tied its 446 open connections. It closed eight of 109 pairs instead of one. Five of its seven closed Free IO pairs still differed by more than 0.1500 mm on the arena's pad-to-pad metric. The broader search added three errors and a warning. No source variant is ready to merge.
 
 | Run | Open of 1,243 | Closed pairs | Side by side | New errors | New warnings | Wall s |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
