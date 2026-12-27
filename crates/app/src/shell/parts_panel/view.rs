@@ -105,8 +105,8 @@ fn category_row(s: &State, key: &str, label: &str, id: Option<i64>, selected: bo
     let display = label.to_owned();
     let press_label = label.to_owned();
     let arrow = match id {
-        Some(_) if expanded => "\u{25BE}",
-        Some(_) => "\u{25B8}",
+        Some(_) if expanded => "-",
+        Some(_) => "+",
         None => " ",
     };
     row()
@@ -141,6 +141,7 @@ fn sub_category_row(s: &State, node: &super::CatalogNode, selected: bool) -> El 
         .radius(radius::ROW)
         .fill(if selected { c.accent_wash } else { Color::TRANSPARENT })
         .hover(if selected { c.accent_wash } else { c.hover })
+        .press(c.pressed)
         .cursor(Cursor::Pointer)
         .focus_selected(selected)
         .label(format!("Category {}", press_label.clone()))
@@ -255,7 +256,7 @@ fn row_line(s: &State, at: usize) -> El {
     for (name, width) in COLUMNS {
         let cell_el = match name {
             "Part" => slot(width).child(cell(found.title.clone(), c.ink, if lit { ty::LABEL_STRONG } else { ty::LABEL }, Cut::Middle)),
-            "LCSC #" => slot(width).child(cell(found.number.clone(), c.ink_muted, ty::FIGURE, Cut::Tail)),
+            "LCSC #" => slot(width).child(cell(found.number.clone(), c.ink, ty::FIGURE, Cut::Tail)),
             "Package" => slot(width).child(cell(found.package.clone(), c.ink_muted, ty::LABEL, Cut::Tail)),
             "Manufacturer" => slot(width).child(cell(found.manufacturer.clone(), c.ink_muted, ty::LABEL, Cut::Tail)),
             "Price" => row().w(width.unwrap_or(76.0)).justify_end().child(cell(price.clone(), c.ink, ty::FIGURE, Cut::Tail)),
@@ -336,7 +337,7 @@ fn footer(s: &State, panel: &PartsPanel) -> El {
         .child(text(count).font(ty::FIGURE).color(c.ink_muted))
         .child(el().grow(1.0))
         .child(chrome::button_if(&s.theme.kit, "parts-panel-prev", "Previous", Weight::Secondary, panel.page > 1).on_press(|s: &mut State| go_page(s, -1)))
-        .child(text(format!("{} / {}", panel.page, pages)).font(ty::FIGURE).color(c.ink_muted))
+        .child(text(format!("{} / {}", panel.page, pages)).font(ty::FIGURE).color(c.ink))
         .child(chrome::button_if(&s.theme.kit, "parts-panel-next", "Next", Weight::Secondary, panel.page < pages).on_press(|s: &mut State| go_page(s, 1)))
 }
 

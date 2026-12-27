@@ -64,6 +64,7 @@ shell/layers_panel/presets.rs	1
 shell/net_navigator.rs	3
 shell/netlist.rs	1
 shell/palette/form_report.rs	1
+shell/parts_panel/view.rs	16
 shell/plot_board.rs	1
 shell/plugins/assembly.rs	4
 shell/plugins/panel.rs	3

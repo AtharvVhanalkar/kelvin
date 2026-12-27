@@ -893,18 +893,18 @@ fn sample_catalogs() -> Vec<CatalogNode> {
         children: children.iter().map(|(cid, cname)| CatalogNode { id: *cid, name: (*cname).to_owned(), children: Vec::new() }).collect(),
     };
     vec![
-        node(312, "电容", &[(313, "贴片电容(MLCC)"), (431, "直插独石电容(MLCC)"), (418, "贴片型铝电解电容")]),
-        node(308, "电阻", &[(439, "贴片电阻"), (11239, "插件电阻"), (909, "电流采样电阻/分流器")]),
-        node(365, "连接器", &[(11068, "线对板针座"), (11067, "胶壳(线对板/线对线)")]),
-        node(319, "二极管", &[(321, "稳压二极管"), (373, "肖特基二极管"), (370, "通用二极管")]),
-        node(380, "电源管理", &[(387, "线性稳压器(LDO)"), (13516, "功率因数校正(PFC)控制器"), (13517, "同步整流控制器")]),
-        node(450, "光电器件", &[(528, "发光二极管/LED")]),
-        node(316, "电感/线圈/变压器", &[(337, "贴片电感"), (544, "功率电感")]),
-        node(953, "开发板/开发工具", &[(11135, "开发板"), (11136, "仿真器/烧录器")]),
-        node(500, "存储器", &[(502, "EEPROM"), (501, "NOR FLASH")]),
-        node(513, "传感器", &[(11046, "压力传感器")]),
-        node(11304, "继电器", &[(531, "功率继电器")]),
-        node(11220, "功能模块", &[(11230, "音视频模块"), (11231, "电机驱动模块")]),
+        node(312, "Capacitors", &[(313, "Chip MLCC"), (431, "Radial monolithic MLCC"), (418, "SMD aluminium electrolytic")]),
+        node(308, "Resistors", &[(439, "Chip resistors"), (11239, "Through-hole resistors"), (909, "Current sense resistors and shunts")]),
+        node(365, "Connectors", &[(11068, "Wire-to-board headers"), (11067, "Housings (wire-to-board, wire-to-wire)")]),
+        node(319, "Diodes", &[(321, "Zener diodes"), (373, "Schottky diodes"), (370, "Rectifier diodes")]),
+        node(380, "Power management", &[(387, "Linear regulators (LDO)"), (13516, "PFC controllers"), (13517, "Synchronous rectifier controllers")]),
+        node(450, "Optoelectronics", &[(528, "LEDs")]),
+        node(316, "Inductors, coils and transformers", &[(337, "Chip inductors"), (544, "Power inductors")]),
+        node(953, "Boards and tools", &[(11135, "Development boards"), (11136, "Debug probes and programmers")]),
+        node(500, "Memory", &[(502, "EEPROM"), (501, "NOR FLASH")]),
+        node(513, "Sensors", &[(11046, "Pressure sensors")]),
+        node(11304, "Relays", &[(531, "Power relays")]),
+        node(11220, "Function modules", &[(11230, "Audio and video modules"), (11231, "Motor driver modules")]),
     ]
 }
 
@@ -950,12 +950,12 @@ pub fn scene_found(s: &mut State) {
         panel.catalogs = sample_catalogs();
         panel.catalogs_state = Some(CatalogState::Ready);
         panel.catalog = Some(380);
-        panel.catalog_name = "电源管理".into();
+        panel.catalog_name = "Power management".into();
         panel.expanded = Some(380);
         panel.rows = vec![
-            PartRow { number: "C2891839".into(), title: "AMS1117-3.3".into(), mpn: "AMS1117-3.3".into(), package: "SOT-223".into(), manufacturer: "YONGYUTAI(\u{6c38}\u{88d5}\u{6cf0})".into(), library_class: "Extended".into(), price: Some(0.0629), stock: Some(14914), image: None, description: "3.3V 1A 12V".into() },
-            PartRow { number: "C5205141".into(), title: "AMS1117-3.3V_C5205141".into(), mpn: "AMS1117-3.3V".into(), package: "SOT-223".into(), manufacturer: "JSMSEMI(\u{6770}\u{76db}\u{5fae})".into(), library_class: "Extended".into(), price: Some(0.052), stock: Some(67416), image: None, description: "3.3V 1A".into() },
-            PartRow { number: "C55488493".into(), title: "AMS1117-3.3V_C55488493".into(), mpn: "AMS1117-3.3V".into(), package: "SOT-223".into(), manufacturer: "TDD(\u{53f0}\u{51a0}\u{7535}\u{5b50})".into(), library_class: "Extended".into(), price: Some(0.0533), stock: Some(8302), image: None, description: "3.3V 1A".into() },
+            PartRow { number: "C2891839".into(), title: "AMS1117-3.3".into(), mpn: "AMS1117-3.3".into(), package: "SOT-223".into(), manufacturer: "YONGYUTAI".into(), library_class: "Extended".into(), price: Some(0.0629), stock: Some(14914), image: None, description: "3.3V 1A 12V".into() },
+            PartRow { number: "C5205141".into(), title: "AMS1117-3.3V_C5205141".into(), mpn: "AMS1117-3.3V".into(), package: "SOT-223".into(), manufacturer: "JSMSEMI".into(), library_class: "Extended".into(), price: Some(0.052), stock: Some(67416), image: None, description: "3.3V 1A".into() },
+            PartRow { number: "C55488493".into(), title: "AMS1117-3.3V_C55488493".into(), mpn: "AMS1117-3.3V".into(), package: "SOT-223".into(), manufacturer: "TDD".into(), library_class: "Extended".into(), price: Some(0.0533), stock: Some(8302), image: None, description: "3.3V 1A".into() },
             PartRow { number: "C9900003397".into(), title: "AMS1117-3.3-YJLTY".into(), mpn: "AMS1117-3.3".into(), package: "SOT-223-3".into(), manufacturer: String::new(), library_class: "Extended".into(), price: None, stock: None, image: None, description: "3.3V 1A".into() },
         ];
     }
