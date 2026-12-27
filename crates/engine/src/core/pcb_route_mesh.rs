@@ -28,6 +28,7 @@ mod negotiate;
 mod nets;
 pub(super) mod openings;
 mod polish;
+mod row;
 mod search;
 mod setup;
 mod spacing;
@@ -122,9 +123,12 @@ pub(super) fn route(plan: &Plan, original: &Board, inputs: &RouterInputs, spec: 
     let mut wanted: BTreeSet<_> = starts.keys().copied().collect();
     wanted.extend(plan.windows.keys().copied());
     let dense = plan.connections.len() > DENSE;
-    let mut couples = couples::couples(original, inputs, &wanted, dense, job)?;
-    let mut fixed = Vec::new();
     let timed = !plan.windows.is_empty();
+    let shield = if dense && !timed { Some(row::screen(plan, original, inputs, spec, &wanted, job)?) } else { None };
+    let mut couples = couples::couples(shield.as_ref().unwrap_or(original), inputs, &wanted, dense, job)?;
+    let requested = shield.as_ref().map(|_| Hunt::counts(&couples));
+    drop(shield);
+    let mut fixed = Vec::new();
     if timed || dense {
         let Some(guard) = checkpoints.guard(plan, original, inputs, job) else { return Ok(()) };
         let whole = Whole::guarded(original, inputs, job, guard.clone());
@@ -139,7 +143,7 @@ pub(super) fn route(plan: &Plan, original: &Board, inputs: &RouterInputs, spec: 
     let request = &Request { plan, base, original, fixed: &fixed, inputs, spec, job };
     let crowded = plan.connections.len() > CROWDED;
     let recipes = RECIPES.map(|recipe| if crowded { Recipe { first_via_length: recipe.via_length, ..recipe } } else { recipe });
-    let mut hunt = Hunt::of(request, &starts, couples);
+    let mut hunt = Hunt::of(request, &starts, couples, requested);
     let mut best = recipes[0];
     for recipe in recipes {
         if hunt.is_over(checkpoints) {

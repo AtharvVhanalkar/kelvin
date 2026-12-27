@@ -28,10 +28,17 @@ impl Piece {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Mode {
+    Standard,
+    Close,
+    Matched,
+}
+
 pub(super) struct World {
     pub(super) grid: Grid,
     pub(super) style: Style,
-    pub(super) dense: bool,
+    pub(super) mode: Mode,
     pub(super) layer_cost: Vec<u64>,
     walls: Vec<Wall>,
     index: Cells,
@@ -47,14 +54,14 @@ fn reach(grid: &Grid, far: i32) -> f64 {
 }
 
 impl World {
-    pub(super) fn new(grid: Grid, style: Style, walls: Vec<Wall>, couples: &[[i32; 2]], dense: bool) -> World {
+    pub(super) fn new(grid: Grid, style: Style, walls: Vec<Wall>, couples: &[[i32; 2]], mode: Mode) -> World {
         let layers = style.widths.len();
         let narrowest = (0..layers).map(|layer| style.pitch(layer)).min().unwrap_or(1).max(1);
         let layer_cost = (0..layers).map(|layer| {
-            if !dense { return 0; }
+            if mode == Mode::Standard { return 0; }
             super::seek::STRAIGHT * (style.pitch(layer) - narrowest).max(0) as u64 / narrowest as u64
         }).collect();
-        let mut world = World { dense, layer_cost, crowd: vec![vec![0; grid.cells()]; layers + 1], style, walls: Vec::with_capacity(walls.len()), index: Cells::new(CELL), shut: vec![0; grid.cells()], no_via: vec![false; grid.cells()], grid, mates: couples.iter().flat_map(|&[p, n]| [(p, n), (n, p)]).collect() };
+        let mut world = World { mode, layer_cost, crowd: vec![vec![0; grid.cells()]; layers + 1], style, walls: Vec::with_capacity(walls.len()), index: Cells::new(CELL), shut: vec![0; grid.cells()], no_via: vec![false; grid.cells()], grid, mates: couples.iter().flat_map(|&[p, n]| [(p, n), (n, p)]).collect() };
         walls.into_iter().for_each(|wall| world.build(wall));
         world
     }

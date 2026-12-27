@@ -135,7 +135,7 @@ impl<'a> Weaver<'a> {
     fn short(&self, link: usize) -> Option<Duo> {
         let Link { nets, ends, length } = &self.links[link];
         let world = &self.worlds[self.style_of[link]];
-        if *length >= SHORT && (!world.dense || *length > MARGIN) {
+        if *length >= SHORT && (world.mode == super::world::Mode::Standard || *length > MARGIN) {
             return None;
         }
         let (layer, lines) = direct(world, *nets, ends, *length < SHORT, |piece| !self.is_taken(link, piece))?;
@@ -411,11 +411,15 @@ impl<'a> Weaver<'a> {
         self.counted[link] += skew - (duo.strands[0].length() + p - duo.strands[1].length() - n);
     }
 
-    pub(super) fn even(&mut self) {
+    pub(super) fn even(&mut self, spec: &super::super::pcb_route_spec::Spec) {
         for link in 0..self.links.len() {
             let Some(Laid { mut duo, .. }) = self.take(link) else { continue };
             let world = &self.worlds[self.style_of[link]];
-            even(world, &mut duo, (self.links[link].nets, self.leads(link)), |piece| world.clear(piece) && !self.is_taken(link, piece));
+            let nets = self.links[link].nets;
+            let constrained = nets.iter().any(|&net| spec.net(net).is_some_and(|n| n.counted || !n.length.is_empty() || n.skew.is_some()));
+            if world.mode == super::world::Mode::Standard || constrained {
+                even(world, &mut duo, (nets, self.leads(link)), |piece| world.clear(piece) && !self.is_taken(link, piece));
+            }
             self.lay(link, duo);
         }
     }

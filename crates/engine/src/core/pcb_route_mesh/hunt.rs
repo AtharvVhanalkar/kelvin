@@ -22,6 +22,7 @@ pub(super) struct Hunt<'a> {
     starts: &'a BTreeMap<i32, V2>,
     all: Vec<Couple>,
     wanted: BTreeMap<[i32; 2], usize>,
+    restore: bool,
     pub(super) kept: Vec<usize>,
     fewest: usize,
     spent: usize,
@@ -30,10 +31,16 @@ pub(super) struct Hunt<'a> {
 }
 
 impl<'a> Hunt<'a> {
-    pub(super) fn of(request: &'a Request<'a>, starts: &'a BTreeMap<i32, V2>, all: Vec<Couple>) -> Hunt<'a> {
+    pub(super) fn counts(all: &[Couple]) -> BTreeMap<[i32; 2], usize> {
         let mut wanted = BTreeMap::new();
         all.iter().for_each(|couple| *wanted.entry(couple.nets).or_default() += 1);
-        Hunt { request, starts, kept: (0..all.len()).collect(), all, wanted, fewest: usize::MAX, spent: 0, trapped: BTreeSet::new(), baseline: OnceCell::new() }
+        wanted
+    }
+
+    pub(super) fn of(request: &'a Request<'a>, starts: &'a BTreeMap<i32, V2>, all: Vec<Couple>, requested: Option<BTreeMap<[i32; 2], usize>>) -> Hunt<'a> {
+        let restore = requested.is_some();
+        let wanted = requested.unwrap_or_else(|| Self::counts(&all));
+        Hunt { request, starts, kept: (0..all.len()).collect(), all, wanted, restore, fewest: usize::MAX, spent: 0, trapped: BTreeSet::new(), baseline: OnceCell::new() }
     }
 
     pub(super) fn is_over(&self, checkpoints: &Checkpoints) -> bool {
@@ -62,7 +69,11 @@ impl<'a> Hunt<'a> {
             self.trapped.extend(tried.trapped);
             let Tried { open, bad, state: Some((finished, state)), .. } = tried else { break };
             let bad: BTreeSet<usize> = bad.iter().map(|&couple| now[couple]).collect();
-            if open == Some(0) {
+            let recover = self.restore && bad.is_empty() && open.is_some();
+            if recover && puts > 0 && checkpoints.held_open() == Some(0) {
+                break;
+            }
+            if open == Some(0) || recover && !last && open.is_some_and(|n| n < 10) {
                 if last {
                     break;
                 }
