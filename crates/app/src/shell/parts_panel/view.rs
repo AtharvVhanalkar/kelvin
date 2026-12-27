@@ -5,10 +5,11 @@ use rune::{Color, Cursor, El, GrowthSpec, Key, SurfaceFit, col, edit_access, el,
 use super::super::chrome::{self, Cut, Weight};
 use super::super::{PREVIEW, PREVIEW_FOOTPRINT, State};
 use super::{PartsPanel, PreviewStage, Source, Stage, TILE_H, TILE_W, edited, escape_clears, go_page, grouped, open_row, reload_catalogs, request_model_3d, retry, retry_preview, select_category, select_row, set_source, submit};
+use super::{online, page_count};
 use crate::theme::{radius, space, step, text as ty};
 use kelvin_app::canvas::CANVAS_MARK;
 
-const COLUMNS: [(&str, Option<f32>); 7] = [("Part", None), ("LCSC #", Some(84.0)), ("Package", Some(104.0)), ("Manufacturer", Some(120.0)), ("Price", Some(76.0)), ("Stock", Some(88.0)), ("Library", Some(64.0))];
+const COLUMNS: [(&str, Option<f32>); 7] = [("Part", None), ("Number", Some(84.0)), ("Package", Some(104.0)), ("Manufacturer", Some(120.0)), ("Price", Some(76.0)), ("Stock", Some(88.0)), ("Library", Some(64.0))];
 const PREVIEW_COLUMN_W: f32 = 2.0 * TILE_W + step::S1H + 2.0 * step::S2;
 
 pub(super) fn view(s: &State) -> Option<El> {
@@ -42,16 +43,20 @@ pub(super) fn view(s: &State) -> Option<El> {
 fn options(s: &State, panel: &PartsPanel) -> El {
     let c = &s.theme.c;
     let kit = &s.theme.kit;
+    let all = chrome::button(kit, "parts-source-all", "All", if panel.source == Source::All { Weight::Primary } else { Weight::Secondary }).on_press(|s: &mut State| set_source(s, Source::All));
+    let reel = chrome::button(kit, "parts-source-partreel", "PartReel", if panel.source == Source::Reel { Weight::Primary } else { Weight::Secondary }).on_press(|s: &mut State| set_source(s, Source::Reel));
     let mall = chrome::button(kit, "parts-source-mall", "LCSC Mall", if panel.source == Source::Mall { Weight::Primary } else { Weight::Secondary }).on_press(|s: &mut State| set_source(s, Source::Mall));
     let eda = chrome::button(kit, "parts-source-eda", "LCEDA", if panel.source == Source::Eda { Weight::Primary } else { Weight::Secondary }).on_press(|s: &mut State| set_source(s, Source::Eda));
     let placeholder = match panel.source {
         Source::Mall => "Search LCSC Mall, or choose a category",
         Source::Eda => "Search LCEDA devices, at least 2 characters",
+        Source::All => "Search LCSC and PartReel, at least 2 characters",
+        Source::Reel => "Search PartReel, at least 2 characters",
     };
     let input = text_input(&panel.query, ty::BODY)
         .color(c.ink)
         .key("parts-panel-search")
-        .label("Search LCSC parts")
+        .label("Search online parts")
         .single_line()
         .grow(1.0)
         .min_w(0.0)
@@ -82,8 +87,10 @@ fn options(s: &State, panel: &PartsPanel) -> El {
         .px(step::S2)
         .items_center()
         .gap(step::S1H)
+        .child(all)
         .child(mall)
         .child(eda)
+        .child(reel)
         .child(el().grow(1.0).h(space::ROW_H).px(space::ROW_PAD).items_center().radius(radius::ROW).fill(c.well).child(input))
 }
 
@@ -250,13 +257,13 @@ fn row_line(s: &State, at: usize) -> El {
         .press(c.pressed)
         .cursor(Cursor::Pointer)
         .focus_selected(lit)
-        .label(format!("{} {}, {}", found.number, found.title, found.package))
+        .label(format!("{} {}, {}", online::number_label(&found.number), found.title, found.package))
         .on_press(move |s: &mut State| select_row(s, at))
         .on_double_press(move |s: &mut State| open_row(s, at));
     for (name, width) in COLUMNS {
         let cell_el = match name {
             "Part" => slot(width).child(cell(found.title.clone(), c.ink, if lit { ty::LABEL_STRONG } else { ty::LABEL }, Cut::Middle)),
-            "LCSC #" => slot(width).child(cell(found.number.clone(), c.ink, ty::FIGURE, Cut::Tail)),
+            "Number" => slot(width).child(cell(online::number_label(&found.number).to_owned(), c.ink, ty::FIGURE, Cut::Tail)),
             "Package" => slot(width).child(cell(found.package.clone(), c.ink_muted, ty::LABEL, Cut::Tail)),
             "Manufacturer" => slot(width).child(cell(found.manufacturer.clone(), c.ink_muted, ty::LABEL, Cut::Tail)),
             "Price" => row().w(width.unwrap_or(76.0)).justify_end().child(cell(price.clone(), c.ink, ty::FIGURE, Cut::Tail)),
@@ -285,17 +292,20 @@ fn idle_hint(panel: &PartsPanel) -> String {
     match panel.source {
         Source::Mall => "Type at least 2 characters to search LCSC Mall, or choose a category.".to_owned(),
         Source::Eda => "Type at least 2 characters to search the LCEDA library.".to_owned(),
+        Source::All => "Type at least 2 characters to search LCSC and PartReel together.".to_owned(),
+        Source::Reel => "Type at least 2 characters to search PartReel, a community library.".to_owned(),
     }
 }
 
 fn status(s: &State, panel: &PartsPanel) -> Option<El> {
     let c = &s.theme.c;
     let message = |value: String, color: Color| {
-        row().key("parts-panel-status").grow(1.0).min_h(space::ROW_H * 2.0).px(step::S3).gap(step::S2).items_center().role("status").child(text(value).font(ty::LABEL).color(color).wrap())
+        row().key("parts-panel-status").grow(1.0).min_h(space::ROW_H * 2.0).px(step::S3).gap(step::S2).items_center().role("status").child(text(value).font(ty::LABEL).color(color).wrap().grow(1.0).min_w(0.0))
     };
     match &panel.stage {
         Stage::Idle => Some(message(idle_hint(panel), c.ink_muted)),
-        Stage::Waiting => Some(message(match panel.source { Source::Mall => "Searching LCSC Mall\u{2026}".to_owned(), Source::Eda => "Searching LCEDA\u{2026}".to_owned() }, c.ink_muted)),
+        Stage::Waiting => Some(message(match panel.source { Source::Mall => "Searching LCSC Mall\u{2026}".to_owned(), Source::Eda => "Searching LCEDA\u{2026}".to_owned(), Source::All => "Searching LCSC and PartReel\u{2026}".to_owned(), Source::Reel => "Searching PartReel\u{2026}".to_owned() }, c.ink_muted)),
+        Stage::Found if !panel.rows.is_empty() => panel.source_note.clone().map(|note| message(note, c.warning)),
         Stage::Found if panel.rows.is_empty() => {
             let query = panel.query.text.trim().to_owned();
             let wording = if query.is_empty() {
@@ -317,7 +327,7 @@ fn status(s: &State, panel: &PartsPanel) -> Option<El> {
                 .child(text(text_value.clone()).font(ty::LABEL).color(c.error).wrap().grow(1.0).min_w(0.0))
                 .child(chrome::button(&s.theme.kit, "parts-panel-retry", "Try again", Weight::Secondary).on_press(retry)),
         ),
-        Stage::Importing(number) => Some(message(format!("Importing {number} from LCEDA\u{2026}"), c.ink_muted)),
+        Stage::Importing(number) => Some(message(format!("Importing {} from {}\u{2026}", online::part_name(number), online::source_name(number)), c.ink_muted)),
         Stage::Imported(summary) => Some(message(summary.clone(), c.ink_muted)),
         _ => None,
     }
@@ -325,7 +335,7 @@ fn status(s: &State, panel: &PartsPanel) -> Option<El> {
 
 fn footer(s: &State, panel: &PartsPanel) -> El {
     let c = &s.theme.c;
-    let pages = panel.total.div_ceil(20).max(1);
+    let pages = page_count(panel);
     let count = if panel.total == 0 { "No devices".to_owned() } else { format!("{} devices", grouped(panel.total)) };
     row()
         .key("parts-panel-footer")
@@ -447,7 +457,7 @@ fn preview(s: &State, panel: &PartsPanel) -> El {
         );
     let mut details = col().key("parts-preview-details").w_full().gap(step::HALF);
     if let Some(found) = selected {
-        details = details.child(text(format!("{} {}", found.number, found.title)).font(ty::LABEL_STRONG).color(c.ink).wrap());
+        details = details.child(text(format!("{} {}", online::number_label(&found.number), found.title)).font(ty::LABEL_STRONG).color(c.ink).wrap());
         if !found.package.is_empty() {
             details = details.child(text(found.package.clone()).font(ty::LABEL).color(c.ink_muted).wrap());
         }

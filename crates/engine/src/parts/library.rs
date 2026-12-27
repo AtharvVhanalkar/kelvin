@@ -72,7 +72,7 @@ pub fn write_all(writes: &[FileWrite]) -> Result<Vec<PathBuf>, PartError> {
 }
 
 pub fn identity(symbol: &LibSymbol) -> &str {
-    ["LCSC", "MPN"].iter().find_map(|name| symbol.field_by_name(name).map(|field| field.text.text.as_str()).filter(|text| !text.is_empty())).unwrap_or("")
+    ["LCSC", "PartReel", "MPN"].iter().find_map(|name| symbol.field_by_name(name).map(|field| field.text.text.as_str()).filter(|text| !text.is_empty())).unwrap_or("")
 }
 
 fn land_pattern(footprint: &Footprint) -> Vec<(String, i32, i32, i32, i32, i32, i32)> {
