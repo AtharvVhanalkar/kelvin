@@ -202,7 +202,7 @@ impl Desk<'_> {
 
     fn submit(&self, mesh: &mut Mesh<'_>, checked: Checked, checkpoints: &mut Checkpoints) {
         let improving = checked.open > 0 && checkpoints.held_open().is_some_and(|old| checked.open < old);
-        if self.offer(checked, checkpoints) && !detour::defer(self, mesh) {
+        if self.offer(checked, checkpoints) {
             limited::extend(self, mesh, checkpoints, improving);
             detour::extend(self, mesh, checkpoints);
         }
@@ -278,13 +278,13 @@ impl Desk<'_> {
         }
     }
 
-    fn harvest(&self, mesh: &mut Mesh<'_>, checkpoints: &mut Checkpoints, most: usize, hasty: bool) -> Option<usize> {
+    fn harvest(&self, mesh: &mut Mesh<'_>, checkpoints: &mut Checkpoints, most: usize, hasty: bool, pending: Option<&mut Option<detour::Pending>>) -> Option<usize> {
         let live = mesh.nets.clone();
         let unreachable = mesh.unreachable.clone();
         mesh.prune();
         let open = Some(mesh.open()).filter(|&open| open <= most);
         if open.is_some() {
-            self.salvage(mesh, checkpoints, hasty);
+            self.salvage(mesh, checkpoints, hasty, pending);
         }
         mesh.adopt(live);
         mesh.unreachable = unreachable;
@@ -302,14 +302,23 @@ impl Desk<'_> {
         (nearest.0 < mesh.lattice.pitch * (wider.min(128) as i32 + 4)).then_some(Cut::Couple(nearest.1))
     }
 
-    fn salvage(&self, mesh: &mut Mesh<'_>, checkpoints: &mut Checkpoints, hasty: bool) {
+    fn salvage(&self, mesh: &mut Mesh<'_>, checkpoints: &mut Checkpoints, hasty: bool, pending: Option<&mut Option<detour::Pending>>) {
         let mut wider = 1;
         for turn in 0..HARVESTS {
             let Verdict { mut bad, mut couples, detached, mut lost, .. } = match self.inspect(mesh, hasty) {
                 None => return,
                 Some(Ok(checked)) => {
                     let open = checked.open;
-                    self.submit(mesh, checked, checkpoints);
+                    if let Some(pending) = pending
+                        && checkpoints.held_open().is_none()
+                        && detour::defer(self, mesh)
+                    {
+                        if self.offer(checked, checkpoints) {
+                            *pending = detour::Pending::save(mesh);
+                        }
+                    } else {
+                        self.submit(mesh, checked, checkpoints);
+                    }
                     if open > 0 && checkpoints.held_open() == Some(open) && !self.request.plan.windows.is_empty() && self.request.plan.connections.len() > DENSE {
                         exits::recover(self, mesh, checkpoints);
                     }
@@ -346,7 +355,7 @@ impl Desk<'_> {
                 let kept: Vec<&Couple> = self.couples.iter().enumerate().filter(|(index, _)| !couples.contains(index)).map(|(_, &couple)| couple).collect();
                 let base = couples::with_couples(self.request.base, &kept);
                 let desk = Desk { request: self.request, base: &base, couples: &kept, judge: self.judge.over(&base, couples::owners(&kept)) };
-                return desk.salvage(mesh, checkpoints, hasty);
+                return desk.salvage(mesh, checkpoints, hasty, None);
             }
         }
     }
@@ -430,6 +439,7 @@ fn attempt(request: &Request<'_>, recipe: Recipe, starts: &BTreeMap<i32, V2>, tr
     let mut trapped = BTreeSet::new();
     let ended = |mesh: Mesh<'_>, open, bad, trapped| Tried { effort: mesh.effort(), open, bad, trapped, state: Some((desk.judge.with_copper(&lay::lay(&mesh, base)), Warm::of(mesh))) };
     for check in first..CHECKS {
+        let mut pending = None;
         let mut between = |mesh: &mut Mesh<'_>| {
             let empty_late = || checkpoints.held_open().is_none() && job.search_time_left().is_some_and(|left| left < job.elapsed() / 2);
             let hurried = !halved && if couples.is_empty() { empty_late() } else { !desk.has_time() };
@@ -437,7 +447,10 @@ fn attempt(request: &Request<'_>, recipe: Recipe, starts: &BTreeMap<i32, V2>, tr
             if hurried || mesh.effort() >= next {
                 if !desk.has_time() {
                     let most = if hurried { usize::MAX } else { harvested.saturating_sub(step) };
-                    harvested = desk.harvest(mesh, checkpoints, most, hurried && couples.is_empty()).unwrap_or(harvested);
+                    harvested = desk.harvest(mesh, checkpoints, most, hurried && couples.is_empty(), Some(&mut pending)).unwrap_or(harvested);
+                    if mesh.effort() >= FIRST_HARVEST {
+                        detour::resume(&desk, mesh, checkpoints, pending.take());
+                    }
                 }
                 next = mesh.effort() + (mesh.effort() / 2).max(FIRST_HARVEST);
             }
@@ -448,9 +461,13 @@ fn attempt(request: &Request<'_>, recipe: Recipe, starts: &BTreeMap<i32, V2>, tr
             mesh.repair();
         }
         if best.as_ref().is_some_and(|&(_, at, _)| check > at + PATIENCE) {
+            detour::resume(&desk, &mut mesh, checkpoints, pending);
             break;
         }
-        let Some(found) = desk.look(&mut mesh) else { break };
+        let Some(found) = desk.look(&mut mesh) else {
+            detour::resume(&desk, &mut mesh, checkpoints, pending);
+            break;
+        };
         let inspected = found.is_ok();
         let mut verdict = match found {
             Ok(checked) => {
@@ -459,9 +476,10 @@ fn attempt(request: &Request<'_>, recipe: Recipe, starts: &BTreeMap<i32, V2>, tr
             }
             Err(verdict) => verdict,
         };
+        detour::resume(&desk, &mut mesh, checkpoints, pending);
         if !verdict.couples.is_empty() {
             if plan.connections.len() <= DENSE && checkpoints.held_open().is_none() && job.search_time_left().is_some_and(|left| left < job.elapsed() * RESTARTS) {
-                desk.harvest(&mut mesh, checkpoints, usize::MAX, true);
+                desk.harvest(&mut mesh, checkpoints, usize::MAX, true, None);
             }
             return Ok(ended(mesh, None, verdict.couples, trapped));
         }
@@ -478,7 +496,7 @@ fn attempt(request: &Request<'_>, recipe: Recipe, starts: &BTreeMap<i32, V2>, tr
             let improve = plan.connections.len() <= DENSE || plan.windows.is_empty() || checkpoints.held_open().is_none() || check % 3 == 0 || open + faults < 100;
             if !delivered && improve && open + faults > 0 && mesh.effort() > FIRST_HARVEST && !desk.has_time() {
                 delivered = true;
-                desk.harvest(&mut mesh, checkpoints, usize::MAX, false);
+                desk.harvest(&mut mesh, checkpoints, usize::MAX, false, None);
             }
         }
         if 4 * (open + faults) <= 3 * steady.0 {
@@ -499,7 +517,7 @@ fn attempt(request: &Request<'_>, recipe: Recipe, starts: &BTreeMap<i32, V2>, tr
         ways::in_the_way(&setup::Survey { base: before, starts, coupled: 0, ..survey }, spec, &desk.judge.known.bridged, couples, &mesh)
     })?;
     if !clean && !delivered && (blockers.is_empty() || !desk.has_time()) {
-        desk.harvest(&mut mesh, checkpoints, usize::MAX, false);
+        desk.harvest(&mut mesh, checkpoints, usize::MAX, false, None);
     }
     let open = mesh.open();
     Ok(ended(mesh, Some(open), blockers, trapped))

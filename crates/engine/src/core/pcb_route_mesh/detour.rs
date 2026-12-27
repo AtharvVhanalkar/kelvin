@@ -1,6 +1,9 @@
 mod grid;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use crate::core::job::Checkpoint;
 
 use crate::geom::{V2, seg::Seg};
 use crate::kiid::Kiid;
@@ -208,7 +211,11 @@ fn clear_via(board: &Board, point: V2, diameter: i32, clearance: i32) -> bool {
         BoardTrack::Track(t) => Seg::new(t.start, t.end).distance(point) >= gap + t.width / 2,
     }) && board.footprints.iter().flat_map(|fp| &fp.pads).all(|pad| {
         let size = pad.size(F_CU);
-        (pad.pos - point).euclidean_norm() >= gap + size.x.max(size.y) / 2
+        let diameter = match pad.shape(F_CU) {
+            PadShape::Circle | PadShape::Oval => size.x.max(size.y),
+            _ => size.euclidean_norm(),
+        };
+        (pad.pos - point).euclidean_norm() >= gap + diameter / 2
     })
 }
 
@@ -237,9 +244,33 @@ fn cuts(board: &Board, before: &Joins, after: &Joins, laid: &[lay::Laid]) -> BTr
     cuts
 }
 
+pub(super) struct Pending {
+    held: Arc<Checkpoint>,
+    nets: Vec<super::Net>,
+}
+
+impl Pending {
+    pub(super) fn save(mesh: &Mesh<'_>) -> Option<Self> {
+        Some(Self { held: mesh.job.latest()?, nets: mesh.nets.clone() })
+    }
+}
+
+pub(super) fn resume(desk: &Desk<'_>, mesh: &mut Mesh<'_>, checkpoints: &mut Checkpoints, pending: Option<Pending>) {
+    let Some(pending) = pending else { return };
+    if mesh.job.cancelled() || !mesh.job.latest().is_some_and(|held| Arc::ptr_eq(&held, &pending.held)) {
+        return;
+    }
+    let live = mesh.nets.clone();
+    mesh.adopt(pending.nets);
+    super::limited::extend(desk, mesh, checkpoints, false);
+    extend(desk, mesh, checkpoints);
+    mesh.adopt(live);
+}
+
 pub(super) fn defer(desk: &Desk<'_>, mesh: &Mesh<'_>) -> bool {
     desk.request.plan.connections.len() > super::LARGE
         && mesh.effort() < super::FIRST_HARVEST
+        && mesh.job.search_time_left().is_some()
         && desk.request.inputs.project_file().is_some_and(|p| read_tuning_profiles(p).iter().any(|profile| profile.enable_time_domain_tuning))
 }
 
