@@ -1,6 +1,6 @@
 # Progress
 
-[Agent mode and bots](docs/progress/041-agent-mode.md) · Journey, states, working scenes and verification on 041-agent-mode.
+[Agent mode and bots](docs/progress/041-agent-mode.md) · The 26–27 December ledger covers native bot previews, cancellation and restart, the eight-part regulator, the two-board trial and outstanding checks.
 
 [Studio rendering, model coverage, frame times and three failed blind trials](docs/progress/024-studio.md)
 
