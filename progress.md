@@ -1,6 +1,6 @@
 # Progress
 
-[Agent mode and bots](docs/progress/041-agent-mode.md) · Astra chose the tools and saved a three-part indicator. KiCad checked the saved project cleanly. The test relay replayed the original reply after the capture timed out. Helpers now receive project libraries, including nested tables.
+[Agent mode and bots](docs/progress/041-agent-mode.md) · Chief built a new 32 × 22 mm indicator. Kelvin received the live answer and saved the project on the first attempt. KiCad independently checked the wiring, layout and schematic with no findings under the project rules.
 
 [Studio rendering, model coverage, frame times and three failed blind trials](docs/progress/024-studio.md)
 
