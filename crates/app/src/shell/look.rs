@@ -8,6 +8,7 @@ impl State {
     pub(crate) fn look(&self) -> Look {
         let viewport = self.canvases[BOARD].viewport();
         Look {
+            appearance: self.theme.c.appearance,
             sheet_colors: sheet_colors(self.ui.layer_colors, &self.theme.c, self.ui.user_theme.as_deref()),
             palette: self.ui.layer_colors.board(self.theme.c.appearance),
             theme: self.board_theme(),
@@ -18,15 +19,6 @@ impl State {
             ratsnest_global: self.ui.pcbnew.pcb_display_ratsnest_global,
             ratsnest_curved: self.ui.pcbnew.pcb_display_ratsnest_curved,
         }
-    }
-
-    pub fn layer_changed(&mut self) {
-        if matches!(self.tools.active, Some(tools::Active::Draw(_)))
-            && let Some(row) = self.doc.layers.iter_mut().find(|row| row.id == self.doc.active_layer)
-        {
-            row.visible = true;
-        }
-        self.show_layers();
     }
 
     pub(crate) fn board_view_after_rebuild(&mut self) -> bool {
@@ -44,6 +36,22 @@ impl State {
         let layers = visible_layers(&self.doc.layers);
         pcb.show(&mut self.canvases[BOARD].scene, &board, layers, i32::from(self.doc.active_layer.0), self.ui.layer_colors.board(self.theme.c.appearance), theme);
         self.read_layer_alphas();
+    }
+
+    pub(super) fn repaint_if_opened_in(&mut self, appearance: crate::theme::Appearance) {
+        if appearance == self.theme.c.appearance {
+            return;
+        }
+        self.canvases[BOARD].prepared = None;
+        self.canvases[SHEET].prepared = None;
+        self.show_layers();
+        let colors = self.look();
+        if let (Some(engine), Some(sheets)) = (&self.engine, self.sheets.as_mut())
+            && engine.design().schematic.is_some()
+        {
+            self.canvases[SHEET].scene = sheets.build(engine.design(), colors.sheet_colors, &colors.eeschema);
+            self.emphasize();
+        }
     }
 
     pub(super) fn view_in_background(&self) -> bool {
@@ -96,7 +104,8 @@ impl State {
     }
 
     pub fn layer_color(&self, id: LayerId) -> Color {
-        let c = self.pcb.as_ref().map_or(Color4d::new(0.5, 0.5, 0.5, 1.0), |p| p.layer_color(i32::from(id.0)));
+        let shown = if self.ui.view == View::Footprint { self.footprint_editor.pcb.as_ref() } else { self.pcb.as_deref() };
+        let c = shown.map_or(Color4d::new(0.5, 0.5, 0.5, 1.0), |p| p.layer_color(i32::from(id.0)));
         shown_color(&c)
     }
 

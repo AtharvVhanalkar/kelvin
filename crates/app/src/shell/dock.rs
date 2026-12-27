@@ -302,7 +302,13 @@ fn min_canvas_w(s: &State) -> f32 {
 }
 
 pub fn resolved(s: &State, window: [f32; 2], rail: f32) -> Resolved {
-    chat::reserve(s, window[0], resolve(layout_of(s), window, rail, want_of(s), content_of(s, s.ui.view), !s.ui.panels, min_canvas_w(s)))
+    let mut layout = *layout_of(s);
+    if s.ui.view == View::Footprint && layout.sidebar && layout.inspector && window[0] < NARROW_WINDOW {
+        let room = window[0] - MIN_CANVAS_W;
+        layout.inspector_w = layout.inspector_w.min(room - layout.sidebar_w);
+        layout.sidebar_w = layout.sidebar_w.min(room - INSPECTOR_MIN);
+    }
+    chat::reserve(s, window[0], resolve(&layout, window, rail, want_of(s), content_of(s, s.ui.view), !s.ui.panels, min_canvas_w(s)))
 }
 
 pub(crate) fn free_with_checks(s: &State, window: [f32; 2], checks: bool) -> [f32; 2] {
@@ -329,6 +335,7 @@ pub(crate) fn checks_open(s: &State) -> bool {
 
 pub(super) fn open_checks(s: &mut State, _via: Via) {
     s.close_xray();
+    s.close_versions();
     if !checks_open(s) {
         toggle_checks(s);
     }
@@ -774,7 +781,7 @@ pub fn left(s: &State, frame: &Frame) -> Option<El> {
                     col().child(header_row(s, "Appearance", Action::V3dShowLayersManager))
                 }
             }
-            View::Footprint => col().grow(1.0).min_h(96.0).min_w(0.0).child(footprint_editor::panel(s, content_h)),
+            View::Footprint => col().grow(1.0).min_h(96.0).min_w(0.0).child(footprint_editor::layers::sidebar(s, content_h)),
             View::Symbol => col().grow(1.0).min_h(96.0).min_w(0.0).child(symbol_editor::panel(s, content_h)),
         }
     };
@@ -809,6 +816,7 @@ pub fn right(s: &State, frame: &Frame) -> Option<El> {
     if chat::shown(s) { return Some(chat::panel(s, frame.inspector, content_h)); }
     let body: El = match s.ui.view {
         _ if checks_open(s) && s.xray_open() => super::xray::panel(s, frame.inspector, content_h),
+        View::Board | View::Schematic if checks_open(s) && s.versions_open() => super::versions::panel(s, frame.inspector, content_h),
         _ if checks_open(s) => checks::right_panel(s, frame.inspector, content_h),
         View::Gerber => gerbview::right(s, content_h),
         View::Symbol => symbol_editor::side(s, content_h),

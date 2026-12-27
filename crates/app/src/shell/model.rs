@@ -18,7 +18,7 @@ use super::State;
 use rune::{Key, KeyEvent};
 use serde_json::{Value, json};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
 pub struct LayerId(pub u8);
 
 impl LayerId {
@@ -87,6 +87,7 @@ pub enum ItemAction {
     TableProperties,
     ImageProperties,
     TrackViaProperties,
+    ChangeFootprints,
 }
 
 impl ItemAction {
@@ -121,6 +122,7 @@ impl ItemAction {
             ItemAction::TableProperties => "Table properties\u{2026}",
             ItemAction::ImageProperties => "Image properties\u{2026}",
             ItemAction::TrackViaProperties => "Track & via properties\u{2026}",
+            ItemAction::ChangeFootprints => "Change footprints\u{2026}",
         }
     }
 
@@ -141,6 +143,7 @@ impl ItemAction {
             ItemAction::TableProperties => format!("Edit the cell texts, layer, border and separators of {reference} in one form."),
             ItemAction::ImageProperties => format!("Set the scale of {reference} and turn its pixels grey, as the image editor does."),
             ItemAction::TrackViaProperties => format!("Edit the position, size, layers, net and teardrops of {reference} in one form."),
+            ItemAction::ChangeFootprints => "Swap the footprint of every selected part for another one from the libraries.".to_owned(),
             ItemAction::PadProperties => format!("Edit the type, shape, hole, layers, clearances, zone connection and teardrops of {reference} in one form."),
         }
     }
@@ -516,7 +519,7 @@ fn components(engine: &Engine, hierarchy: &[String]) -> Vec<ComponentEntry> {
     components
 }
 
-fn stackup_rank(id: LayerId) -> (u8, u8) {
+pub(crate) fn stackup_rank(id: LayerId) -> (u8, u8) {
     const TOP: [LayerId; 2] = [LayerId::F_SILKS, LayerId::F_MASK];
     const BOTTOM: [LayerId; 3] = [LayerId::B_MASK, LayerId::B_SILKS, LayerId::EDGE_CUTS];
     match id {

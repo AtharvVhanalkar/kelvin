@@ -168,6 +168,7 @@ pub(crate) fn kelvin_name(op: &str) -> &'static str {
         "datasheet" => "kelvin.parts.specFromDatasheet",
         "datasheet_read" => "kelvin.datasheet",
         "part_import" => "kelvin.parts.import",
+        "part_zip" => "kelvin.parts.importZip",
         "part_create" => "kelvin.parts.create",
         "blender_open" => "kelvin.blender.open",
         "sim_run" => "kelvin.sim.run",
@@ -281,6 +282,12 @@ pub fn docs() -> Vec<Doc> {
                 let held = interfaces.remove(held);
                 text.extend(held.header);
                 for (member, declaration, about) in held.members {
+                    if member.is_empty() {
+                        declared.push((group.clone(), declaration));
+                        add(&mut docs, group.clone(), format!("{} function {name}{declaration}", text.join(" ")));
+                        text.clear();
+                        continue;
+                    }
                     declared.push((format!("{group}.{member}"), declaration));
                     add(&mut docs, format!("{group}.{member}"), about);
                 }
@@ -521,6 +528,7 @@ mod tests {
         assert!(about("kelvin.export").starts_with("File outputs") && about("kelvin.export").contains("a link must not lead out of it"));
         assert!(about("kelvin.export.fab").starts_with("Gerbers"));
         assert!(about("kelvin.parts").contains("undo does not remove them"));
+        assert!(signature_of("kelvin.parts").unwrap().starts_with("kelvin.parts(filter?: string"));
         assert!(docs.iter().filter(|doc| doc.name.starts_with("kelvin.")).all(|doc| !doc.about.starts_with("kelvin.")), "a text that starts with its own name is cut to that name in a list");
         assert!(about("kelvin.panel.write").contains("write(options: KelvinPanelOptions)"));
         assert!(about("kelvin.drc").contains("Runs the whole DRC") && about("kelvin.drc").contains("(options?: { parity?: boolean; all_track_errors?: boolean;"));

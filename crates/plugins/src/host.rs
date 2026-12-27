@@ -256,6 +256,7 @@ fn writes_or_starts(op: &str) -> Option<&'static str> {
         "export_layers" => "kelvin.export.layers",
         "panel_write" => "kelvin.panel.write",
         "part_import" => "kelvin.parts.import",
+        "part_zip" => "kelvin.parts.importZip",
         "part_create" => "kelvin.parts.create",
         "blender_open" => "kelvin.blender.open",
         _ => return None,
@@ -312,11 +313,13 @@ const NEEDS: &[(&str, &str, &[Need])] = &[
     ("datasheet", "kelvin.parts.specFromDatasheet", &[READS_FILES]),
     ("datasheet_read", "kelvin.datasheet", &[READS_FILES]),
     ("part_import", "kelvin.parts.import", &[Need::Of(Permission::Network), WRITES_FILES]),
+    ("part_zip", "kelvin.parts.importZip", &[READS_FILES, WRITES_FILES]),
     ("editor_sheet", "kelvin.lib.create", &[READS_BOARD, READS_SCHEMATIC]),
     ("part_create", "kelvin.parts.create", &[WRITES_FILES]),
     ("sim_run", "kelvin.sim.run", &[READS_SCHEMATIC, OPENS_PROGRAMS]),
     ("blender_open", "kelvin.blender.open", &[OPENS_PROGRAMS, WRITES_FILES]),
     ("zones_at", "kelvin.board.zonesAt", &[READS_BOARD]),
+    ("stale_pours", "kelvin.board.setOutline", &[READS_BOARD]),
     ("checkpoint", "kelvin.checkpoint", &[Need::AnyRead]),
 ];
 
@@ -585,6 +588,7 @@ impl Host<'_> {
             "datasheet_read" => datasheet::datasheet(self.engine, &self.state.reach, &mut self.state.datasheets.pages, permissions, parse(op, args)?),
             "part_import" => parts::import(self.engine, &mut self.state.outputs, parse(op, args)?),
             "editor_sheet" => Ok(parts::editor_sheet(self.engine, &mut self.state.outputs, parse(op, args)?)),
+            "part_zip" => parts::import_zip(self.engine, &self.state.reach, &mut self.state.outputs, permissions, parse(op, args)?),
             "part_create" => parts::create(self.engine, &self.state.reach, &mut self.state.outputs, parse(op, args)?),
             "sim_run" => self.simulate(parse(op, args)?),
             "blender_open" => {
@@ -596,6 +600,7 @@ impl Host<'_> {
             "commands" => Ok(self.commands(args["filter"].as_str().unwrap_or_default(), args["api"] == true)),
             "help" => help(args["name"].as_str().unwrap_or_default(), self.state),
             "outline" => self.outline(),
+            "stale_pours" => Ok(json!(self.state.draft.stale_pours(self.engine.design()).collect::<Vec<_>>())),
             "selection" => Ok(json!(self.state.selection)),
             "plugins" => Ok(json!(self.state.callable.iter().map(|plugin| json!({ "id": plugin.manifest.id, "name": plugin.manifest.name, "description": plugin.manifest.description, "params": plugin.manifest.params })).collect::<Vec<_>>())),
             "zones_at" => {

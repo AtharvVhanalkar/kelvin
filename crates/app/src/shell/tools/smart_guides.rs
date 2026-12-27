@@ -131,7 +131,7 @@ pub fn prepare(s: &State, ids: &[Kiid], kept: Option<Box<Smart>>) -> Option<Box<
     let host = board::host(s)?;
     let made_for = Seen {
         revision: s.engine.as_ref()?.revision(),
-        layers: visible_layers(&s.doc.layers),
+        layers: visible_layers(s.shown_layers()),
         footprints: [host.pcb.element_visible(LAYER_FOOTPRINTS_FR), host.pcb.element_visible(LAYER_FOOTPRINTS_BK)],
         flipped: s.appearance.flipped,
     };
@@ -246,7 +246,7 @@ fn outline(b: &Board) -> Vec<Target> {
                     }
                 }
             }
-            ShapeType::Arc | ShapeType::Circle | ShapeType::Bezier => {}
+            ShapeType::Arc | ShapeType::Circle | ShapeType::Bezier | ShapeType::Ellipse | ShapeType::EllipseArc => {}
         }
     }
     edges.extend(whole.map(|extent| Target { extent, axes: [true; 2], spaced: false, centres_only: false }));

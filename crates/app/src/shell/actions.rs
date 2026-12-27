@@ -6,6 +6,7 @@ impl State {
             return;
         }
         crate::usage::in_use(self);
+        self.wake_next_frame();
         let before = self.ui.common.input_hotkey_feedback.then(|| status_flash::shown(self));
         self.ui.feedback.command = keymap::action_id(a); self.run_unflashed(a);
         if let Some(before) = before {
@@ -68,14 +69,16 @@ impl State {
             Action::Properties => {
                 let dialog = self.doc.selection.as_ref().and_then(|selection| selection.actions.iter().copied().find(|action| action.is_properties_dialog()));
                 if let Some(action) = dialog {
-                    self.item_action(action);
+                    if !tools::inplace::properties(self, action) {
+                        self.item_action(action);
+                    }
                 } else if !self.shown_selection().is_empty() {
                     dock::set_open(self, dock::Side::Right, true, dock::Via::Key);
                     self.ui.focus_properties = true;
                 }
             }
             Action::ToggleChecks => {
-                if self.xray_yields_to_checks() { return; } let opened = dock::toggle_checks(self);
+                if self.versions_yield_to_checks() || self.xray_yields_to_checks() { return; } let opened = dock::toggle_checks(self);
                 if opened && self.checks.running.is_none() {
                     match self.ui.view {
                         View::Board => self.show_checker(checks::Checker::Design),
@@ -95,7 +98,7 @@ impl State {
             Action::NextMarker => self.step_marker(true),
             Action::ExcludeMarker => checks::edit::exclude_selected(self),
             Action::HighlightNet => self.highlight_net_under_pointer(),
-            Action::ClearHighlight => self.clear_highlight(), Action::Focus(lens) => self.set_lens(lens), Action::ToggleXray => self.toggle_xray(), Action::Crosstalk => self.show_crosstalk(),
+            Action::ClearHighlight => self.clear_highlight(), Action::Focus(lens) => self.set_lens(lens), Action::ToggleXray => self.toggle_xray(), Action::Crosstalk => self.show_crosstalk(), Action::CompareVersions => self.toggle_versions(), Action::ExportAllVersions => self.export_all_versions(),
             Action::HighlightNetSelection => self.highlight_net_selection(),
             Action::ToggleNetHighlight => self.toggle_net_highlight(),
             Action::ToggleLastNetHighlight => self.toggle_last_net_highlight(),
@@ -185,6 +188,7 @@ impl State {
                 dock::set_open(self, dock::Side::Left, true, dock::Via::Key);
                 if self.ui.view == View::Footprint {
                     self.footprint_editor.focus = true;
+                    self.footprint_editor.layers_shown = false;
                 } else {
                     self.symbol_editor.focus = true;
                 }
@@ -228,6 +232,7 @@ impl State {
             Action::SelectOnSchematic => self.set_view(View::Schematic),
             Action::SelectOnPcb => self.set_view(View::Board),
             Action::SelectSameSheet => tools::select_same_sheet(self),
+            Action::FindSimilar => self.find_similar(),
             Action::DeselectNet => tools::deselect_net(self),
             Action::SelectUnconnected => tools::select_unconnected(self),
             Action::GrabUnconnected => tools::grab_unconnected(self),
@@ -512,8 +517,8 @@ impl State {
             }
             Action::LayerInner(n) => {
                 let layer = LayerId(2 + 2 * n);
-                if self.doc.active_layer != layer && self.copper().len() >= usize::from(n) + 2 {
-                    self.doc.active_layer = layer;
+                if self.active_layer() != layer && self.copper().len() >= usize::from(n) + 2 {
+                    self.set_active_layer(layer);
                     self.layer_changed();
                 }
             }
@@ -523,15 +528,22 @@ impl State {
                 match a {
                     Action::LayerNext => self.step_layer(1),
                     Action::LayerPrev => self.step_layer(-1),
-                    Action::LayerTop => self.doc.active_layer = LayerId::F_CU,
-                    Action::LayerBottom => self.doc.active_layer = LayerId::B_CU,
+                    Action::LayerTop => self.set_active_layer(LayerId::F_CU),
+                    Action::LayerBottom => self.set_active_layer(LayerId::B_CU),
                     _ => {
                         let pair = self.engine.as_ref().map(|engine| engine.route_layer_pairs().current_layer_pair());
                         let (top, bottom) = pair.map_or((LayerId::F_CU, LayerId::B_CU), |pair| (LayerId(pair.layer_a.0 as u8), LayerId(pair.layer_b.0 as u8)));
-                        self.doc.active_layer = if self.doc.active_layer == top { bottom } else { top };
+                        self.set_active_layer(if self.active_layer() == top { bottom } else { top });
                     }
                 }
                 self.layer_changed();
+            }
+            Action::OpacityUp | Action::OpacityDown if self.ui.view == View::Footprint => {
+                let layer = i32::from(self.active_layer().0);
+                if let Some(pcb) = self.footprint_editor.pcb.as_mut() {
+                    pcb.step_layer_alpha(&mut self.canvases[FOOTPRINT].scene, layer, a == Action::OpacityUp);
+                }
+                self.read_footprint_alphas();
             }
             Action::OpacityUp | Action::OpacityDown => {
                 if self.rebuilding.is_some() {
@@ -589,6 +601,8 @@ impl State {
             | Action::CloseProject
             | Action::OpenDemoProject
             | Action::ArchiveProject
+            | Action::ConvertOldProjects
+            | Action::CheckOldFactoryFiles
             | Action::UnarchiveProject
             | Action::BrowseProject
             | Action::NewJobset
@@ -624,6 +638,7 @@ impl State {
             Action::WorkLikeKicad => self.work_like(true, false),
             Action::WorkLikeKelvin => self.work_like(false, false),
             Action::SwitchKeymap => self.switch_keymap(),
+            Action::PreviousKeymap => self.previous_keymap(),
             Action::RunDrc => self.run_drc(),
             Action::InspectClearance => self.inspect_clearance(),
             Action::InspectConstraints => self.inspect_constraints(),
@@ -665,7 +680,7 @@ impl State {
             Action::AppearanceDark => self.set_appearance_of_app(crate::theme::Appearance::Cold),
             Action::HighContrastToggle => self.toggle_high_contrast(),
             Action::HighContrastCycle => self.cycle_high_contrast(),
-            Action::FlipBoard => self.flip_board(),
+            Action::FlipBoard => self.flip_shown(),
             Action::SketchPads
             | Action::SketchVias
             | Action::SketchTracks

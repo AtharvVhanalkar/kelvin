@@ -2,7 +2,7 @@
 
 use kelvin_engine::core::{ArgDef, ArgKind};
 use kelvin_engine::pcb::layer::{Lset, PcbLayerId};
-use kelvin_engine::pcb::zone::{CornerSmoothing, HatchStyle, IslandRemovalMode, TeardropType, Zone, ZoneFillMode};
+use kelvin_engine::pcb::zone::{CornerSmoothing, HatchStyle, IslandRemovalMode, TeardropType, ThievingPattern, Zone, ZoneFillMode};
 use serde_json::{Value, json};
 
 use super::LENGTH;
@@ -39,7 +39,7 @@ const LOCKED: Control = Control::new(ArgDef::new("locked", ArgKind::Bool, "").de
 const SMOOTHING: Control = choice("corner_smoothing", &["none", "chamfer", "fillet"], &["None", "Chamfer", "Fillet"], "Corner smoothing", "Outline");
 
 const OUTLINE: usize = 4;
-const FILL: usize = 7;
+const FILL: usize = 13;
 
 const OUTLINE_CONTROLS: [Control; OUTLINE] = [
     choice("outline_style", &["none", "edge", "full"], &["None", "Hatched edge", "Fully hatched"], "Outline display", "Outline"),
@@ -50,7 +50,13 @@ const OUTLINE_CONTROLS: [Control; OUTLINE] = [
 
 const FILL_CONTROLS: [Control; FILL] = [
     length("min_width", "Minimum width", "Fill"),
-    choice("fill_mode", &["solid", "hatched"], &["Solid fill", "Hatch pattern"], "Fill type", "Fill"),
+    choice("fill_mode", &["solid", "hatched", "thieving"], &["Solid fill", "Hatch pattern", "Copper thieving"], "Fill type", "Fill"),
+    choice("thieving_pattern", &["dots", "squares", "hatch"], &["Dots", "Squares", "Hatch"], "Thieving pattern", "Fill"),
+    length("thieving_size", "Element size", "Fill"),
+    length("thieving_gap", "Gap", "Fill"),
+    length("thieving_line_width", "Line width", "Fill"),
+    Control::new(ArgDef::new("thieving_stagger", ArgKind::Bool, "").default("false"), "Stagger rows", "Fill"),
+    Control::new(ArgDef::new("thieving_orientation", ArgKind::Number, "An angle in degrees."), "Pattern orientation", "Fill"),
     Control::new(ArgDef::new("hatch_orientation", ArgKind::Number, "An angle in degrees."), "Hatch orientation", "Fill"),
     length("hatch_width", "Hatch width", "Fill"),
     length("hatch_gap", "Hatch gap", "Fill"),
@@ -207,6 +213,12 @@ fn shown(values: &Values, name: &str) -> bool {
         "copper_layers" => false,
         "corner_radius" => text(values, "corner_smoothing") != "none",
         "hatch_orientation" | "hatch_width" | "hatch_gap" | "smoothing_level" | "smoothing_value" | "hatch_offsets" => text(values, "fill_mode") == "hatched",
+        "net" => text(values, "fill_mode") != "thieving",
+        "thieving_pattern" | "thieving_gap" | "thieving_stagger" | "thieving_orientation" => text(values, "fill_mode") == "thieving",
+        "thieving_size" | "thieving_line_width" => {
+            let hatched = values.get("thieving_pattern").and_then(Value::as_str) == Some("hatch");
+            text(values, "fill_mode") == "thieving" && hatched == (name == "thieving_line_width")
+        }
         "island_removal" => !text(values, "net").is_empty(),
         "min_island_area" => !text(values, "net").is_empty() && text(values, "island_removal") == "area",
         "gap" => text(values, "strategy") == "bounding_hull",
@@ -232,7 +244,7 @@ fn load(s: &State, form: &mut Form) {
     let zone = &zone;
     let net = s.doc.nets.iter().find(|net| net.code == zone.net).map_or("", |net| net.name.as_str());
     form.subject = subject_line([&zone.name, &crate::shell::net_name::display_net(net), &layers_word(s, |layer| zone.layers.contains(PcbLayerId(layer)))]);
-    let copper: Vec<_> = s.doc.layers.iter().filter(|layer| kelvin_engine::settings::layer_id::is_copper_layer(i32::from(layer.id.0))).collect();
+    let copper: Vec<_> = s.shown_layers().iter().filter(|layer| kelvin_engine::settings::layer_id::is_copper_layer(i32::from(layer.id.0))).collect();
     if form.fields.iter().any(|field| field.def.name == "copper_layers") {
         form.fill("copper_layers", &copper.len().to_string());
         for (at, layer) in copper.iter().enumerate() {
@@ -255,7 +267,7 @@ fn load(s: &State, form: &mut Form) {
         let area = kelvin_engine::properties::units::string_from_value(&PCB_IU_SCALE, form.units.eda(), zone.min_island_area as f64, false, EdaDataType::Area);
         form.fill("min_island_area", &area);
         form.fill("hatch_offsets", &offsets_text(s, zone));
-    } else if let Some(layer) = s.doc.layers.iter().find(|layer| zone.layers.contains(PcbLayerId(i32::from(layer.id.0)))) {
+    } else if let Some(layer) = s.shown_layers().iter().find(|layer| zone.layers.contains(PcbLayerId(i32::from(layer.id.0)))) {
         form.fill("layer", &layer.name);
     }
     form.choose("outline_style", match zone.hatch_style {
@@ -271,7 +283,26 @@ fn load(s: &State, form: &mut Form) {
     });
     form.fill_length("corner_radius", i64::from(zone.corner_radius));
     form.fill_length("min_width", i64::from(zone.min_thickness));
-    form.choose("fill_mode", if zone.fill_mode == ZoneFillMode::HatchPattern { "hatched" } else { "solid" });
+    let kicad11 = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).is_some_and(|(_, board)| board.kicad11.is_some());
+    if !kicad11 || !zone.first_layer().is_copper() {
+        let field = form.fields.iter_mut().find(|field| field.def.name == "fill_mode").expect("every zone form has a fill type");
+        field.set_choices(&["solid", "hatched"].map(str::to_owned), None);
+    }
+    form.choose("fill_mode", match zone.fill_mode {
+        ZoneFillMode::Polygons => "solid",
+        ZoneFillMode::HatchPattern => "hatched",
+        ZoneFillMode::CopperThieving => "thieving",
+    });
+    form.choose("thieving_pattern", match zone.thieving.pattern {
+        ThievingPattern::Dots => "dots",
+        ThievingPattern::Squares => "squares",
+        ThievingPattern::Hatch => "hatch",
+    });
+    form.fill_length("thieving_size", i64::from(zone.thieving.element_size));
+    form.fill_length("thieving_gap", i64::from(zone.thieving.gap));
+    form.fill_length("thieving_line_width", i64::from(zone.thieving.line_width));
+    form.toggle("thieving_stagger", zone.thieving.stagger);
+    form.fill_angle("thieving_orientation", zone.thieving.orientation);
     form.fill_angle("hatch_orientation", zone.hatch_orientation);
     form.fill_length("hatch_width", i64::from(zone.hatch_thickness));
     form.fill_length("hatch_gap", i64::from(zone.hatch_gap));
@@ -339,7 +370,7 @@ fn offsets_text(s: &State, zone: &Zone) -> String {
     let shown = |nm: i32| crate::shell::model::field_length(i64::from(nm), units);
     zone.layer_properties
         .iter()
-        .filter_map(|(layer, at)| Some((s.doc.layers.iter().find(|row| i32::from(row.id.0) == layer.0)?, (*at)?)))
+        .filter_map(|(layer, at)| Some((s.shown_layers().iter().find(|row| i32::from(row.id.0) == layer.0)?, (*at)?)))
         .map(|(row, at)| format!("{} {} {}", row.name, shown(at.x), shown(at.y)))
         .collect::<Vec<_>>()
         .join("; ")
@@ -381,7 +412,7 @@ pub fn open_convert_to_zone(s: &mut State) {
         s.say(Kind::Refusal { near: None }, "Create Zone from Selection", "Select the items first.");
         return;
     }
-    let Some(row) = s.doc.layer(s.doc.active_layer) else { return };
+    let Some(row) = s.shown_layer(s.active_layer()) else { return };
     let layer = PcbLayerId(i32::from(row.id.0));
     let dialog = if kelvin_engine::settings::layer_id::is_copper_layer(layer.0) { &CONVERT_TO_COPPER_ZONE } else { &CONVERT_TO_NON_COPPER_ZONE };
     let creating = Creating { command: "board_item.convert_to_zone", base: json!({ "ids": ids }), layer, net: 0, flat: true };
