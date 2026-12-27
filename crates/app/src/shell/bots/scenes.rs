@@ -12,7 +12,7 @@ use super::{Account, Chat, Here, Offered, Side, Standing};
 type Row = (&'static str, fn(&mut State));
 
 pub(in crate::shell) const TABLE: &[Row] = &[
-    ("desk-first", first), ("desk-none", none), ("desk-list", list), ("desk-crew", crew), ("desk-crew-chat", crew_chat), ("desk-member", member), ("desk-question", question), ("desk-question-plain", question_plain), ("desk-question-new", question_new), ("desk-stopped", stopped), ("desk-held", held), ("desk-limit", limit), ("desk-done", done), ("desk-one", one), ("desk-page", page), ("desk-new-bot", new_bot), ("desk-accounts", accounts), ("desk-history", history), ("desk-design", design), ("desk-large", large), ("desk-page-stock", stock_page), ("desk-faces", faces), ("desk-models", models), ("desk-none-accounts", none_accounts), ("desk-made", made), ("desk-page-made", page_made), ("desk-taught", taught), ("desk-page-versions", page_versions), ("desk-research", research), ("desk-plan", plan), ("desk-plan-working", plan_working), ("desk-live", live), ("desk-plan-changed", plan_changed), ("desk-plan-done", plan_done), ("desk-finished-short", finished_short), ("desk-full", full), ("desk-full-working", full_working), ("desk-page-full", page_full),
+    ("desk-first", first), ("desk-none", none), ("desk-list", list), ("desk-crew", crew), ("desk-crew-chat", crew_chat), ("desk-member", member), ("desk-question", question), ("desk-question-plain", question_plain), ("desk-question-new", question_new), ("desk-stopped", stopped), ("desk-held", held), ("desk-limit", limit), ("desk-done", done), ("desk-put", put), ("desk-put-clash", put_clash), ("desk-one", one), ("desk-page", page), ("desk-new-bot", new_bot), ("desk-accounts", accounts), ("desk-history", history), ("desk-design", design), ("desk-large", large), ("desk-page-stock", stock_page), ("desk-faces", faces), ("desk-models", models), ("desk-none-accounts", none_accounts), ("desk-made", made), ("desk-page-made", page_made), ("desk-taught", taught), ("desk-page-versions", page_versions), ("desk-research", research), ("desk-plan", plan), ("desk-plan-working", plan_working), ("desk-live", live), ("desk-plan-changed", plan_changed), ("desk-plan-done", plan_done), ("desk-finished-short", finished_short), ("desk-full", full), ("desk-full-working", full_working), ("desk-page-full", page_full),
 ];
 
 pub(in crate::shell) const fn joined<const N: usize>(own: &[Row]) -> [Row; N] {
@@ -328,6 +328,31 @@ fn done(s: &mut State) {
     ]);
     place(s, tale, ASKED, "lead");
     s.bots.side = Some(Side::Crew);
+}
+
+fn putting(s: &mut State, clashes: &[&str]) {
+    desk(s);
+    others(s);
+    let mut tale = Tale::new(PROGRAMMER, "lead", Job::Design);
+    tale.says(Party::Person, bot("lead"), ASKED, false, None, &[], &[]);
+    tale.add(Event::Launched { name: "lead".into(), launch: Launch { attempt: 1, pid: 1, born: 1, run: "now".into(), retry: false } });
+    tale.does("lead", "Widened the supply tracks");
+    tale.ends("lead", Phase::Done, "The new supply runs from USB and fits the old outline. It gives **13.1 V at 50 mA** in the simulation.", Vec::new());
+    place(s, tale, ASKED, "lead");
+    let Some(path) = s.engine.as_ref().map(|engine| engine.design().dir.join("pic_programmer.kicad_pcb")) else { return };
+    let item = |kind: &str, count: usize| (0..count).map(|index| format!("({kind} (width 0.4) (uuid \"{kind}-{index}\"))")).collect::<String>();
+    let original = format!("(kicad_pcb {}{}{})", item("footprint", 12), item("segment", 30), item("via", 4));
+    let proposed = original.replace("0.4", "0.6");
+    let changes = kelvin_ax::crew::Changes { original: [(path.clone(), original)].into(), proposed: [(path, proposed)].into() };
+    super::accept::stage(s, "now", changes, clashes);
+}
+
+fn put(s: &mut State) {
+    putting(s, &[]);
+}
+
+fn put_clash(s: &mut State) {
+    putting(s, &["L3", "H2"]);
 }
 
 fn one(s: &mut State) {

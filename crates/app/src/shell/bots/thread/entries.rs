@@ -270,7 +270,7 @@ pub(super) fn view(s: &State, member: &Member, column: f32, style: &MarkdownStyl
         };
         blocks.extend(block);
         if latest_end == Some(first) && finished::applies(s, member) {
-            blocks.extend(finished::view(s, member, column).map(|el| Block { voice: Voice::Document, el }));
+            blocks.extend(finished::view(s, column).map(|el| Block { voice: Voice::Document, el }));
         }
     }
     for placed in documents {

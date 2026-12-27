@@ -2,17 +2,21 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use kelvin_ax::crew::{Member, Note, Phase};
-use rune::{Align, Cursor, El, Side, TextEdit, col, el, icon, row, text};
+use rune::{Align, Cursor, El, Side, SurfaceFit, TextEdit, col, el, icon, row, spacer, text};
 use rune_kit::glyphs;
 
 use super::super::super::model::field_length;
-use super::super::super::chrome::{Cut, Weight, button, choice_mark, icon_button, pressable, surface};
+use super::super::super::chrome::{Cut, Weight, button, choice_mark, icon_button, pressable, surface, tick};
 use super::super::preview::Shot;
 use super::super::{Here, State, act, composer};
 use super::pins;
 use crate::theme::{motion, radius, size, space, step, stroke, text as ty};
 
-const MENU_W: f32 = 200.0;
+const MENU_W: f32 = 280.0;
+const GLIMPSE_W: f32 = 60.0;
+const GLIMPSE_H: f32 = 40.0;
+const ROUND_IT: f32 = 1.5;
+const NEAREST: f32 = 0.75;
 const MARK: f32 = 16.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,6 +34,15 @@ impl Made {
             Made::Parts => "Parts list",
             Made::Case => "Case",
             Made::Firmware => "Firmware",
+        }
+    }
+
+    fn glyph(self) -> &'static rune::Icon {
+        match self {
+            Made::Gerbers => &glyphs::FOLDER,
+            Made::Parts => &glyphs::FILE_TEXT,
+            Made::Case => &glyphs::FILE,
+            Made::Firmware => &glyphs::FILE_CODE,
         }
     }
 }
@@ -90,8 +103,9 @@ fn undo(s: &mut State) {
     act::send(s);
 }
 
-fn heading(s: &State, words: &str) -> El {
-    text(words).font(ty::BODY_MEDIUM).color(s.theme.c.ink).role("heading")
+fn section(s: &State, words: &str) -> El {
+    col().px(step::S4).pt(step::S4).pb(step::S2).min_w(0.0)
+        .child(text(words).font(ty::BODY_MEDIUM).color(s.theme.c.ink).role("heading").mb(step::S1))
 }
 
 fn short(s: &State, member: &Member) -> Option<El> {
@@ -104,9 +118,8 @@ fn short(s: &State, member: &Member) -> Option<El> {
         (None, None) => Some((point.want.clone(), None)),
     }).collect();
     if missed.is_empty() { return None; }
-    Some(col().key("bots-short").gap(step::S2).min_w(0.0)
-        .child(heading(s, "Fell short"))
-        .children(missed.into_iter().map(|(want, found)| col().min_w(0.0)
+    Some(section(s, "Fell short").key("bots-short").gap(step::S2).pb(step::S4)
+        .children(missed.into_iter().map(|(want, found)| col().min_w(0.0).gap(step::HALF)
             .child(text(want).font(ty::BODY).color(c.ink).wrap_anywhere().selectable(true))
             .children(found.map(|found| text(found).font(ty::LABEL).color(c.error).wrap_anywhere().selectable(true))))))
 }
@@ -142,38 +155,66 @@ pub(super) fn verdict(s: &State, shot: Option<&Shot>) -> Option<El> {
         .role("group").label("Checks").children(all))
 }
 
-fn choice(s: &State, index: usize, note: &Note, placed: bool) -> El {
+fn glimpse(shot: &Shot, [x, y, w, h]: [f32; 4]) -> El {
+    let (across, down) = shot.pixels.size();
+    let (across, down) = (across.max(1) as f32, down.max(1) as f32);
+    let near = (GLIMPSE_W / (w * across * ROUND_IT).max(1.0)).min(GLIMPSE_H / (h * down * ROUND_IT).max(1.0)).min(NEAREST);
+    let scale = near.max(GLIMPSE_W / across).max(GLIMPSE_H / down);
+    let (across, down) = (across * scale, down * scale);
+    let left = (GLIMPSE_W / 2.0 - (x + w / 2.0) * across).clamp(GLIMPSE_W - across, 0.0);
+    let top = (GLIMPSE_H / 2.0 - (y + h / 2.0) * down).clamp(GLIMPSE_H - down, 0.0);
+    el().size(GLIMPSE_W, GLIMPSE_H).clip_rounded(radius::ROW).a11y_hidden().inert()
+        .child(el().absolute(left, top).size(across, down).pixels_fit(&shot.pixels, SurfaceFit::Fit))
+}
+
+fn choice(s: &State, index: usize, note: &Note, shot: Option<&Shot>) -> El {
     let c = &s.theme.c;
     let words = note.text.clone();
     let lit = lit(s) == Some(index);
-    pressable(row().key(format!("bots-decided-{index}")).min_h(space::ICON_BUTTON).gap(step::S2H).items_start().py(step::S1H).px(step::S2).mx(-step::S2).min_w(0.0).radius(radius::CONTROL), c)
+    let spot = shot.and_then(|shot| Some((shot, *pins::boxes(shot, note).first()?)));
+    pressable(row().key(format!("bots-decided-{index}")).gap(step::S3).items_center().padding(step::S2).mx(-step::S2).min_w(0.0).radius(radius::CONTROL), c)
         .fill(if lit { c.hover } else { rune::Color::TRANSPARENT })
         .cursor(Cursor::Pointer).focusable(true).focus_ring(stroke::RING, -stroke::RING, c.focus_ring)
         .role("button").label(format!("Decision {}, {words}. Change it", index + 1))
-        .child(pins::badge(s, index + 1, placed))
-        .child(col().grow(1.0).min_w(0.0)
+        .child(pins::badge(s, index + 1, spot.is_some()))
+        .child(col().grow(1.0).min_w(0.0).gap(step::HALF)
             .child(text(&note.text).font(ty::BODY).color(c.ink).wrap_anywhere())
             .child(text(&note.instead).font(ty::LABEL).color(c.ink_muted).wrap_anywhere()))
-        .child(text("Change").font(ty::LABEL).color(if lit { c.ink } else { rune::Color::TRANSPARENT }).a11y_hidden().mt(step::HALF))
+        .child(text("Change").font(ty::LABEL_STRONG).color(if lit { c.ink } else { rune::Color::TRANSPARENT }).a11y_hidden())
+        .children(spot.map(|(shot, spot)| glimpse(shot, spot)))
         .on_hover_change(move |s: &mut State, inside, _| light(s, index, inside))
         .on_press_tx(move |s: &mut State, tx| change_this(s, &words, tx))
 }
 
 fn decided(s: &State) -> Option<El> {
-    let chat = s.bots.chat()?;
     let shot = super::reply::shown(s);
-    let notes: Vec<&Note> = chat.crew.decided().collect();
-    (!notes.is_empty()).then(|| col().gap(step::S1).min_w(0.0)
-        .child(heading(s, "Decided for you"))
-        .children(notes.into_iter().enumerate().map(|(index, note)| choice(s, index, note, shot.is_some_and(|shot| !pins::boxes(shot, note).is_empty())))))
+    let notes: Vec<&Note> = s.bots.chat()?.crew.decided().collect();
+    (!notes.is_empty()).then(|| section(s, "Decided for you")
+        .children(notes.into_iter().enumerate().map(|(index, note)| choice(s, index, note, shot))))
+}
+
+fn look(s: &mut State, item: &str) {
+    let Some(id) = s.bots.chat().map(|chat| chat.id.clone()) else { return };
+    let looked = s.bots.store.layout.looked.entry(id).or_default();
+    if !looked.remove(item) { looked.insert(item.to_owned()); }
 }
 
 fn unchecked(s: &State) -> Option<El> {
     let c = &s.theme.c;
-    let unchecked = &s.bots.chat()?.crew.plan()?.plan.unchecked;
-    (!unchecked.is_empty()).then(|| col().gap(step::S1).min_w(0.0)
-        .child(heading(s, "Nobody could check"))
-        .children(unchecked.iter().map(|item| text(item).font(ty::BODY).color(c.ink_muted).wrap().selectable(true))))
+    let chat = s.bots.chat()?;
+    let items = &chat.crew.plan()?.plan.unchecked;
+    let looked = s.bots.store.layout.looked.get(&chat.id);
+    (!items.is_empty()).then(|| section(s, "Left for you to check")
+        .children(items.iter().enumerate().map(|(index, item)| {
+            let done = looked.is_some_and(|looked| looked.contains(item));
+            let words = item.clone();
+            pressable(row().key(format!("bots-look-{index}")).min_h(space::CONTROL).gap(step::S3).items_center().px(step::S2).py(step::S1H).mx(-step::S2).min_w(0.0).radius(radius::CONTROL), c)
+                .cursor(Cursor::Pointer).focusable(true).focus_ring(stroke::RING, -stroke::RING, c.focus_ring)
+                .role("checkbox").label(item.clone()).checked(done)
+                .child(el().size(pins::SIZE, pins::SIZE).center().a11y_hidden().child(tick(c, done)))
+                .child(text(item).font(ty::BODY).color(if done { c.ink_muted } else { c.ink }).wrap_anywhere().grow(1.0).min_w(0.0))
+                .on_press(move |s: &mut State| look(s, &words))
+        })))
 }
 
 pub(super) fn files_menu(s: &State, member: &Member) -> Option<El> {
@@ -183,30 +224,41 @@ pub(super) fn files_menu(s: &State, member: &Member) -> Option<El> {
     let c = &s.theme.c;
     Some(surface(c).key("bots-files-menu").w(MENU_W).padding(step::S1).gap(step::HALF)
         .transition(motion::fade(motion::FAST, motion::FAST_EXIT))
-        .anchored_fit("bots-files", Side::Top, Align::Start, step::S1)
+        .anchored_fit("bots-files", Side::Top, Align::End, step::S1)
         .modal(true, |s: &mut State| s.bots.thread.finished.files_open = false)
         .role("menu").label("Files").focus_group()
         .children(made.files.iter().enumerate().map(|(index, (kind, path))| {
             let path = path.clone();
-            let item = pressable(row().key(format!("bots-file-{}", kind.name())).h(space::CONTROL).px(step::S2).items_center().radius(radius::ROW), c)
+            let name = path.file_name().map(|name| name.to_string_lossy().into_owned());
+            let item = pressable(row().key(format!("bots-file-{}", kind.name())).h(space::CONTROL).px(step::S2).gap(step::S2H).items_center().min_w(0.0).radius(radius::ROW), c)
                 .cursor(Cursor::Pointer).focusable(true).focus_ring(stroke::RING, -stroke::RING, c.focus_ring)
                 .role("menuitem").label(kind.name())
-                .child(text(kind.name()).font(ty::BODY).color(c.ink))
+                .child(icon(kind.glyph(), MARK).color(c.ink_muted).a11y_hidden())
+                .child(text(kind.name()).font(ty::BODY).color(c.ink).max_lines(1))
+                .child(spacer())
+                .children(name.map(|name| Cut::Middle.text(name).font(ty::LABEL).color(c.ink_muted).max_lines(1).min_w(0.0).shrink()))
                 .on_press(move |s: &mut State| open_file(s, &path));
             if index == 0 { item.autofocus() } else { item }
         })))
 }
 
-fn actions(s: &State, made: &Finished) -> El {
+fn actions(s: &State, made: &Finished) -> Option<El> {
     let c = &s.theme.c;
     let open = s.bots.thread.finished.files_open;
+    let project = s.bots.chat().is_some_and(|chat| chat.project.is_some());
+    if !project && made.files.is_empty() && made.saved_version.is_none() { return None; }
     let files = (!made.files.is_empty()).then(|| button(&s.theme.kit, "bots-files", "Files", Weight::Secondary).h(space::PRIMARY_H).gap(step::S1H).expanded(open)
         .child(choice_mark(c, open))
         .on_press(|s: &mut State| s.bots.thread.finished.files_open = !s.bots.thread.finished.files_open));
-    row().flex_wrap().gap(space::BUTTON_GAP).items_center()
-        .children(s.bots.chat().filter(|chat| chat.project.is_some()).map(|_| button(&s.theme.kit, "bots-open-project", "Open the project", Weight::Primary).h(space::PRIMARY_H).on_press(open_project)))
+    Some(foot(row().flex_wrap().gap(space::BUTTON_GAP).items_center()
+        .children(made.saved_version.as_ref().map(|_| composer::quiet(s, "bots-undo-all", "Undo all", true).ml(-step::S2H).on_press(undo)))
+        .child(spacer())
         .children(files)
-        .children(made.saved_version.as_ref().map(|_| button(&s.theme.kit, "bots-undo-all", "Undo all", Weight::Secondary).h(space::PRIMARY_H).on_press(undo)))
+        .children(project.then(|| button(&s.theme.kit, "bots-open-project", "Open the project", Weight::Primary).h(space::PRIMARY_H).on_press(open_project)))))
+}
+
+fn foot(el: El) -> El {
+    el.px(step::S4).py(step::S3)
 }
 
 pub(in super::super) fn chip(s: &State) -> Option<El> {
@@ -223,14 +275,17 @@ pub(in super::super) fn chip(s: &State) -> Option<El> {
             })))
 }
 
-pub(super) fn view(s: &State, member: &Member, column: f32) -> Option<El> {
+pub(super) fn sections(s: &State) -> Option<El> {
+    let member = s.bots.member().filter(|member| applies(s, member))?;
     let chat = s.bots.chat()?;
     let none = Finished::default();
     let made = s.bots.thread.finished.made.get(&chat.id).unwrap_or(&none);
-    Some(col().key("bots-finished").w(column).min_w(0.0).gap(step::S5).role("region").label("The finished work")
-        .children(short(s, member))
-        .children(decided(s))
-        .children(unchecked(s))
-        .children(super::super::delivery::action(s, chat))
-        .child(actions(s, made)))
+    let all = [short(s, member), decided(s), unchecked(s), super::super::delivery::action(s, chat).map(foot), actions(s, made)];
+    Some(col().key("bots-finished").min_w(0.0).role("region").label("The finished work")
+        .children(all.into_iter().flatten().map(|section| section.border_sides([1.0, 0.0, 0.0, 0.0], s.theme.c.rule))))
+}
+
+pub(super) fn view(s: &State, column: f32) -> Option<El> {
+    if super::reply::settled(s) { return None; }
+    Some(sections(s)?.w(column).radius(radius::PLATE).clip_rounded(radius::PLATE).border(0.5, s.theme.c.rule))
 }

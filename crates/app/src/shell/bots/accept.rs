@@ -7,14 +7,15 @@ use kelvin_engine::core::{Author, task_merge::{self, Prepared}};
 use kelvin_engine::sexpr;
 use kelvin_engine::vcs::LocalHistory;
 use kelvin_engine::vcs::three_way::{Clash, Side as Version, Take};
-use rune::{El, col, row, text};
+use rune::{El, row, spacer, text};
 
 use super::super::chrome::{Weight, button};
 use crate::project_manager::open_in_place;
-use super::{Chat, Side, State, act};
+use super::composer::{asks, plate, quiet};
+use super::{Chat, Side, State, act, thread};
 use crate::shell::workspace::{open_project, opened_file};
 use crate::shell::Opening;
-use crate::theme::{radius, space, step, text as ty};
+use crate::theme::{space, step, text as ty};
 
 struct Found {
     at: u64,
@@ -133,7 +134,7 @@ fn summary(changes: &Changes) -> Option<String> {
     let mut documents = BTreeSet::new();
     for (path, proposed) in &changes.proposed {
         let Some(original) = changes.original.get(path).filter(|original| *original != proposed) else { continue };
-        documents.insert(if path.extension().is_some_and(|extension| extension == "kicad_pcb") { "Board" } else { "Schematic" });
+        documents.insert(if path.extension().is_some_and(|extension| extension == "kicad_pcb") { "the board" } else { "the schematic" });
         let (old, new) = (items(original), items(proposed));
         for id in old.keys().chain(new.keys()).collect::<BTreeSet<_>>() {
             let (before, after) = (old.get(id), new.get(id));
@@ -158,7 +159,7 @@ fn summary(changes: &Changes) -> Option<String> {
         Some((last, [])) => last.clone(),
         Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
     };
-    Some(format!("Changed {what} on {}", documents.join(" and ")))
+    Some(format!("Changes {what} on {}", documents.join(" and ")))
 }
 
 fn here(s: &State, project: &Path) -> bool {
@@ -365,25 +366,19 @@ fn choose(s: &mut State, chat: String, path: PathBuf, clash: String, side: Versi
     }
 }
 
-fn plate(s: &State, key: &'static str, label: &'static str) -> El {
-    let c = &s.theme.c;
-    col().key(key).min_w(0.0).padding(step::S4).gap(step::S3).fill(c.raised)
-        .corners([radius::PLATE, radius::PLATE, 0.0, 0.0]).border_sides([1.0, 1.0, 0.0, 1.0], c.edge)
-        .role("region").label(label)
-}
-
 pub(super) fn card(s: &State, chat: &Chat) -> Option<El> {
     let c = &s.theme.c;
     let kit = &s.theme.kit;
-    let words = |line: String| text(line).font(ty::MESSAGE).color(c.ink).wrap();
-    let (at, _) = finished(chat)?;
+    let (at, project) = finished(chat)?;
+    let lead = chat.crew.lead()?;
+    let (bot, who) = (lead.seat.bot.as_str(), thread::who(s, lead));
     if let Some(done) = s.bots.put.done.get(&chat.id).filter(|done| done.at == at) {
         let fresh = done.current(s);
         let project = name(&done.project);
         let id = chat.id.clone();
         return Some(plate(s, "bots-put-done", "Changes are in the project")
-            .child(row().gap(space::BUTTON_GAP).items_center().flex_wrap()
-                .child(words(format!("Put into {project}.")))
+            .child(row().gap(space::BUTTON_GAP).items_center().min_w(0.0)
+                .child(asks(s, bot, who, &format!("changed {project}")).grow(1.0))
                 .children(fresh.then(|| button(kit, "bots-put-undo", "Undo", Weight::Secondary).on_press(move |s: &mut State| {
                     if !s.bots.put.done.get(&id).is_some_and(|done| done.at == at && done.current(s)) { return; }
                     s.history(false);
@@ -399,14 +394,19 @@ pub(super) fn card(s: &State, chat: &Chat) -> Option<El> {
                 .on_press(move |s: &mut State| choose(s, chat.clone(), path.clone(), clash.clone(), side))
         };
         row().gap(space::BUTTON_GAP).items_center().min_w(0.0)
-            .child(text(format!("{} changed here too", clash.name)).font(ty::LABEL).color(c.ink).wrap().grow(1.0).min_w(0.0))
-            .child(pick(Version::Ours, "bots-put-mine", "Mine"))
-            .child(pick(Version::Theirs, "bots-put-theirs", "Theirs"))
+            .child(text(format!("You and the bot both changed {}", clash.name)).font(ty::LABEL).color(c.ink).wrap().grow(1.0).min_w(0.0))
+            .child(pick(Version::Ours, "bots-put-mine", "Keep mine"))
+            .child(pick(Version::Theirs, "bots-put-theirs", "Use the bot's"))
     });
     let looking = looking(s, &chat.id);
     let busy = !looking && (s.bots.put.proposal.is_some() || s.bots.put.intent.is_some() || s.agents.pending.is_some());
     let clear = found.conflicts.is_empty();
-    let actions = row().gap(space::BUTTON_GAP).flex_wrap()
+    let actions = row().gap(space::BUTTON_GAP).items_center().flex_wrap()
+        .child({
+            let id = id.clone();
+            quiet(s, "bots-put-not-now", "Not now", true).ml(-step::S2H).on_press(move |s: &mut State| not_now(s, id.clone()))
+        })
+        .child(spacer())
         .children((clear && !looking).then(|| {
             let id = id.clone();
             button(kit, "bots-put-look", "Look", Weight::Secondary).on_press(move |s: &mut State| want(s, id.clone(), Wanted::Look))
@@ -414,13 +414,20 @@ pub(super) fn card(s: &State, chat: &Chat) -> Option<El> {
         .children(clear.then(|| {
             let id = id.clone();
             button(kit, "bots-put", "Put into the project", Weight::Primary).on_press(move |s: &mut State| put(s, id.clone()))
-        }))
-        .child({
-            let id = id.clone();
-            button(kit, "bots-put-not-now", "Not now", Weight::Secondary).on_press(move |s: &mut State| not_now(s, id.clone()))
-        });
+        }));
     Some(plate(s, "bots-put-card", "Changes wait for you")
-        .child(words(found.words.clone()))
+        .child(asks(s, bot, who, &format!("wants to change {}", name(project))))
+        .child(text(found.words.clone()).font(ty::MESSAGE).color(c.ink).wrap())
         .children(clashes)
         .children((!busy).then_some(actions)))
+}
+
+pub(super) fn stage(s: &mut State, chat: &str, changes: Changes, clashes: &[&str]) {
+    let Some(at) = s.bots.chats.iter().find(|known| known.id == chat).and_then(finished).map(|(at, _)| at) else { return };
+    let path = changes.proposed.keys().next().cloned().unwrap_or_default();
+    s.bots.put.asked.insert(chat.to_owned(), at);
+    heard(s, chat.to_owned(), at, Ok(changes));
+    let Some(found) = s.bots.put.found.get_mut(chat) else { return };
+    let version = || kelvin_engine::vcs::three_way::Version { text: None, at: None };
+    found.conflicts = clashes.iter().map(|&name| (path.clone(), Clash { id: name.into(), kind: "footprint".into(), name: name.into(), fields: Vec::new(), ours: version(), theirs: version(), taken: None })).collect();
 }

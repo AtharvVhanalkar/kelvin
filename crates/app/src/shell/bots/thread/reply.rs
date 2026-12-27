@@ -402,6 +402,15 @@ fn panel(s: &State, p: &Preview, width: f32) -> El {
         .child(picture(s, p, width, (width * 0.52).clamp(172.0, 316.0), false))
         .children(s.bots.thread.reply.replay.strip(s, width))
         .children(finished::verdict(s, shot.filter(|_| !p.live())))
+        .children(ends(s, p).then(|| finished::sections(s)).flatten())
+}
+
+fn ends(s: &State, p: &Preview) -> bool {
+    s.bots.member().and_then(|member| member.entries.iter().rposition(|(_, entry)| matches!(entry, Entry::Ended { .. }))) == Some(p.index)
+}
+
+pub(super) fn settled(s: &State) -> bool {
+    s.bots.thread.reply.active.as_ref().is_some_and(|p| ends(s, p))
 }
 
 pub(super) fn live(s: &State, column: f32) -> Option<El> {

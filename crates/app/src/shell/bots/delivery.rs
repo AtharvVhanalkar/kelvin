@@ -6,7 +6,7 @@ use rune::{El, FileDialogOptions, FileDialogResult, Tx, col, row, text};
 
 use super::super::chrome::{Weight, button};
 use super::{Chat, State};
-use crate::theme::{space, step, text as ty};
+use crate::theme::{space, text as ty};
 
 #[derive(Default)]
 pub(super) struct Delivery {
@@ -103,7 +103,7 @@ pub(super) fn action(s: &State, chat: &Chat) -> Option<El> {
                 Err(problem) => s.bots.problem = Some(problem.to_string()),
             });
         });
-    Some(col().gap(step::S2).min_w(0.0)
-        .children(default.map(|path| text(format!("New folder in {}", crate::shell::home::shown(&path))).font(ty::LABEL).color(c.ink).wrap_anywhere()))
-        .child(row().gap(space::BUTTON_GAP).flex_wrap().children(save_here).child(choose)))
+    Some(row().gap(space::BUTTON_GAP).items_center().flex_wrap().min_w(0.0)
+        .child(col().grow(1.0).min_w(0.0).children(default.map(|path| text(format!("New folder in {}", crate::shell::home::shown(&path))).font(ty::LABEL).color(c.ink).wrap_anywhere())))
+        .child(choose).children(save_here))
 }

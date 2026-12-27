@@ -132,6 +132,7 @@ pub(super) fn when(s: &State, bot: &Bot) -> El {
             .child(row().gap(step::S2).items_center()
                 .child(text(name).font(ty::BODY_MEDIUM).color(c.ink).grow(1.0).min_w(0.0))
                 .children(chosen.then(|| icon(&rune_kit::glyphs::CHECK_SMALL, 14.0).color(c.ink).a11y_hidden())))
+            .child(composer::run(s, on))
             .child(text(words).font(ty::LABEL).color(c.ink_muted).wrap())
             .on_press(move |s: &mut State| change(s, |bot| bot.full = on))
     });

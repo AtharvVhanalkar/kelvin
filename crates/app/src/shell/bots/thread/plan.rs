@@ -286,7 +286,7 @@ fn risks(s: &State, plan: &Plan) -> Option<El> {
             .child(line(&risk.what, c.ink))
             .child(text(&risk.check).font(ty::LABEL).color(c.ink_muted).wrap().selectable(true).min_w(0.0)))));
     let unchecked = (!plan.unchecked.is_empty()).then(|| col().gap(step::S1).min_w(0.0)
-        .child(heading(s, "Nobody can check here:"))
+        .child(heading(s, "Left for you to check"))
         .children(plan.unchecked.iter().map(|item| line(item, c.ink_muted))));
     Some(col().gap(step::S5).min_w(0.0).children(listed).children(unchecked))
 }

@@ -26,6 +26,7 @@ pub(super) struct Layout {
     pub(super) allowed: BTreeSet<String>,
     pub(super) imported: bool,
     pub(super) fresh: BTreeSet<String>,
+    pub(super) looked: BTreeMap<String, BTreeSet<String>>,
 }
 
 #[derive(Default)]
@@ -474,6 +475,7 @@ fn save_chats(desk: &mut Desk, chats: &Chats) {
             feed.act(&id, Op::Remove);
         }
         desk.store.chats.remove(&id);
+        desk.store.layout.looked.remove(&id);
     }
 }
 

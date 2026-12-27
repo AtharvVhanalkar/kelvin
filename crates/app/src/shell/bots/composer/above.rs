@@ -70,7 +70,7 @@ fn choice(s: &State, index: usize, choice: &Choice, number: u64, live: bool) -> 
         .on_press(move |s: &mut State| act::answer(s, number, &answer))
 }
 
-fn quiet(s: &State, key: &str, label: &str, live: bool) -> El {
+pub(in super::super) fn quiet(s: &State, key: &str, label: &str, live: bool) -> El {
     let c = &s.theme.c;
     let face = row().key(key).h(space::BUTTON_H).px(step::S2H).items_center().radius(radius::BUTTON)
         .role("button").label(label)
@@ -96,19 +96,29 @@ fn words_in() -> rune::Transition {
     if motion::reduced() { motion::at_once() } else { motion::fade(motion::MODERATE, motion::FAST_EXIT) }
 }
 
+pub(in super::super) fn plate(s: &State, key: &str, label: &str) -> El {
+    let c = &s.theme.c;
+    col().key(key).min_w(0.0).padding(step::S4).gap(step::S3).fill(c.raised)
+        .corners([radius::PLATE, radius::PLATE, 0.0, 0.0]).border_sides([1.0, 1.0, 0.0, 1.0], c.edge)
+        .role("region").label(label)
+}
+
+pub(in super::super) fn asks(s: &State, bot: &str, name: String, wants: &str) -> El {
+    let c = &s.theme.c;
+    row().gap(step::S2).items_center().min_w(0.0)
+        .child(faces::face(s, bot, FACE))
+        .child(Cut::Tail.text(name).font(ty::BODY_STRONG).color(c.ink).max_lines(1).min_w(0.0).shrink())
+        .child(Cut::Tail.text(wants).font(ty::BODY).color(c.ink_muted).max_lines(1).min_w(0.0).shrink())
+}
+
 pub(crate) fn card(s: &State, asker: Asker, message: &Message, live: bool) -> El {
     let c = &s.theme.c;
-    let head = row().gap(step::S2).items_center().min_w(0.0)
-        .child(faces::face(s, &asker.bot, FACE))
-        .child(Cut::Tail.text(asker.name).font(ty::BODY_STRONG).color(c.ink).max_lines(1).min_w(0.0).shrink())
-        .child(text("needs a decision").font(ty::LABEL).color(c.ink_muted).max_lines(1))
+    let head = asks(s, &asker.bot, asker.name, "needs a decision")
         .child(spacer())
         .children((asker.waiting > 0).then(|| text(format!("{} more", asker.waiting)).font(ty::LABEL).color(c.ink)));
     let number = message.number;
     let choices = message.choices.iter().enumerate().map(|(index, known)| choice(s, index, known, number, live));
-    let card = col().key("bots-question").min_w(0.0).padding(step::S4).gap(step::S2H).fill(c.raised)
-        .corners([radius::PLATE, radius::PLATE, 0.0, 0.0]).border_sides([1.0, 1.0, 0.0, 1.0], c.edge)
-        .role("region").label("A decision is needed")
+    let card = plate(s, "bots-question", "A decision is needed")
         .child(head)
         .child(col().key(format!("bots-question-words-{number}")).gap(step::S1).transition(words_in())
             .child(text(&message.text).font(ty::MESSAGE).color(c.ink).wrap_anywhere().selectable(live))
@@ -134,32 +144,29 @@ fn question(s: &State, chat: &Chat, message: &Message) -> El {
 }
 
 fn ready(s: &State, lead: &Member) -> El {
-    let c = &s.theme.c;
-    row().key("bots-ready").min_w(0.0).padding(step::S4).gap(step::S2).items_center().fill(c.raised)
-        .corners([radius::PLATE, radius::PLATE, 0.0, 0.0]).border_sides([1.0, 1.0, 0.0, 1.0], c.edge)
-        .role("region").label("Ready to build").transition(words_in())
-        .child(faces::face(s, &lead.seat.bot, FACE))
-        .child(Cut::Tail.text("Ready to build?").font(ty::BODY_STRONG).color(c.ink).max_lines(1).min_w(0.0).shrink())
-        .child(spacer())
-        .child(quiet(s, "bots-change", "Change something", true).on_press_tx(|_: &mut State, tx| tx.focus(super::INPUT, false)))
-        .child(button(&s.theme.kit, "bots-build", "Build it", Weight::Primary).on_press(plan::agree))
+    plate(s, "bots-ready", "Ready to build").transition(words_in())
+        .child(row().gap(space::BUTTON_GAP).items_center().min_w(0.0)
+            .child(asks(s, &lead.seat.bot, thread::who(s, lead), "is ready to build").grow(1.0))
+            .child(quiet(s, "bots-change", "Change something", true).on_press_tx(|_: &mut State, tx| tx.focus(super::INPUT, false)))
+            .child(button(&s.theme.kit, "bots-build", "Build it", Weight::Primary).on_press(plan::agree)))
 }
 
 fn held(s: &State, chat: &Chat) -> El {
     let c = &s.theme.c;
     let at_work: Vec<&Member> = chat.crew.members().filter(|member| busy(&member.phase)).collect();
-    let words = match at_work.as_slice() {
-        [] => "The bot was at work when Kelvin closed. Its work is kept.".to_owned(),
-        [member] => format!("{} was at work when Kelvin closed. Its work is kept.", member_name(s, member)),
-        more => format!("{} bots were at work when Kelvin closed. Their work is kept.", more.len()),
+    let (bots, title) = match at_work.as_slice() {
+        [] => (Vec::new(), "The bot stopped when Kelvin closed".to_owned()),
+        [member] => (vec![member.seat.bot.as_str()], format!("{} stopped when Kelvin closed", member_name(s, member))),
+        more => (more.iter().take(MOST_FACES).map(|member| member.seat.bot.as_str()).collect(), format!("{} bots stopped when Kelvin closed", more.len())),
     };
-    col().key("bots-held").min_w(0.0).padding(step::S4).gap(step::S3).fill(c.raised)
-        .corners([radius::PLATE, radius::PLATE, 0.0, 0.0]).border_sides([1.0, 1.0, 0.0, 1.0], c.edge)
-        .role("region").label("Work was held")
-        .child(text(words).font(ty::MESSAGE).color(c.ink).wrap())
-        .child(row().gap(space::BUTTON_GAP).flex_wrap()
-            .child(button(&s.theme.kit, "bots-continue", "Continue", Weight::Primary).on_press(act::resume))
-            .child(button(&s.theme.kit, "bots-leave", "Leave stopped", Weight::Secondary).on_press(act::leave)))
+    plate(s, "bots-held", "Work was held")
+        .child(row().gap(step::S2).items_center().min_w(0.0)
+            .children((!bots.is_empty()).then(|| thread::faces_of(s, &bots, FACE)))
+            .child(text(title).font(ty::BODY_STRONG).color(c.ink).wrap().min_w(0.0).shrink()))
+        .child(row().gap(space::BUTTON_GAP).items_center().flex_wrap()
+            .child(text("The work so far is kept.").font(ty::BODY).color(c.ink_muted).grow(1.0))
+            .child(quiet(s, "bots-leave", "Leave stopped", true).on_press(act::leave))
+            .child(button(&s.theme.kit, "bots-continue", "Continue", Weight::Primary).on_press(act::resume)))
 }
 
 fn last_did(member: &Member) -> Option<(u64, &str)> {

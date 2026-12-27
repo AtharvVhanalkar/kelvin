@@ -1,5 +1,21 @@
 # Agent mode and bots
 
+## Permissions and the finished sheet, 27 December
+
+The owner asked that "permissions UI, decided for you UI should feel well built too".
+
+- The finished work is one sheet: board, replay, checks, Fell short, Decided for you, Left for you to check, then a footer with Undo all, Files and Open the project. When no picture shows, the same sections stand in their own plate.
+- Each decision shows a close-up of its part, cut from the board picture. Change appears when the row is pointed at or chosen.
+- "Nobody could check" is now "Left for you to check", with ticks that are saved for each chat in the desk layout file.
+- The access menu draws the run as Plan, Build, Your project. An open ring is a stop that waits for the person; a filled pad goes ahead. The button in the message box and the bot page use the same drawing.
+- Every prompt above the message box says who asks and for what, with the quiet answer first and the main one on the right. The project prompt names the bot and the project. A clash offers "Keep mine" and "Use the bot's".
+
+Code: `composer/{access,above}.rs`, `accept.rs`, `delivery.rs`, `thread/{finished,reply}.rs`, `store.rs` (`Layout.looked`). New scenes: `desk-put`, `desk-put-clash`.
+
+Evidence is in `~/kelvin-build/041/ui27/`: `before`, then `v1` to `v4`, headless snapshots of the native Windows build, light and dark, 1440 × 900 and 960 × 640. Scripted input covered pointing at a decision, changing one, ticking by pointer and by keyboard, Files with Down and Escape, and Down in the access menu. On the final code `cargo check --workspace --all-targets` passed, 10 of 10 source checks passed and all 115 kelvin-ax and kelvin-app library tests passed. No test was added.
+
+Not proven: saved ticks across a real restart, the project prompt with a real model run, its done state, the "Save as a project" row in the sheet, and a Mac or Linux build. Files and Undo all are still filled only by scenes.
+
 ## Work you can watch, 27 December
 
 The owner asked for the finished block to "feel like AGENTIC UI" and "WELL built". The chat now shows the work itself:
