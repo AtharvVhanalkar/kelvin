@@ -377,10 +377,14 @@ fn taken_uuids(engine: &Engine, pending: &PendingCommit) -> HashSet<Kiid> {
     let staged = pending.footprints.values().map(BoardRef::Footprint);
     let mut taken = HashSet::new();
     for item in board.chain(pending.typed.iter().map(BoardItem::as_ref)).chain(staged) {
-        taken.insert(item.uuid());
-        pcb_item::each_child_id(item, |id| { taken.insert(id); });
+        take_ids(&mut taken, item);
     }
     taken
+}
+
+fn take_ids(taken: &mut HashSet<Kiid>, item: BoardRef) {
+    taken.insert(item.uuid());
+    pcb_item::each_child_id(item, |id| { taken.insert(id); });
 }
 
 fn unlock_zones(item: &mut NewItem) {
@@ -487,6 +491,11 @@ impl PcbHandler {
         let pending = self.commits.current(connection, client);
         let mut nets = pending.nets.take().unwrap_or_else(|| board.nets.clone());
         let ctx = BoardCtx::new(board, self.board_uuid);
+        let mut taken = HashSet::new();
+        if create && pcbnew_python_session && items.iter().any(|any| unpack_any::<bt::FootprintInstance>(any).is_some()) {
+            taken = taken_uuids(engine, pending);
+            taken.insert(self.board_uuid);
+        }
         let mut results = Vec::new();
         for any in items {
             let Some(mut kind) = type_name_from_any(any) else {
@@ -553,8 +562,6 @@ impl PcbHandler {
             if create {
                 if let NewItem::Footprint(footprint) = &mut item {
                     if pcbnew_python_session {
-                        let mut taken = taken_uuids(engine, pending);
-                        taken.insert(self.board_uuid);
                         taken.insert(footprint.uuid);
                         reset_child_uuids(footprint, |uuid| !taken.insert(uuid));
                     } else {
@@ -565,12 +572,14 @@ impl PcbHandler {
                     Container::Footprint(footprint) => {
                         let staged = staged_footprint(pending, footprint);
                         let packed = item.item_ref(Some(staged)).pack(&ctx);
+                        taken.insert(item.uuid());
                         add_child(staged, item);
                         results.push((ok, packed));
                     }
                     Container::Board | Container::Table => {
                         let packed = item.item_ref(None).pack(&ctx);
                         if let Some(typed) = board_item(board, item) {
+                            take_ids(&mut taken, typed.as_ref());
                             pending.calls.push(call(ADD_TYPED, json!({ "index": pending.typed.len() })));
                             pending.typed.push(typed);
                         }
