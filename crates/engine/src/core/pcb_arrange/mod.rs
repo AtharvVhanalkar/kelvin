@@ -4,6 +4,7 @@ use serde_json::json;
 
 use crate::geom::V2;
 use crate::geom::box2::Box2I;
+use crate::geom::shape_poly_set::ShapePolySet;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::board_outline::board_polygon_outlines;
@@ -44,6 +45,8 @@ pub(super) const ARRANGE: CommandDef = CommandDef {
     args: &[
         ArgDef::new("refs", ArgKind::Texts, "The footprints to place. Omit for those outside the board outline or, when all are inside, for every footprint that is not locked."),
         ArgDef::new("poured", ArgKind::Texts, "Nets that get a copper pour: their connections do not pull footprints together. Nets with a zone count by themselves."),
+        ArgDef::new("groups", ArgKind::Texts, "Parts that do one job together, one text for each job with the references separated by commas, such as U2,L1,C4. A capacitor is placed at a chip of its own job first."),
+        ArgDef::new("rooms", ArgKind::Texts, "Space to leave free beside a footprint for printed words, as reference:widthxheight in mm, such as J5:3.8x1.2. It lies beside the pins, toward the middle of the board."),
         ArgDef::new("gap", ArgKind::Length, "Room between courtyards that the placement aims for. Omit to choose it from the free area."),
     ],
     kicad_actions: &[],
@@ -52,6 +55,7 @@ pub(super) const ARRANGE: CommandDef = CommandDef {
 
 const MARGIN_MM: f64 = 0.5;
 const BUSY_PADS: usize = 8;
+const BULK_FARADS: f64 = 9e-6;
 
 fn mm(value: i32) -> f64 {
     f64::from(value) / 1e6
@@ -98,14 +102,47 @@ fn edge_of(footprint: &Footprint, body: Rect, pads: Option<Rect>) -> Edge {
     if past[2] > most - 1.5 { Edge::Faces(2) } else { Edge::Faces(past.iter().position(|&reach| reach == most).unwrap_or(2) as u8) }
 }
 
+fn yard_rects(yard: &ShapePolySet, origin: V2, whole: bool) -> Vec<Rect> {
+    let bounds = vec![rect(yard.bbox(0), origin)];
+    let points = yard.coutline(0).cpoints();
+    let sides = || points.iter().zip(points.iter().cycle().skip(1));
+    if whole || !(5..=24).contains(&points.len()) || sides().any(|(a, b)| a.x != b.x && a.y != b.y) {
+        return bounds;
+    }
+    let mut levels: Vec<i32> = points.iter().map(|point| point.y).collect();
+    levels.sort_unstable();
+    levels.dedup();
+    levels
+        .windows(2)
+        .flat_map(|level| {
+            let mut walls: Vec<i32> = sides().filter(|(a, b)| a.y.min(b.y) <= level[0] && a.y.max(b.y) >= level[1]).map(|(a, _)| a.x).collect();
+            walls.sort_unstable();
+            walls.chunks_exact(2).map(|wall| Rect { x1: mm(wall[0] - origin.x), y1: mm(level[0] - origin.y), x2: mm(wall[1] - origin.x), y2: mm(level[1] - origin.y) }).collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+fn leave_room(block: &mut Block, (wide, tall): (f64, f64), middle: [f64; 2]) {
+    let Some(pads) = block.copper.iter().copied().reduce(|a, b| Rect { x1: a.x1.min(b.x1), y1: a.y1.min(b.y1), x2: a.x2.max(b.x2), y2: a.y2.max(b.y2) }) else { return };
+    let yard = block.rects.iter().copied().fold(block.body, |a, b| Rect { x1: a.x1.min(b.x1), y1: a.y1.min(b.y1), x2: a.x2.max(b.x2), y2: a.y2.max(b.y2) });
+    let toward = |axis: usize, from: f64| block.movable || middle[axis] > block.at[axis] + from;
+    let strip = if pads.x2 - pads.x1 >= pads.y2 - pads.y1 {
+        if toward(1, (pads.y1 + pads.y2) / 2.0) { Rect { x1: pads.x1, y1: yard.y2, x2: pads.x2, y2: yard.y2 + tall } } else { Rect { x1: pads.x1, y1: yard.y1 - tall, x2: pads.x2, y2: yard.y1 } }
+    } else if toward(0, (pads.x1 + pads.x2) / 2.0) {
+        Rect { x1: yard.x2, y1: pads.y1, x2: yard.x2 + wide, y2: pads.y2 }
+    } else {
+        Rect { x1: yard.x1 - wide, y1: pads.y1, x2: yard.x1, y2: pads.y2 }
+    };
+    block.rects.push(strip);
+}
+
 fn block(board: &Board, footprint: &Footprint, codes: &HashMap<i32, usize>, movable: bool) -> Block {
     let origin = footprint.pos;
     let error = board.design.max_error;
     let whole = footprint_bbox(board, footprint, false).map_or(Rect { x1: -0.5, y1: -0.5, x2: 0.5, y2: 0.5 }, |bbox| rect(bbox, origin));
-    let yards: Vec<Option<Rect>> = [F_CRTYD, B_CRTYD].into_iter().map(|layer| Some(courtyard(footprint, layer)).filter(|yard| yard.outline_count() > 0).map(|yard| rect(yard.bbox(0), origin))).collect();
     let through = footprint.pads.iter().any(|pad| matches!(pad.attribute, PadAttrib::Pth | PadAttrib::Npth));
     let back = footprint.is_flipped();
-    let mut rects: Vec<Rect> = yards.iter().flatten().copied().collect();
+    let mut rects: Vec<Rect> = [F_CRTYD, B_CRTYD].into_iter().map(|layer| courtyard(footprint, layer)).filter(|yard| yard.outline_count() > 0).flat_map(|yard| yard_rects(&yard, origin, movable)).collect();
     if rects.is_empty() {
         rects.push(whole);
     }
@@ -133,8 +170,24 @@ fn block(board: &Board, footprint: &Footprint, codes: &HashMap<i32, usize>, mova
     }
 }
 
-fn bypasses(board: &Board, chosen: &[bool], codes: &HashMap<i32, usize>) -> Vec<Near> {
+fn farads(value: &str) -> Option<f64> {
+    let text = value.trim();
+    let end = text.find(|c: char| !c.is_ascii_digit() && c != '.').unwrap_or(text.len());
+    let scale = match text[end..].trim_start().chars().next()? {
+        'p' => 1e-12,
+        'n' => 1e-9,
+        'u' | '\u{b5}' | '\u{3bc}' => 1e-6,
+        'm' => 1e-3,
+        _ => return None,
+    };
+    Some(text[..end].parse::<f64>().ok()? * scale)
+}
+
+fn bypasses(board: &Board, chosen: &[bool], codes: &HashMap<i32, usize>, groups: &[Vec<&str>]) -> Vec<Near> {
     let position = |footprint: &Footprint, wanted: usize| footprint.pads[..wanted].iter().filter(|pad| codes.contains_key(&pad.net)).count();
+    let group_of = |footprint: &Footprint| groups.iter().position(|group| group.contains(&footprint.reference()));
+    let is_chip = |footprint: &Footprint| matches!(letters(footprint).as_str(), "U" | "IC") && footprint.pads.len() > 2;
+    let switched = |net: i32| board.footprints.iter().filter(|part| is_chip(part)).any(|part| part.pads.iter().any(|pad| pad.net == net && !pad.pin_type.starts_with("power_in")));
     let mut served: HashMap<(usize, usize), usize> = HashMap::new();
     let mut found = Vec::new();
     for (index, cap) in board.footprints.iter().enumerate() {
@@ -143,19 +196,43 @@ fn bypasses(board: &Board, chosen: &[bool], codes: &HashMap<i32, usize>) -> Vec<
         }
         let ground = cap.pads.iter().position(|pad| is_ground(board.net_name(pad.net)));
         let Some(live) = ground.map(|ground| 1 - ground).filter(|&live| cap.pads[live].net > 0 && !is_ground(board.net_name(cap.pads[live].net))) else { continue };
+        let bulk = farads(cap.value()).is_some_and(|farads| farads >= BULK_FARADS);
+        let own = group_of(cap);
+        let feeds = |host: &Footprint, pad: usize| match letters(host).as_str() {
+            "L" => host.pads.len() == 2 && switched(host.pads[1 - pad].net),
+            _ => is_chip(host) && host.pads[pad].pin_type == "power_out",
+        };
         let pins: Vec<(usize, usize)> = board
             .footprints
             .iter()
             .enumerate()
-            .filter(|(_, host)| matches!(letters(host).as_str(), "U" | "IC") && host.pads.len() > 2)
             .flat_map(|(at, host)| host.pads.iter().enumerate().filter(|(_, pad)| pad.net == cap.pads[live].net).map(move |(pad, _)| (at, pad)))
+            .filter(|&(at, pad)| is_chip(&board.footprints[at]) || bulk && feeds(&board.footprints[at], pad))
             .collect();
-        let supply = |&(at, pad): &(usize, usize)| board.footprints[at].pads[pad].pin_type.starts_with("power");
-        let Some(&(host, pad)) = pins.iter().min_by_key(|pin| (served.get(*pin).copied().unwrap_or(0), !supply(pin))) else { continue };
+        let Some(&(host, pad)) = pins.iter().min_by_key(|&&(at, pad)| {
+            let host = &board.footprints[at];
+            let source = bulk && feeds(host, pad);
+            (own.is_some() && group_of(host) != own, bulk && !source, !source && !host.pads[pad].pin_type.starts_with("power"), if source { 0 } else { served.get(&(at, pad)).copied().unwrap_or(0) })
+        }) else { continue };
         *served.entry((host, pad)).or_insert(0) += 1;
         found.push(Near { block: index, pad: position(cap, live), host, host_pad: position(&board.footprints[host], pad) });
     }
     found
+}
+
+fn inductors(board: &Board, chosen: &[bool], codes: &HashMap<i32, usize>) -> Vec<Near> {
+    let position = |footprint: &Footprint, wanted: usize| footprint.pads[..wanted].iter().filter(|pad| codes.contains_key(&pad.net)).count();
+    let seat = |block: usize, coil: &Footprint| {
+        coil.pads.iter().enumerate().find_map(|(pad, end)| {
+            let mut hosts = board.footprints.iter().enumerate().filter(|(_, host)| matches!(letters(host).as_str(), "U" | "IC")).flat_map(|(at, host)| host.pads.iter().enumerate().filter(|(_, pin)| pin.net == end.net).map(move |(pin, _)| (at, pin)));
+            let (host, host_pad) = hosts.next()?;
+            if hosts.any(|(at, _)| at != host) || !["output", "power_out", "passive"].contains(&board.footprints[host].pads[host_pad].pin_type.as_str()) {
+                return None;
+            }
+            Some(Near { block, pad: position(coil, pad), host, host_pad: position(&board.footprints[host], host_pad) })
+        })
+    };
+    board.footprints.iter().enumerate().filter(|(at, coil)| chosen[*at] && letters(coil) == "L" && coil.pads.len() == 2).filter_map(|(block, coil)| seat(block, coil)).collect()
 }
 
 fn series_parts(board: &Board, chosen: &[bool], codes: &HashMap<i32, usize>, pads: &HashMap<i32, usize>) -> Vec<Near> {
@@ -168,7 +245,7 @@ fn series_parts(board: &Board, chosen: &[bool], codes: &HashMap<i32, usize>, pad
     }).collect()
 }
 
-fn problem(board: &Board, chosen: &[bool], poured: &[String], gap: Option<i32>) -> Result<Problem, CommandError> {
+fn problem(board: &Board, chosen: &[bool], poured: &[String], groups: &[Vec<&str>], rooms: &HashMap<&str, (f64, f64)>, gap: Option<i32>) -> Result<Problem, CommandError> {
     let (closed, shape) = board_polygon_outlines(board, false);
     if !closed || shape.outline_count() == 0 {
         return Err(CommandError::Refused("The board outline on Edge.Cuts is not closed.".into()));
@@ -191,7 +268,15 @@ fn problem(board: &Board, chosen: &[bool], poured: &[String], gap: Option<i32>) 
         _ => 1.0,
     }).collect();
     let mut blocks: Vec<Block> = board.footprints.iter().zip(chosen).map(|(footprint, movable)| block(board, footprint, &codes, *movable)).collect();
-    let mut near = bypasses(board, chosen, &codes);
+    let ends = |axis: usize| outline.iter().flatten().map(|point| point[axis]).fold((f64::MAX, f64::MIN), |(least, most), at| (least.min(at), most.max(at)));
+    let middle = [0, 1].map(|axis| (ends(axis).0 + ends(axis).1) / 2.0);
+    for (footprint, block) in board.footprints.iter().zip(&mut blocks) {
+        if let Some(room) = rooms.get(footprint.reference()) {
+            leave_room(block, *room, middle);
+        }
+    }
+    let mut near = bypasses(board, chosen, &codes, groups);
+    near.extend(inductors(board, chosen, &codes));
     near.extend(series_parts(board, chosen, &codes, &pads));
     for zone in board.zones.iter().filter(|zone| keeps_parts_out(zone)) {
         blocks.extend(zone.outline.iter().map(|chain| {
@@ -264,7 +349,14 @@ fn arrange(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         return Err(CommandError::argument("refs", format!("{} is locked; unlock it with board_item.lock, or leave it out", locked.join(", "))));
     }
     let poured = args.opt_texts("poured").unwrap_or_default().to_vec();
-    let problem = problem(board, &chosen, &poured, args.opt_length("gap"))?;
+    let groups: Vec<Vec<&str>> = args.opt_texts("groups").unwrap_or_default().iter().map(|group| group.split(',').map(str::trim).collect()).collect();
+    let mut rooms: HashMap<&str, (f64, f64)> = HashMap::new();
+    for text in args.opt_texts("rooms").unwrap_or_default() {
+        let size = text.rsplit_once(':').and_then(|(name, size)| size.split_once('x').and_then(|(wide, tall)| Some((name, (wide.parse().ok()?, tall.parse().ok()?)))));
+        let (name, size) = size.ok_or_else(|| CommandError::argument("rooms", format!("{text} is not reference:widthxheight, such as J5:3.8x1.2")))?;
+        rooms.insert(name, size);
+    }
+    let problem = problem(board, &chosen, &poured, &groups, &rooms, args.opt_length("gap"))?;
     let (job, interrupt) = (commit.run_job_arc(), commit.interrupt());
     let stop = move || job.cancelled() || interrupt.as_ref().is_some_and(|reporter| reporter.is_cancelled());
     let solved = solve::solve(&problem, &stop).ok_or_else(|| CommandError::Refused("The placement was stopped; nothing moved.".into()))?;

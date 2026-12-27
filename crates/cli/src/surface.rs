@@ -264,7 +264,9 @@ fn open_local(session: &mut Session, _: &str, args: Value) -> Result<ToolOutput,
         if !args["path"].is_null() && !args["path"].as_str().is_some_and(|path| is_open(session, path)) {
             return Err("a job cannot open another design".to_owned());
         }
-        return local_call(session, "summary", json!({}));
+        if args["discard"] != true {
+            return local_call(session, "summary", json!({}));
+        }
     }
     let discard = args["discard"] == true;
     let same = !discard && args["path"].as_str().is_some_and(|asked| is_open(session, asked));
@@ -647,6 +649,11 @@ mod tests {
         assert!(!std::fs::read_to_string(&board).unwrap().contains("agent"), "the undo reached back past the second open");
         let fresh = call("open", json!({ "path": board, "discard": true })).unwrap();
         assert!(!fresh.starts_with("note:"), "{fresh}");
+        session.plugins.job = Some(kelvin_ax::access::Job::Whole);
+        let mut call = |name: &str, args: Value| (tools.iter().find(|tool| tool.name == name).unwrap().call)(&mut session, name, args).map(|out| out.text);
+        call("do", json!({ "code": "kelvin.apply(\"board.set_page_settings\", {title: \"job\"})", "verify": "none" })).unwrap();
+        call("open", json!({ "path": board, "discard": true })).unwrap();
+        assert!(session.plugins.job.is_some() && !session.has_unsaved(), "a job's discard kept its changes");
         drop(session);
         std::fs::remove_dir_all(dir).unwrap();
     }

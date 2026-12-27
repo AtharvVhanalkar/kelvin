@@ -34,6 +34,7 @@ pub(super) const TIDY: CommandDef = CommandDef {
     args: &[
         ArgDef::new("refs", ArgKind::Texts, "Only consider these references. Omit to check all parts."),
         ArgDef::new("rotate", ArgKind::Bool, "Try a 90 degree turn only if there is no safe position at the current angle. Omit to preserve angles.").default("false"),
+        ArgDef::new("clear_of_parts", ArgKind::Bool, "Also move the labels that lie under another part or stand nearer to another part than to their own, and use only places free of both.").default("false"),
         ArgDef::new("apply", ArgKind::Bool, "Move the labels in one undo step. Leave off to preview the positions in nanometres.").default("false"),
     ],
     kicad_actions: &[],
@@ -67,6 +68,7 @@ struct Obstacles<'a> {
     pads: Vec<(PcbLayerId, Box2I, &'a str, &'a str)>,
     vias: Vec<(PcbLayerId, Box2I)>,
     labels: Vec<Label<'a>>,
+    bodies: Vec<(PcbLayerId, Box2I, &'a str, Kiid)>,
 }
 
 struct Move<'a> {
@@ -97,6 +99,12 @@ impl<'a> Obstacles<'a> {
         for label in labels {
             if label.owner != owner && label.side == side && area.intersects(&label.bounds) {
                 return Some(format!("over the label of {}", label.reference));
+            }
+        }
+        let own = self.bodies.iter().find(|body| body.3 == owner).map(|body| between(bounds, body.1));
+        for &(layer, body, reference, part) in &self.bodies {
+            if layer == side && part != owner && own.is_some_and(|own| between(bounds, body) < own.max(1)) {
+                return Some(format!("beside or under {reference}"));
             }
         }
         self.outline.as_ref().filter(|outline| !inside(outline, area)).map(|_| "past the board edge".to_owned())
@@ -148,6 +156,12 @@ impl<'a> Obstacles<'a> {
         }
         plan
     }
+}
+
+fn between(a: Box2I, b: Box2I) -> i64 {
+    let across = i64::from(a.left().max(b.left())) - i64::from(a.right().min(b.right()));
+    let along = i64::from(a.top().max(b.top())) - i64::from(a.bottom().min(b.bottom()));
+    across.max(0) + along.max(0)
 }
 
 fn inside(outline: &ShapePolySet, area: Box2I) -> bool {
@@ -271,6 +285,7 @@ fn tidy(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         pads: Vec::new(),
         vias: Vec::new(),
         labels: Vec::new(),
+        bodies: Vec::new(),
     };
     for track in board.tracks.iter() {
         let BoardTrack::Via(via) = track else { continue };
@@ -296,6 +311,10 @@ fn tidy(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
                 }
             }
         }
+        let body = footprint_bbox_with_pads(board, fp, false, &pads);
+        if args.bool("clear_of_parts") && let Some(body) = body {
+            obstacles.bodies.push((if fp.layer == B_CU { B_SILKS } else { F_SILKS }, body, reference, fp.uuid));
+        }
         for field in &fp.fields {
             let text = &field.text;
             if !text.base.visible || !matches!(text.layer, F_SILKS | B_SILKS) || field_shown_text(board, fp, field, 0).is_empty() {
@@ -314,7 +333,7 @@ fn tidy(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
                     super::pcb_transform::rotate_text(&mut rotated, text.base.pos, ANGLE_90);
                     text_bbox(board, Some(fp), &rotated)
                 });
-                movable.push(Movable { index, id: text.uuid, from: text.base.pos, body: footprint_bbox_with_pads(board, fp, false, &pads), turned, kept });
+                movable.push(Movable { index, id: text.uuid, from: text.base.pos, body, turned, kept });
             }
         }
     }

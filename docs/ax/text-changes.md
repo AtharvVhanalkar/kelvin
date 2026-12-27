@@ -75,3 +75,5 @@ One line per pin of `xtask/checks/agent-text-hash.txt`: the new hash, then the r
 - 76324435a7e66f371a1f7d58e1e64138f885233812db3311c54502c38b919767 has the same words as the pin above. The check now leaves out the line that lists the files of the start folder with their sizes, because any change to a file in the repository root moved the hash.
 
 - 8c998208c2c665a7c9e235c2ef9a46dc9a2a4e3853997cf609e0496fbaaf566c says in the IMPORT line that `kelvin.import` takes a folder of projects and returns `reply.check`, the comparison with the old Gerber and drill files. The tool list grows from 11,575 to 11,586 bytes.
+
+- b86be79f1d1c9277c4bbce4cf49ab6c5a432f5f7503bfd87fb1620ecddf2e992 shows `labels` as a map from a pin or a part to its text and adds `title` in the example of `kelvin.build`, because labels on every connector pin were the most common thing missing from a new board. The tool list grows from 11,586 to 11,595 bytes.

@@ -449,6 +449,9 @@ impl<'a> Island<'a> {
                     let from = target.outward;
                     let side = (from.1.abs(), from.0.abs());
                     let turn = self.orientation_cost(part, shape, via, from);
+                    if turn >= UPSIDE_DOWN {
+                        continue;
+                    }
                     for ahead in -4..=16i32 {
                         for aside in -10..=10i32 {
                             if aside % 2 != 0 && aside.abs() > 1 {
@@ -460,7 +463,7 @@ impl<'a> Island<'a> {
                             if ahead < 2 {
                                 cost += 6 + 2 * (2 - ahead);
                             }
-                            if held.role == Role::Port {
+                            if held.role != Role::Small {
                                 cost += 3 * (PORT_GAP - ahead).max(0);
                             }
                             let rail = (held.role == Role::Small && drawn.pins.len() == 2 && !held.series).then(|| held.nets[1 - via]).flatten().map(|other| self.nets[other].kind);
@@ -803,6 +806,8 @@ fn cells_of(path: &[Pt]) -> Vec<Pt> {
 fn on_path(path: &[Pt], cell: Pt) -> bool {
     path.windows(2).any(|pair| cell.0 >= pair[0].0.min(pair[1].0) && cell.0 <= pair[0].0.max(pair[1].0) && cell.1 >= pair[0].1.min(pair[1].1) && cell.1 <= pair[0].1.max(pair[1].1))
 }
+
+const UPSIDE_DOWN: i32 = 80;
 
 fn turned(points: Pt, wanted: Pt) -> i32 {
     if points == wanted { 0 } else if points == back(wanted) { 40 } else { 12 }

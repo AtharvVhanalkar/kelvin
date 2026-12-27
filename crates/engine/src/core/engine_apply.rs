@@ -432,10 +432,9 @@ impl Engine {
     }
 
     pub(super) fn mark_changed(&mut self, pickers: &[Picker]) {
-        let loaded = |picker: &&Picker| {
-            matches!(picker, Picker::New { doc: DocId::Footprint(index), .. } if self.design.library_footprints[*index].on_disk.is_some())
-        };
-        self.modified.extend(pickers.iter().filter(|picker| !loaded(picker)).filter_map(Picker::doc));
+        self.modified.extend(pickers.iter().filter_map(Picker::doc));
+        let footprints = &self.design.library_footprints;
+        self.modified.retain(|doc| !matches!(doc, DocId::Footprint(index) if footprint_edit::library::unchanged(&footprints[*index])));
         if pickers.iter().any(|picker| matches!(picker, Picker::Schematic { .. })) {
             self.modified.insert(DocId::Screen(0));
             let design = &self.design;

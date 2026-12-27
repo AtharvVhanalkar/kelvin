@@ -23,8 +23,8 @@
     }
   };
   const drawn = (spec) => {
-    if (spec && typeof spec === "object" && spec.from !== undefined) return fromBoard()(spec, (circuit, traced) => builder().build(circuit, pour, copperState, layouts, hideReferences, new Map(traced)));
-    const result = builder().build(spec, pour, copperState, layouts, hideReferences);
+    if (spec && typeof spec === "object" && spec.from !== undefined) return fromBoard()(spec, (circuit, traced) => builder().build(circuit, pour, copperState, layouts, showReferences, new Map(traced)));
+    const result = builder().build(spec, pour, copperState, layouts, showReferences);
     if (result.error === "spec" || result.finish?.blocked?.length) {
       const problem = result.problems?.[0];
       const reason = problem ? [problem.why, problem.fix].join(". ") : "Placement rolled back: " + result.finish.blocked.join(", ");
@@ -225,8 +225,8 @@
     return undefined;
   };
 
-  const hideReferences = (selection) => ({ command: "board.edit_text_and_graphics", args: {
-    selection, visible: false, values: false, other_fields: false, footprint_graphics: false, footprint_text: false, footprint_dimensions: false,
+  const showReferences = (selection, visible) => ({ command: "board.edit_text_and_graphics", args: {
+    selection, visible, values: false, other_fields: false, footprint_graphics: false, footprint_text: false, footprint_dimensions: false,
     board_graphics: false, board_text: false, board_dimensions: false,
   } });
   const PREVIEWS_FIRST = ["board.tidy_silkscreen", "fab.apply_house"];
@@ -1010,7 +1010,7 @@
     return done.ok ? added : null;
   };
 
-  const pour = (spec, note = log) => {
+  const pour = (spec, note = log, relieve = true) => {
     const hint = 'kelvin.board.pour({net:"GND",layers:["F.Cu","B.Cu"],clearance_mm:0.2})';
     const fail = cause => { throw bad("kelvin.board.pour", cause, hint); };
     if (!spec || typeof spec !== "object" || Array.isArray(spec)) fail("Supply a net and copper layers");
@@ -1018,7 +1018,7 @@
     if (asked !== undefined && typeof asked !== "boolean") fail("Set bridge to true to try adding a checked track or via, or false to leave tracks and vias alone");
     if (mode !== undefined && mode !== "upsert") fail('mode takes "upsert": the pour keeps the zones it finds and adds only the missing layers');
     if (thermal !== undefined && !["auto", "relief", "solid", "none"].includes(thermal)) fail('thermal takes "auto", "relief", "solid" or "none"');
-    if (thermal !== undefined && connection !== undefined) fail("Give thermal or pad_connection, not both");
+    if (thermal !== undefined && thermal !== "auto" && connection !== undefined) fail("Give thermal or pad_connection, not both");
     const pad_connection = { solid: "solid", none: "none", relief: "thermal" }[thermal] ?? connection;
     const auto = thermal === "auto";
     const bridge = asked ?? auto;
@@ -1052,7 +1052,7 @@
       if (fill.refill_converged !== true) fail("Zone refill did not converge. Check the pour priorities and spacing.");
       const poured = [...reused.map(z => ({layer: z.layers, id: z.id})), ...added];
       const plane = asked !== false && pad_connection !== "none" ? layouts().join_plane(net) : undefined;
-      const repair = !["full", "solid", "none"].includes(pad_connection) ? relievePour(net, poured.map(zone => zone.id), settings, layers, bridge, note, auto) : undefined;
+      const repair = relieve && !["full", "solid", "none"].includes(pad_connection) ? relievePour(net, poured.map(zone => zone.id), settings, layers, bridge, note, auto) : undefined;
       return {net, zones: poured, added: missing, kept, refilled:fill.zones, ...(plane?.vias ? {plane_vias: plane.vias} : {}), ...(plane?.open ? {unreached: plane.open} : {}), ...repair};
     });
     if (!change.ok) throw change.error;
@@ -1155,7 +1155,7 @@
     if (places.length) {
       apply(places);
       apply("board.set_footprint_properties", { selection: places.map((call) => call.args.reference), board_only: true, exclude_from_position_files: true, exclude_from_bom: true });
-      apply(hideReferences(places.map((call) => call.args.reference)));
+      apply(showReferences(places.map((call) => call.args.reference), false));
     }
     if (moves.length) apply(moves);
     if (resized.length) patcher().patch(resized, { footprint }, { reroute: false });

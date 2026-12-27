@@ -36,6 +36,7 @@ const HEADING: i32 = 15_000;
 const KEY_WIDTH: i32 = 5_000;
 const KEY_NAMES: usize = 4;
 const SMALL_CHIP: usize = 16;
+const MOST_SORTED: usize = 16;
 const NOTES: &str = "Notes";
 const KEY: &str = "Wire colors";
 const BUTTONS: &str = "Buttons";
@@ -352,11 +353,12 @@ struct Row {
     tall: i32,
 }
 
-fn stacked(blocks: &[Block], from: usize, end: usize, slack: i32) -> Row {
-    let least = blocks[from..end].iter().map(|block| block.outer.1).max().unwrap_or(0);
+fn stacked(blocks: &[Block], members: &[usize], slack: i32) -> Row {
+    let least = members.iter().map(|&index| blocks[index].outer.1).max().unwrap_or(0);
     let mut columns: Columns = Vec::new();
     let (mut held, mut tall) = (0, 0);
-    for (index, block) in blocks.iter().enumerate().take(end).skip(from) {
+    for &index in members {
+        let block = &blocks[index];
         match columns.last_mut() {
             Some(column) if held + GAP + block.outer.1 <= least + slack => {
                 column.push(index);
@@ -377,13 +379,13 @@ fn width_of(blocks: &[Block], column: &[usize]) -> i32 {
     column.iter().map(|&index| blocks[index].outer.0).max().unwrap_or(0)
 }
 
-fn rows(blocks: &[Block], width: i32, last: i32) -> Option<(Vec<Row>, i32)> {
+fn rows(blocks: &[Block], order: &[usize], width: i32, last: i32) -> Option<(Vec<Row>, i32)> {
     let mut best: Vec<Option<(i32, usize, i32)>> = vec![None; blocks.len() + 1];
     best[0] = Some((0, 0, 0));
     for end in 1..=blocks.len() {
         let room = if end == blocks.len() { last } else { width };
         for (from, slack) in (0..end).flat_map(|from| SLACKS.map(|slack| (from, slack))) {
-            let row = stacked(blocks, from, end, slack);
+            let row = stacked(blocks, &order[from..end], slack);
             if row.wide > room {
                 continue;
             }
@@ -400,7 +402,7 @@ fn rows(blocks: &[Block], width: i32, last: i32) -> Option<(Vec<Row>, i32)> {
     let mut end = blocks.len();
     while end > 0 {
         let (_, from, slack) = best[end]?;
-        found.push(stacked(blocks, from, end, slack));
+        found.push(stacked(blocks, &order[from..end], slack));
         end = from;
     }
     found.reverse();
@@ -414,16 +416,50 @@ struct Page {
     spare: i32,
 }
 
+fn laid(blocks: &[Block], order: &[usize], paper: usize) -> Option<Page> {
+    let (_, width, height) = PAPERS[paper];
+    let (across, down) = (cells_of_mm(width) - 2 * MARGIN, cells_of_mm(height) - 2 * MARGIN);
+    let (beside, above) = (across - cells_of_mm(TITLE_BLOCK.0) + MARGIN / 2, down - cells_of_mm(TITLE_BLOCK.1) + MARGIN / 2);
+    let clear = rows(blocks, order, across, across).map(|(rows, tall)| Page { paper, rows, last: across, spare: above - tall });
+    if clear.as_ref().is_some_and(|page| page.spare >= 0) {
+        return clear;
+    }
+    let short = rows(blocks, order, across, beside).and_then(|(rows, tall)| {
+        let foot = rows.last()?.tall;
+        Some(Page { paper, rows, last: beside, spare: (down - tall).min(above - (tall - foot - GAP)) })
+    });
+    clear.into_iter().chain(short).max_by_key(|page| page.spare)
+}
+
 fn page(blocks: &[Block]) -> Option<Page> {
-    PAPERS.iter().enumerate().find_map(|(paper, &(_, width, height))| {
-        let (across, down) = (cells_of_mm(width) - 2 * MARGIN, cells_of_mm(height) - 2 * MARGIN);
-        let (beside, above) = (across - cells_of_mm(TITLE_BLOCK.0) + MARGIN / 2, down - cells_of_mm(TITLE_BLOCK.1) + MARGIN / 2);
-        let clear = rows(blocks, across, across).filter(|(_, tall)| *tall <= above).map(|(rows, tall)| Page { paper, rows, last: across, spare: above - tall });
-        clear.or_else(|| {
-            let (rows, tall) = rows(blocks, across, beside)?;
-            let foot = rows.last()?.tall;
-            let spare = (down - tall).min(above - (tall - foot - GAP));
-            (spare >= 0).then_some(Page { paper, rows, last: beside, spare })
+    let written: Vec<usize> = (0..blocks.len()).collect();
+    (0..PAPERS.len()).find_map(|paper| {
+        let fits = |page: &Page| page.spare >= 0;
+        let given = laid(blocks, &written, paper);
+        if given.as_ref().is_some_and(fits) {
+            return given;
+        }
+        let (width, height) = (cells_of_mm(PAPERS[paper].1) - 2 * MARGIN, cells_of_mm(PAPERS[paper].2) - 2 * MARGIN);
+        if blocks.len() > MOST_SORTED || blocks.iter().map(|block| block.outer.0 * block.outer.1).sum::<i32>() > width * height {
+            return None;
+        }
+        let mut tall = written.clone();
+        tall.sort_by_key(|&index| std::cmp::Reverse(blocks[index].outer.1));
+        [written.clone(), tall].into_iter().find_map(|mut order| {
+            let mut best = laid(blocks, &order, paper)?;
+            while best.spare < 0 {
+                let next = (0..order.len()).flat_map(|from| (0..order.len()).map(move |to| (from, to))).filter(|(from, to)| from != to).filter_map(|(from, to)| {
+                    let mut moved = order.clone();
+                    let one = moved.remove(from);
+                    moved.insert(to, one);
+                    Some((laid(blocks, &moved, paper)?, moved))
+                }).max_by_key(|(page, _)| page.spare)?;
+                if next.0.spare <= best.spare {
+                    return None;
+                }
+                (best, order) = next;
+            }
+            Some(best)
         })
     })
 }

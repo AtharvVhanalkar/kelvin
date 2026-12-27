@@ -17,6 +17,7 @@ use crate::core::sch_pin_connect::{power_template, seat_power_text};
 
 const HALF: i32 = GRID / 2;
 const SLACK: i32 = 2000;
+const WORDS: i32 = 7000;
 
 fn halves(low: V2, high: V2) -> Rect {
     Rect { x0: (low.x + SLACK).div_euclid(HALF), y0: (low.y + SLACK).div_euclid(HALF), x1: (high.x - SLACK + HALF - 1).div_euclid(HALF), y1: (high.y - SLACK + HALF - 1).div_euclid(HALF) }
@@ -86,7 +87,9 @@ impl Turner<'_> {
             .filter(|field| field.text.visible && !field.text.text.is_empty())
             .map(|field| {
                 let text = if field.id == FieldId::Reference { shown } else { field.text.text.as_str() };
-                rect_of(symbol_field_bbox(symbol, field, text))
+                let held = symbol_field_bbox(symbol, field, text);
+                let (origin, end) = (held.origin(), held.end());
+                halves(V2::new(origin.x.min(end.x) - WORDS, origin.y.min(end.y)), V2::new(origin.x.max(end.x) + WORDS, origin.y.max(end.y)))
             })
             .collect()
     }

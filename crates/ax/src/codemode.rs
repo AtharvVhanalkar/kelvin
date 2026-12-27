@@ -81,6 +81,7 @@ const SYNONYMS: [(&str, &str); 21] = [
 pub fn external_docs() -> Vec<Doc> {
     let mut docs = crate::cli::shell_docs();
     docs.push(crate::cli::bounded::doc());
+    docs.push(Doc { name: "hardware".to_owned(), via: "guide", about: include_str!("hardware.md").trim().to_owned(), args: Vec::new() });
     docs.extend(crate::ax::ipc_docs::docs());
     docs
 }

@@ -311,9 +311,7 @@ fn apply(commit: &mut Commit, doc: DocId, sheet: &Sheetwork, drawings: &[Drawing
     sheet.move_texts(commit, doc, (bottom + 4) * GRID)?;
     let mut mine: HashSet<Kiid> = commit.design().screen(doc).items.iter().map(SchItem::uuid).filter(|id| !had.contains(id)).collect();
     mine.extend(sheet.moved().chain(reused).chain(added.iter().copied()));
-    if !neat {
-        declutter(commit, doc, &mine)?;
-    }
+    declutter(commit, doc, &mine)?;
     clean_up(commit, doc)?;
     Ok(json!({
         "arranged": sheet.parts.len() - sheet.added_parts,
