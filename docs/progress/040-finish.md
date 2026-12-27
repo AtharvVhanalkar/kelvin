@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-Thor has one open connection, down from two, and all 144 pairs now connect. The two wires in a pair run together for 85.55% of their length, up from 14.24% but short of 95%. KiCad found no new errors and 20 new warnings about narrow copper.
+Ocellus connected all 661 points in the latest automatic trial, and KiCad confirmed it. OpenRX reached 134 of 136 without a new warning or a hole on a pad. Thor still has one gap in its best automatic run, though a separate hand repair closed it.
 
 ## Starting point
 
@@ -302,6 +302,16 @@ The hash starts 78bd055574. The router completed in 767.76 s wall, 1,192.41 CPU 
 
 On c-4 `8e51ad3d30` retried incomplete branches after removing tracks that collide. [Ocellus](040-finish-ocellus.md) reached 659/661 from 658. The manual trial reached 661/661. The automatic result is 08a7d62be0, 347 vias, 118.69 s, 58.24% together, zero new findings or lost joins. Five controls kept the copper of the earlier base used for the comparison. Repeat on the combined branch with the new Neo and OpenRX repairs.
 
+## Short exits and paired bends, 27 December
+
+On c-3, e44fd0942d moved four nearby signals to reach NSS_A. The [OpenRX run](040-finish-pockets.md) at 900 s and two cores improved 133 to 134 of 136 in 257.73 s, cc9d4864b6. All 92 drills clear 491 pad shapes, the closest by 4.271 µm. The independent KiCad refill retained all 92 warnings and reported no errors. Falera, PIC, sonde and mixer kept identical copper. On 040-finish bc2f0681f9 this step runs before the ground check. Repeat it in that order. The two enable signals still need automatic routes.
+
+On c-4 the automatic Ocellus trial moved a new hole to (70.025, 40.20) mm, then another to (67.325, 37.15). The first joined 660/661 in 116.75 s, 3fafd55918. The second joined 661/661 in 37.92 s, c4ad8edcc2. KiCad's refill found no errors or gaps. All 348 drills cleared all 1,073 pad shapes. All 21 pairs connect at 58.24%. Repeat on the combined branch after preserving the last checked pad groups.
+
+On c-1 the [hand check at U56.22](040-finish-thor-last.md) closed the last Thor gap. Three courtyard errors already existed and remained. Ten of the 20 added width warnings came from two nearby power holes. The current combined search starts at c2cc3388fa. In `~/finish` the isolated pair checks use `python3 pairs2.py runs/base/thor logs/landing-crease-t runs/gauge/thor`. The probe kept 193 sections and rejected none in the early spacing check. Its 92.20% estimate includes incomplete routes and omits competing unpaired wires. It is not a board score. Five of seven proposed short layer changes survived the first geometry check. Archive `landing-src.tgz`, command environment `PAIRSONLY=1 DETAIL=1 LAND=1 PINCH=1 FOLD=0.5`, CLI `bin/landing pcb autoroute board.kicad_pcb --max-seconds 1200 --check full --json` on a copy of the arena router input.
+
+On c-2 the 199 length reports from the stripped Zynq board mask 163 other nets with length failures. H16 has just one pad and a minimum delay of 225 ps. With 162 of the hidden nets restored on a copy, restoring PS_QSPI_CS0_B exposed H16 as the only new length report. This limits what the unmodified judge can show, even with legitimate copper. It says nothing about how many other routes fit.
+
 ## Refuted
 
 | Experiment | Measurement |
@@ -357,7 +367,9 @@ On c-4 `8e51ad3d30` retried incomplete branches after removing tracks that colli
 | Let a short clock pair shrink the grid across Thor | C-1 runs/exact-t left 257 gaps at 82.60% in 1,198 s, 6e4de507b7. The first pair check rose from 48 to 205 s. |
 | Keep partly finished pairs and scout early on VME | C-1 runs/rise left 722 open at 31.98% in 1,199 s, b8f185f662. The rules cut 47 proposed sections to 31. Only 49 of 59 length adjustments survived by 647 s. These three trials shared a machine with builds. All had zero new errors and no split joins. They cannot measure speed in isolation. |
 | Use tighter turns in the VME length retry without checking the other end | C-1 logs/fold-v kept 52 of 59 at 147 s. Combining sliding starts and fitted pad contacts in logs/fold-fit-v kept none of the first 50 tuned signals and 47 on the retry at 255 s. The earlier local grid in logs/pocket-v kept 53. |
+| Tighten every pair of contacts at the start on VME | Four short optical pairs went from 0 to 99% in the proposal, but only 18 sections passed the independent early check, down from 23. Two memory pairs missed their lengths. See c-1 logs/landing-v versus logs/bed-v. |
+| Steeper bends on all short legs of memory pairs | With chamfers half a track wide, all four DQS pairs fell outside their length limits. At 0.8 times the width, two still did. See logs/bed-crease-v and logs/sweep8-v. |
 
 ## Next
 
-Check the c-1 VME paired draft in logs/bed-v and the full route. Then verify the combined search including the Ocellus branch repair. For Thor solve U56.22, assign the 20 warnings, and bring the layer changes closer together. Check memory groups on Zynq (c-2), shared exits on OpenRX (c-3) and the two remaining automatic Ocellus gaps (c-4). Repeat public arena controls, Freerouting comparisons, bus and signal exams before the sealed exam.
+Finish the VME run bed-full-v. Test shorter, paired bends without losing the timing on memory signals. Run a full Thor trial with the new exits. Repeat Ocellus, OpenRX, Neo, power checks, bus and signal exams on one combined branch. Continue J2 and REF/SYS on Zynq. Keep the sealed set closed until the public comparisons finish.
