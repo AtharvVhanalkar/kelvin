@@ -71,3 +71,9 @@ Two cores saved the exact ordinary board. Four cores kept all 3,281 copper recor
 **The standard gate flags 16 newly listed length errors.** Both intact reports list 199 length errors and the same 501 other findings. All 16 newly listed errors already appeared in the extended 451-gap report. Combining each intact report with a second pass that hides the first reported nets gives 360 failures before and 343 after. Exactly the 17 routed nets left the list. No other measurement changed. The original rule files matched byte for byte. The router never reads the report.
 
 On kelvin-c-4 in `/tmp/detour040`, run `python3 -B cross.py bridged2 bridged4`. The diagnostic copy `bridged4-actual` forced KiCad to print all 17 times. All fell within the original bounds. The four through vias measured 405.88 ps (PL_DDR_A13_S0), 409.49 ps (PL_DDR_BA0_S0), 439.15 ps (PS_DDR_A9_S0) and 439.23 ps (PS_DDR_BA1_S0). The shortest join, PS_DDR_RAS_B_TAP1, measured 3.45 ps against 3.42 to 3.52 ps.
+
+## Search cost experiment
+
+The parallel grid trial tracked the best pending cost per cell and searched from both pads at once. The perf build `36280ddf88b0` reproduced both judged files and both copper hashes above byte for byte. At 900 s, `fast2` had 451 gaps (917.40 s wall, 1,447.01 s CPU) and `fast4` had 434 (908.76 s wall, 2,079.90 s CPU). The second counts agreed. The extended checks again gave 360 and 343 failures with no new or changed measurements. Parallel search did not bring the two-core publication inside the deadline, so the simpler search stays.
+
+The remaining issue is time to publish after ordinary repair. Measure the ordinary checkpoint and refill times separately before moving work across that boundary. Neither run proves that every reachable link can be routed. The two-core run missed the target and the standard four-core gate still reports the 16 findings above. The remote target used 6.1 GB. Kelvin-c-4 is paused.
