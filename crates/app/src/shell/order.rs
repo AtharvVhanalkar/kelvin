@@ -123,7 +123,7 @@ impl State {
         let (send, receive) = std::sync::mpsc::channel();
         let waker = self.waker.clone();
         let started = std::thread::Builder::new().name("kelvin-order-upload".into()).spawn(move || {
-            if send.send(order::send_to_pcbway(&staged).map_err(|error| error.to_string())).is_ok()
+            if send.send(order::send_to_pcbway(&staged).map_err(|failure| failure.to_string())).is_ok()
                 && let Some(waker) = waker
             {
                 waker();
@@ -134,7 +134,7 @@ impl State {
                 self.order.sending = Some(receive);
                 self.say(Kind::Progress, "Sending to PCBWay", "Your browser opens when the upload is done.");
             }
-            Err(error) => self.say(Kind::Refusal { near: None }, "The upload did not start", error.to_string()),
+            Err(error) => self.say_error(explain(ErrorKind::Job, &error.to_string(), None)),
         }
     }
 }
