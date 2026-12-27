@@ -3,7 +3,7 @@ use rustc_hash::FxHashMap;
 use super::super::job::Job;
 use super::distance::Distance;
 use super::heap::RadixHeap;
-use super::lattice::{DX, DY, Lattice, TILE_NODES};
+use super::lattice::{DX, DY, Lattice, SIDE, TILE_NODES};
 use super::stubs::Stub;
 use super::walls::{OPEN, Walls};
 
@@ -130,19 +130,29 @@ impl Cells {
     }
 
     fn at(&mut self, node: u32) -> &mut Cell {
-        let (tile, at) = (node as usize / TILE_NODES, node as usize % TILE_NODES);
-        let page = &mut self.pages[tile];
-        if page.0 != self.epoch {
-            *page = (self.epoch, self.used);
-            let start = self.used as usize * TILE_NODES;
-            self.used += 1;
-            if self.cells.len() < start + TILE_NODES {
-                self.cells.resize(start + TILE_NODES, FRESH);
-            } else {
-                self.cells[start..start + TILE_NODES].fill(FRESH);
-            }
+        let index = self.index(node);
+        &mut self.cells[index]
+    }
+
+    #[inline(always)]
+    fn index(&mut self, node: u32) -> usize {
+        let tile = node as usize / TILE_NODES;
+        let (epoch, start) = self.pages[tile];
+        let start = if epoch == self.epoch { start } else { self.open(tile) };
+        start as usize + node as usize % TILE_NODES
+    }
+
+    #[cold]
+    fn open(&mut self, tile: usize) -> u32 {
+        let start = self.used;
+        self.pages[tile] = (self.epoch, start);
+        self.used += TILE_NODES as u32;
+        if self.cells.len() < self.used as usize {
+            self.cells.resize(self.used as usize, FRESH);
+        } else {
+            self.cells[start as usize..self.used as usize].fill(FRESH);
         }
-        &mut self.cells[page.1 as usize * TILE_NODES + at]
+        start
     }
 }
 
@@ -208,7 +218,8 @@ impl Scratch {
                 return Ok(Some(self.trace(lattice, node ^ THROUGH)));
             }
             let (layer, x, y) = lattice.split(node);
-            let cell = self.front.at(node);
+            let index = self.front.index(node);
+            let cell = &mut self.front.cells[index];
             let Cell { cost, from, mark } = *cell;
             if mark & SETTLED != 0 {
                 continue;
@@ -228,26 +239,28 @@ impl Scratch {
                 return Err(TooLong);
             }
             if terrain.allowed >> layer & 1 == 1 {
-                for direction in 0..8u8 {
-                    let turn = if from < 8 {
-                        let bend = (direction + 8 - from) % 8;
-                        match bend.min(8 - bend) {
-                            0 => 0,
-                            1 => terrain.soft,
-                            2 => HARD_TURN,
-                            _ => continue,
-                        }
+                let interior = (1..SIDE - 1).contains(&(x as usize % SIDE)) && (1..SIDE - 1).contains(&(y as usize % SIDE))
+                    && x > window.low.0 && x < window.high.0 && y > window.low.1 && y < window.high.1;
+                let mut directions = if from < 8 { 0b1100_0111u8.rotate_left(u32::from(from)) } else { u8::MAX };
+                while directions != 0 {
+                    let direction = directions.trailing_zeros() as u8;
+                    directions &= directions - 1;
+                    let turn = if from >= 8 || direction == from { 0 } else if (direction ^ from) & 1 != 0 { terrain.soft } else { HARD_TURN };
+                    let (dx, dy) = (DX[direction as usize], DY[direction as usize]);
+                    let (tx, ty) = (x + dx, y + dy);
+                    let (next, at) = if interior {
+                        let delta = dx + dy * SIDE as i32;
+                        (node.wrapping_add_signed(delta), index.wrapping_add_signed(delta as isize))
                     } else {
-                        0
+                        if !window.holds(tx, ty) {
+                            continue;
+                        }
+                        let next = lattice.node(layer, tx, ty);
+                        (next, self.front.index(next))
                     };
-                    let (tx, ty) = (x + DX[direction as usize], y + DY[direction as usize]);
-                    if !window.holds(tx, ty) {
-                        continue;
-                    }
-                    let next = lattice.node(layer, tx, ty);
                     let base = if direction % 2 == 0 { STEP } else { DIAGONAL };
                     let reached = cost.saturating_add(base * terrain.layer_cost[layer] / STEP + turn);
-                    let cell = self.front.at(next);
+                    let cell = &mut self.front.cells[at];
                     if cell.cost <= reached {
                         continue;
                     }
@@ -419,6 +432,7 @@ impl Terrain<'_> {
         self.walls.neck.as_ref().filter(|neck| self.passes(neck[at])).map(|_| NECK + self.pressure(self.crowd[1], at))
     }
 
+    #[inline(always)]
     fn ground(&self, node: u32) -> Option<u32> {
         let at = node as usize;
         match self.wide(at) {
