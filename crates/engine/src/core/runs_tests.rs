@@ -73,6 +73,11 @@ fn changes_equal_the_diff_of_the_files_on_disk_after_a_save() {
     engine.save().unwrap();
     engine.set_agent_run(Some(RUN));
     assert!(warned(&mut engine), "a save by another session does not hide the save that undo all passed");
+    change(&mut engine, agent(), "item.move", "C1", json!({ "dx": 1_000_000 }));
+    change(&mut engine, agent(), "item.move", "C1", json!({ "dy": 1_000_000 }));
+    engine.save().unwrap();
+    engine.undo().unwrap();
+    assert!(warned(&mut engine), "one undo before undo all does not hide the save");
     engine.save().unwrap();
     change(&mut engine, Author::Human, "item.move", "R2", json!({ "dx": 1_000_000 }));
     change(&mut engine, agent(), "item.move", "C1", json!({ "dx": 1_000_000 }));

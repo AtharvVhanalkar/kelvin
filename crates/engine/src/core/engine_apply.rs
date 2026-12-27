@@ -385,6 +385,9 @@ impl Engine {
         let description = format!("{verb} {}", entry.label);
         self.edits.note(self.revision, None, &description, &diff);
         let entry = Entry { pickers, ..entry };
+        if !redo && entry.saved {
+            self.mark_saved();
+        }
         if redo { self.undo.push(entry) } else { self.redo.push(entry) }
         Applied { revision: self.revision, description, diff, output: Vec::new() }
     }
