@@ -1,4 +1,5 @@
 mod chain;
+mod inner;
 
 use super::stitch::Pass;
 use super::{BaseFills, CommandError, Entry, Job, PAD_ERROR, Plan, RouterInputs, Spec, layers_of, planes};
@@ -427,5 +428,5 @@ pub(super) fn recover(
             }
         }
     }
-    Ok(changed)
+    Ok(inner::recover(&mut pass, log, failed)? || changed)
 }
