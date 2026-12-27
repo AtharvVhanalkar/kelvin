@@ -16,7 +16,7 @@ use crate::core::pcb_route_intent::NetRole;
 
 mod drops;
 mod islands;
-pub(super) use islands::{bridge, remaining};
+pub(super) use islands::bridge;
 pub(in crate::core::pcb_route_auto) use drops::drop_to_plane;
 
 const CELL: i32 = 250_000;

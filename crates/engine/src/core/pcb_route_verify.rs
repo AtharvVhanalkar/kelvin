@@ -792,9 +792,9 @@ pub(super) struct Warning {
     items: Vec<String>,
 }
 
-pub(super) fn warnings(plan: &Plan, base_board: &Board, inputs: &RouterInputs, log: &[Entry], fills: &mut BaseFills, job: &Job) -> Vec<Warning> {
+pub(super) fn warnings(plan: &Plan, base_board: &Board, inputs: &RouterInputs, log: &[Entry], fills: &mut BaseFills, job: &Job, read_back: bool) -> (Vec<Warning>, Option<Joins>) {
     if new_items(log).is_empty() {
-        return Vec::new();
+        return (Vec::new(), None);
     }
     let (file, project, rules) = (plan.file.as_path(), inputs.project_file(), inputs.rules());
     let (after, zones) = match fills.repair_pour.take() {
@@ -802,6 +802,7 @@ pub(super) fn warnings(plan: &Plan, base_board: &Board, inputs: &RouterInputs, l
         _ => pours_of(file, base_board, log, fills, inputs, job)
             .map_or_else(|| (board_with(base_board, log), Vec::new()), |poured| (poured.filled, poured.zones)),
     };
+    let joins = read_back.then(|| Joins::new(&after));
     let check = |board| violations(file, project, rules, board, None, &zones, job);
     let check_before = || check(fills.timing.refill(file, base_board.clone(), &zones, inputs, job).1);
     let (prior, current) = rayon::join(check_before, || check(after));
@@ -829,7 +830,7 @@ pub(super) fn warnings(plan: &Plan, base_board: &Board, inputs: &RouterInputs, l
             }
         }
     }
-    found.into_values().collect()
+    (found.into_values().collect(), joins)
 }
 
 #[cfg(test)]

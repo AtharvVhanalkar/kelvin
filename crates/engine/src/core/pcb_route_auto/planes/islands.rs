@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
-use crate::core::pcb_route_auto::{CommandError, Connection, Entry, FieldStats, Job, Layers, Plan, RouterInputs, Skipped, Spec, Worlds, field_route, layers_of, stitch::Pass};
+use crate::core::pcb_route_auto::{CommandError, Connection, Entry, FieldStats, Layers, Spec, Worlds, field_route, layers_of, stitch::Pass};
 use crate::core::pcb_route_check::Joins;
 use crate::core::pcb_route_guard::Guard;
 use crate::core::pcb_route_limits::{CopperIds, ViaBan, apart};
@@ -144,15 +144,4 @@ pub(in crate::core::pcb_route_auto) fn bridge(pass: &mut Pass, log: &mut Vec<Ent
         }
     }
     Ok(None)
-}
-
-pub(in crate::core::pcb_route_auto) fn remaining(plan: &Plan, base: &Board, inputs: &RouterInputs, job: &Job, log: &[Entry], bridged: Option<i32>) -> Vec<Skipped> {
-    let mut skipped = plan.skipped.clone();
-    if let Some(net) = bridged {
-        let mut board = board_with(base, log);
-        if super::refill(&mut board, inputs, job, true).is_ok() && ConnectivityData::build(&mut board).unconnected_edges().iter().all(|e| e.net != net) {
-            skipped.retain(|row| row.net != board.net_name(net));
-        }
-    }
-    skipped
 }

@@ -789,6 +789,7 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
     }
     let mut read_back = ReadBack::default();
     let mut warnings_found = Vec::new();
+    let mut final_joins = None;
     if job.stop() == Stop::Run {
         if job.stopped_because().is_none() {
             job.set_phase(Phase::Finishing);
@@ -830,7 +831,8 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
     }
     let verified = job.stop();
     if plan.full_check && verified == Stop::Run {
-        warnings_found = warnings(plan, base_board, inputs, &log, &mut fills, job);
+        let read = bridged.is_some() || plan.whole && (!failed.is_empty() || !plan.skipped.is_empty());
+        (warnings_found, final_joins) = warnings(plan, base_board, inputs, &log, &mut fills, job, read);
     }
     let checked_whole = plan.full_check && job.stop() == Stop::Run;
     if !checked_whole {
@@ -851,6 +853,24 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
         read_back = ReadBack::default();
     }
 
+    let mut skipped = plan.skipped.clone();
+    if checked_whole && stop == Stop::Run && let Some(joins) = final_joins {
+        let open: BTreeSet<i32> = joins.unconnected_nets().collect();
+        skipped.retain(|row| row.copper_area.is_none_or(|net| open.contains(&net)));
+        let mut indirect = Vec::new();
+        failed.retain(|&index, _| {
+            let c = &connections[index];
+            let made = matches!((c.source, c.target), (ItemRef::Pad { .. }, ItemRef::Pad { .. })) && joins.joined(c.source, c.target);
+            if made {
+                indirect.push(index);
+            }
+            !made
+        });
+        if !indirect.is_empty() {
+            log.push(Entry { of: indirect, changes: Vec::new(), narrowed: None });
+        }
+    }
+
     let untuned = if plan.pairs && pairs.is_empty() && job.cancelled() {
         let joined = |net: i32| log.iter().flat_map(|entry| &entry.of).any(|&index| connections[index].net == net);
         groups(plan).iter().filter(|group| group.nets.into_iter().all(joined)).count()
@@ -862,7 +882,6 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
     let narrowed: Vec<Value> = log.iter().filter_map(|entry| entry.narrowed.clone()).collect();
     let route_order: Vec<_> = log.iter().flat_map(|e|&e.of).map(|&i| plan.net_names[connections[i].net as usize].as_str()).collect();
     let unreached = not_tried(base_board, &plan.net_names, connections, &log, &failed, job.stopped_because());
-    let skipped = planes::remaining(plan, base_board, inputs, job, &log, bridged.filter(|_| stop == Stop::Run));
     let (changes, entries) = super::pcb_route_auto_job::changes_by_net(plan, base_board, log);
     if stop == Stop::Run && plan.repair.is_none() && !plan.second_pass && !changes.is_empty() {
         job.keep_draft(base_board, &changes, routed);
