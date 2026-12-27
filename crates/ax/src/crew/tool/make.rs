@@ -36,8 +36,11 @@ pub(super) fn mate<'a>(seat: &'a Seat, named: &str) -> Option<&'a Teammate> {
 pub(super) fn with_ids(crew: &Crew, me: &str, plan: &Plan) -> Plan {
     let mut plan = plan.clone();
     if let Some(member) = crew.member(me) {
+        let single = plan.parts.len() == 1;
         for part in &mut plan.parts {
-            if let Some(mate) = mate(&member.seat, &part.bot) {
+            if single && part.bot.is_empty() {
+                part.bot.clone_from(&member.seat.bot);
+            } else if let Some(mate) = mate(&member.seat, &part.bot) {
                 part.bot.clone_from(&mate.bot);
             }
         }

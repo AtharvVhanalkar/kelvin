@@ -28,7 +28,7 @@ pub fn schema() -> Value {
         "teach": list(json!({"bot": {"type": "string", "description": "omit for yourself"}, "instructions": {"type": "string", "description": "whole new text"}, "because": text}), &["instructions", "because"]),
         "plan": {"type": "object", "properties": {
             "goal": text, "gets": {"type": "array", "items": {"type": "string"}}, "facts": strings,
-            "parts": list(json!({"name": text, "does": text, "bot": text, "done": strings, "needs": {"type": "array", "items": {"type": "string"}, "description": "note keys"}, "settles": {"type": "array", "items": {"type": "string"}, "description": "note keys it will write"}, "after": strings}), &["name", "does", "bot", "done"]),
+            "parts": list(json!({"name": text, "does": text, "bot": {"type": "string", "description": "Omit for one job you will do yourself. Name the responsible bot for each part of a larger plan."}, "done": strings, "needs": {"type": "array", "items": {"type": "string"}, "description": "note keys"}, "settles": {"type": "array", "items": {"type": "string"}, "description": "note keys it will write"}, "after": strings}), &["name", "does", "done"]),
             "risks": list(json!({"what": text, "check": text}), &["what", "check"]), "unchecked": strings
         }, "required": ["goal", "gets", "parts"]},
         "start": list(json!({"name": text, "part": {"type": "string", "description": "plan part; adds its job and facts"}, "bot": text, "model": {"type": "string", "description": "account/model/effort"}, "job": text, "give": strings, "done": strings, "checks": strings, "share": {"type": "number", "description": "of your tokens and time"}, "project": text}), &["name"]),

@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use kelvin_ax::access::{Job, Level};
 use kelvin_ax::ax::object;
 use kelvin_ax::ax::Syntax;
 use kelvin_ax::do_tool::{self, Answer};
@@ -404,14 +405,14 @@ fn do_local(session: &mut Session, _: &str, mut args: Value) -> Result<ToolOutpu
             args.as_object_mut().expect("path has an object").remove("path");
         }
         if let Some(key) = args.as_object().into_iter().flat_map(|map| map.keys()).find(|key| {
-            !matches!(key.as_str(), "code" | "dsl" | "plan" | "preview" | "verify" | "why" | "save" | "limit" | "wait" | "if_revision")
+            !matches!(key.as_str(), "code" | "dsl" | "plan" | "preview" | "verify" | "look" | "why" | "save" | "limit" | "wait" | "if_revision")
         }) {
             return Err(format!("{} job does not support {key}", job.name()));
         }
-        if args["save"] == true && (job.folder().is_some() || session.access.level() < kelvin_ax::access::Level::Design) {
-            return Err(format!("{} job cannot save the design at this level", job.name()));
-        }
         if args["save"] == true {
+            if session.access.level() < Level::Design || !matches!(job, Job::Layout | Job::Schematic | Job::Design | Job::Whole) {
+                return Err(format!("{} job cannot save the design at this level", job.name()));
+            }
             drop(session.hold_crew()?);
         }
     }
@@ -568,7 +569,7 @@ fn do_request(session: &mut Session, mut args: Value, replace_missing: bool, onc
         let session = &mut *standalone.session;
         if session.plugins.job.is_some() {
             return match tool {
-                "summary" | "check" | "execute" | "save" => local_call(session, tool, args),
+                "summary" | "check" | "execute" | "save" | "render" => local_call(session, tool, args),
                 _ => Err(format!("task does not support {tool}")),
             }.map(answer_of);
         }

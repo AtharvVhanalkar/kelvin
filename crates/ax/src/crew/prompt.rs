@@ -2,7 +2,7 @@ use super::{Crew, Member, Message, Party, Point, builds};
 use crate::talk::Talk;
 
 const CLAIMS: &str = "~~~kelvin-checks";
-const HOW: &str = "How to work: a small wish, do it, then check it. Anything with several parts: first have helpers that only read research side by side what decides the design (reference designs, application notes, parts with stock and datasheet page, connectors, size, what usually goes wrong). Write facts as notes with sources, send the plan, start each part when its facts are there, take and check each result, look at the board render and the 3D view yourself, then finish. Call something checked only when a tool or file showed it.";
+const HOW: &str = "Handle a small board or a single change yourself unless the person asks for another bot. Research it, omit bot from the single plan part, then build and check it yourself. For jobs with several independent parts, use read-only helpers to check reference designs, application notes, stock, datasheet pages, connectors, size and common failures. Write facts as notes with sources, send the plan, start each part when its facts are there, take and check each result, look at the board render and the 3D view yourself, then finish. Call something checked only when a tool or file showed it.";
 const FULL: &str = "The person gave full access: nothing is asked. Send a plan before the first edit. Decide what is best for the finished thing, write each choice that matters as a note with instead, keep going until it is complete and every check passes, and end with what you built, how to use it, and what nobody could check.";
 
 fn who(party: &Party) -> &str {
