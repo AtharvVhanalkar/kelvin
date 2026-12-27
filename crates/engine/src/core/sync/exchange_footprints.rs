@@ -1,5 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_exchange_footprints.cpp (isMatch, processMatchingFootprints, processFootprint) and pcbnew/tools/global_edit_tool.cpp (ExchangeFootprints).
 
+use std::collections::BTreeSet;
+
 use serde_json::{Value, json};
 
 use crate::kiid::Kiid;
@@ -25,7 +27,8 @@ pub(in crate::core) const EXCHANGE_FOOTPRINTS: CommandDef = CommandDef {
                   pattern with * and ? wildcards, not case sensitive) or library_id (the footprints with that library id). The \
                   position, side, orientation, lock, net of each pad and the identity of every item stay. The reset options say \
                   what the library footprint overrides: with an option off, the board value stays. The output holds the report \
-                  with a row for each footprint: its severity (info, action, error) and message.",
+                  with a row for each footprint: its severity (info, action, error) and message. The library is read from its \
+                  file: a note names each footprint whose unsaved edits were not used.",
     args: &[
         ArgDef::new("mode", ArgKind::Text, "Update loads the library footprint again; change loads another footprint.").values(&["update", "change"]).required(),
         ArgDef::new("match", ArgKind::Text, "Which footprints of the board to replace.").values(&["all", "selected", "reference", "value", "library_id"]).required(),
@@ -86,6 +89,7 @@ fn exchange_footprints(commit: &mut Commit, args: &Args) -> Result<(), CommandEr
     let max_error = board.design.max_error;
     let mut rows = Vec::new();
     let mut replacements: Vec<(Kiid, Footprint)> = Vec::new();
+    let mut unsaved: BTreeSet<String> = BTreeSet::new();
     let matched_any = board.footprints.iter().any(|footprint| matched(footprint));
     let mut left: Vec<Value> = Vec::new();
     match args.text("match") {
@@ -112,6 +116,9 @@ fn exchange_footprints(commit: &mut Commit, args: &Args) -> Result<(), CommandEr
     }
     for existing in board.footprints.iter().rev().filter(|footprint| matched(footprint)) {
         let target = new_id.clone().unwrap_or_else(|| existing.fpid.clone());
+        if design.has_unsaved_footprint(&target) {
+            unsaved.insert(target.format());
+        }
         let reference = existing.reference().to_string();
         let old_id = existing.fpid.format();
         let prefix = match update {
@@ -138,6 +145,10 @@ fn exchange_footprints(commit: &mut Commit, args: &Args) -> Result<(), CommandEr
     let mut output = json!({ "report": rows });
     if !left.is_empty() {
         output["left"] = json!(left);
+    }
+    if !unsaved.is_empty() {
+        let names = Vec::from_iter(unsaved).join(", ");
+        output["note"] = json!(format!("Unsaved library edits were not used: {names}. The board takes footprints from the library file; save, then run this again."));
     }
     commit.output(output);
     Ok(())

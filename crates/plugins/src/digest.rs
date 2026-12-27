@@ -190,6 +190,9 @@ fn exchange(output: &Value) -> Option<Value> {
         }
         out["left"] = left;
     }
+    if let Some(note) = output["note"].as_str() {
+        out["note"] = json!(note);
+    }
     Some(out)
 }
 
