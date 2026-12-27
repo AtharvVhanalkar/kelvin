@@ -67,15 +67,22 @@ impl State {
     }
 
     pub(super) fn order_board(&mut self, report: &Path) {
-        let Some(board) = self.order_source() else { return };
-        match order::stage(report, &board) {
-            Ok(staged) => self.ask_to_order(staged),
-            Err(FabError::Io(path, error)) => self.say_error(explain(ErrorKind::CannotRead, &error.to_string(), Some(&path))),
-            Err(FabError::Load(message) | FabError::Export(message) | FabError::Invalid(message)) => self.say(Kind::Refusal { near: None }, "Cannot order this export", message),
+        if let Some(staged) = self.stage_order(report) {
+            self.ask_to_order(staged, report.to_owned());
         }
     }
 
-    fn ask_to_order(&mut self, staged: Staged) {
+    fn stage_order(&mut self, report: &Path) -> Option<Staged> {
+        let board = self.order_source()?;
+        match order::stage(report, &board) {
+            Ok(staged) => return Some(staged),
+            Err(FabError::Io(path, error)) => self.say_error(explain(ErrorKind::CannotRead, &error.to_string(), Some(&path))),
+            Err(FabError::Load(message) | FabError::Export(message) | FabError::Invalid(message)) => self.say(Kind::Refusal { near: None }, "Cannot order this export", message),
+        }
+        None
+    }
+
+    fn ask_to_order(&mut self, staged: Staged, report: PathBuf) {
         let nonce = self.engine_nonce;
         let name = staged.zip_name();
         let extra = details(&staged);
@@ -86,7 +93,10 @@ impl State {
                 staged.files
             );
             Dialog::new("Send Gerbers to PCBWay?", &message, move |s, answer| {
-                if answer.reply == Reply::Ok && s.engine_nonce == nonce && s.order_source().is_some() {
+                if answer.reply == Reply::Ok
+                    && s.engine_nonce == nonce
+                    && let Some(staged) = s.stage_order(&report)
+                {
                     s.send_order(staged);
                 }
             })
@@ -94,7 +104,10 @@ impl State {
         } else {
             let message = format!("Kelvin sends nothing to JLCPCB: it has no upload open to Kelvin. Upload {name} on the quote page yourself, check the order and pay there.");
             Dialog::new("Order from JLCPCB", &message, move |s, answer| {
-                if answer.reply == Reply::Ok && s.engine_nonce == nonce && s.order_source().is_some() {
+                if answer.reply == Reply::Ok
+                    && s.engine_nonce == nonce
+                    && let Some(staged) = s.stage_order(&report)
+                {
                     if let Some(folder) = staged.zip.parent() {
                         files::launch(folder);
                     }
@@ -204,6 +217,13 @@ mod tests {
             stale.order_board(&built.report);
             assert_eq!(stale.confirm.asking(), None, "{command} before the question");
         }
+
+        let mut stale = opened(&board);
+        stale.order_board(&built.report);
+        std::fs::write(folder.join("t.kicad_pro"), r#"{"board":{}}"#).unwrap();
+        confirm::answer(&mut stale, Reply::Ok);
+        assert!(!stale.order.sending(), "another program changed the settings between the question and Send");
+        std::fs::write(folder.join("t.kicad_pro"), "{}").unwrap();
 
         let answers = |s: &State| (s.confirm.asking().map(str::to_owned), s.ui.toasts.iter().any(|toast| toast.title == "Sent to PCBWay"));
         let upload = |s: &mut State| {
