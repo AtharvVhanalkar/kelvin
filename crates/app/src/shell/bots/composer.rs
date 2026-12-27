@@ -192,6 +192,10 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.bots.edit.is_composing() { return false; }
     if mention_key(s, ev, tx) { return true; }
     match &ev.key {
+        Key::Escape if s.bots.thread.finished.changing.is_some() => {
+            s.bots.thread.finished.changing = None;
+            true
+        }
         Key::Enter if !ev.mods.shift => {
             tx.instant();
             submit(s);
@@ -204,7 +208,7 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 fn input(s: &State) -> El {
     let c = &s.theme.c;
     let name = shown_name(s);
-    let hint = if act::question(s).is_some() { "Or write another answer".to_owned() } else { format!("Message {name}") };
+    let hint = if s.bots.thread.finished.changing.is_some() { "What should it be instead?".to_owned() } else if act::question(s).is_some() { "Or write another answer".to_owned() } else { format!("Message {name}") };
     let field = text_input(&s.bots.edit, ty::MESSAGE)
         .color(c.ink)
         .key(INPUT)
@@ -226,18 +230,19 @@ fn round(key: &str, label: &str) -> El {
 fn send_button(s: &State) -> El {
     let c = &s.theme.c;
     let empty = s.bots.edit.text.trim().is_empty();
-    if let Some(member) = s.bots.member().filter(|member| empty && busy(&member.phase) && !s.bots.chat().is_some_and(|chat| chat.held)) {
+    let stop = s.bots.member().filter(|member| busy(&member.phase) && !s.bots.chat().is_some_and(|chat| chat.held)).map(|member| {
         let name = member.seat.name.clone();
-        return round("bots-stop", "Stop").fill(c.ink).cursor(Cursor::Pointer).focusable(true).help("Stop")
-            .child(icon(&icons::STOP, 16.0).color(c.panel))
-            .on_press(move |s: &mut State| act::stop(s, &name));
-    }
+        round("bots-stop", "Stop").fill(if empty { c.ink } else { c.well }).cursor(Cursor::Pointer).focusable(true).help("Stop")
+            .child(icon(&icons::STOP, 16.0).color(if empty { c.panel } else { c.ink }))
+            .on_press(move |s: &mut State| act::stop(s, &name))
+    });
+    if empty && let Some(stop) = stop { return stop; }
     let button = round("bots-send", "Send").fill(if empty { c.well } else { c.ink })
         .child(icon(&&icons::MOVE_UP, 16.0).color(if empty { c.ink_muted } else { c.panel }));
     if empty {
         button.disabled(true).help("Write a message to send")
     } else {
-        button.help("Send").cursor(Cursor::Pointer).focusable(true).on_press(submit)
+        row().gap(step::S1).children(stop).child(button.help("Send").cursor(Cursor::Pointer).focusable(true).on_press(submit))
     }
 }
 
@@ -269,6 +274,7 @@ pub(super) fn view(s: &State, width: f32) -> El {
     let field = col().key("bots-box").min_w(0.0).padding(step::S2H).gap(step::S2).fill(c.raised)
         .border(1.0, c.edge)
         .role("region").label("Message a bot")
+        .children(thread::finished::chip(s))
         .child(row().px(step::S2).child(input(s)))
         .child(tools);
     let field = if joined {

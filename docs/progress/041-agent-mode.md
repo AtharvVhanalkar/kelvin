@@ -1,5 +1,24 @@
 # Agent mode and bots
 
+## Work you can watch, 27 December
+
+The owner asked for the finished block to "feel like AGENTIC UI" and "WELL built". The chat now shows the work itself:
+
+- A run is a copper trace. Each step is a pad, helpers branch off it, and older steps fold into one line. A finished run folds to "Worked for 7 min, 6 helpers".
+- While a bot builds, the board it works on is in the chat, marked Live, with an outline on each part that is new or moved. The same strip replays the build: play, drag, arrow keys, Home and End.
+- The result is one block: board, replay, then the check results, part count and size, read from the saved board.
+- Each decision has a number, on the list and on its part. Pointing at one lights the other. Pressing it puts "Changing ..." above the message box, and Send tells the bot which decision to change. Escape cancels.
+- Chat pictures use Kelvin's own palette, without zone borders, with labels above the copper.
+- The line above the message box appears only for other bots. Stop stays beside Send while you type.
+
+Code: `thread/{run,pins,finished,reply}.rs`, `thread/reply/replay.rs`, `preview.rs`, `ax/picture/reply.rs`. `scenes.rs` has a new scene, `desk-live`, and one new line in `frame_touch_budget.txt` (5 file uses, scene only).
+
+Evidence is in `~/kelvin-build/041/ui27/`: `base` is before, `r3` to `r7` are after, all headless snapshots of the native Windows build. Judged: live, livedark, livesmall, typing, done, donedark, donesmall, top, hover, change, escape, play, played, keys, working, short, research, one, crew in `r4` or `r3`, and finish, finishdark, early, run in `r5`, and drag, sheet, sheetplay in `r7`. Scripted input covered pointing, changing a decision, Escape, play, dragging and the keyboard on the strip.
+
+Results on Windows: `cargo check --workspace --all-targets` passed and 10 of 10 source checks passed on the final code. All 115 kelvin-ax and kelvin-app library tests passed just before the last small edit (the tab follows the replay, and the scene loads a schematic). No test was added.
+
+Not proven: the live board and its replay with a real model run (the scenes stage saved boards), the 3D tab in the new block, and a Mac or Linux build of this change. Replay steps are kept in memory, at most 24, and are gone after a restart. Files and Undo all are still filled only by scenes.
+
 ## Keyboard review, 27 December
 
 People reviewing a plan can expand the extra facts and collapse them again with Enter. In the finished example, Files focuses Gerbers and Escape returns to Files. Moving to the last entry keeps the menu visible above the composer.

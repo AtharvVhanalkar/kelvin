@@ -143,7 +143,7 @@ fn waits(crew: &Crew, s: &State, on: &[String]) -> String {
     }
 }
 
-fn told(crew: &Crew, s: &State, member: &Member) -> String {
+pub(super) fn told(crew: &Crew, s: &State, member: &Member) -> String {
     let doing = || if member.doing.is_empty() { plain(&member.seat.job) } else { member.doing.clone() };
     match &member.phase {
         Phase::Ready | Phase::Working => doing(),
@@ -303,11 +303,11 @@ fn wires(mut shape: Shape, s: &State, rows: &[Line], crew: &Crew, width: f32) ->
     shape
 }
 
-fn glints(board: &route::Board) -> Vec<El> {
+pub(super) fn glints(live: &[Vec<[f32; 2]>], key: &str) -> Vec<El> {
     if motion::reduced() { return Vec::new(); }
     let light = marks::silkscreen().alpha(0.55);
     let mut out = Vec::new();
-    for (trace, path) in board.live.iter().enumerate() {
+    for (trace, path) in live.iter().enumerate() {
         let total: f32 = path.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
         let mut travelled = 0.0;
         for (leg, pair) in path.windows(2).enumerate() {
@@ -323,7 +323,7 @@ fn glints(board: &route::Board) -> Vec<El> {
                 let phase = 0.19 * trace as f32 + 0.3 * (travelled + length * (index as f32 + 0.5) / count as f32) / total;
                 let cycle = Cycle { period: 2.0, phase, stops: DASH, still: 0.0, fps: Cycle::DISPLAY_RATE };
                 out.push(canvas(Shape::new().line(local(p), local(q), WIDTH, LineCap::Butt, light))
-                    .key(format!("crew-glint-{trace}-{leg}-{index}")).absolute(origin[0], origin[1]).size(size[0], size[1])
+                    .key(format!("{key}-glint-{trace}-{leg}-{index}")).absolute(origin[0], origin[1]).size(size[0], size[1])
                     .looping(LoopSpec::cycle(cycle)).a11y_hidden().inert());
             }
             travelled += length;
@@ -373,7 +373,7 @@ fn drawing(s: &State, chat: &Chat, width: f32) -> El {
         .child(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).role("list").label("Crew").focus_group()
             .children(rows.iter().map(|line| member_row(s, crew, line, row_width, line.member.seat.name == shown))))
         .child(canvas(wires(shape, s, &rows, crew, width)).key("crew-copper").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden().inert())
-        .children(glints(&board))
+        .children(glints(&board.live, "crew"))
 }
 
 fn summary(s: &State, chat: &Chat) -> El {

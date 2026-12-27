@@ -3,7 +3,6 @@ use std::path::PathBuf;
 use kelvin_ax::access::Job;
 use kelvin_ax::bots::{Bot, Face, Mate, Model, Schedule, Standing as Lessons, Version};
 use kelvin_ax::crew::{Choice, Cause, Crew, Event, Launch, Message, Note, Part, Party, Phase, Plan, Point, Pointer, Risk, Seat, Teammate};
-use kelvin_engine::jobs::{PcbRender, RenderSide};
 
 use super::super::State;
 use kelvin_ax::programs::agents::Like;
@@ -13,7 +12,7 @@ use super::{Account, Chat, Here, Offered, Side, Standing};
 type Row = (&'static str, fn(&mut State));
 
 pub(in crate::shell) const TABLE: &[Row] = &[
-    ("desk-first", first), ("desk-none", none), ("desk-list", list), ("desk-crew", crew), ("desk-crew-chat", crew_chat), ("desk-member", member), ("desk-question", question), ("desk-question-plain", question_plain), ("desk-question-new", question_new), ("desk-stopped", stopped), ("desk-held", held), ("desk-limit", limit), ("desk-done", done), ("desk-one", one), ("desk-page", page), ("desk-new-bot", new_bot), ("desk-accounts", accounts), ("desk-history", history), ("desk-design", design), ("desk-large", large), ("desk-page-stock", stock_page), ("desk-faces", faces), ("desk-models", models), ("desk-none-accounts", none_accounts), ("desk-made", made), ("desk-page-made", page_made), ("desk-taught", taught), ("desk-page-versions", page_versions), ("desk-research", research), ("desk-plan", plan), ("desk-plan-working", plan_working), ("desk-plan-changed", plan_changed), ("desk-plan-done", plan_done), ("desk-finished-short", finished_short), ("desk-full", full), ("desk-full-working", full_working), ("desk-page-full", page_full),
+    ("desk-first", first), ("desk-none", none), ("desk-list", list), ("desk-crew", crew), ("desk-crew-chat", crew_chat), ("desk-member", member), ("desk-question", question), ("desk-question-plain", question_plain), ("desk-question-new", question_new), ("desk-stopped", stopped), ("desk-held", held), ("desk-limit", limit), ("desk-done", done), ("desk-one", one), ("desk-page", page), ("desk-new-bot", new_bot), ("desk-accounts", accounts), ("desk-history", history), ("desk-design", design), ("desk-large", large), ("desk-page-stock", stock_page), ("desk-faces", faces), ("desk-models", models), ("desk-none-accounts", none_accounts), ("desk-made", made), ("desk-page-made", page_made), ("desk-taught", taught), ("desk-page-versions", page_versions), ("desk-research", research), ("desk-plan", plan), ("desk-plan-working", plan_working), ("desk-live", live), ("desk-plan-changed", plan_changed), ("desk-plan-done", plan_done), ("desk-finished-short", finished_short), ("desk-full", full), ("desk-full-working", full_working), ("desk-page-full", page_full),
 ];
 
 pub(in crate::shell) const fn joined<const N: usize>(own: &[Row]) -> [Row; N] {
@@ -473,13 +472,13 @@ fn note(tale: &mut Tale, key: &str, text: &str, source: &str, means: &str, inste
 
 fn facts(tale: &mut Tale) {
     note(tale, "cell", "One lithium cell, 3.7 V, full at 4.20 V", "You said", "", "");
-    note(tale, "current", "500 mA charge current, set by a 2.0 kΩ resistor", "MCP73831 datasheet, page 16", "Fills a 1,000 mAh cell in about two and a half hours", "");
+    note(tale, "current", "500 mA charge current, set by a 2.0 kΩ resistor", "nPM1300 datasheet, page 27", "Fills a 1,000 mAh cell in about two and a half hours", "");
     note(tale, "usb-c", "5.1 kΩ on CC1 and CC2", "USB Type-C specification, table 4-25", "Any USB-C charger will power it", "");
-    note(tale, "size", "38 × 22 mm, two copper layers, parts on one side", "You said", "", "");
-    note(tale, "charger", "MCP73831 charger", "In stock, 18,000 at LCSC", "", "Not the TP4056: it needs more copper to shed its heat");
-    note(tale, "gauge", "MAX17048 fuel gauge on I²C", "MAX17048 datasheet, page 8", "", "Not a resistor divider: it reads wrong under load");
-    note(tale, "connector", "USB-C on a short edge, battery on a JST PH socket", "Drawn to fit 38 × 22 mm", "", "Not micro USB: its plug wears out sooner");
-    note(tale, "mcu", "ATtiny412 reads the gauge and blinks the level", "ATtiny412 datasheet, page 14", "", "Not an ESP32: nothing here needs a radio");
+    note(tale, "size", "58.5 × 23 mm, two copper layers, parts on one side", "You said", "", "");
+    note(tale, "charger", "nPM1300 charger at U2", "In stock, 18,000 at LCSC", "", "Not the TP4056: it needs more copper to shed its heat");
+    note(tale, "gauge", "Cell level read from the charger, with its coil L1 beside it", "nPM1300 datasheet, page 61", "", "Not a resistor divider: it reads wrong under load");
+    note(tale, "connector", "USB-C at J3 on a short edge, battery on the JST PH socket J4", "Drawn to fit 58.5 × 23 mm", "", "Not micro USB: its plug wears out sooner");
+    note(tale, "mcu", "The module U1 reads the level and blinks it on D1", "BM15 datasheet, page 9", "", "Not an ESP32: it draws more while it sleeps");
 }
 
 fn part(name: &str, does: &str, bot_id: &str, done: &[&str], needs: &[&str], after: &[&str]) -> Part {
@@ -492,15 +491,15 @@ fn charger_plan() -> Plan {
     let risk = |what: &str, check: &str| Risk { what: what.into(), check: check.into() };
     Plan {
         goal: "A USB-C charger for one lithium cell that tells you how full it is".into(),
-        gets: words(&["A 38 × 22 mm board that charges at 500 mA from any USB-C port", "A printed case with openings for the plug and the battery lead", "Firmware that blinks the charge level when you press the button"]),
+        gets: words(&["A 58.5 × 23 mm board that charges at 500 mA from any USB-C port", "A printed case with openings for the plug and the battery lead", "Firmware that blinks the charge level when you press the button"]),
         facts: words(&["cell", "current", "usb-c", "size"]),
         parts: vec![
             part("Power", "Charger and its status light", "schematic", &["The cell stops at 4.20 V in the simulation", "No electrical rule errors"], &["cell", "current"], &[]),
             part("USB", "USB-C socket and the two CC resistors", "schematic", &["5 V on VBUS with 5.1 kΩ on CC1 and CC2"], &["usb-c"], &[]),
             part("Gauge", "Fuel gauge and its two data lines", "parts", &["The gauge answers at address 0x36", "Pull-ups on SDA and SCL"], &[], &["Power"]),
             part("Case", "A shell with openings for the plug and lead", "case", &["The plug seats with the lid closed", "1.5 mm walls"], &["size"], &["USB"]),
-            part("Layout", "Place and route on 38 × 22 mm", "layout", &["All nets routed", "No rule violations at 0.15 mm"], &["size"], &["Power", "USB", "Gauge"]),
-            part("Firmware", "Read the gauge and blink the level", "firmware", &["Builds for the ATtiny412", "Four blinks when full"], &[], &["Gauge"]),
+            part("Layout", "Place and route on 58.5 × 23 mm", "layout", &["All nets routed", "No rule violations at 0.15 mm"], &["size"], &["Power", "USB", "Gauge"]),
+            part("Firmware", "Read the gauge and blink the level", "firmware", &["Builds for the nRF54L15", "Four blinks when full"], &[], &["Gauge"]),
         ],
         risks: vec![
             risk("The charger runs warm with an empty cell", "A thermal simulation at 500 mA, with copper under its ground pin"),
@@ -606,34 +605,100 @@ fn plan_changed(s: &mut State) {
     show(s, tale);
 }
 
-fn picture() -> Option<rune::Pixels> {
-    let path = PathBuf::from(std::env::var_os("KELVIN_REF")?).join("kicad/demos/royalblue54L_feather/RoyalBlue54L-Feather.kicad_pcb");
-    let (board, file) = kelvin_engine::pcb::export::jobs::get_board_in(None, path.to_str()?, &mut Default::default())?;
-    let job = PcbRender { side: RenderSide::Top, perspective: true, rotation_x: -36.0, rotation_z: 108.0, zoom: 0.88, width: 1480, height: 640, ..PcbRender::default() };
-    let traced = kelvin_ax::cli::pcb_render::trace_picture_owned(&job, board, &file, &mut Default::default())?;
-    let pixels = rune::Pixels::new();
-    pixels.set(traced.size[0], traced.size[1], traced.top_down_rgba());
-    Some(pixels)
+fn items(board: &str) -> Vec<std::ops::Range<usize>> {
+    let (mut depth, mut start, mut quoted, mut escaped, mut out) = (0, 0, false, false, Vec::new());
+    for (at, byte) in board.bytes().enumerate() {
+        match byte {
+            _ if escaped => escaped = false,
+            b'\\' if quoted => escaped = true,
+            b'"' => quoted = !quoted,
+            b'(' if !quoted => {
+                depth += 1;
+                if depth == 2 { start = at; }
+            }
+            b')' if !quoted => {
+                if depth == 2 { out.push(start..at + 1); }
+                depth -= 1;
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+fn stages(of: &[f32]) -> Vec<PathBuf> {
+    let Some(from) = std::env::var_os("KELVIN_REF").map(|root| PathBuf::from(root).join("kicad/demos/royalblue54L_feather")) else { return Vec::new() };
+    let name = "RoyalBlue54L-Feather";
+    let Ok(board) = std::fs::read_to_string(from.join(name).with_extension("kicad_pcb")) else { return Vec::new() };
+    let items = items(&board);
+    let head = items.first().map_or(0, |item| item.start);
+    let count = items.iter().filter(|item| board[item.start..].starts_with("(footprint ")).count() as f32;
+    let to = std::env::temp_dir().join(format!("kelvin-stages-{}", std::process::id()));
+    of.iter().enumerate().filter_map(|(stage, part)| {
+        let mut seen = 0.0;
+        let mut text = board[..head].to_owned();
+        for item in &items {
+            let item = &board[item.clone()];
+            let keep = if item.starts_with("(footprint ") {
+                seen += 1.0;
+                seen <= count * part
+            } else {
+                *part > 1.0 || !["(segment", "(via", "(arc", "(zone", "(group"].iter().any(|start| item.starts_with(start))
+            };
+            if keep {
+                text.push_str(item);
+                text.push('\n');
+            }
+        }
+        text.push(')');
+        let dir = to.join(stage.to_string());
+        std::fs::create_dir_all(&dir).ok()?;
+        std::fs::write(dir.join(name).with_extension("kicad_pcb"), text).ok()?;
+        let project = dir.join(name).with_extension("kicad_pro");
+        for part in ["kicad_sch", "kicad_pro"] {
+            std::fs::copy(from.join(name).with_extension(part), project.with_extension(part)).ok()?;
+        }
+        Some(project)
+    }).collect()
+}
+
+fn staged(s: &mut State, index: Option<usize>, of: &[f32]) {
+    let stages = stages(of);
+    super::thread::reply::stage(s, index, &stages);
+    if let Some(root) = stages.first().and_then(|file| file.parent()?.parent()) {
+        if let Err(error) = std::fs::remove_dir_all(root) { s.bots.problem = Some(error.to_string()); }
+    }
+}
+
+fn live(s: &mut State) {
+    charger(s, true);
+    let mut tale = finishing_with(true);
+    tale.launch("lead");
+    for words in ["Merged the power and USB sheets", "Checked the pin map against the datasheet", "Set the board outline to 58.5 × 23 mm", "Placed the USB-C socket on the short edge", "Moved the charger next to its coil", "Placing the parts around the charger"] {
+        tale.does("lead", words);
+    }
+    show(s, tale);
+    staged(s, None, &[0.15, 0.35, 0.6]);
 }
 
 fn finished_made(s: &mut State) {
     let dir = s.engine.as_ref().map(|engine| engine.design().dir.clone()).unwrap_or_default();
     let finished = Finished {
-        size: Some("38 by 22 mm".into()),
-        parts: Some(41),
-        picture: picture(),
-        price: Some("$6.80 each at 10".into()),
-        open_checks: Some(0),
         files: [(Made::Gerbers, "gerbers"), (Made::Parts, "parts.csv"), (Made::Case, "case.stl"), (Made::Firmware, "firmware")].map(|(kind, name)| (kind, dir.join(name))).to_vec(),
         saved_version: Some("9f8a17b".into()),
     };
     s.bots.thread.finished.made.insert("now".into(), finished);
 }
 
-fn finishing(last: Phase) -> Tale {
-    let mut tale = building(false);
+fn finishing_with(full: bool) -> Tale {
+    let mut tale = building(full);
     tale.ends("gauge", Phase::Done, "The gauge is drawn.", Vec::new());
     tale.ends("case", Phase::Done, "The case fits.", Vec::new());
+    tale
+}
+
+fn finishing(last: Phase) -> Tale {
+    let mut tale = finishing_with(false);
     start_part(&mut tale, "layout", "Layout", "layout", Job::Layout);
     start_part(&mut tale, "firmware", "Firmware", "firmware", Job::Firmware);
     tale.ends("layout", Phase::Done, "Routed with no violations.", Vec::new());
@@ -646,9 +711,14 @@ fn finishing(last: Phase) -> Tale {
 fn plan_done(s: &mut State) {
     charger(s, false);
     let mut tale = finishing(Phase::Done);
-    tale.ends("lead", Phase::Done, "The charger is in your project. It charges at 500 mA, and a press of the button blinks the level.", Vec::new());
+    tale.ends("lead", Phase::Done, "The charger is in your project. It charges at 500 mA, and a press of the button blinks the level.", vec![
+        Point { want: "erc".into(), claim: None, found: Some((true, "No errors or warnings".into())) },
+        Point { want: "drc".into(), claim: None, found: Some((true, "3 warnings".into())) },
+    ]);
+    let index = tale.crew.lead().map(|lead| lead.entries.len() - 1);
     show(s, tale);
     finished_made(s);
+    staged(s, index, &[0.15, 0.35, 0.6, 1.0, 2.0]);
 }
 
 fn finished_short(s: &mut State) {
@@ -656,10 +726,13 @@ fn finished_short(s: &mut State) {
     let mut tale = finishing(Phase::Short);
     tale.ends("lead", Phase::Short, "The board and case are done. The firmware does not yet blink the level.", vec![
         Point { want: "Firmware that blinks the charge level".into(), claim: Some((true, "It builds".into())), found: Some((false, "It builds, but no blink happens in the simulation".into())) },
-        Point { want: "A 38 × 22 mm board".into(), claim: Some((true, "38 × 22 mm".into())), found: Some((true, "38.0 × 22.0 mm".into())) },
+        Point { want: "A 58.5 × 23 mm board".into(), claim: Some((true, "58.5 × 23 mm".into())), found: Some((true, "58.5 × 23 mm".into())) },
+        Point { want: "drc".into(), claim: None, found: Some((true, "No errors or warnings".into())) },
     ]);
+    let index = tale.crew.lead().map(|lead| lead.entries.len() - 1);
     show(s, tale);
     finished_made(s);
+    staged(s, index, &[2.0]);
 }
 
 fn full_working(s: &mut State) {

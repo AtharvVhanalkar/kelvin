@@ -208,6 +208,7 @@ fn part_row(s: &State, chat: &Chat, draw: &Draw, index: usize, column: f32, mark
     let face = if stand(s, chat, &part.name) == Stand::Working { faces::alive(s, bot, FACE) } else { faces::face(s, bot, FACE) };
     let open_key = (chat.id.clone(), part.name.clone());
     let open = member.is_none() && s.bots.thread.plan.checks.contains(&open_key);
+    let doing = member.filter(|member| works(s, member) && !member.doing.is_empty()).map(|member| member.doing.as_str());
     let target = member.map(|member| member.seat.name.clone());
     let spoken = [Some(part.name.as_str()), Some(part.does.as_str()), (!state.is_empty()).then_some(state.as_str())].into_iter().flatten().collect::<Vec<_>>().join(", ");
     let line = pressable(row().key(format!("bots-part-{}", part.name)).h(ROW_H).ml(draw.gutter).px(step::S1).gap(step::S2).items_center().min_w(0.0).radius(radius::ROW), c)
@@ -220,7 +221,7 @@ fn part_row(s: &State, chat: &Chat, draw: &Draw, index: usize, column: f32, mark
         })
         .child(face)
         .child(Cut::Tail.text(part.name.clone()).font(ty::BODY_MEDIUM).color(c.ink).max_lines(1).w(if narrow { NARROW_NAME_W } else { NAME_W }))
-        .child(Cut::Tail.text(part.does.clone()).font(ty::LABEL).color(c.ink_muted).max_lines(1).grow(1.0).min_w(0.0))
+        .child(Cut::Tail.text(doing.unwrap_or(&part.does)).font(ty::LABEL).color(c.ink_muted).max_lines(1).grow(1.0).min_w(0.0))
         .child(text(state).font(ty::LABEL).color(ink).max_lines(1));
     let changed = marked.then(|| el().key(format!("bots-changed-{}-{}", part.name, chat.crew.plan().map_or(0, |plan| plan.at)))
         .pin(Some(draw.gutter), Some(above), Some(0.0), None).h(ROW_H).radius(radius::ROW).fill(c.selected_wash)

@@ -1,8 +1,7 @@
 use kelvin_ax::crew::{Choice, Entry, Member, Message, Party, Phase, builds};
 use rune::{Cursor, El, col, el, row, spacer, text};
 
-use super::super::super::chrome::{Cut, Weight, button, icon_button};
-use super::super::super::icons;
+use super::super::super::chrome::{Cut, Weight, button};
 use super::super::{Chat, Here, Side, State, act, busy, faces, member_name, thread};
 use thread::plan;
 use crate::theme::{motion, radius, space, step, stroke, text as ty};
@@ -208,23 +207,17 @@ fn crew_line(s: &State, chat: &Chat, member: &Member) -> Option<El> {
     } else {
         chat.crew.members().filter(|other| other.seat.name != member.seat.name).collect()
     }.into_iter().filter(|other| busy(&other.phase)).collect();
-    let full = chat.crew.full() && busy(&member.phase);
-    let others = if others.is_empty() && full { vec![member] } else { others };
-    if others.is_empty() || s.bots.side == Some(Side::Crew) && !full { return None; }
+    if others.is_empty() || s.bots.side == Some(Side::Crew) { return None; }
     let bots: Vec<&str> = others.iter().take(MOST_FACES).map(|other| other.seat.bot.as_str()).collect();
     let words = matters(s, chat, &others);
     let working = others.iter().filter(|other| other.phase == Phase::Working).count();
     let count = if working == 0 { "Waiting".to_owned() } else { format!("{working} working") };
-    let line = row().key("bots-crew-line").h(space::PRIMARY_H).grow(1.0).gap(step::S2).px(step::S2H).items_center().min_w(0.0).radius(radius::CONTROL)
+    Some(row().key("bots-crew-line").h(space::PRIMARY_H).gap(step::S2).px(step::S2H).items_center().min_w(0.0).radius(radius::CONTROL)
         .cursor(Cursor::Pointer).hover(c.hover).press(c.pressed).focusable(true).role("button").label(format!("{words}, {count}. Show the crew"))
         .child(thread::faces_of(s, &bots, SMALL_FACE))
         .child(Cut::Tail.text(words).font(ty::LABEL).color(c.ink).max_lines(1).grow(1.0).min_w(0.0))
         .child(text(count).font(ty::LABEL).color(c.ink_muted))
-        .on_press(|s: &mut State| act::side(s, Side::Crew));
-    let name = member.seat.name.clone();
-    let stop = full.then(|| icon_button(c, "bots-crew-stop".into(), &icons::STOP, space::PRIMARY_H, false)
-        .role("button").label("Stop").help("Stop").on_press(move |s: &mut State| act::stop(s, &name)));
-    Some(row().min_w(0.0).items_center().gap(step::S1).child(line).children(stop))
+        .on_press(|s: &mut State| act::side(s, Side::Crew)))
 }
 
 fn elsewhere(s: &State) -> El {

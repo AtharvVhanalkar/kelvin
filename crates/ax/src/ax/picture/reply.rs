@@ -1,12 +1,49 @@
 use super::*;
 use kelvin_engine::jobs::PcbRender;
 use kelvin_engine::pcb::export::BoardFile;
+use kelvin_engine::pcb::layer::{B_CU, EDGE_CUTS, IN1_CU, IN30_CU};
+use kelvin_engine::settings::layer_ids::{LAYER_ANCHOR, LAYER_PAGE_LIMITS};
 use kelvin_render::model3d::encode_png;
+use kelvin_render::sch::kelvin_sheet_theme;
 use std::path::Path;
 
 const EDGE: u32 = 1400;
 
-pub fn reply_view(project: &Path, models: Option<&Path>, view: &str, focus: Option<&str>) -> Result<Vec<u8>, String> {
+pub struct ReplyView {
+    pub png: Vec<u8>,
+    pub frame: Box2I,
+    pub parts: Vec<(String, Box2I)>,
+    pub board: Option<(usize, [f64; 2])>,
+}
+
+fn presented(dark: bool) -> ViewOptions {
+    let mut view = kelvin_render::diff::view_options(dark);
+    let mut layers = Lset::of(&[F_CU, B_CU, F_SILKS, EDGE_CUTS]);
+    layers.0 |= (IN1_CU.0..=IN30_CU.0).step_by(2).fold(0, |bits, layer| bits | 1 << layer);
+    view.visibility.layers = layers;
+    view.visibility.hidden_elements.extend([LAYER_ANCHOR, LAYER_PAGE_LIMITS]);
+    view.display.pad_numbers = false;
+    view.display.pad_clearance = false;
+    view.active_layer = F_SILKS.0;
+    view.opacity.zone = 0.45;
+    view
+}
+
+fn without_zone_borders(board: &Board) -> Board {
+    let mut board = board.clone();
+    board.zones.iter_mut().for_each(|zone| zone.outline.clear());
+    for part in board.footprints.iter_mut().filter(|part| !part.zones.is_empty()) {
+        part.zones.iter_mut().for_each(|zone| zone.outline.clear());
+    }
+    board
+}
+
+fn counted(ax: &kelvin_engine::ax::Ax, board: &Board) -> (usize, [f64; 2]) {
+    let size = ax.outline().map_or([0.0; 2], |outline| [outline.width(), outline.height()].map(|side| side as f64 / 1e6));
+    (board.footprints.iter().filter(|part| !part.is_excluded_from_bom()).count(), size)
+}
+
+pub fn reply_view(project: &Path, models: Option<&Path>, view: &str, focus: Option<&str>, dark: bool) -> Result<ReplyView, String> {
     if !matches!(view, "schematic" | "board" | "3d") {
         return Err("Choose schematic, board or 3d.".into());
     }
@@ -19,23 +56,32 @@ pub fn reply_view(project: &Path, models: Option<&Path>, view: &str, focus: Opti
     let engine = Engine::open(project).map_err(|error| error.to_string())?;
     let ax = engine.ax();
     let names = ax.names();
-    let (mut scene, frame) = if view == "schematic" {
+    let facts = engine.design().board.as_ref().map(|(_, board)| counted(&ax, board));
+    let (mut scene, frame, parts) = if view == "schematic" {
         let schematic = engine.design().schematic.as_ref().ok_or("This project has no schematic.")?;
         if schematic.hierarchy.is_empty() {
             return Err("The schematic has no sheets.".into());
         }
         let symbol = focus.map(|name| names.symbols(name).map_err(|error| error.to_string())).transpose()?.and_then(|symbols| symbols.first());
-        let mut sheet = sheet_scene(&engine, symbol.map_or(0, |symbol| symbol.sheet));
+        let index = symbol.map_or(0, |symbol| symbol.sheet);
+        let mut sheet = sheet::sheet_scene_in(&engine, index, kelvin_sheet_theme(dark));
         for handle in sheet.drawing_sheet {
             sheet.scene.remove(handle);
         }
+        let boxes: HashMap<Kiid, Box2I> = sheet.items.iter().filter_map(|item| {
+            let bounds = item.handles.iter().filter_map(|&handle| sheet.scene.bounds(handle));
+            Some((item.uuid, bounds.map(|(lo, hi)| Box2I::by_corners(lo, hi)).reduce(|mut a, b| *a.merge(&b))?))
+        }).collect();
+        let parts = names.symbol_names().filter_map(|name| {
+            let at = names.symbols(name).ok()?.iter().find(|symbol| symbol.sheet == index)?;
+            Some((name.to_owned(), *boxes.get(&at.uuid)?))
+        }).collect();
         let mut frame = match symbol {
-            Some(symbol) => sheet.items.iter().filter(|item| item.uuid == symbol.uuid).flat_map(|item| &item.handles)
-                .filter_map(|&handle| sheet.scene.bounds(handle)).map(|(lo, hi)| Box2I::by_corners(lo, hi)).reduce(|mut a, b| *a.merge(&b)),
+            Some(symbol) => boxes.get(&symbol.uuid).copied(),
             None => sheet.bounds.map(|(lo, hi)| Box2I::by_corners(lo, hi)),
         }.ok_or("Nothing to draw on this sheet.")?;
         pad(&mut frame, focus, SCH_IU_PER_MM, 52.0);
-        (sheet.scene, frame)
+        (sheet.scene, frame, parts)
     } else {
         let (path, board) = engine.design().board.as_ref().ok_or("This project has no board.")?;
         let mut frame = match focus {
@@ -43,15 +89,18 @@ pub fn reply_view(project: &Path, models: Option<&Path>, view: &str, focus: Opti
             None => ax.outline().or_else(|| content_box(board, names)).ok_or("The board is empty.")?,
         };
         if view == "3d" {
-            return angled(path, models, board, frame.height() > frame.width(), 0.76);
+            let png = angled(path, models, board, frame.height() > frame.width(), 0.76)?;
+            return Ok(ReplyView { png, frame, parts: Vec::new(), board: facts });
         }
         let inputs = kelvin_plugins::board_inputs(&engine, board);
         pad(&mut frame, focus, 1e6, 24.0);
-        let scene = BoardScene::build(board, &inputs, view_options(), camera(frame, EDGE).1.pixels_per_nm);
-        (scene.scene, frame)
+        let scene = BoardScene::build(&without_zone_borders(board), &inputs, presented(dark), camera(frame, EDGE).1.pixels_per_nm);
+        let parts = board.footprints.iter().zip(names.part_boxes(board)).map(|(part, place)| (part.reference().to_owned(), *place)).collect();
+        (scene.scene, frame, parts)
     };
     let (_, camera, pixels) = camera(frame, EDGE);
-    Ok(gpu(&mut None).map_err(|error| error.to_string())?.png(&mut scene, &camera, pixels))
+    let png = gpu(&mut None).map_err(|error| error.to_string())?.png(&mut scene, &camera, pixels);
+    Ok(ReplyView { png, frame, parts, board: facts })
 }
 
 fn pad(frame: &mut Box2I, focus: Option<&str>, scale: f64, span: f64) {

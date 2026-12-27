@@ -54,6 +54,7 @@ pub(super) fn go(s: &mut State, here: Here) {
 
 pub(super) fn arrive(s: &mut State, here: Here) {
     s.bots.thread.mentions = Default::default();
+    s.bots.thread.finished.changing = None;
     s.bots.here = here;
     s.bots.picking = None;
     s.bots.problem = store::unsaved(&s.bots);
@@ -140,7 +141,9 @@ fn say(s: &mut State, to: Party, text: String, answers: Option<u64>) {
 
 pub(super) fn send(s: &mut State) {
     let Some((text, team)) = super::mentions::resolve(s) else { return };
-    if text.is_empty() { return super::thread::plan::build_if_waiting(s); }
+    if text.is_empty() {
+        return if s.bots.thread.finished.changing.is_none() { super::thread::plan::build_if_waiting(s) };
+    }
     let target = if team.is_empty() { s.bots.member() } else { s.bots.chat().and_then(|chat| chat.crew.lead()) };
     let model = target.map_or_else(|| s.bots.model.clone(), |member| member.seat.model.clone());
     if let Some(problem) = held_back(s, &model) {
@@ -154,6 +157,10 @@ pub(super) fn send(s: &mut State) {
             return start(s, &bot, project, text, team);
         }
         _ => return,
+    };
+    let text = match s.bots.thread.finished.changing.take() {
+        Some(words) => format!("Change this: {}. {text}", words.trim_end_matches('.')),
+        None => text,
     };
     s.bots.thread.mentions = Default::default();
     if !team.is_empty() {

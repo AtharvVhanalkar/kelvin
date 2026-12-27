@@ -2,9 +2,9 @@ use kelvin_ax::crew::{Cause, Entry, Member, Message, Party, Phase, Point, Pointe
 use rune::{Cursor, El, col, el, icon, row, text};
 use rune_kit::{Markdown, MarkdownStyle, glyphs};
 
-use super::super::super::chrome::{Cut, Weight, button, disclosure};
-use super::super::{Here, Side, State, act, faces, first_sentence, picker};
-use super::{finished, listed, faces_of, made, plan, who};
+use super::super::super::chrome::{Cut, Weight, button};
+use super::super::{Here, Side, State, act, faces, picker};
+use super::{finished, made, plan, run, who};
 use crate::theme::{radius, space, step, stroke, text as ty};
 
 const FACE: f32 = 20.0;
@@ -12,7 +12,6 @@ const INDENT: f32 = FACE + step::S2;
 const PERSON_PART: f32 = 0.76;
 const MARK: f32 = 16.0;
 const RING: f32 = 9.0;
-const PAD_DOT: f32 = 5.0;
 
 #[derive(Clone, PartialEq)]
 enum Voice {
@@ -166,84 +165,6 @@ fn message(s: &State, member: &Member, index: usize, number: u64, column: f32, s
     })
 }
 
-fn did(s: &State, member: &Member, first: usize, steps: &[&str], live: bool) -> Block {
-    let c = &s.theme.c;
-    let open_key = (member.seat.name.clone(), first);
-    let open = steps.len() > 1 && s.bots.thread.open.contains(&open_key);
-    let newest = steps.last().copied().unwrap_or_default();
-    let earlier = steps.len().saturating_sub(1);
-    let more = (earlier > 0).then(|| format!("and {earlier} more step{}", if earlier == 1 { "" } else { "s" }));
-    let line = row().key(format!("bots-did-{first}")).gap(step::S2).items_center().min_h(space::ICON_BUTTON).px(step::S1H).mx(-step::S1H).shrink().min_w(0.0)
-        .children(live.then(|| faces::alive(s, &member.seat.bot, MARK)))
-        .child(Cut::Tail.text(if open { format!("{} steps", steps.len()) } else { newest.to_owned() }).font(ty::LABEL).color(if live { c.ink } else { c.ink_muted }).max_lines(1).shrink().min_w(0.0))
-        .children(more.clone().filter(|_| !open).map(|more| text(more).font(ty::LABEL).color(c.ink_muted).max_lines(1)))
-        .children(more.is_some().then(|| disclosure(c, open)));
-    let line = match more {
-        Some(more) => line.radius(radius::ROW).cursor(Cursor::Pointer).hover(c.hover).press(c.pressed).focusable(true).role("button")
-            .label(format!("{newest}, {more}. {} the steps", if open { "Hide" } else { "Show" }))
-            .on_press(move |s: &mut State| {
-                if !s.bots.thread.open.remove(&open_key) { s.bots.thread.open.insert(open_key.clone()); }
-            }),
-        None => line.role("status").label(newest.to_owned()),
-    };
-    let trace = open.then(|| col().key(format!("bots-steps-{first}")).ml(step::HALF).pl(step::S3).border_sides([0.0, 0.0, 0.0, 1.0], c.rule)
-        .children(steps.iter().map(|words| row().gap(step::S2).items_center().min_h(space::FIELD_H).min_w(0.0)
-            .child(el().size(PAD_DOT, PAD_DOT).radius(radius::FULL).fill(c.ink_muted).a11y_hidden().ml(-(step::S3 + PAD_DOT / 2.0 + 0.5)))
-            .child(text(*words).font(ty::LABEL).color(c.ink_muted).wrap_anywhere().selectable(true).grow(1.0).min_w(0.0)))));
-    Block { voice: Voice::Trace, el: col().min_w(0.0).child(row().min_w(0.0).child(line)).children(trace) }
-}
-
-pub(super) fn link_line(s: &State, key: String, label: String) -> El {
-    let c = &s.theme.c;
-    row().key(key).gap(step::S2).items_center().min_h(space::ICON_BUTTON).px(step::S1H).mx(-step::S1H).shrink().min_w(0.0)
-        .radius(radius::ROW).cursor(Cursor::Pointer).hover(c.hover).press(c.pressed).focusable(true).role("button").label(label)
-}
-
-fn started(s: &State, first: usize, names: &[&str]) -> Block {
-    let c = &s.theme.c;
-    let crew = s.bots.chat().map(|chat| &chat.crew);
-    let members: Vec<&Member> = names.iter().filter_map(|name| crew?.member(name)).collect();
-    let bots: Vec<&str> = members.iter().map(|member| member.seat.bot.as_str()).collect();
-    let mut counted: Vec<(&str, usize)> = Vec::new();
-    for bot in &bots {
-        match counted.iter_mut().find(|(known, _)| known == bot) {
-            Some((_, count)) => *count += 1,
-            None => counted.push((bot, 1)),
-        }
-    }
-    let said: Vec<String> = counted.iter().map(|&(bot, count)| if count == 1 { s.bots.name(bot).to_owned() } else { format!("{count} {}", s.bots.name(bot)) }).collect();
-    let words = format!("Started {}", listed(&said));
-    let line = link_line(s, format!("bots-started-{first}"), format!("{words}. Show the crew"))
-        .child(faces_of(s, &bots, FACE))
-        .child(Cut::Tail.text(words).font(ty::LABEL).color(c.ink_muted).max_lines(1).shrink().min_w(0.0))
-        .on_press(|s: &mut State| if s.bots.side != Some(Side::Crew) { act::side(s, Side::Crew) });
-    Block { voice: Voice::Trace, el: row().min_w(0.0).child(line) }
-}
-
-fn returned(s: &State, index: usize, name: &str) -> Option<Block> {
-    let c = &s.theme.c;
-    let member = s.bots.chat()?.crew.member(name)?;
-    let result = member.entries.iter().rev().find_map(|(_, entry)| match entry {
-        Entry::Ended { text, .. } => Some(text.as_str()),
-        _ => None,
-    }).unwrap_or_default();
-    let verb = match member.phase {
-        Phase::Stopped => "stopped",
-        Phase::Failed(_) => "could not finish",
-        _ => "finished",
-    };
-    let title = who(s, member);
-    let words = format!("{verb}. {}", first_sentence(result));
-    let words = if result.is_empty() { verb.to_owned() } else { words };
-    let to = name.to_owned();
-    let line = link_line(s, format!("bots-returned-{index}"), format!("{title} {words} Open its conversation"))
-        .child(faces::face(s, &member.seat.bot, FACE))
-        .child(text(title).font(ty::BODY_MEDIUM).color(c.ink).max_lines(1))
-        .child(Cut::Tail.text(words).font(ty::LABEL).color(c.ink_muted).max_lines(1).shrink().min_w(0.0))
-        .on_press(move |s: &mut State| act::open_member(s, &to));
-    Some(Block { voice: Voice::Trace, el: row().min_w(0.0).child(line) })
-}
-
 fn point(s: &State, index: usize, point: &Point) -> El {
     let c = &s.theme.c;
     let (mark, state, detail) = match (&point.found, &point.claim) {
@@ -308,7 +229,7 @@ fn ended(s: &State, member: &Member, index: usize, phase: &Phase, words: &str, l
     Some(Block { voice: Voice::Bot(member.seat.name.clone()), el })
 }
 
-pub(super) fn view(s: &State, member: &Member, column: f32, working: bool, style: &MarkdownStyle) -> Vec<El> {
+pub(super) fn view(s: &State, member: &Member, column: f32, style: &MarkdownStyle) -> Vec<El> {
     let entries = &member.entries;
     let latest_end = entries.iter().rposition(|(_, entry)| matches!(entry, Entry::Ended { .. }));
     let mut blocks: Vec<Block> = Vec::new();
@@ -325,21 +246,9 @@ pub(super) fn view(s: &State, member: &Member, column: f32, working: bool, style
         let until = documents.peek().map_or(entries.len(), |placed| placed.entry);
         let first = index;
         let block = match &entries[index].1 {
-            Entry::Did(_) => {
-                let steps: Vec<&str> = entries[index..until].iter().map_while(|(_, entry)| match entry {
-                    Entry::Did(words) => Some(words.as_str()),
-                    _ => None,
-                }).collect();
-                index += steps.len();
-                Some(did(s, member, first, &steps, working && index == entries.len()))
-            }
-            Entry::Started(_) => {
-                let names: Vec<&str> = entries[index..until].iter().map_while(|(_, entry)| match entry {
-                    Entry::Started(name) => Some(name.as_str()),
-                    _ => None,
-                }).collect();
-                index += names.len();
-                Some(started(s, first, &names))
+            Entry::Did(_) | Entry::Started(_) | Entry::Returned(_) | Entry::Took { .. } => {
+                index += run::length(&entries[index..until]);
+                run::view(s, member, first, index, column).map(trace_block)
             }
             Entry::Made(_) => {
                 let ids: Vec<&str> = entries[index..until].iter().map_while(|(_, entry)| match entry {
@@ -353,18 +262,9 @@ pub(super) fn view(s: &State, member: &Member, column: f32, working: bool, style
                 index += 1;
                 match other {
                     Entry::Message(number) => message(s, member, first, *number, column, style),
-                    Entry::Returned(name) => returned(s, first, name),
-                    Entry::Took { from, items } => {
-                        let source = name_of(s, &Party::Bot(from.clone()));
-                        let words = match items.len() {
-                            1 => format!("Applied one change from {source}"),
-                            count => format!("Applied {count} changes from {source}"),
-                        };
-                        Some(Block { voice: Voice::Trace, el: text(words).font(ty::LABEL).color(s.theme.c.ink_muted).wrap_anywhere() })
-                    }
                     Entry::Ended { phase, text } => ended(s, member, first, phase, text, latest_end == Some(first), column, style),
                     Entry::Taught(lesson) => made::lesson(s, member, *lesson),
-                    Entry::Did(_) | Entry::Started(_) | Entry::Made(_) => None,
+                    _ => None,
                 }
             }
         };
@@ -375,6 +275,9 @@ pub(super) fn view(s: &State, member: &Member, column: f32, working: bool, style
     }
     for placed in documents {
         place(&mut blocks, placed);
+    }
+    if let Some(board) = super::reply::live(s, column) {
+        blocks.push(Block { voice: Voice::Trace, el: board });
     }
     let mut previous: Option<Voice> = None;
     blocks.into_iter().map(|block| {

@@ -2,15 +2,18 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use kelvin_ax::crew::{Member, Note, Phase};
-use rune::{Align, Cursor, El, Pixels, Side, TextEdit, col, el, row, text};
+use rune::{Align, Cursor, El, Side, TextEdit, col, el, icon, row, text};
+use rune_kit::glyphs;
 
-use super::super::super::View;
-use super::super::super::chrome::{Weight, button, choice_mark, pressable, surface};
+use super::super::super::model::field_length;
+use super::super::super::chrome::{Cut, Weight, button, choice_mark, icon_button, pressable, surface};
+use super::super::preview::Shot;
 use super::super::{Here, State, act, composer};
-use crate::theme::{motion, radius, space, step, stroke, text as ty};
+use super::pins;
+use crate::theme::{motion, radius, size, space, step, stroke, text as ty};
 
-const RATIO: f32 = 0.43;
 const MENU_W: f32 = 200.0;
+const MARK: f32 = 16.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Made {
@@ -33,11 +36,6 @@ impl Made {
 
 #[derive(Default)]
 pub struct Finished {
-    pub picture: Option<Pixels>,
-    pub size: Option<String>,
-    pub parts: Option<usize>,
-    pub price: Option<String>,
-    pub open_checks: Option<usize>,
     pub files: Vec<(Made, PathBuf)>,
     pub saved_version: Option<String>,
 }
@@ -46,15 +44,12 @@ pub struct Finished {
 pub struct Own {
     pub made: BTreeMap<String, Finished>,
     pub files_open: bool,
+    pub(super) lit: Option<usize>,
+    pub(in super::super) changing: Option<String>,
 }
 
 pub(super) fn applies(s: &State, member: &Member) -> bool {
     member.parent.is_none() && matches!(member.phase, Phase::Done | Phase::Short) && s.bots.chat().is_some_and(|chat| chat.crew.plan().is_some_and(|planned| planned.can_deliver() || chat.crew.full()))
-}
-
-fn board_in_3d(s: &mut State) {
-    s.bots.side = Some(super::super::Side::Design);
-    s.set_view(View::Board3d);
 }
 
 fn open_project(s: &mut State) {
@@ -72,9 +67,20 @@ fn open_file(s: &mut State, path: &std::path::Path) {
     }
 }
 
-fn change_this(s: &mut State, words: &str, tx: &mut rune::Tx) {
-    s.bots.edit = TextEdit::new(&format!("Change this: {words}. "));
+pub(super) fn change_this(s: &mut State, words: &str, tx: &mut rune::Tx) {
+    s.bots.thread.finished.changing = Some(words.to_owned());
     tx.focus(composer::INPUT, false);
+}
+
+pub(super) fn lit(s: &State) -> Option<usize> {
+    let own = &s.bots.thread.finished;
+    let Some(changing) = &own.changing else { return own.lit };
+    s.bots.chat()?.crew.decided().position(|note| note.text == *changing)
+}
+
+pub(super) fn light(s: &mut State, index: usize, on: bool) {
+    let lit = &mut s.bots.thread.finished.lit;
+    if on { *lit = Some(index); } else if *lit == Some(index) { *lit = None; }
 }
 
 fn undo(s: &mut State) {
@@ -105,51 +111,61 @@ fn short(s: &State, member: &Member) -> Option<El> {
             .children(found.map(|found| text(found).font(ty::LABEL).color(c.error).wrap_anywhere().selectable(true))))))
 }
 
-fn picture(s: &State, made: &Finished, column: f32) -> Option<El> {
-    let pixels = made.picture.as_ref()?;
+fn check(s: &State, name: &str, met: bool, detail: &str) -> El {
     let c = &s.theme.c;
-    let height = (column * RATIO).floor();
-    Some(el().key("bots-board").size(column, height).center().radius(radius::PLATE).fill(c.ground)
-        .cursor(Cursor::Pointer).focusable(true).focus_ring(stroke::RING, 2.0, c.focus_ring)
-        .role("button").label("Show the board in 3D").help("Show the board in 3D")
-        .child(el().size(column - 2.0 * step::S4, height - 2.0 * step::S4).pixels_fit(pixels, rune::SurfaceFit::Fit))
-        .on_press(board_in_3d))
+    let clean = met && detail.starts_with("No ");
+    let mark = match (met, clean) {
+        (true, true) => icon(&glyphs::CHECK_SMALL, MARK).color(c.ink),
+        (true, false) => el().size(MARK, MARK).center().child(el().size(size::STATUS_DOT, size::STATUS_DOT).radius(radius::FULL).border(stroke::RING, c.warning)),
+        _ => icon(&glyphs::CIRCLE_X, MARK).color(c.error),
+    };
+    let words = if clean { format!("{name} checks pass") } else { format!("{name}: {detail}") };
+    row().gap(step::S1).items_center().min_w(0.0).child(mark.a11y_hidden())
+        .child(Cut::Tail.text(words).font(ty::BODY_MEDIUM).color(c.ink).max_lines(1).min_w(0.0).shrink())
 }
 
-fn facts(s: &State, made: &Finished, member: &Member) -> Option<El> {
+pub(super) fn verdict(s: &State, shot: Option<&Shot>) -> Option<El> {
     let c = &s.theme.c;
-    let mut facts: Vec<String> = [
-        made.size.clone(),
-        made.parts.map(|parts| format!("{parts} parts")),
-        made.price.clone(),
-        made.open_checks.map(|open| format!("{open} open check{}", if open == 1 { "" } else { "s" })),
-    ].into_iter().flatten().collect();
-    for point in &member.points {
-        let Some((true, detail)) = &point.found else { continue };
-        if point.want.eq_ignore_ascii_case("drc") { facts.push(format!("Board · {detail}")); }
-        if point.want.eq_ignore_ascii_case("erc") { facts.push(format!("Electrical · {detail}")); }
-    }
-    (!facts.is_empty()).then(|| row().flex_wrap().gap(step::S5).min_w(0.0)
-        .children(facts.into_iter().map(|fact| text(fact).font(ty::BODY_MEDIUM).color(c.ink).max_lines(1))))
+    let member = s.bots.member().filter(|member| applies(s, member))?;
+    let checks = [("erc", "Electrical"), ("drc", "Board")].into_iter().filter_map(|(key, name)| {
+        let (met, detail) = member.points.iter().find(|point| point.want.eq_ignore_ascii_case(key))?.found.as_ref()?;
+        Some(check(s, name, *met, detail))
+    });
+    let units = s.doc.cursor.units;
+    let tenth = |mm: f64| (mm * 10.0).round() as i64 * 100_000;
+    let board = shot.and_then(|shot| shot.board).filter(|(parts, _)| *parts > 0).map(|(parts, [w, h])| {
+        let count = if parts == 1 { "1 part".to_owned() } else { format!("{parts} parts") };
+        if w > 0.0 && h > 0.0 { vec![count, format!("{} × {} {}", field_length(tenth(w), units), field_length(tenth(h), units), units.short_name())] } else { vec![count] }
+    }).unwrap_or_default();
+    let all: Vec<El> = checks.chain(board.into_iter().map(|fact| text(fact).font(ty::BODY).color(c.ink_muted).max_lines(1))).collect();
+    (!all.is_empty()).then(|| row().key("bots-verdict").flex_wrap().gap(step::S4).px(step::S3).py(step::S2H).min_w(0.0).items_center().border_sides([1.0, 0.0, 0.0, 0.0], c.rule)
+        .role("group").label("Checks").children(all))
 }
 
-fn choice(s: &State, index: usize, note: &Note) -> El {
+fn choice(s: &State, index: usize, note: &Note, placed: bool) -> El {
     let c = &s.theme.c;
     let words = note.text.clone();
-    pressable(col().key(format!("bots-decided-{index}")).min_h(space::ICON_BUTTON).justify_center().py(step::S1).px(step::S2).mx(-step::S2).min_w(0.0).radius(radius::ROW), c)
+    let lit = lit(s) == Some(index);
+    pressable(row().key(format!("bots-decided-{index}")).min_h(space::ICON_BUTTON).gap(step::S2H).items_start().py(step::S1H).px(step::S2).mx(-step::S2).min_w(0.0).radius(radius::CONTROL), c)
+        .fill(if lit { c.hover } else { rune::Color::TRANSPARENT })
         .cursor(Cursor::Pointer).focusable(true).focus_ring(stroke::RING, -stroke::RING, c.focus_ring)
-        .role("button").label(format!("Change this: {words}")).help("Change this")
-        .child(text(&note.text).font(ty::BODY).color(c.ink).wrap_anywhere())
-        .child(text(&note.instead).font(ty::LABEL).color(c.ink_muted).wrap_anywhere())
+        .role("button").label(format!("Decision {}, {words}. Change it", index + 1))
+        .child(pins::badge(s, index + 1, placed))
+        .child(col().grow(1.0).min_w(0.0)
+            .child(text(&note.text).font(ty::BODY).color(c.ink).wrap_anywhere())
+            .child(text(&note.instead).font(ty::LABEL).color(c.ink_muted).wrap_anywhere()))
+        .child(text("Change").font(ty::LABEL).color(if lit { c.ink } else { rune::Color::TRANSPARENT }).a11y_hidden().mt(step::HALF))
+        .on_hover_change(move |s: &mut State, inside, _| light(s, index, inside))
         .on_press_tx(move |s: &mut State, tx| change_this(s, &words, tx))
 }
 
 fn decided(s: &State) -> Option<El> {
     let chat = s.bots.chat()?;
+    let shot = super::reply::shown(s);
     let notes: Vec<&Note> = chat.crew.decided().collect();
     (!notes.is_empty()).then(|| col().gap(step::S1).min_w(0.0)
         .child(heading(s, "Decided for you"))
-        .children(notes.into_iter().enumerate().map(|(index, note)| choice(s, index, note))))
+        .children(notes.into_iter().enumerate().map(|(index, note)| choice(s, index, note, shot.is_some_and(|shot| !pins::boxes(shot, note).is_empty())))))
 }
 
 fn unchecked(s: &State) -> Option<El> {
@@ -193,15 +209,26 @@ fn actions(s: &State, made: &Finished) -> El {
         .children(made.saved_version.as_ref().map(|_| button(&s.theme.kit, "bots-undo-all", "Undo all", Weight::Secondary).h(space::PRIMARY_H).on_press(undo)))
 }
 
+pub(in super::super) fn chip(s: &State) -> Option<El> {
+    let c = &s.theme.c;
+    let words = s.bots.thread.finished.changing.as_ref()?;
+    Some(row().key("bots-changing").min_h(space::ICON_BUTTON).pl(step::S2H).gap(step::S1H).items_center().min_w(0.0).radius(radius::CONTROL).fill(c.well)
+        .role("group").label(format!("Changing {words}"))
+        .child(text("Changing").font(ty::LABEL).color(c.ink_muted).max_lines(1))
+        .child(Cut::Tail.text(words.clone()).font(ty::LABEL_STRONG).color(c.ink).max_lines(1).grow(1.0).min_w(0.0))
+        .child(icon_button(c, "bots-changing-off".into(), &glyphs::CLOSE, space::ICON_BUTTON, false).role("button").label("Keep it as it is").help("Keep it as it is")
+            .on_press_tx(|s: &mut State, tx| {
+                s.bots.thread.finished.changing = None;
+                tx.focus(composer::INPUT, false);
+            })))
+}
+
 pub(super) fn view(s: &State, member: &Member, column: f32) -> Option<El> {
     let chat = s.bots.chat()?;
     let none = Finished::default();
     let made = s.bots.thread.finished.made.get(&chat.id).unwrap_or(&none);
-    let details = facts(s, made, member);
-    let result = (made.picture.is_some() || details.is_some()).then(|| col().gap(step::S3).min_w(0.0).children(picture(s, made, column)).children(details));
     Some(col().key("bots-finished").w(column).min_w(0.0).gap(step::S5).role("region").label("The finished work")
         .children(short(s, member))
-        .children(result)
         .children(decided(s))
         .children(unchecked(s))
         .children(super::super::delivery::action(s, chat))

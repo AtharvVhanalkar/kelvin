@@ -1,5 +1,7 @@
 # Progress
 
+[Agent work you can watch](docs/progress/041-agent-mode.md) · The bots chat shows each run as a trace, the board while it is built, a replay, and each decision on its part. Proven in native Windows scenes, not yet with a live model.
+
 [Agent keyboard navigation](docs/progress/041-agent-mode.md) · The plan keeps focus when its facts expand. The Files menu stays visible when navigating by keyboard. All 16 focus checks passed in native Linux scenes.
 
 [Agent mode and bots](docs/progress/041-agent-mode.md) · Chief built a new 32 × 22 mm indicator. Kelvin received the live answer and saved the project on the first attempt. KiCad independently checked the wiring, layout and schematic with no findings under the project rules.

@@ -18,6 +18,7 @@ mod running;
 pub(super) mod scenes;
 mod store;
 mod thread;
+pub(super) use thread::reply::tick as replay;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

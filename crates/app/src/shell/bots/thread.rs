@@ -1,6 +1,8 @@
 mod entries;
 pub(super) mod reply;
 mod made;
+mod pins;
+mod run;
 pub(super) mod finished;
 pub(super) mod plan;
 
@@ -14,7 +16,7 @@ use rune_kit::MarkdownStyle;
 
 use super::super::chrome::{icon_button, lifted};
 use super::super::icons;
-use super::{Here, State, composer, faces, works};
+use super::{Here, State, composer, faces};
 use crate::theme::{radius, space, step, text as ty};
 
 const EDGE_FADE: f32 = 24.0;
@@ -112,12 +114,11 @@ pub(super) fn view(s: &State, width: f32, height: f32) -> El {
     let c = &s.theme.c;
     let key = format!("bots-list-{chat}-{name}");
     let column = width - 2.0 * step::S6;
-    let working = works(s, member);
     let list = col().key(key.clone()).grow(1.0).min_h(0.0).min_w(0.0)
         .scroll(ScrollSpec { stick_bottom: true }).scroll_edge_fade(EDGE_FADE).focusable(true).role("region").label("Conversation")
         .on_at_bottom(|s: &mut State, at| s.bots.thread.scrolled_up = !at)
         .child(col().px(step::S6).py(step::S6).min_w(0.0)
-            .children(entries::view(s, member, column, working, &style(s))));
+            .children(entries::view(s, member, column, &style(s))));
     let latest = s.bots.thread.scrolled_up.then(|| {
         let button = icon_button(c, "bots-latest".into(), &icons::MOVE_DOWN, space::ICON_BUTTON, false)
             .radius(radius::FULL).fill(c.raised).border(0.5, c.edge)

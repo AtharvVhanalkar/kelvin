@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, HashSet};
+use std::hash::Hasher;
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -6,9 +7,10 @@ use kelvin_app::canvas;
 use kelvin_ax::{attach::activity, crew};
 use kelvin_engine::core::{Design, DocId, Engine, Item, pcb_item, sch_item};
 use kelvin_engine::geom::V2;
+use kelvin_engine::geom::box2::Box2I;
 use kelvin_engine::kiid::Kiid;
 use kelvin_render::Scene;
-use rune::{El, Pixels};
+use rune::{Color, El, Pixels, color::srgb_decode};
 
 use super::{Side, State, busy, works};
 use crate::shell::{BOARD, SHEET, View, empty_canvas, open, stage};
@@ -202,13 +204,58 @@ pub(super) fn close(s: &mut State) {
     }
 }
 
-pub(super) fn render(work: &Path, run: &str, project: Option<&Path>, view: &str, focus: Option<&str>) -> Result<Pixels, String> {
-    let path = crew::working_project(work, run)?;
-    let png = kelvin_ax::ax::reply_view(&path, project.and_then(Path::parent), view, focus)?;
-    let image = image::load_from_memory(&png).map_err(|error| error.to_string())?.into_rgba8();
+pub(super) struct Shot {
+    pub pixels: Pixels,
+    pub spots: BTreeMap<String, [f32; 4]>,
+    pub board: Option<(usize, [f64; 2])>,
+    places: BTreeMap<String, Box2I>,
+    drawn: u64,
+    ground: [u8; 4],
+}
+
+impl Shot {
+    pub(super) fn ground(&self, plain: Color) -> Color {
+        let [r, g, b, a] = self.ground.map(|part| f32::from(part) / 255.0);
+        if a == 1.0 { Color { r: srgb_decode(r), g: srgb_decode(g), b: srgb_decode(b), a } } else { plain }
+    }
+
+    pub(super) fn same(&self, before: &Shot) -> bool {
+        self.drawn == before.drawn
+    }
+
+    pub(super) fn changed(&self, before: &Shot) -> Vec<[f32; 4]> {
+        self.places.iter().filter(|(name, place)| before.places.get(*name) != Some(place)).filter_map(|(name, _)| self.spots.get(name).copied()).collect()
+    }
+
+    pub(super) fn small(&self, image: &image::RgbaImage) -> Shot {
+        let small = image::imageops::thumbnail(image, (image.width() / 2).max(1), (image.height() / 2).max(1));
+        let pixels = Pixels::new();
+        pixels.set(small.width(), small.height(), small.into_raw());
+        Shot { pixels, spots: self.spots.clone(), board: self.board, places: self.places.clone(), drawn: self.drawn, ground: self.ground }
+    }
+}
+
+pub(super) fn shot(path: &Path, models: Option<&Path>, view: &str, focus: Option<&str>, dark: bool) -> Result<(Shot, image::RgbaImage), String> {
+    let drawn = kelvin_ax::ax::reply_view(path, models, view, focus, dark)?;
+    let image = image::load_from_memory(&drawn.png).map_err(|error| error.to_string())?.into_rgba8();
     let pixels = Pixels::new();
-    pixels.set(image.width(), image.height(), image.into_raw());
-    Ok(pixels)
+    pixels.set(image.width(), image.height(), image.clone().into_raw());
+    let (w, h) = (drawn.frame.width().max(1) as f32, drawn.frame.height().max(1) as f32);
+    let places: BTreeMap<String, Box2I> = drawn.parts.into_iter().collect();
+    let spots = places.iter().map(|(name, place)| (name.clone(), [
+        (i64::from(place.x()) - i64::from(drawn.frame.x())) as f32 / w, (i64::from(place.y()) - i64::from(drawn.frame.y())) as f32 / h,
+        place.width() as f32 / w, place.height() as f32 / h,
+    ])).filter(|(_, [x, y, w, h])| *x < 1.0 && *y < 1.0 && x + w > 0.0 && y + h > 0.0).map(|(name, [x, y, w, h])| {
+        let (left, top) = (x.max(0.0), y.max(0.0));
+        (name, [left, top, (x + w).min(1.0) - left, (y + h).min(1.0) - top])
+    }).collect();
+    let mut hasher = std::hash::DefaultHasher::new();
+    hasher.write(image.as_raw());
+    Ok((Shot { pixels, spots, board: drawn.board, places, drawn: hasher.finish(), ground: image.get_pixel(0, 0).0 }, image))
+}
+
+pub(super) fn render(work: &Path, run: &str, project: Option<&Path>, view: &str, focus: Option<&str>, dark: bool) -> Result<(Shot, image::RgbaImage), String> {
+    shot(&crew::working_project(work, run)?, project.and_then(Path::parent), view, focus, dark)
 }
 
 pub(super) fn available(s: &State) -> bool {
@@ -247,7 +294,7 @@ pub(super) fn poll(s: &mut State) -> bool {
             own.rendered = None;
             let work = s.bots.store.home.as_ref().unwrap().work.clone();
             if let Some(waker) = &s.waker { own.solid.set_waker(waker.clone()); }
-            own.solid.request(key.0.clone(), move |run| render(&work, &run, project.as_deref(), "3d", None));
+            own.solid.request(key.0.clone(), move |run| render(&work, &run, project.as_deref(), "3d", None, false).map(|(shot, _)| shot.pixels));
             own.requested = Some(key);
             return true;
         }
