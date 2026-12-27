@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-Neo now connects all 400 points, including the two power areas that were apart. OpenRX connects 133 of 136 and still needs space for three signals below the chips. The two hardest boards still fall short of the target for wires that must run side by side.
+Thor has one open connection, down from two, and all 144 pairs now connect. The two wires in a pair run together for 85.55% of their length, up from 14.24% but short of 95%. KiCad found no new errors and 20 new warnings about narrow copper.
 
 ## Starting point
 
@@ -294,6 +294,14 @@ On `040-finish`, `42146df09d` includes the [Neo bridge](040-finish-islands.md) a
 
 C-1 `bin/fresh` passed all ten source checks. In `~/finish/exam/score-fresh` the signal check found all 30 faults, with one extra report on each of 01 through 03 and none on 30 clean controls. All 24 native comparisons agreed with KiCad 11 RC1. Another 15 matched type, severity and message. In `~/finish/bus/check-fresh`, one and sixteen cores gave the same [bus](040-finish-bus.md). The agent command changed 25 tracks to 501, undo restored 25 and redo restored 501, with both locks. KiCad 10 counted no gaps and 12 missing library warnings. RC1 went from seven length errors to none. Tightening the rule for the audit measured all eight paths at 43.7397 mm. The [VME pair probe](040-finish-vme-pair-rules.md) reproduced ten violations and cleared four on a copy. Full routing is the outstanding check.
 
+## Thor, 144 closed pairs, 27 December
+
+On c-1 `~/finish/runs/steep-full-t/thor`, KiCad 10.0.8 and the second count both found one remaining connection, U56.22 on /Recovery USB/USBC2_ADDR. No new errors, broken joins, lost locks or lost shapes. Twenty new connection_width warnings. All 144 pairs connect, averaging 85.5476%. `proof-t` had 13 gaps at 73.92%. The starting router had two gaps at 14.24%. The actual input has 2,946 open edges. The separate arena percentage uses the capped list.
+
+The hash starts 78bd055574. The router completed in 767.76 s wall, 1,192.41 CPU s, 2,394 MB peak, without reaching the limit. A compiler used separate cores near the end, so repeat for timing. This is an experiment. In `~/wt/kelvin` export `KELVIN_ARENA=$HOME/arena` and run `PAIR=1 LPAIRS=1 EARLY=1 NEAR=1 BIAS=1000 DENSE=100000 INSET=100 PORTS=1 ALLPORTS=1 WIDE=1 PRUNE=1 DIRECT=1 SMOOTH=1 JOIN=2500000 NOBACK=1 ORDINARY=1 TURN=1 REALPITCH=1 KEEPGRID=1 NODES=1 FOLD=0.5 ~/finish/bin/judge2 router-arena --set core --board thor --limit 1200 --cores 4 --jobs 1 --no-pictures --kelvin ~/finish/bin/fold --out ~/finish/runs/replay-steep`. Source in `~/finish/fold-src.tgz`. After the initial check 192 sections remained. Replanning took out nine sections that blocked other contacts, so the final single paths cost paired length. See [the exit experiment](040-finish-thor-access.md) and [the 12 surface pairs](040-finish-direct.md). The latter passed 3,456 geometry cases. These were isolated cases, without adjacent copper or fills.
+
+On c-4 `8e51ad3d30` retried incomplete branches after removing tracks that collide. [Ocellus](040-finish-ocellus.md) reached 659/661 from 658. The manual trial reached 661/661. The automatic result is 08a7d62be0, 347 vias, 118.69 s, 58.24% together, zero new findings or lost joins. Five controls kept the copper of the earlier base used for the comparison. Repeat on the combined branch with the new Neo and OpenRX repairs.
+
 ## Refuted
 
 | Experiment | Measurement |
@@ -348,7 +356,8 @@ C-1 `bin/fresh` passed all ten source checks. In `~/finish/exam/score-fresh` the
 | Stop a pair from returning through the same hole and scout exits first | C-1 runs/back-t left 27 openings on Thor, 83.88% paired in 1,209 s, 074666cad8. |
 | Let a short clock pair shrink the grid across Thor | C-1 runs/exact-t left 257 gaps at 82.60% in 1,198 s, 6e4de507b7. The first pair check rose from 48 to 205 s. |
 | Keep partly finished pairs and scout early on VME | C-1 runs/rise left 722 open at 31.98% in 1,199 s, b8f185f662. The rules cut 47 proposed sections to 31. Only 49 of 59 length adjustments survived by 647 s. These three trials shared a machine with builds. All had zero new errors and no split joins. They cannot measure speed in isolation. |
+| Use tighter turns in the VME length retry without checking the other end | C-1 logs/fold-v kept 52 of 59 at 147 s. Combining sliding starts and fitted pad contacts in logs/fold-fit-v kept none of the first 50 tuned signals and 47 on the retry at 255 s. The earlier local grid in logs/pocket-v kept 53. |
 
 ## Next
 
-On c-1 compare logs/fold-v and fold-fit-v. Integrate the paired search, rule check and two passes over length limits. Compare VME and Thor alone with their earlier controls and recheck the five small boards. The engine compiler cache uses RUSTC_WRAPPER=$HOME/finish/raminc in /dev/shm. On c-2 check the 164 time limits on Zynq, c-3 plan several exits together on OpenRX, c-4 test contact spacing on Ocellus. Repeat the two public sets and compare to Freerouting. Sealed remains closed until tuning ends.
+Check the c-1 VME paired draft in logs/bed-v and the full route. Then verify the combined search including the Ocellus branch repair. For Thor solve U56.22, assign the 20 warnings, and bring the layer changes closer together. Check memory groups on Zynq (c-2), shared exits on OpenRX (c-3) and the two remaining automatic Ocellus gaps (c-4). Repeat public arena controls, Freerouting comparisons, bus and signal exams before the sealed exam.
