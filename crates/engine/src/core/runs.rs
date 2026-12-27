@@ -109,6 +109,14 @@ impl Engine {
         self.agent_run.is_some() && self.before_run.run == self.agent_run && self.before_run.texts.contains_key(file)
     }
 
+    pub fn undone_past_save(&self) -> Vec<PathBuf> {
+        let kept = self.design.documents().into_iter().filter(|doc| matches!(doc, DocId::Board | DocId::Screen(_)));
+        kept.map(|doc| (self.design.file(doc).to_path_buf(), doc))
+            .filter(|(file, doc)| self.saved_in_run(file) && std::fs::read_to_string(file).is_ok_and(|saved| saved != self.design.render(*doc)))
+            .map(|(file, _)| file)
+            .collect()
+    }
+
     pub fn text_before_run(&self, file: &Path) -> Option<String> {
         if self.saved_in_run(file) { self.before_run.texts[file].clone() } else { std::fs::read_to_string(file).ok() }
     }

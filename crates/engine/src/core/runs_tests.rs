@@ -62,6 +62,11 @@ fn changes_equal_the_diff_of_the_files_on_disk_after_a_save() {
     listed.sort();
     assert!(expected.iter().any(|row| row.1 == "removed"), "the fixture removes a part: {expected:?}");
     assert_eq!(listed, expected);
+    let warned = |engine: &mut Engine| crate::ax::undo_run(engine, None).unwrap().0.warnings.iter().any(|warning| warning.contains("back past a save") && warning.contains("ecc83-pp.kicad_pcb"));
+    assert!(warned(&mut engine), "the files hold the saved design, not the one that undo all left");
+    engine.save().unwrap();
+    change(&mut engine, agent(), "item.move", "C1", json!({ "dx": 1_000_000 }));
+    assert!(!warned(&mut engine), "undo all back to the saved design passes no save");
 }
 
 #[test]
