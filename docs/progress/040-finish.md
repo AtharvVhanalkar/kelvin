@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-Ocellus now connects all 661 points, and KiCad confirmed every one. Thor still has one gap and its paired wires run together for 85% of their length. The latest VME trial left 199 gaps, 72 more than the best trial, so that change still needs work.
+The combined build closed 660 of 661 connections on Ocellus, one fewer than the isolated repair. On OpenRX the automatic repair reached 135 of 136, and a hand-selected repair proved that all 136 can fit. VME’s latest completed run left 145 gaps and kept paired wires together for 46% of their length.
 
 ## Starting point
 
@@ -327,6 +327,16 @@ VME ran out of time. `python3 classV.py bed-full-v` counted 37 gaps on signals w
 
 The timed part of `logs/deflect-v` on c-1 kept 54 of 59 signals in 174 s. The trial used 0.4 mm pads around 0.2 mm holes to find 32 places worth saving for other wires. This measures just the length stage. The router still has to finish those wires and pass the fill check.
 
+## 27 December, 02:18 UTC. Integration and new measurements
+
+On `040-finish`, `557f23f1d9` integrates the [Zynq repair](040-finish-limited.md) with the current pair code. It requires a newly connected pad pair and no broken groups before keeping the improvement. `b6cf903e4a` includes [the OpenRX trial](040-finish-enables.md) and [evidence of cuts to power areas on VME](040-finish-vme-splits.md). On c-2, `CARGO_TARGET_DIR=/dev/shm/limited/target cargo build --profile perf -p kelvin-cli -p kelvin-app --bin kelvin` built `~/finish/bin/link` with SHA-256 prefix e00a8c9085. All 10 source checks passed. The existing dependencies nom 3.2.1 and quick-xml 0.22.0 produced future incompatibility warnings.
+
+The c-2 comparison uses `KELVIN_ARENA=$HOME/arena ~/finish/bin/judge2 router-arena --set open --board zynq7035-hardware,ocellus,openrx,neo-81 --limit 900 --cores 2 --jobs 4 --no-pictures --kelvin ~/finish/bin/link --out ~/finish/runs/link-test2`. A separate `link-z4` uses four cores on Zynq. The earlier 446-gap result used four cores. The 465 to 463 improvement used two. The current results must be compared within each core count.
+
+Ocellus regressed to 660/661 on this combination. KiCad found one gap on ETH1_ENSW between R208 pin 2 and U203 pin 25, no new errors or warnings and no split joins. The two-core run took 139.29 s, 171.34 CPU s and 467 MB, with 57.87% together and copper 1cc7683b14. The isolated worker's 661 remains a real target.
+
+On c-1 `runs/hold-full-v` found 145/4,651 gaps by both checks. Of those, 39 had length rules, 41 belonged to pairs, 33 shared a copper area and 32 were other signals. 21 of 42 pairs closed with 46.147% together, versus 16 and 26.07% before the early rule check. The run took 1,208.66 s wall, 1,991.80 CPU, 4,625 MB. It reached the 1,200 s limit with six new width warnings, two unused holes, zero new errors, zero splits and no lost shapes or locked copper. Copper b3dadad3a6d. Rebuild from the private `hold-src.tgz` on c-1, use `HOLES=1 LOSSES=1 EARLYCHECK=1 FOLD=0.5 NECK=1 LATER=1`. The first usable draft took 21 failed inspections. Two verified examples show that the hole that cuts a narrow copper area can be several millimetres from the disconnected pin. The next trial follows missing copper through the prior fill to find the responsible path. See [the pair losses](040-finish-vme-pairs.md) for the separate signal work.
+
 ## Refuted
 
 | Experiment | Measurement |
@@ -387,7 +397,8 @@ The timed part of `logs/deflect-v` on c-1 kept 54 of 59 signals in 174 s. The tr
 | Rely on the last check to find every problematic pair | C-1 bed-full-v lost 72 more connections than storm at the same limit. Two unused exits survived. |
 | Use the default 0.6 mm via to identify sites to protect | C-1 logs/hold-v found zero sites in the chip. Its allowed 0.4 mm alternative found 232 candidates. |
 | Treat a direct landing and a steeper bend as enough to fix Thor | C-1 fitted-full-t still left U56.22 disconnected. Its 85.28% share is below steep-full-t's 85.55%. |
+| Try more distances between the two holes at the same pair exit | C-1 logs/many-t offered 142 pairs at 92.01%, below 143 at 92.82% in widen-t. The two trials varied only the distances. Neither number is the final board. |
 
 ## Next
 
-Compare the c-1 hold-full-v checkpoint with bed-full-v. Investigate which checker removed each pair and why. Try matching the distance between two vias to the measured separation of the pads. Rerun the combined Ocellus, OpenRX, Neo, power, bus and signal checks. Keep working on Sisu and on the length-limited connections on Zynq. Keep the sealed set closed until the public comparisons finish.
+Check the new two- and four-core Zynq results and the Ocellus difference. On c-1 inspect deflect-full-v, mate-full-v, row-full-t and gap-full-v, preserve the original inputs and the logs. Separate the off-centre via effect from the temporary reserved contacts on Thor. Bring the VME gap count below 127, and keep improving pair retention. Rerun the bus and signal exams after integration. The sealed set remains closed.
