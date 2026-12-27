@@ -440,8 +440,9 @@ impl Host<'_> {
     fn dispatch(&mut self, op: &str, args: Value) -> Result<Value, Failure> {
         let permissions = &self.state.permissions;
         if let Some(job) = permissions.task {
-            if op == "file_write" && let Some(folder) = permissions.task_output {
-                permissions.level().expect("task level").require(Level::Project, "kelvin.write")?;
+            let kept = |folder: &str| args["path"].as_str().is_some_and(|path| path.trim_start_matches("./").starts_with(folder));
+            if op == "file_write" && let Some(folder) = permissions.task_output.filter(|folder| kept(folder) || !permissions.has(Permission::FilesWrite)) {
+                permissions.level().expect("task level").require(if job.sets_project() { Level::Design } else { Level::Project }, "kelvin.write")?;
                 return crate::files::task_write(self.engine, &self.state.reach, &mut self.state.outputs, folder, parse(op, args)?);
             }
             if matches!(op, "sim_run" | "import" | "part_import" | "plugins" | "plugin" | "editor_sheet") {

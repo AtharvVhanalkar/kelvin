@@ -4,6 +4,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use kelvin_ax::crew::{Changes, Phase};
 use kelvin_engine::core::{Author, task_merge::{self, Prepared}};
+use kelvin_engine::project::project_file::ProjectFile;
 use kelvin_engine::sexpr;
 use kelvin_engine::vcs::LocalHistory;
 use kelvin_engine::vcs::three_way::{Clash, Side as Version, Take};
@@ -132,7 +133,12 @@ fn items(source: &str) -> BTreeMap<String, (String, String)> {
 fn summary(changes: &Changes) -> Option<String> {
     let [mut parts, mut tracks, mut vias, mut texts, mut others] = [0_usize; 5];
     let mut documents = BTreeSet::new();
+    let mut settings = BTreeSet::new();
     for (path, proposed) in &changes.proposed {
+        if task_merge::is_settings(path) {
+            settings.extend(changed_settings(path, changes.original.get(path), proposed));
+            continue;
+        }
         let Some(original) = changes.original.get(path).filter(|original| *original != proposed) else { continue };
         documents.insert(if path.extension().is_some_and(|extension| extension == "kicad_pcb") { "the board" } else { "the schematic" });
         let (old, new) = (items(original), items(proposed));
@@ -149,7 +155,10 @@ fn summary(changes: &Changes) -> Option<String> {
         }
     }
     let documents: Vec<&str> = documents.into_iter().collect();
-    if documents.is_empty() { return None; }
+    let settings: Vec<&str> = settings.into_iter().collect();
+    if documents.is_empty() {
+        return (!settings.is_empty()).then(|| format!("Changes {}", settings.join(" and ")));
+    }
     let counted: Vec<String> = [(parts, "part"), (tracks, "track"), (vias, "via"), (texts, "text item"), (others, "other item")].into_iter()
         .filter(|(count, _)| *count > 0)
         .map(|(count, word)| format!("{count} {word}{}", if count == 1 { "" } else { "s" }))
@@ -159,7 +168,18 @@ fn summary(changes: &Changes) -> Option<String> {
         Some((last, [])) => last.clone(),
         Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
     };
-    Some(format!("Changes {what} on {}", documents.join(" and ")))
+    let also = if settings.is_empty() { String::new() } else { format!(", and {}", settings.join(" and ")) };
+    Some(format!("Changes {what} on {}{also}", documents.join(" and ")))
+}
+
+fn changed_settings(path: &Path, original: Option<&String>, proposed: &str) -> Vec<&'static str> {
+    if original.is_some_and(|original| original == proposed) { return Vec::new(); }
+    let read = |text: &str| ProjectFile::parse(text).ok();
+    match (original.and_then(|original| read(original)), read(proposed)) {
+        (Some(before), Some(after)) if path.extension().is_some_and(|extension| extension == "kicad_pro") => after.changed_sections(&before).iter()
+            .filter(|section| *section != "schematic.used_designators").map(|section| task_merge::settings_words(path, section)).collect(),
+        _ => vec![task_merge::settings_words(path, "")],
+    }
 }
 
 fn here(s: &State, project: &Path) -> bool {

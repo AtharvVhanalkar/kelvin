@@ -22,7 +22,7 @@ use crate::sch::label::Label;
 use crate::sch::screen::SchItem;
 
 use self::declutter::declutter;
-use self::fit::{fit_page, is_new_sheet};
+use self::fit::{centre, fit_page, is_new_sheet};
 use self::layout::Drawing;
 use self::nets::Sheetwork;
 use self::world::{Pt, Rect};
@@ -44,7 +44,7 @@ pub(super) const SCHEMATIC_TIDY: CommandDef = CommandDef {
                   not be drawn so are left as they were (kept_as_drawn says which), and the command refuses, \
                   changing nothing, when none could. With refs, only those symbols move and the rest of the sheet stays as it is. When the other \
                   symbols stay, the named ones go to free room near the pins they connect to, inside the drawing frame. \
-                  Texts move below the circuit when the whole sheet is drawn. With refs as an empty list, no part moves: only the labels and texts of the added items are spaced apart.",
+                  Texts move below the circuit when the whole sheet is drawn, and a sheet without texts or drawings of its own ends centred on its page. With refs as an empty list, no part moves: only the labels and texts of the added items are spaced apart.",
     args: &[
         ArgDef::new("document", ArgKind::Text, "The schematic document, as summary names it; leave it out when the design has one."),
         ArgDef::new("refs", ArgKind::Json, "References of the symbols to arrange, such as [\"U1\", \"C3\"]. Left out: every symbol of the sheet."),
@@ -132,9 +132,13 @@ fn tidy(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let alone = BTreeSet::new();
     let alone_refs = BTreeSet::new();
     let new_sheet = is_new_sheet(commit.design(), doc, &added);
+    let whole = refs.is_none();
     let report = guard::keep_what_holds(commit, doc, refs, |commit, refs, grow| draw(commit, doc, refs, if grow { &added } else { &alone }, grow), |commit| draw(commit, doc, Some(&alone_refs), &added, false).map(drop))?;
     if new_sheet {
         fit_page(commit, doc)?;
+    }
+    if new_sheet || whole {
+        centre(commit, doc)?;
     }
     commit.output(report);
     Ok(())

@@ -88,7 +88,7 @@ pub(crate) fn task_write(engine: &Engine, reach: &Reach, out: &mut Outputs, fold
         _ => false,
     };
     if !source && !WRITES.contains(&extension) {
-        return Err(Failure::new("unsupported job file", WRITE, &args.path, "choose a supported text format"));
+        return Err(Failure::new("unsupported job file", WRITE, &args.path, format!("name a .{} file", WRITES.join(", ."))));
     }
     outputs::replaceable(engine, WRITE, &path, extension)?;
     if !reach.dry {

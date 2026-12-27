@@ -25,6 +25,8 @@ pub(super) struct Saved {
     path: PathBuf,
     result: u64,
     pub(super) docs: Snapshot,
+    #[serde(default)]
+    pub(super) settings: Option<Snapshot>,
     pending: Option<String>,
 }
 
@@ -73,8 +75,8 @@ pub(super) fn receipt(journal: &mut Journal, resave: bool) -> Result<Option<Save
             if !path.is_file() { return missing(&path); }
             let lead = journal.crew().lead().ok_or("This crew has no lead.")?;
             let (_, private) = copy_of(&tasks(journal)?, lead)?;
-            let (_, docs, _) = opened(&private)?;
-            let saved = Saved { path, docs, result: lead.result, pending: None };
+            let (_, docs, settings) = opened(&private)?;
+            let saved = Saved { path, docs, settings: Some(settings), result: lead.result, pending: None };
             store(&file, &saved)?;
             saved
         }
@@ -159,10 +161,10 @@ fn deliver_copy(journal: &Journal, to: &Path, result: Option<u64>, intent: SaveI
     }
     let name = file.file_stem().and_then(|name| name.to_str()).ok_or("The project has no name.")?;
     let mut record = if let Some(result) = result {
-        let (_, docs, _) = opened(&file)?;
+        let (_, docs, settings) = opened(&file)?;
         allowed(lead.seat.access, &base.docs, &docs)?;
         if base.docs == docs { return Err("The crew has not drawn anything yet.".into()); }
-        Some(Saved { path: PathBuf::new(), result, docs, pending: None })
+        Some(Saved { path: PathBuf::new(), result, docs, settings: Some(settings), pending: None })
     } else { None };
     fs::create_dir_all(to).map_err(|error| words("make", to, error))?;
     if fs::canonicalize(to).map_err(|error| words("find", to, error))?.starts_with(source) {

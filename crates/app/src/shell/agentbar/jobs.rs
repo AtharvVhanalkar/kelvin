@@ -227,7 +227,7 @@ fn submit(s: &mut State, source: Source, prompt: &str, shown: &str, routine: Opt
     let design = !matches!(source, Source::Idea);
     let access = Access::new(bar.level);
     let level = match &bar.project {
-        Some(path) => access.entering(path).map_err(|e| e.to_string())?.level().min(job.ceiling()),
+        Some(path) => access.entering(path).map_err(|e| e.to_string())?.level().min(kelvin_ax::crew::level(job, false)),
         None => Level::Read,
     };
     let run = super::run_id();

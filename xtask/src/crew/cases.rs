@@ -4,6 +4,8 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use kelvin_ax::access::Job;
+use kelvin_engine::core::task_merge::{self, Prepared};
+use kelvin_engine::core::{Author, Call, Engine};
 use kelvin_ax::crew::{self, Cause, Party, Phase, Teammate};
 use serde_json::{Value, json};
 
@@ -48,8 +50,8 @@ fn scripts(list: Vec<(&str, Value)>) -> Vec<(String, Value)> {
 fn scenario() -> Vec<(String, Value)> {
     scripts(vec![
         ("lead", json!([{"edit": "LEAD"}, starts(&["h1", "h2", "h3"]), {"crew": {"say": [{"to": "person", "ask": true, "text": "Which fab?"}]}}, {"wait": ["h1", "h2", "h3"]}, {"crew": {"take": "h1"}}, {"crew": {"take": "h2"}}, {"crew": {"take": "h3"}}, {"end": "Three helpers finished."}])),
-        ("h1", json!([{"edit": "HELP1"}, {"crew": {"say": [{"to": "h2", "ask": true, "text": "Which side?"}]}}, {"end": "h1 done."}])),
-        ("h2", json!([{"answer": "Top side."}, {"edit": "HELP2"}, {"end": "h2 done."}])),
+        ("h1", json!([{"setup": {"net_classes": {"classes": [{"name": "HELP1", "track_width_mm": 0.4}]}}}, {"edit": "HELP1"}, {"crew": {"say": [{"to": "h2", "ask": true, "text": "Which side?"}]}}, {"end": "h1 done."}])),
+        ("h2", json!([{"answer": "Top side."}, {"setup": {"net_classes": {"classes": [{"name": "HELP2", "via_mm": 0.8, "via_drill_mm": 0.4}]}}}, {"edit": "HELP2"}, {"end": "h2 done."}])),
         ("h3", json!([{"edit": "HELP3"}, {"end": "h3 done."}])),
     ])
 }
@@ -92,8 +94,28 @@ fn one(base: &Path) -> Outcome {
     answer_person(&world, &mut child)?;
     finish(child)?;
     end_state(&world)?;
+    accepted(&world)?;
     let longest = prompt_tokens(&world)?;
     Ok(format!("4 members, {} journal lines, longest launch about {longest} tokens; the lead took all three results", world.journal_lines()))
+}
+
+fn accepted(world: &World) -> Result<(), String> {
+    let project = world.root.join("project/p.kicad_pro");
+    let mut engine = Engine::open(&project).map_err(|error| error.to_string())?;
+    let own = [Call { command: "net_classes.merge".into(), args: json!({"classes": [{"name": "MINE", "track_mm": 0.3}]}) }];
+    engine.apply_batch(&own).map_err(|error| error.to_string())?;
+    let changes = crew::proposal(&crew::crews(&world.work()).join(&world.crew()?.id))?;
+    let Prepared::Ready(parked) = task_merge::prepare(&mut engine, &changes.original, &changes.proposed, &Default::default(), None)? else {
+        return Err("the lead's changes do not fit the person's own".to_owned());
+    };
+    engine.commit_parked(parked, "take", Author::Human)?;
+    let classes = |engine: &Engine| engine.query("setup", &json!({"page": "net_classes"})).map(|page| page.to_string()).map_err(|error| error.to_string());
+    engine.save().map_err(|error| error.to_string())?;
+    let saved = classes(&Engine::open(&project).map_err(|error| error.to_string())?)?;
+    require(["MINE", "HELP1", "HELP2"].iter().all(|name| saved.contains(name)), &format!("accepted net classes were lost: {saved}"))?;
+    engine.undo().ok_or("nothing to undo")?;
+    let undone = classes(&engine)?;
+    require(undone.contains("MINE") && !undone.contains("HELP"), &format!("one undo left the bot's settings: {undone}"))
 }
 
 fn prompt_tokens(world: &World) -> Result<usize, String> {

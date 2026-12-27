@@ -16,7 +16,7 @@ const STATIONS: [(&str, bool); 3] = [("Plan", true), ("Build", false), ("Your pr
 
 pub(in super::super) const ACCESS: [(bool, &str, &str); 2] = [
     (false, "Asks you", "Waits for your word on the plan, on choices that matter, and before your project changes."),
-    (true, "Full access", "Goes straight through without asking. It saves a version of your project first."),
+    (true, "Full access", "Goes straight through without asking, and can search the web. It saves a version of your project first."),
 ];
 
 #[derive(Default)]

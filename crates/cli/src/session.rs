@@ -108,7 +108,7 @@ impl Session {
         }
         if tool == "save" {
             if let (Some(job), Some(engine)) = (self.plugins.job, self.engine.as_ref()) {
-                if engine.project_modified() || engine.drc_rules_modified() || engine.modified().iter().any(|doc| !job.allows_document(*doc)) {
+                if !job.sets_project() && engine.settings_modified() || engine.modified().iter().any(|doc| !job.allows_document(*doc)) {
                     return Err(format!("{} job cannot save these changes", job.name()));
                 }
                 check_task_documents(engine)?;
@@ -190,7 +190,7 @@ fn serve_project(project: Option<&str>, full_tools: bool, level: Level, source: 
         level
     };
     let path = project.map(|project| ax::design_file(Path::new(project)).unwrap_or_else(|| project.into()));
-    let access = Session { access: Access::new(level), ..Session::new(None) }.entering(path.as_deref())?;
+    let access = Session { access: Access::new(level).for_job(task), ..Session::new(None) }.entering(path.as_deref())?;
     let claim = path.as_deref().map(claim::take).transpose()?;
     let engine = path.as_deref().map(Engine::open).transpose().map_err(|error| error.to_string())?;
     if task.is_some() && let Some(engine) = &engine {

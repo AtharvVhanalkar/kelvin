@@ -181,7 +181,14 @@ impl Folder {
     }
 
     pub fn changes(&self, job: Job) -> Result<Changes, String> {
-        let (basis, proposed) = self.inspect(job)?;
-        Ok(Changes { original: basis.docs, proposed })
+        let (basis, mut proposed) = self.inspect(job)?;
+        let engine = kelvin_engine::core::Engine::open(&self.design().join(&basis.entry)).map_err(|error| error.to_string())?;
+        let (_, _, settings) = Capture::new(&engine).files()?;
+        if settings != basis.extra && !(basis.writable && job.sets_project()) {
+            return Err("This task cannot change the project settings. Your design is unchanged.".into());
+        }
+        proposed.extend(settings);
+        let original = basis.docs.into_iter().chain(basis.extra).collect();
+        Ok(Changes { original, proposed })
     }
 }

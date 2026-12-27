@@ -7,6 +7,10 @@ use super::{Call, DocId, Engine, Parked};
 use crate::sexpr::{self, FormatMode};
 use crate::vcs::three_way::{Clash, Take, merge_texts};
 
+mod settings;
+pub(super) use settings::Setting;
+pub use settings::{is_settings, merge_settings, settings_words};
+
 pub type Snapshot = BTreeMap<PathBuf, String>;
 
 pub enum Prepared {
@@ -80,11 +84,19 @@ pub fn prepare(engine: &mut Engine, base: &Snapshot, proposed: &Snapshot, choice
         return Err("Finish routing before reviewing task changes".into());
     }
     let choices = (reviewed_revision == Some(engine.revision())).then_some(choices);
+    let apart = |files: &Snapshot| files.clone().into_iter().partition::<Snapshot, _>(|(path, _)| is_settings(path));
+    let ((base_settings, base), (new_settings, proposed)) = (apart(base), apart(proposed));
+    let (base, proposed) = (&base, &proposed);
     let ours = snapshot(engine)?;
-    if !base.keys().eq(proposed.keys()) || !base.keys().eq(ours.keys()) {
+    if !base.keys().eq(proposed.keys()) || !base.keys().all(|path| ours.contains_key(path)) {
         return Err("Task merge cannot add, remove or rename design files".into());
     }
-    let mut conflicts = Vec::new();
+    let (writes, mut conflicts) = if base_settings == new_settings {
+        Default::default()
+    } else {
+        let (_, _, our_settings) = Capture::new(engine).files()?;
+        merge_settings(&base_settings, &our_settings, &new_settings, choices.unwrap_or(&BTreeMap::new()))?
+    };
     let mut merged = Snapshot::new();
     for (path, text) in base {
         if text == &proposed[path] {
@@ -99,7 +111,8 @@ pub fn prepare(engine: &mut Engine, base: &Snapshot, proposed: &Snapshot, choice
     if !conflicts.is_empty() {
         return Ok(Prepared::Conflicts(conflicts));
     }
-    if merged.is_empty() {
+    let settings = settings::settings_of(engine, writes)?;
+    if merged.is_empty() && settings.is_empty() {
         return Ok(Prepared::Unchanged);
     }
     let mut calls = Vec::new();
@@ -136,23 +149,26 @@ pub fn prepare(engine: &mut Engine, base: &Snapshot, proposed: &Snapshot, choice
     }
     let mut draft = engine.begin_draft().map_err(|e| e.to_string())?;
     let result = engine.extend_draft(&mut draft, &calls).map_err(|e| e.to_string()).and_then(|_| snapshot(engine)).and_then(|actual| {
+        let configured = !settings.is_empty();
+        engine.draft_settings(&mut draft, settings)?;
         for (path, before) in &ours {
             let expected = merged.get(path).unwrap_or(before);
             let Some(after) = actual.get(path) else { return Err(format!("Lost {}", path.display())) };
-            if !same_edits(before, expected, after, before != &base[path])? {
+            if !same_edits(before, expected, after, base.get(path) != Some(before))? {
                 return Err(format!("Unsupported task changes in {}. The edited design differs from the merge.", path.display()));
             }
         }
         if actual.len() != ours.len() {
             return Err("Task merge cannot create sheets".into());
         }
-        if actual != ours && draft.damages_zones() {
+        let changed = configured || actual != ours;
+        if changed && draft.damages_zones() {
             let refill = engine.refill_damaged(&mut draft, &crate::progress_reporter::ProgressReporter::default()).map_err(|e| e.to_string())?;
             if !refill.left_stale.is_empty() {
                 return Err(format!("Could not refill {}", refill.left_stale.join(", ")));
             }
         }
-        Ok(actual != ours)
+        Ok(changed)
     });
     match result {
         Ok(true) => Ok(Prepared::Ready(engine.park_draft(draft))),

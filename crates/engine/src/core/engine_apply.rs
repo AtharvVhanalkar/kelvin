@@ -359,6 +359,30 @@ impl Engine {
         }
     }
 
+    pub(super) fn draft_settings(&mut self, draft: &mut Draft, settings: Vec<task_merge::Setting>) -> Result<(), String> {
+        use task_merge::Setting;
+        let mut pickers = Vec::new();
+        for setting in settings {
+            pickers.push(match setting {
+                Setting::Project(file) => {
+                    let project = self.project.as_mut().ok_or("The design has no project file for these settings.")?;
+                    Picker::Project { other: std::mem::replace(&mut project.file, file) }
+                }
+                Setting::Rules(text) => Picker::DrcRules { other: std::mem::replace(&mut self.design.drc_rules, text) },
+                Setting::Distances(kept) => Picker::Distances { other: std::mem::replace(&mut self.design.distances, kept) },
+            });
+        }
+        if pickers.is_empty() {
+            return Ok(());
+        }
+        self.drop_route_tool();
+        self.follow_project(pickers.iter().any(|picker| matches!(picker, Picker::Project { .. })), false);
+        let diff = self.diff(&pickers);
+        self.record(&pickers, &diff);
+        draft.settings_changed(pcb_zone_damage::settings_damage(&self.design, self.project.as_ref().map(|project| &project.file), pickers.iter()), pickers);
+        distances::check(&self.design).map_err(|error| error.to_string())
+    }
+
     pub(super) fn put_back(&mut self, pickers: Vec<Picker>) -> Vec<Picker> {
         self.drop_route_tool();
         let pickers = put_data_in_previous_state(&mut self.design, self.project.as_mut().map(|p| &mut p.file), pickers);

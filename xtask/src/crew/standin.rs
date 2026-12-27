@@ -148,6 +148,11 @@ impl Agent {
             if !ok {
                 note(&self.root, "errors.log", &format!("{} do {reply}", self.name));
             }
+        } else if step["setup"].is_object() {
+            let (ok, reply) = self.call("do", json!({"setup": step["setup"], "save": true, "why": "Set the rules"}))?;
+            if !ok || !reply.contains("persisted: true") {
+                note(&self.root, "errors.log", &format!("{} setup {reply}", self.name));
+            }
         } else if let Some(on) = step.get("wait") {
             let (ok, text) = self.call("crew", json!({"wait": on}))?;
             if !ok {

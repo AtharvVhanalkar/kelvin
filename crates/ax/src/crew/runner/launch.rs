@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use kelvin_engine::datasheet_check::sheets::downloads_allowed;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::project::lockfile::{lock_path, project_lock_files};
 use serde_json::json;
@@ -157,10 +158,12 @@ impl Engine {
             None => self.work.join("tasks").join(&now.seat.run).join("session"),
         };
         let dir = crews(&self.work).join(id);
-        let level = self.setup.level.min(now.seat.access.ceiling());
+        let unsaved = now.parent.is_none() && now.seat.project.is_none() && !dir.join("project.json").exists();
+        let level = self.setup.level.min(copy::level(now.seat.access, unsaved));
         let target = Target::Member { project: project.as_deref(), job: now.seat.access, level, crew: &dir, name, attempt };
         let choice = Choice { model: now.seat.model.model.clone(), effort: now.seat.model.effort.clone() };
-        let launch = agent.launch(&Ask { choice: &choice, prompt: &words, session: session.as_deref(), kelvin: &self.setup.kelvin, target, run: &run, work: &work, search: false }, self.setup.env.clone());
+        let search = crew.full() || now.seat.project.as_deref().and_then(std::path::Path::parent).is_some_and(downloads_allowed);
+        let launch = agent.launch(&Ask { choice: &choice, prompt: &words, session: session.as_deref(), kelvin: &self.setup.kelvin, target, run: &run, work: &work, search }, self.setup.env.clone());
         let warm = launch.keep.is_some();
         let heard = Arc::new(Mutex::new(Instant::now()));
         let (noted, wake) = (heard.clone(), self.wake.clone());

@@ -174,12 +174,12 @@ impl Job {
         }
     }
 
+    pub fn sets_project(self) -> bool {
+        matches!(self, Self::Layout | Self::Schematic | Self::Design | Self::Whole)
+    }
+
     pub fn ceiling(self) -> Level {
-        match self {
-            Self::Read => Level::Read,
-            Self::Layout | Self::Schematic | Self::Design | Self::Whole => Level::Design,
-            _ => Level::Project,
-        }
+        if self == Self::Read { Level::Read } else { Level::Project }
     }
 }
 
@@ -205,12 +205,16 @@ impl Caller {
             Caller::User => Permissions::all(),
             Caller::Task(_, job) => {
                 let mut permissions = self.level().permissions();
+                if self.level() == Level::Design && job.sets_project() {
+                    permissions.list.push(Permission::ProjectWrite);
+                }
                 permissions.task = Some(job);
                 permissions.task_output = job.folder();
                 permissions.list.retain(|permission| match permission {
                     Permission::BoardWrite => matches!(job, Job::Layout | Job::Design | Job::Whole),
                     Permission::SchematicWrite => matches!(job, Job::Schematic | Job::Design | Job::Whole),
-                    Permission::ProjectWrite | Permission::FilesWrite => false,
+                    Permission::ProjectWrite => job.sets_project(),
+                    Permission::FilesWrite => matches!(job, Job::Design | Job::Whole),
                     _ => true,
                 });
                 permissions

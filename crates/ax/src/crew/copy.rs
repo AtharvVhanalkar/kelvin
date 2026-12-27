@@ -4,19 +4,19 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 
 use kelvin_engine::core::task_merge::{self, Capture, Prepared, Snapshot};
-use kelvin_engine::core::{Author, DocId, Engine};
+use kelvin_engine::core::{Author, Call, DocId, Engine};
 use kelvin_engine::datasheet_check::sheets;
 use kelvin_engine::library::TABLE_ROW_TYPE;
 use kelvin_engine::project::library_table::{LibraryTable, LibraryTableType};
 use kelvin_engine::sexpr::{self, List};
-use kelvin_engine::vcs::three_way::{Side, Take};
+use kelvin_engine::vcs::three_way::{Clash, Side, Take};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::journal::{Error, Journal, directory, now};
 use super::tool::{Caller, current, word};
 use super::{Crew, Event, Member, Message, Party, Phase, Pointer};
-use crate::access::Job;
+use crate::access::{Job, Level};
 use crate::ax::{Syntax, create_project};
 
 const NAMED: usize = 8;
@@ -103,17 +103,15 @@ fn opened(file: &Path) -> Result<(Engine, Snapshot, Snapshot), String> {
 }
 
 fn project_name(words: &str) -> String {
-    let mut name = String::new();
-    for word in words.split(|c: char| !(c.is_alphanumeric() || c == '-')).filter(|word| !word.is_empty()) {
-        let joined = if name.is_empty() { word.to_owned() } else { format!("{name}-{word}") };
-        if joined.chars().count() > 40 {
-            if name.is_empty() {
-                name = word.chars().take(40).collect();
-            }
-            break;
-        }
-        name = joined;
-    }
+    const ASKING: [&str; 26] = ["a", "an", "and", "build", "can", "complete", "create", "design", "draw", "from", "help", "i", "make", "me", "my", "need", "new", "nothing", "please", "scratch", "simple", "small", "the", "want", "with", "you"];
+    let kept = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_');
+    let split: Vec<&str> = words.split(|c: char| !kept(c)).filter(|word| word.chars().any(char::is_alphanumeric)).collect();
+    let given = split.windows(3).find(|three| matches!(three[1].to_lowercase().as_str(), "called" | "named") && matches!(three[0].to_lowercase().as_str(), "project" | "board" | "it" | "design"));
+    let picked: Vec<&str> = match given {
+        Some(three) => vec![three[2]],
+        None => split.into_iter().skip_while(|word| ASKING.contains(&word.to_lowercase().as_str())).take_while(|word| !matches!(word.to_lowercase().as_str(), "from" | "that" | "which" | "with" | "using" | "and" | "for")).take(5).collect(),
+    };
+    let name: String = picked.join("-").chars().take(40).collect();
     if name.is_empty() { "board".to_owned() } else { name }
 }
 
@@ -124,7 +122,8 @@ pub fn create(task: &Path, from_words: &str) -> Result<PathBuf, String> {
     }
     clear(task, &design)?;
     directory(&design, true).map_err(|error| words("make", &design, error))?;
-    let path = design.join(project_name(from_words)).with_extension("kicad_pro");
+    let name = project_name(from_words);
+    let path = design.join(&name).with_extension("kicad_pro");
     drop(create_project(json!({"path": path}), Syntax::Mcp)?);
     if let Some(stock) = kelvin_engine::project::env_vars::stock_data_dir() {
         let settings = kelvin_engine::project::user_settings_dir();
@@ -137,7 +136,11 @@ pub fn create(task: &Path, from_words: &str) -> Result<PathBuf, String> {
         }
     }
     let path = fs::canonicalize(&path).map_err(|error| words("find", &path, error))?;
-    let engine = Engine::open(&path).map_err(|error| words("open", &path, error))?;
+    let mut engine = Engine::open(&path).map_err(|error| words("open", &path, error))?;
+    let title = name.replace(['_', '-'], " ");
+    let calls = ["schematic.set_page_settings", "board.set_page_settings"].map(|command| Call { command: command.into(), args: json!({"title": title}) });
+    engine.apply_batch(&calls).map_err(|error| error.to_string())?;
+    engine.save().map_err(|error| words("save", &path, error))?;
     let (entry, docs, extra) = held(&engine, &path)?;
     let made = design.join(&entry);
     store(&task.join("base.json"), &Basis { from: path, entry, docs, extra })?;
@@ -283,12 +286,20 @@ pub fn proposal(crew_dir: &Path) -> Result<Changes, String> {
     let saved = delivery::receipt(&mut journal, false)?;
     let lead = journal.crew().lead().ok_or("This crew has no lead.")?;
     let (task, file) = copy_of(&tasks(&journal)?, lead)?;
-    let original = match saved {
-        Some(saved) => saved.docs,
-        None => basis(&task)?.docs,
+    let (mut original, settings) = match saved {
+        Some(saved) => (saved.docs, saved.settings),
+        None => {
+            let base = basis(&task)?;
+            (base.docs, Some(base.extra))
+        }
     };
-    let (_, proposed, _) = opened(&file)?;
+    let (_, mut proposed, extra) = opened(&file)?;
     allowed(lead.seat.access, &original, &proposed)?;
+    if let Some(settings) = settings {
+        may_set(lead.seat.access, &settings, &extra)?;
+        original.extend(settings);
+        proposed.extend(extra);
+    }
     Ok(Changes { original, proposed })
 }
 
@@ -305,70 +316,12 @@ fn allowed(access: Job, before: &Snapshot, after: &Snapshot) -> Result<(), Strin
     Ok(())
 }
 
-fn merge_json(path: &str, base: Option<&Value>, mine: Option<&Value>, theirs: Option<&Value>, take: &Take, open: &mut Vec<(String, String, String)>) -> Option<Value> {
-    if mine == theirs || theirs == base || path == "schematic.used_designators" {
-        return mine.cloned();
-    }
-    if mine == base {
-        return theirs.cloned();
-    }
-    if let (Some(Value::Object(a)), Some(Value::Object(b)), Some(Value::Object(c))) = (base, mine, theirs) {
-        let keys: BTreeSet<&String> = a.keys().chain(b.keys()).chain(c.keys()).collect();
-        let mut joined = Map::new();
-        let mut order: Vec<&String> = b.keys().collect();
-        order.extend(keys.iter().filter(|key| !b.contains_key(**key)).copied());
-        for key in order {
-            let at = if path.is_empty() { key.clone() } else { format!("{path}.{key}") };
-            if let Some(value) = merge_json(&at, a.get(key), b.get(key), c.get(key), take, open) {
-                joined.insert(key.clone(), value);
-            }
-        }
-        return Some(Value::Object(joined));
-    }
-    let shown = |value: Option<&Value>| value.map_or_else(|| "deleted".to_owned(), |value| value.to_string().chars().take(120).collect());
-    if !take.each.contains_key(path) {
-        open.push((path.to_owned(), shown(mine), shown(theirs)));
-    }
-    if take.each.get(path) == Some(&Side::Theirs) { theirs.cloned() } else { mine.cloned() }
+pub fn level(job: Job, whole_folder_travels: bool) -> Level {
+    if job.sets_project() && !whole_folder_travels { Level::Design } else { job.ceiling() }
 }
 
-fn extras(base: &Snapshot, mine: &Snapshot, theirs: &Snapshot, takes: &BTreeMap<PathBuf, Take>) -> Result<(Vec<(PathBuf, Option<String>)>, Vec<Open>), String> {
-    let mut writes = Vec::new();
-    let mut open = Vec::new();
-    let files: BTreeSet<&PathBuf> = base.keys().chain(mine.keys()).chain(theirs.keys()).collect();
-    let none = Take::default();
-    for file in files {
-        let (was, ours, other) = (base.get(file), mine.get(file), theirs.get(file));
-        if other == was || other == ours {
-            continue;
-        }
-        if ours == was {
-            writes.push((file.clone(), other.cloned()));
-            continue;
-        }
-        let take = takes.get(file).unwrap_or(&none);
-        let mut clashes = Vec::new();
-        let joined = match (was, ours, other) {
-            (Some(was), Some(ours), Some(other)) if file.extension().is_some_and(|extension| extension == "kicad_pro") => {
-                let parsed = |text: &str| serde_json::from_str::<Value>(text).map_err(|error| words("read", file, error));
-                let value = merge_json("", Some(&parsed(was)?), Some(&parsed(ours)?), Some(&parsed(other)?), take, &mut clashes);
-                let text = value.map(|value| value.to_string()).unwrap_or_default();
-                Some(kelvin_engine::project::project_file::ProjectFile::parse(&text).map_err(|error| words("join", file, format!("{error:?}")))?.write())
-            }
-            _ => {
-                let shown = |text: Option<&String>| text.map_or_else(|| "deleted".to_owned(), |text| text.chars().take(120).collect());
-                if !take.each.contains_key("file") {
-                    clashes.push(("file".to_owned(), shown(ours), shown(other)));
-                }
-                if take.each.get("file") == Some(&Side::Theirs) { other.cloned() } else { ours.cloned() }
-            }
-        };
-        if joined.as_ref() != ours {
-            writes.push((file.clone(), joined));
-        }
-        open.extend(clashes.into_iter().map(|(id, mine, theirs)| Open { file: file.clone(), item: id.clone(), id, mine, theirs }));
-    }
-    Ok((writes, open))
+fn may_set(access: Job, before: &Snapshot, after: &Snapshot) -> Result<(), String> {
+    if before == after || access.sets_project() { Ok(()) } else { Err(format!("A {} job may not change the project settings. Nothing was taken.", access.name())) }
 }
 
 fn plain(item: &List, text: &str) -> String {
@@ -578,6 +531,7 @@ pub fn take(journal: &mut Journal, caller: &Caller, project: Option<&Path>, from
     let (_, their_docs, their_extra) = opened(&pair.theirs)?;
     if let Some(access) = pair.access {
         allowed(access, &pair.base.docs, &their_docs)?;
+        may_set(access, &pair.base.extra, &their_extra)?;
     }
 
     let memory = journal.dir().join(format!("clashes-{}-{from}.json", me.seat.name));
@@ -600,7 +554,12 @@ pub fn take(journal: &mut Journal, caller: &Caller, project: Option<&Path>, from
         }
     }
 
-    let (mut writes, mut open) = extras(&pair.base.extra, &mine_extra, &their_extra, &takes)?;
+    let (mut writes, clashes) = task_merge::merge_settings(&pair.base.extra, &mine_extra, &their_extra, &takes)?;
+    let shown = |(file, clash): (PathBuf, Clash)| {
+        let [mine, theirs] = clash.excerpts();
+        Open { file, id: clash.id, item: clash.name, mine, theirs }
+    };
+    let mut open: Vec<Open> = clashes.into_iter().map(shown).collect();
     let revision = engine.revision();
     let mut proposed = their_docs.clone();
     for (path, text) in &mut proposed {
@@ -612,10 +571,7 @@ pub fn take(journal: &mut Journal, caller: &Caller, project: Option<&Path>, from
     }
     let parked = match task_merge::prepare(&mut engine, &pair.base.docs, &proposed, &takes, Some(revision))? {
         Prepared::Conflicts(clashes) => {
-            open.extend(clashes.into_iter().map(|(file, clash)| {
-                let [mine, theirs] = clash.excerpts();
-                Open { file, id: clash.id, item: clash.name, mine, theirs }
-            }));
+            open.extend(clashes.into_iter().map(shown));
             None
         }
         Prepared::Ready(parked) => Some(parked),
