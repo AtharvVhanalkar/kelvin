@@ -174,6 +174,24 @@ pub fn fab_written(s: &mut State) {
     ran(s);
 }
 
+fn ordering(s: &mut State, house: &str) {
+    built_in(s, "fab-bundle", &[("house", house)]);
+    ran(s);
+    let report = s.native.panel.as_ref().and_then(|panel| panel.said.as_ref()).and_then(|said| said.files.iter().find(|path| path.to_string_lossy().ends_with("-report.json")).cloned());
+    match report {
+        Some(report) => s.order_board(&report),
+        None => eprintln!("kelvin: scene set-up order: the Fab Bundle wrote no report"),
+    }
+}
+
+pub fn order_pcbway(s: &mut State) {
+    ordering(s, "PCBWay");
+}
+
+pub fn order_jlcpcb(s: &mut State) {
+    ordering(s, "JLCPCB");
+}
+
 pub fn part_form(s: &mut State) {
     built_in(s, "part-import", &[]);
 }

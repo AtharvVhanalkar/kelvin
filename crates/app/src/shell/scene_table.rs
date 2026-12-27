@@ -46,7 +46,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("plugin-panel-scored", plugins::scenes::panel_scored),
     ("plugin-panel-written", plugins::scenes::panel_written),
     ("plugin-fab-written", plugins::scenes::fab_written),
-    ("plugin-part-form", plugins::scenes::part_form),
+    ("plugin-part-form", plugins::scenes::part_form), ("plugin-order-pcbway", plugins::scenes::order_pcbway), ("plugin-order-jlcpcb", plugins::scenes::order_jlcpcb),
     ("assembly", plugins::scenes::assembly),
     ("assembly-search", plugins::scenes::assembly_search),
     ("assembly-nothing", plugins::scenes::assembly_nothing),

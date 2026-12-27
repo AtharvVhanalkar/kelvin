@@ -9,6 +9,7 @@ pub mod fabrication_md;
 pub mod house;
 pub(crate) mod house_rules;
 pub mod ibom;
+pub mod order;
 pub mod order_sheet;
 pub mod panel;
 mod preflight;
