@@ -113,6 +113,15 @@ fn an_altium_project_or_its_zip_imports_the_board() {
             }
         }
     }),
+        ("the_fill_copper_of_an_ascii_board_is_imported_and_its_unread_records_are_named", || {
+        let source = private_dir("ascii-source").join("fill.PcbDoc");
+        fs::write(&source, "|RECORD=Board|KIND=Protel_Advanced_PCB\r\n|RECORD=Fill|LAYER=TOP|X1=100mil|Y1=100mil|X2=500mil|Y2=300mil\r\n|RECORD=Track|LAYER=TOP|X1=100mil|Y1=600mil|X2=oops|Y2=600mil|WIDTH=10mil\r\n|RECORD=Dimension|LAYER=TOP\r\n").expect("the board is written");
+        let mut log = WxLog::default();
+        let board = crate::import::altium::designer::load_board_for_job(&source, &mut log).expect("the board loads");
+        assert!(board.drawings.iter().any(|drawing| matches!(drawing, crate::pcb::item::Drawing::Shape(shape) if shape.layer == crate::pcb::layer::F_CU)));
+        assert!(log.lines.iter().any(|line| line.contains("1 Dimension records of the ASCII PcbDoc are not read")), "{:?}", log.lines);
+        assert!(log.lines.iter().any(|line| line.contains("X2=\"oops\" is not a length")), "{:?}", log.lines);
+    }),
     ];
     crate::test_ref::run_cases(cases);
 }
