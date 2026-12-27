@@ -107,7 +107,7 @@ fn issue_23_a_checkbox_changed_in_preferences_is_written_over_an_existing_settin
     s.preferences_ok_in(Some(&dir));
     assert_eq!((s.ui.outside_review, saved()), (AgentMode::Review, None), "a failed write keeps Review");
     assert!(s.preferences.is_some(), "a failed write keeps Preferences open");
-    drop(lock);
+    lock.unlock().unwrap();
 
     s.preferences_ok_in(Some(&dir));
     assert_eq!((s.ui.outside_review, saved()), (AgentMode::TrustedLive, Some(AgentMode::TrustedLive)), "Save applies and persists");
