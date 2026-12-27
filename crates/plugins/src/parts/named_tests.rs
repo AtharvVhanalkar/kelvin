@@ -233,7 +233,9 @@ fn a_library_file_that_kelvin_would_reformat_is_left_alone() {
 #[test]
 fn a_library_with_unsaved_edits_open_in_the_editor_is_not_written_under() {
     let (mut engine, folder) = project("named-unsaved");
-    create(&mut engine, HEADER);
+    create(&mut engine, &HEADER.replace("size_mm: [1.6, 1.6], drill_mm: 0.8", "size_mm: [1.6, 3.2], drill_mm: [0.8, 2.4]").replace("reference: 'J'", "reference: 'J', holes: [{at_mm: [8, 0], drill_mm: [3, 1.5]}]"));
+    let slotted = read(&folder, "libs/Local.pretty/Hdr.kicad_mod");
+    assert!(slotted.contains("(drill oval 0.8 2.4)") && slotted.contains("(drill oval 3 1.5)"), "a pad and a plain hole keep their slots: {slotted}");
     value(go(&mut engine, "return kelvin.lib.create({library: 'Local', name: 'Second', reference: 'J', pad: {size_mm: [1.6, 1.6], drill_mm: 0.8}, pins: [{number: 1, type: 'passive', at_mm: [0, 0]}]}).symbol", Mode::Apply));
     refused(&mut engine, &folder, &HEADER.replace("name: 'Hdr'", "name: 'Third'"), "is open with changes");
 }
