@@ -816,10 +816,14 @@ fn apply_preview(s: &mut State, number: String, result: Result<PreviewPayload, S
 
 pub(super) fn request_model_3d(s: &mut State) {
     let Some(panel) = s.parts_panel.as_ref() else { return };
-    if panel.preview.model_requested || !panel.preview.three_d {
+    if panel.model_job.is_some() || !panel.preview.three_d {
         return;
     }
     let number = panel.preview.number.clone();
+    let viewer = &s.viewer3d.preview;
+    if panel.preview.model_requested && viewer.lib_id == model_key(&number) && (viewer.built.is_some() || viewer.building()) {
+        return;
+    }
     let Some(reference) = panel.preview.model.clone() else {
         show_model(s, None);
         return;
@@ -843,7 +847,10 @@ pub(super) fn request_model_3d(s: &mut State) {
 fn apply_model(s: &mut State, number: String, result: Result<Model3d, String>) {
     let Some(panel) = s.parts_panel.as_mut().filter(|panel| panel.preview.number == number) else { return };
     match result {
-        Ok(model) => show_model(s, Some(model)),
+        Ok(model) => {
+            panel.preview.model = None;
+            show_model(s, Some(model));
+        }
         Err(message) => {
             panel.preview.model_requested = false;
             panel.preview.notes = vec![sentence(&format!("no 3D model: {message}"))];
@@ -851,12 +858,16 @@ fn apply_model(s: &mut State, number: String, result: Result<Model3d, String>) {
     }
 }
 
+fn model_key(number: &str) -> String {
+    format!("parts-panel:{number}")
+}
+
 fn show_model(s: &mut State, model: Option<Model3d>) {
     let Some(panel) = s.parts_panel.as_mut() else { return };
     let Some(footprint) = panel.preview.footprint3d.as_mut() else { return };
     footprint.models.extend(model);
     let footprint = footprint.clone();
-    let key = format!("parts-panel:{}", panel.preview.number);
+    let key = model_key(&panel.preview.number);
     panel.preview.model_requested = true;
     s.start_parts_3d(&key, footprint);
 }

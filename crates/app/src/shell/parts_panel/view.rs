@@ -4,7 +4,7 @@ use rune::{Color, Cursor, El, GrowthSpec, Key, SurfaceFit, col, edit_access, el,
 
 use super::super::chrome::{self, Cut, Weight};
 use super::super::{PARTS_FOOTPRINT, PARTS_SYMBOL, State};
-use super::{PartsPanel, PreviewStage, Source, Stage, TILE_H, TILE_W, edited, escape_clears, go_page, grouped, open_row, reload_catalogs, request_model_3d, retry, retry_preview, select_category, select_row, set_source, submit};
+use super::{PartsPanel, PreviewStage, Source, Stage, TILE_H, TILE_W, edited, escape_clears, go_page, grouped, model_key, open_row, reload_catalogs, request_model_3d, retry, retry_preview, select_category, select_row, set_source, submit};
 use crate::theme::{radius, space, step, text as ty};
 use kelvin_app::canvas::CANVAS_MARK;
 
@@ -369,11 +369,14 @@ fn tile(s: &State, key: &str, label: &str, content: Option<El>, hint: String) ->
 
 fn model_tile(s: &State, panel: &PartsPanel) -> El {
     let c = &s.theme.c;
-    let key = format!("parts-panel:{}", panel.preview.number);
-    let built = s.viewer3d.preview.lib_id == key && s.viewer3d.preview.built.is_some();
-    if panel.preview.three_d && panel.preview.model_requested && built {
+    let viewer = &s.viewer3d.preview;
+    let requested = panel.preview.three_d && panel.preview.model_requested;
+    let mine = requested && viewer.lib_id == model_key(&panel.preview.number);
+    if mine && viewer.built.is_some() {
         return tile(s, "parts-preview-3d", "3D", Some(crate::shell::viewer3d::preview::slot()), String::new());
     }
+    let failed = mine.then(|| viewer.failed.clone()).flatten();
+    let loading = panel.model_job.is_some() || mine && viewer.building();
     let hint = if panel.preview.stage == PreviewStage::Waiting {
         "Loading\u{2026}".to_owned()
     } else if matches!(panel.preview.stage, PreviewStage::Failed(_)) {
@@ -382,28 +385,33 @@ fn model_tile(s: &State, panel: &PartsPanel) -> El {
         "Select a part".to_owned()
     } else if !panel.preview.three_d {
         "No 3D model".to_owned()
-    } else if panel.preview.model_requested {
+    } else if loading {
         "Loading 3D\u{2026}".to_owned()
     } else {
         "Click to preview 3D".to_owned()
     };
-    let well = if panel.preview.three_d && !panel.preview.model_requested {
-        row()
-            .key("parts-preview-3d-well")
-            .w(TILE_W)
-            .h(TILE_H)
-            .radius(radius::ROW)
-            .fill(c.well)
-            .hover(c.hover)
+    let well = row().key("parts-preview-3d-well").w(TILE_W).h(TILE_H).radius(radius::ROW).fill(c.well).center();
+    let well = if let Some(message) = failed {
+        well.child(
+            col()
+                .key("parts-preview-3d-failed")
+                .w_full()
+                .px(step::S1H)
+                .gap(step::S1H)
+                .items_center()
+                .child(text(message).font(ty::LABEL).color(c.error).wrap())
+                .child(chrome::button(&s.theme.kit, "parts-preview-3d-retry", "Try again", Weight::Secondary).on_press(|s: &mut State| request_model_3d(s))),
+        )
+    } else if panel.preview.three_d && !loading && panel.preview.stage == PreviewStage::Ready {
+        well.hover(c.hover)
             .press(c.pressed)
             .cursor(Cursor::Pointer)
             .role("button")
             .label("Preview 3D model")
             .on_press(|s: &mut State| request_model_3d(s))
-            .center()
             .child(text(hint).font(ty::LABEL).color(c.ink_muted))
     } else {
-        row().key("parts-preview-3d-well").w(TILE_W).h(TILE_H).radius(radius::ROW).fill(c.well).center().child(text(hint).font(ty::LABEL).color(c.ink_muted))
+        well.child(text(hint).font(ty::LABEL).color(c.ink_muted))
     };
     col().key("parts-preview-3d").gap(step::HALF).child(text("3D").font(ty::LABEL_STRONG).color(c.ink_muted)).child(well)
 }
