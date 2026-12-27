@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-VME matched the best result so far at 127 open connections, and KiCad no longer reports the two unused holes at the clock chip. Thor reached 91.84% together on a different route that left two gaps. The 95% target still needs work on both boards.
+Thor closed all 2,946 connections, with both wires running together for 93.04% on average across its 144 pairs. Sisu went from eight missing connections to two on two runs, with no new errors or warnings. VME still needs more memory signals and paired wires to make it through the final checks.
 
 ## Starting point
 
@@ -385,9 +385,24 @@ On `040-finish`, `963e98e279` assigns each chip exit to the section that uses it
 | cuts-full-v before | 137 | 39 | 41 | 29 | 28 | 6 narrow joins, 2 unused holes | 1,223.77 / 1,700.49 | 4,925 | 693f7de4b96 |
 | owner-full-v after | 127 | 39 | 40 | 30 | 18 | 4 narrow joins | 1,220.10 / 1,722.82 | 4,510 | 368f5e33121 |
 
-These c-1 development builds included the same experimental check for wires cutting a fill. Each stopped at the limit. Both completed 21/42 pairs, 46.147% together, and both checks agreed on the remaining connections out of 4,651. Reproduce with `HOLES=1 LOSSES=1 EARLYCHECK=1 FOLD=0.5 NECK=1 LATER=1 GAP=1 TOGETHER=1 NODROP=1` using the arena command above and `bin/stagger.zst` or `bin/shore`. The saved boards have different search depths. Credit the clock fix for the two holes, not all ten connections.
+These c-1 development builds included the same experimental check for wires cutting a fill. Each stopped at the limit. Both completed 21/42 pairs, 46.147% together, and both checks agreed on the remaining connections out of 4,651. Reproduce with `HOLES=1 LOSSES=1 EARLYCHECK=1 FOLD=0.5 NECK=1 LATER=1 GAP=1 TOGETHER=1 NODROP=1` using the arena command above and `bin/stagger.zst` or `bin/shore.zst`. The saved boards have different search depths. The evidence attributes the two removed holes to this change. The different stopping points prevent attributing the ten other connections.
 
 On Thor `touch-full-t` let a track end inside the copper of its own through via. It finished all 144 pairs at 91.842% together, c4dd5949750. KiCad and the independent count found two gaps in 2,946. Seven new narrow joins. On 144 pairs with measurable lengths the median, 90th percentile and largest difference were 0.566, 1.766 and 24.212 mm. The arena recorded 1,169.83 wall and 1,708.58 CPU s, 2,087 MB and a time limit. All three boards above had zero new errors, broken original joins, lost shapes or lost locked copper.
+
+## 27 December, 03:19 UTC. All of Thor connected
+
+The integrated branch `040-finish` includes `a19e198546` at `8c25db1a94`. [Sisu](040-finish-sisu.md) went from 388 to 394 of 396 on c-4 with the new end-of-route searches. Both two-core trials at 900 s saved copper `152d19facf35`. The independent refill counted zero errors, the same warnings and no new drill overlaps against 784 holes. Wall times were 895.34 s with a time limit and 872.63 s without, against 798.18 s. Three control boards kept identical copper on the worker build, which preceded the Ocellus fix. LS1 has no legal exit. MODEM_USB_P needs changes to other routes. The evidence is specific to this build.
+
+On c-1, the development router charges for leaving the other wire behind as it chooses where to leave a pad. It also retries pairs rejected before the other wires were drawn. The judge and KiCad checked both boards with unchanged rules. There were no new errors, lost shapes, lost locked copper or broken original joins. The warnings were all narrow connections.
+
+| Thor, 4 cores, 1,200 s | Open of 2,946 | Closed pairs | Together | Added warnings | Wall / CPU s | Peak MB | Copper |
+| --- | ---: | ---: | ---: | ---: | --- | ---: | --- |
+| fuse-full-t | 0 | 144 | 90.756% | 13 | 1,200.71 / 1,678.46 | 2,164 | 61c0d4e4d42 |
+| close-full-t | 0 | 144 | 93.040% | 3 | 695.49 / 977.66 | 2,189 | 5ca37610db4 |
+
+Both are experimental builds from c-1. Replay the core arena with `bin/fuse` and `ROW=mask BROAD=1 PINCH=1 LAND=1 RIM=1 CORNER=1 NOTUNE=1 MEND=1 MATE=105 LOSSES=1 FUSE=1 RESTORE=1`, or `bin/cost` and `ROW=mask BROAD=1 PINCH=1 LAND=1 RIM=1 CORNER=1 RULED=1 MEND=1 MATE=105 LOSSES=1 FUSE=1 RESTORE=1 SAVED=1 CUTROW=1 TIGHT=3`. Only the first hit its limit. The log shows no attempt to bridge a fill on that run. Its zero cannot be credited to that code. The second first proposed 142 pairs at 95.44%, lost 17 sections to other wiring and recovered 17 on a later pass. `python3 scanpairs.py close-full-t` measured all 144 length differences. The median was 0.541 mm, 90th percentile 1.524 and worst 10.705. The three worst shares were DP2.AUX_C at 2.7%, USB1.D at 9.5% and DP2.TX3_C at 12.5%. `python3 mapThor.py close-t` and `python3 mapThor.py fuse-full-t` show three chip contacts between pairs at U33. Their escape routes need room before the pairs are fixed.
+
+On VME, [four reconstructed memory pairs](040-finish-memory-pairs.md) cleared all four coupling warnings and two clock path errors. [The contact study](040-finish-vme-contacts.md) rules out treating ten more perfect pairs alone as sufficient. On c-1 a separate partial replay `rsprobe/{orig,shifted}.json` with `slidecheck.py` moved the two sides of one bend per RS485 pair 0.30 and 0.10 mm. KiCad dropped the 1.1748 and 1.0334 mm gap warnings. Both copies still had 499 opens, 90 clearance errors, 28 isolated areas and seven pad errors. The log used for these two scratch boards contained segments only and omitted vias. The first native length trial, `logs/folds-v`, cleared the DQS0, DQS2 and DQS3 coupling warnings in Kelvin. Final routing, actual path lengths and the independent DRC are still pending.
 
 ## Refuted
 
@@ -454,7 +469,9 @@ On Thor `touch-full-t` let a track end inside the copper of its own through via.
 | Pull ordinary mesh paths toward their partner during the dense VME search | mate-full-v closed one more pair and left five more gaps than gap-full-v. |
 | Move traces into the ring around a via and still test for exact contact at its centre | row-full-t rejected 98 paired sections, leaving 45.19% together. It also left U56.22 open. |
 | Treat contact anywhere inside a via as sufficient to recover missing pair routes | touch-full-t recovered 91.84% together but still left two gaps, and one pair differed in length by 24.21 mm. |
+| Charge for all copper crossing a small internal power area | The c-1 flow-v, dike-v, waters-v and channel-v proposals kept 22, 31, 22 and 25 pairs, against 32 on loop-v. |
+| Use a single sharp detour whenever it fits | On VME slim-v that added a DQS1 gap warning to the three remaining pair warnings in folds-v with two detours. |
 
 ## Next
 
-Check Thor's fuse-full-t for a complete power fill. Check VME round-full-v for placement, connected pairs and length-rule failures. Improve long pairs through split fills and the pin exits on short pairs. Continue Zynq, Sisu and OpenRX. Rebuild the combined branch, repeat the signal and bus checks, then compare all public boards. Keep sealed closed while tuning.
+Check the later Thor and VME trials. Recover missing pairs without blocking the ordinary chip exits. Continue Zynq, Sisu and OpenRX. Rebuild the combined branch, repeat the signal and bus checks, then compare all public boards. Keep sealed closed while tuning.
