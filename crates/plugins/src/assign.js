@@ -159,7 +159,8 @@
       computed: { field: "add the new name and remove this one", on: "it says where the field is", ref: "rename the part with kelvin.rename", part_id: "it names the footprint", sheet: "it follows the footprint", locked: "lock the footprint" },
       remove: (row) => {
         if (MANDATORY.includes(row.field)) return [prop(row, "Visible", false)];
-        const rows = k.query("board.footprint_field_table", { footprint: row.part_id }).fields;
+        const rows = row.part_id ? k.query("board.footprint_field_table", { footprint: row.part_id }).fields : [];
+        if (!rows.some((one) => one.id === row.id)) return gone(row);
         return [{ command: "board.edit_footprint_fields", args: { footprint: row.part_id, rows: rows.filter((one) => one.id !== row.id) } }];
       },
     },

@@ -67,6 +67,8 @@ return [
   ["field", {ref: "R1"}, r => r.on === "board" && r.field === "Value", r => ({text: "9k", shown: !r.shown, x: more(r.x), y: more(r.y), layer: other(r.layer), size: more(r.size), angle: 90, bold: true, italic: true, thickness: 0.2})],
   ["field", {ref: "R1"}, r => r.on === "board" && r.field === "Reference" && r.part_id === kelvin.find({kind:"part", ref:"R1", fields:["id"]})[0].id, r => ({x: more(r.x), y: more(r.y)}), r => r.id],
   ["field", {ref: "R1"}, r => r.on === "board" && r.field === "Tolerance", () => null],
+  ["field", {}, r => r.on === "board" && r.field === "text" && r.ref, () => null],
+  ["field", {}, r => r.on === "board" && r.field === "text" && !r.ref, () => null],
   ["field", {ref: "R1"}, r => r.on === "schematic" && r.field === "Value", r => ({text: "9k", shown: !r.shown, x: up(r.x), y: up(r.y), size: up(r.size), angle: 90, bold: true, italic: true})],
   ["label", {}, r => true, r => ({text: "L9", x: up(r.x), y: up(r.y), size: up(r.size), angle: r.angle === 180 ? 0 : 180})],
   ["sheet", {}, r => r.x !== undefined && r.x !== null, r => ({sheet: "S9", x: up(r.x), y: up(r.y), w: up(r.w), h: up(r.h), page: "9"})],
