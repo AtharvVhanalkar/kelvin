@@ -1,14 +1,36 @@
 # VME chip exits
 
-The 137-gap lean run used a separate experimental binary. This comparison starts from 3b4d8ea7e7. The earlier production run on c-1 had 154 gaps, including 53 ordinary gaps, 30 closed pairs at 67.045% together and seven width warnings.
+Reserving space before negotiation cost one connection. Starting routes through reserved vias cost ten. I removed both trials. All seven bare pads in IC14 row C stayed bare in every run.
 
-## Experiment in progress
+## Public VME results on kelvin-c-3
 
-On kelvin-c-3 the stock perf build took 230 s. The trial uses the same code for the control and both alternatives, with elapsed time at pair selection, length routing, mesh setup, negotiation, repair and checkpoint offers. Use the private box-sh copy /tmp/exits040-sh. The build uses CARGO_INCREMENTAL=0, TMPDIR=/dev/shm/pockets and CARGO_TARGET_DIR=/dev/shm/pockets/target with cargo build --offline --profile perf -p kelvin-cli -p kelvin-app --bin kelvin.
+The control was 3b4d8ea7e7 with elapsed logging. It reached a later checkpoint than the earlier 154-gap production result on c-1. The 137-gap lean experiment used another binary. Compare these trials to the local control.
 
-The first alternative assigns short routes on the actual grid after fixing the pairs and length rules. It gives pads with fewer reachable via sites the first choice. Only the space each exit takes counts during negotiation. The normal search releases that space as it picks up the net. The second alternative asks the solver to finish two-terminal connections through the assigned via. It joins the two paths only where the new path touches the via on another layer. No provisional copper goes to the judge.
+| Trial | KiCad gaps | Length / other pairs / skipped / ordinary | Ordinary nets open | Bare pads / IC14 | Closed pairs | Together | Added width warnings | Vias | Copper |
+| --- | ---: | --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
+| Control | 132 | 37 / 24 / 31 / 40 | 36 | 57 / 24 | 30 | 67.045% | 7 | 3,761 | a5f8aef519 |
+| Reserve | 133 | 37 / 24 / 31 / 41 | 38 | 61 / 29 | 30 | 67.045% | 9 | 3,739 | 5a1ca011ad |
+| Join | 142 | 37 / 23 / 32 / 50 | 44 | 74 / 29 | 31 | 69.157% | 6 | 3,704 | 9b3739d9d0 |
 
-From ~/wt/kelvin on the box, run NO_EXITS=1 bash /var/tmp/exits040/run control, then bash /var/tmp/exits040/run reserve and JOIN_EXITS=1 bash /var/tmp/exits040/run join. Read /tmp/exits040/NAME/vme/record.json and router/log.txt. Compare KiCad gaps and the independent count, pair completion and coupling, new findings, joins, shapes, locked copper and pad drill clearance. Discard losing code.
+The independent counts matched the three results. The arena reported no new errors, broken joins, missing shapes or lost locked copper. All drills cleared all 6,883 pads, including the two custom shapes. The minimum gaps from drill to pad were 0.100, 0.098277 and 0.098277 mm. The input count was capped. None of the output counts was capped.
+
+| Trial | Pairs ready s | Lengths ready s | Mesh ready s | First negotiation ended s | First pruning ended s | Accepted checkpoints, seconds (open jobs) | Wall / CPU s | Peak MB |
+| --- | ---: | ---: | ---: | ---: | ---: | --- | --- | ---: |
+| Control | 33.3 | 136.7 | 151.2 | 443.6 | 446.5 | 652.8 (367), 904.6 (185), 1103.4 (160) | 1209.9 / 1962.6 | 6836 |
+| Reserve | 35.1 | 153.9 | 168.8 | 440.8 | 442.7 | 679.5 (381), 930.9 (185), 1104.5 (163) | 1209.8 / 1918.8 | 5934 |
+| Join | 35.5 | 152.7 | 167.2 | 428.4 | 431.6 | 633.3 (271), 776.0 (193), 948.3 (171) | 1208.5 / 2002.3 | 5808 |
+
+Reserve searched the active lattice within 0.85 mm of each small surface pad on components with at least 100 pads. It excluded length rules, pairs, via counts and pours. After the long pairs and lengths were fixed, the pads with fewer reachable via sites got first choice. The crowd map protected each exit until its net ran. Only real routes went to inspection. Of 274 pads, eight had no choice, seven lost to competing exits and 259 got a site in 0.01 s. Join went further and used the assigned exit as a source on all via layers. In 5.94 s it attached 116 of 138 two-terminal routes through the via. It discarded partial paths. First pruning left 240, 242 and 233 open jobs respectively. The earlier advantage for join disappeared at cleanup.
+
+## Reproduction
+
+Use /tmp/exits040-sh on the Mac. On c-3 set TMPDIR=/dev/shm/pockets, CARGO_TARGET_DIR=/dev/shm/pockets/target and CARGO_INCREMENTAL=0. Run `cargo build --offline --profile perf -p kelvin-cli -p kelvin-app --bin kelvin`. The trial build took 216 s. The unmodified build took 230 s.
+
+From ~/wt/kelvin run `NO_EXITS=1 bash /var/tmp/exits040/run control`, `bash /var/tmp/exits040/run reserve` and `JOIN_EXITS=1 bash /var/tmp/exits040/run join` with fresh run names. The two alternatives ran concurrently on separate four-core sets. The control ran alone. All three used the same trial binary, input 4f177672ee09 and a 1,200 s limit. In /tmp/exits040/NAME/vme read record.json and router/log.txt. In /var/tmp/exits040 run `python3 report control reserve join`. For bare and drill.py set PYTHONDONTWRITEBYTECODE=1 and PYTHONPATH=$HOME/finish/openrx:$HOME/finish/openrx/lib. The bare count checks pad contact with same-net tracks and vias on shared layers, excluding fill. No ordinary net in these results had an arc.
+
+## Next check
+
+After cleanup, search only the missing ordinary connections against the retained routes. Check that the refill keeps the previous pad groups and that the judge accepts the extra copper.
 
 # Last exits on small boards
 
