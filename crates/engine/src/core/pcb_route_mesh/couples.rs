@@ -77,9 +77,15 @@ pub(super) fn complete(plan: &Plan, board: &Board, inputs: &RouterInputs, spec: 
             continue;
         }
         let anchored = with_couples(board, &proposals.iter().collect::<Vec<_>>());
-        if pcb_pair::complete_branch(&anchored, inputs, &mut spec.borrow_mut(), a.nets, [&mut a.copper, &mut b.copper], job)? {
+        if pcb_pair::complete_branch(plan, &anchored, inputs, &mut spec.borrow_mut(), a.nets, [&mut a.copper, &mut b.copper], job)? {
             let mut branch = vec![a, b];
             check_pairs(plan, &mut branch, &anchored, inputs, spec, job);
+            if job.cancelled() || branch.len() != 2 || branch.iter().flat_map(|pair| &pair.copper).any(|item| {
+                plan.protect.kept(&anchored, item) || matches!(item, BoardTrack::Track(t) if !plan.allows(t.net, t.layer)
+                    || plan.net_intent(t.net).and_then(|intent| intent.min_width_nm).is_some_and(|min| t.width < min))
+            }) {
+                continue;
+            }
             screen(&mut branch, &anchored, &Whole::of(&anchored, inputs, job)?, true)?;
             proposals.extend(branch);
         }

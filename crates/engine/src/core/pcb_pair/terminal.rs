@@ -14,12 +14,14 @@ use super::super::pcb_escape::chip::signal_stack;
 use super::super::pcb_escape::laid::{push_track, through_via};
 use super::super::pcb_escape::problem::{Rules, apart};
 use super::super::pcb_route::RouterInputs;
+use super::super::pcb_route_auto::Plan;
 use super::super::pcb_route_limits::{CopperIds, ViaBan};
 use super::super::pcb_route_spec::Spec;
 
 const ROWS: i32 = 32;
 
 pub(in crate::core) fn complete_branch(
+    plan: &Plan,
     board: &Board,
     inputs: &RouterInputs,
     spec: &mut Spec,
@@ -51,7 +53,7 @@ pub(in crate::core) fn complete_branch(
     items.extend(left);
     items.extend(right);
     let design = crate::pcb::design_settings::BoardDesignSettings::load(inputs.project_file(), board);
-    *branch = divert(board, inputs, spec, &items, [(a.net, u), (b.net, v)], design.hole_clearance).unwrap_or(items);
+    *branch = divert(plan, board, inputs, spec, &items, [(a.net, u), (b.net, v)], design.hole_clearance).unwrap_or(items);
     let mut ids = CopperIds::new(board, []);
     for item in pieces.into_iter().flatten() {
         ids.assign(item);
@@ -85,7 +87,9 @@ fn terminal(
         let gap = tool.hole_to_hole_min();
         let ban = ViaBan::of(board, &[], via, drill, gap);
         let handle = net_handle(net);
-        for item in graph.connected_items_clean(board, other, false, true) {
+        let mut feeds = graph.connected_items_clean(board, other, false, true);
+        feeds.sort_unstable();
+        for item in feeds {
             let ItemRef::Track(j) = item else { continue };
             let BoardTrack::Track(feed) = &board.tracks[j as usize] else { continue };
             if (j as usize) < first || feed.layer == stub.layer || feed.mid.is_some() || feed.net != net {
@@ -161,7 +165,7 @@ fn run(items: &[BoardTrack], (net, at): (i32, V2)) -> Option<Run> {
     Some(Run { net, layer: track.layer, width: track.width, start: line[0], end: line[1], exit: *path.last()?, rest: edges[i..].to_vec() })
 }
 
-fn divert(board: &Board, inputs: &RouterInputs, spec: &mut Spec, items: &[BoardTrack], taps: [(i32, V2); 2], hole_clearance: i32) -> Option<Vec<BoardTrack>> {
+fn divert(plan: &Plan, board: &Board, inputs: &RouterInputs, spec: &mut Spec, items: &[BoardTrack], taps: [(i32, V2); 2], hole_clearance: i32) -> Option<Vec<BoardTrack>> {
     let [Some(a), Some(b)] = taps.map(|tap| run(items, tap)) else { return None };
     let layer = a.layer;
     let vertical = a.start.x == a.end.x;
@@ -200,7 +204,7 @@ fn divert(board: &Board, inputs: &RouterInputs, spec: &mut Spec, items: &[BoardT
     }
     let ban = ViaBan::of(board, &[], via, drill, gap);
     let mut layers = signal_stack(board);
-    layers.retain(|&l| l != layer && !l.is_external_copper());
+    layers.retain(|&l| l != layer && !l.is_external_copper() && runs.iter().all(|r| plan.allows(r.net, l)));
     layers.sort_by_key(|l| (l.0 - layer.0).abs());
     for target in layers {
         let mut copper = items.to_vec();

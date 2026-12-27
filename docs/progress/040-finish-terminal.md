@@ -42,3 +42,9 @@ Partial copper SHA-256 values in run order
 The production control in `before-v` hit the 1,200 s limit at 1,207.031 s wall and 2,023.920 s CPU. It left 174 real opens, including both main clock legs. It closed 36 of 42 pairs with 79.68% coupled length. It added three connection width warnings, no errors and lost no joins, shapes or locked copper. Copper SHA-256 was `73f0fab9437e814d9b47e62dac445b999de8f0f7c0984e2ed3656753595d9234`.
 
 The production candidate built with `cargo build --offline --profile perf --bin kelvin` in `src`. All ten checks in `cargo checks` passed. Run `bash judge late-prod late-v2` with a fresh output name and compare with `python3 score.py before-v late-v2`. The first candidate run in `late-v` is pending.
+
+## Command restrictions
+
+The retry filters target layers for both nets and checks every track in both sections against the command layers and minimum width after pair repair. It rejects protected tracks and vias. The connectivity walk uses a queue and a set for membership. The retry sorts feeds by board item before it chooses a track.
+
+The guarded replay in `guard` took 108.695 s through the diagnostic stage. Its input and copper hashes matched `late`. It again kept 54 sections with 4,542 real opens and no new findings or losses. All ten source checks passed. This board does not exercise a user-supplied layer exclusion, keep region or minimum width.
