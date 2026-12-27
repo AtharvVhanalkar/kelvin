@@ -30,6 +30,7 @@ pub(in crate::core) mod draft;
 pub(super) mod dfm;
 mod one_by_one;
 mod power;
+mod pocket;
 mod promote;
 mod retry;
 mod reroute;
@@ -781,7 +782,8 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
     let completed = !from_mesh && power::complete(plan, base_board, inputs, &mut log, &mut failed, &field_stats.relaxed, &rules, &mut fills, job)?;
     let stitched = !from_mesh && stitch::recover(plan, base_board, inputs, &mut log, &mut failed, &rules, &mut fills, job)?;
     let rerouted = !from_mesh && reroute::recover(plan, base_board, inputs, &mut log, &mut failed, &rules, &mut fills, job)?;
-    if power_changed || reshaped || completed || stitched || rerouted {
+    let escaped = !from_mesh && pocket::recover(plan, base_board, inputs, &mut log, &mut failed, &rules, &mut fills, job)?;
+    if power_changed || reshaped || completed || stitched || rerouted || escaped {
         tool = None;
     }
     let mut read_back = ReadBack::default();
