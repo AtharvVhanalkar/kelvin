@@ -334,7 +334,7 @@ impl<'a> Judge<'a> {
                 let at = mesh.lattice.nearest(pad.pos);
                 let mut near = mesh.passing(pad.net, layers.clone(), at, reach);
                 if near.is_empty() {
-                    near.extend(mesh.closest(pad.net, layers.clone(), at, NEARBY));
+                    near.extend(mesh.closest(pad.net, layers.clone(), at, Some(NEARBY)));
                 }
                 if near.is_empty() {
                     verdict.lost.push(Lost { net: pad.net, at: pad.pos, cut: None });
@@ -344,7 +344,7 @@ impl<'a> Judge<'a> {
             } else {
                 let net = self.base.zones.iter().find(|zone| violation.items.contains(&zone.uuid)).map_or(0, |zone| zone.net);
                 let couple = self.closest_couple(layer_of(violation), violation.position).filter(|_| violation.code == DrcCode::IsolatedCopper);
-                let reach = couple.map_or(if violation.code == DrcCode::IsolatedCopper { i32::MAX } else { NEARBY }, |(away, _)| away / mesh.lattice.pitch);
+                let reach = couple.map(|(away, _)| away / mesh.lattice.pitch).or_else(|| (violation.code != DrcCode::IsolatedCopper).then_some(NEARBY));
                 match mesh.closest(net, layers.clone(), at, reach) {
                     Some(path) => {
                         verdict.bad.insert(path);

@@ -127,19 +127,23 @@ impl<'a> Mesh<'a> {
         self.scratch.iter().map(|scratch| scratch.lock().expect("no search runs").expanded).sum()
     }
 
-    pub(super) fn closest(&self, but: i32, layers: Range<usize>, (cx, cy): (i32, i32), reach: i32) -> Option<(usize, usize)> {
+    pub(super) fn closest(&self, but: i32, layers: Range<usize>, (cx, cy): (i32, i32), reach: Option<i32>) -> Option<(usize, usize)> {
         let nets = self.nets.iter().enumerate().filter(|(_, net)| net.code != but);
         let nodes = nets.flat_map(|(index, net)| net.paths.iter().enumerate().flat_map(move |(slot, path)| path.nodes.iter().map(move |&node| (node, index, slot))));
         let away = nodes.filter_map(|(node, index, slot)| {
             let (layer, x, y) = self.lattice.split(node);
             layers.contains(&layer).then(|| ((x - cx).pow(2) + (y - cy).pow(2), index, slot))
         });
+        let closest = away.min();
+        if reach.is_none() && let Some((_, index, slot)) = closest {
+            return Some((index, slot));
+        }
         let holes = self.nets.iter().enumerate().filter(|(_, net)| net.code != but).flat_map(|(index, net)| {
             net.paths.iter().enumerate().flat_map(move |(slot, path)| {
                 path.vias(self.lattice).map(move |(x, y)| ((x - cx).pow(2) + (y - cy).pow(2), index, slot))
             })
         });
-        away.chain(holes).min().filter(|&(away, ..)| away <= reach.saturating_pow(2)).map(|(_, index, slot)| (index, slot))
+        closest.into_iter().chain(holes).min().filter(|&(away, ..)| reach.is_none_or(|r| away <= r.saturating_pow(2))).map(|(_, index, slot)| (index, slot))
     }
 
     pub(super) fn nearby(&self, but: i32, at: V2, layers: &[bool], count: usize) -> Vec<(usize, usize)> {
