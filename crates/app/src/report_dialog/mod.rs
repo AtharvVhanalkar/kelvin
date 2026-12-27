@@ -103,7 +103,7 @@ pub fn view(s: &State, window: [f32; 2]) -> Option<El> {
         .padding(20.0)
         .gap(12.0)
         .children(tabs)
-        .child(el().fill(c.well).radius(radius::ROW).border(0.5, c.edge).child(messages));
+        .child(col().w_full().min_w(0.0).fill(c.well).radius(radius::ROW).border(0.5, c.edge).child(messages.w_full().min_w(0.0)));
     let spec = Spec {
         key: "report-card",
         scrim: "report-scrim",
