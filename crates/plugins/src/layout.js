@@ -768,11 +768,12 @@
 
   const TEXT_HINT = 'kelvin.board.text({text: "REV B"}) or {text: "5V", near: "J1.1"}, {text: "TOP", at_mm: [105, 103]}';
   const CELL = 2;
-  const nearby = (rows, w, h, reach) => {
+  const nearby = (rows, box, w, h, reach) => {
     const cells = new Map();
     const cell = (v) => Math.floor(v / CELL);
     for (const row of rows) {
-      for (let i = cell(row.x1 - w / 2 - reach); i <= cell(row.x2 + w / 2 + reach); i++) for (let j = cell(row.y1 - h / 2 - reach); j <= cell(row.y2 + h / 2 + reach); j++) {
+      const last = [cell(Math.min(box[2], row.x2 + w / 2 + reach)), cell(Math.min(box[3], row.y2 + h / 2 + reach))];
+      for (let i = cell(Math.max(box[0], row.x1 - w / 2 - reach)); i <= last[0]; i++) for (let j = cell(Math.max(box[1], row.y1 - h / 2 - reach)); j <= last[1]; j++) {
         const key = `${i},${j}`;
         if (!cells.has(key)) cells.set(key, []);
         cells.get(key).push(row);
@@ -797,9 +798,18 @@
     let pads;
     const padsOf = (back) => (pads ??= [...k.find({ kind: "pad", fields: ["x", "y", "w", "h", "drill", "layers"], limit: 1000000 })]
       .map(({ x, y, w, h, drill, layers }) => ({ drill, layers, ...around(x, y, Math.max(w, h), Math.max(w, h)) }))).filter((pad) => pad.drill || pad.layers.includes(back ? "B.Cu" : "F.Cu"));
+    const notes = () => {
+      const fields = ["id", "on", "layer", "shown"];
+      try {
+        return k.find({ kind: "field", field: "text", fields, limit: 1000000 });
+      } catch (error) {
+        if (!(error instanceof KelvinError)) throw error;
+        return k.find({ kind: "text", fields, limit: 1000000 });
+      }
+    };
     const printedOn = (layer, side) => printed[layer] ??= (() => {
       const ids = partsOf(side).flatMap((part) => k.query("board.footprint_field_table", { footprint: part.id }).fields).filter((field) => field.shown && field.layer === layer).map((field) => field.id);
-      for (const note of k.find({ kind: "text", layer, fields: ["id", "on"], limit: 1000000 })) if (note.on === "board") ids.push(note.id);
+      for (const note of notes()) if (note.on === "board" && note.shown && note.layer === layer) ids.push(note.id);
       return ids.length ? k.query("item.bounding_box", { ids }).items.map(({ x, y, width, height }) => ({ x1: x / 1e6, y1: y / 1e6, x2: (x + width) / 1e6, y2: (y + height) / 1e6 })) : [];
     })();
     for (const one of wanted) {
@@ -825,9 +835,9 @@
       const ys = edge.map(([, y]) => y);
       const box = [Math.min(...xs) + 0.5 + w / 2, Math.min(...ys) + 0.5 + h / 2, Math.max(...xs) - 0.5 - w / 2, Math.max(...ys) - 0.5 - h / 2];
       const side = back ? "back" : "front";
-      const partsNear = nearby(partsOf(side), w, h, 2);
-      const padsNear = nearby(padsOf(back), w, h, 0.2);
-      const printNear = nearby(printedOn(layer, side), w, h, 0);
+      const partsNear = nearby(partsOf(side), box, w, h, 2);
+      const padsNear = nearby(padsOf(back), box, w, h, 0.2);
+      const printNear = nearby(printedOn(layer, side), box, w, h, 0);
       const step = Math.max(0.5, Math.sqrt(Math.max(0, box[2] - box[0]) * Math.max(0, box[3] - box[1]) / 4000));
       const spots = [];
       for (let y = box[1]; y <= box[3]; y += step) for (let x = box[0]; x <= box[2]; x += step) {
