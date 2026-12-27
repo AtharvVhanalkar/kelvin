@@ -15,7 +15,7 @@ cd "$d"
 bash verify base
 ```
 
-The 253 s build succeeded. The short name sisu failed selection. A duplicate launch failed copying the running judge, so use the records and the individual board log. Fresh run in progress. Restore the inactive debug cache from /dev/shm/sisu-cache to ~/target/debug/incremental before pausing.
+The 253 s build succeeded. The short name sisu failed selection. A duplicate launch failed copying the running judge, so use the records and the individual board log.
 
 ## Historical comparison
 
@@ -59,3 +59,13 @@ The independent grid.sh probe routed each alone against the same pilot in a 0.05
 | J5.3 | U6.3 | 57.733 | 9 | 1 | 5 |
 | J5.5 | U14.1 | 131.260 | 12 | 2 | 6 |
 | J5.6 | U14.3 | 129.835 | 14 | 1 | 5 |
+
+## Independent pair experiments
+
+In /var/tmp/sisu040, run python3 match.py proof-fresh with the supplied evidence directory on PYTHONPATH and PYTHONDONTWRITEBYTECODE=1. The probe offsets a common path on In4.Cu by 0.111 mm each way with mitered corners. Each track is 0.1 mm wide. The coarse variant moves the two connector vias to (23.9, 79.6) and (23.9, 80.0) and starts the paired section at x = 24.04. The original rules and a full refill on coarse/judged.kicad_pcb left three openings and zero errors. The shorter variant passed with 767 vias and only the inherited ground rectangle overlap, but its 1 µm site margin is smaller than the router's pad allowance. Both boards are feasibility experiments. Neither supplies copper to the router.
+
+On the same pilot, jump.sh found a 94.799 mm route for J5.6 with 19 holes and a short inner segment. It passed refill alone with four gaps. The inner USB skew limit applies across the class, so a short jump and the long RP pair cannot simply be combined.
+
+For each endpoint, surface.py intersects the reachable outer copper area with the available through sites. With fixed tracks, movable fills omitted and 0.3 µm slack in the buffers, the closest modeled sites for U14.1 and U14.3 are 4.578 mm apart near (54.853, 135.138) and (54.577, 130.568). Even spending the entire 2 mm uncoupled allowance at each end of that separation gives only 4.23 mm including the largest permitted pitch. This excludes a single inner trunk that must converge immediately after those first changes in this model. It says nothing about multiple jumps or moving other tracks. U6.1 and U6.3 can get within 1.096 mm.
+
+The three controls produced identical copper hashes before and after d57c343eaa. Ocellus held 660/661 (154.95 to 141.62 s), Koppar 171/171 (41.59 to 42.77 s) and Radian 496/496 (18.79 to 14.35 s). The judge used the same command with --jobs 1 --board ocellus,koppar-lte-modem,radian and outputs base-open-controls and direct-open-controls.
