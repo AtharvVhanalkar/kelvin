@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-Thor now connects every gap and keeps all 144 pairs side by side for 95.07% of their length. Two cores and four cores produced identical copper, with zero new KiCad errors and two narrow connections. The next test moves the wires that block power connections on VME.
+Thor connected every gap and kept all 144 pairs side by side for 95.07% of their length on both two and four cores. Two short manual links cleared its remaining narrow spots without moving a hole. VME still has 174 gaps on the same build, so the next work targets wires lost during cleanup.
 
 ## Starting point
 
@@ -582,6 +582,12 @@ No timeout, no new error, no broken group, no lost shape or lock. KiCad 10.0.8 i
 
 [The VME supply check](040-finish-supply-sites.md) at `821ac2d090` identified 15 of 27 chip pads that cannot reach a 0.40 mm through via with the bank route fixed. At AF24 four surrounding vias and four foreign pads enclose the contact. DQ8, DQ9 and DM1 are alternate exits to investigate. The new result concerns the placed copper only. It does not establish a whole-board lower bound.
 
+## 27 December, 21:33 UTC. Where VME loses wires
+
+The Thor build `harbor` (code `7261cc5faa`) on VME at four cores and a 1,200 s limit left 174 of 4,651 connections open by the second count. In `~/finish/runs/harbor-full-v`, 78 are ordinary signals, 49 power, 33 length-constrained and 14 paired. No new KiCad errors, changed groups, lost shapes or locks. The three warnings are narrow spots. The run took 1,211.92 s wall and 1,981.19 s CPU, peak 4,915 MB. Copper `73f0fab9437e`. It kept 36 of 42 pairs, 79.6824% overall and 92.96% among those complete. SFP0 and SFP1 receive, WR_CLK.MAIN, SansDAC_BCLK_B1, SansDAC_BCLK_B2 and BCLK_B1_DBG are still open. This beats neither the best earlier VME count nor the 95% pair target.
+
+The [Thor contact replay](040-finish-thor-contact.md) at `20b9c3dc22` checked all 1,809 via drills against 4,808 pads. The closest gap was 0.1740003 mm. Two hand-drawn links restored full contact where a via rim grazed a pad. KiCad's 223 findings became 221, removing exactly the two width warnings. No pair copper changed. The second link runs at an arbitrary angle. Both improvements need an automatic route before they count as a router result.
+
 ## Refuted
 
 | Experiment | Measurement |
@@ -679,4 +685,4 @@ No timeout, no new error, no broken group, no lost shape or lock. KiCad 10.0.8 i
 
 ## Next
 
-C-1 is comparing a VME control on the same build (`harbor`), blaming wires along the entire isolated region (`edge`), late supply connections after a checked save (`moor`) and two versions of the crossing repair (`cove`). Read `record.json`, including the second count. C-2 owns the missing clock contact, c-3 the optical pair detours and c-4 the Zynq delay pass. Check both Thor warnings. Repeat all public boards on one build before the sealed exam. No push, publish, tag or merge to main.
+C-1 is checking the edges of disconnected copper areas, late supply connections after a checked save and two schedules for resolving crossings. Read runs edge-full-v, moor-full-v, cove-tight-v, cove-long-v including the second count. Compare both sides of the cut and trial timing pressure near trapped power pads. C-2 owns the third clock contact, c-3 the optical pair detours and c-4 the Zynq delay pass. Repeat all public boards on one build before the sealed exam. No push, publish, tag or merge to main.
