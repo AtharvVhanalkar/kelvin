@@ -82,6 +82,9 @@ fn start(s: &mut State, title: &'static str, said: String, work: impl FnOnce() -
 
 pub fn take(s: &mut State) -> bool {
     let Some(done) = &s.manager.old_files else { return false };
+    if super::workspace::busy(s) || s.tour.is_some() {
+        return false;
+    }
     let done = match done.try_recv() {
         Ok(done) => done,
         Err(TryRecvError::Empty) => return false,
@@ -111,10 +114,8 @@ pub fn offer_altium(s: &mut State, source: &Path) {
     let name = source.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let what = if name == opened {
         name
-    } else if opened.to_ascii_lowercase().ends_with(".schdoc") {
-        format!("{name}, the project that holds {opened},")
     } else {
-        format!("{name}, the board of {opened},")
+        format!("{name}, the project that holds {opened},")
     };
     let into = free_folder(&source.with_extension(""));
     let question = format!("Convert {what} into a new KiCad project in {}? Kelvin edits the KiCad copy and does not write Altium files. The Altium files stay as they are.", into.display());

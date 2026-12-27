@@ -32,7 +32,7 @@ fn extension(path: &Path) -> String {
     path.extension().map(|extension| extension.to_string_lossy().to_lowercase()).unwrap_or_default()
 }
 
-fn with_any_case(path: &Path, extension: &str) -> Option<PathBuf> {
+pub(super) fn with_any_case(path: &Path, extension: &str) -> Option<PathBuf> {
     let folder = path.parent().filter(|folder| !folder.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let wanted = path.with_extension(extension).file_name()?.to_string_lossy().to_lowercase();
     fs::read_dir(folder).ok()?.flatten().map(|entry| entry.path()).find(|found| found.file_name().is_some_and(|name| name.to_string_lossy().to_lowercase() == wanted))
@@ -181,38 +181,29 @@ pub fn altium_design(opened: &Path) -> Option<PathBuf> {
     if !opened.is_file() {
         return None;
     }
-    let beside = |wanted: &'static str| {
+    if extension(opened) == "schdoc" && let Ok(listed) = opened.canonicalize() {
         let folder = opened.parent().and_then(|folder| fs::read_dir(folder).ok());
-        folder.into_iter().flatten().flatten().map(|entry| entry.path()).filter(move |path| extension(path) == wanted)
-    };
-    match extension(opened).as_str() {
-        "schdoc" => {
-            let Ok(listed) = opened.canonicalize() else { return Some(opened.to_path_buf()) };
-            let mut projects: Vec<PathBuf> = beside("prjpcb").collect();
-            projects.sort();
-            if let Some(project) = projects.into_iter().find(|project| altium_project_documents(project).schematics.iter().any(|sheet| Path::new(sheet).canonicalize().is_ok_and(|path| path == listed))) {
-                return Some(project);
-            }
+        let mut projects: Vec<_> = folder.into_iter().flatten().flatten().map(|entry| entry.path()).filter(|path| extension(path) == "prjpcb").collect();
+        projects.sort();
+        if let Some(project) = projects.into_iter().find(|project| altium_project_documents(project).schematics.iter().any(|sheet| Path::new(sheet).canonicalize().is_ok_and(|path| path == listed))) {
+            return Some(project);
         }
-        "prjpcb" => {
-            let documents = altium_project_documents(opened);
-            if !documents.schematics.iter().any(|sheet| Path::new(sheet).is_file()) {
-                let named = || beside("pcbdoc").find(|board| board.file_stem() == opened.file_stem());
-                if let Some(board) = documents.board.filter(|board| board.is_file()).or_else(named) {
-                    return Some(board);
-                }
-            }
-        }
-        _ => {}
     }
     Some(opened.to_path_buf())
 }
 
-fn unread(input: &Path) -> String {
+pub(super) fn text_altium(input: &Path) -> Option<String> {
     let altium = matches!(extension(input).as_str(), "pcbdoc" | "schdoc");
     let mut first = [0];
     if altium && fs::File::open(input).and_then(|mut file| file.read_exact(&mut first)).is_ok() && first == [b'|'] {
-        return format!("{} is saved as text (ASCII), which Kelvin does not read. Save it as binary in Altium and try again", input.file_name().unwrap_or_default().to_string_lossy());
+        return Some(format!("{} is saved as text (ASCII), which Kelvin does not read. Save it as binary in Altium and try again", input.file_name().unwrap_or_default().to_string_lossy()));
+    }
+    None
+}
+
+fn unread(input: &Path) -> String {
+    if let Some(message) = text_altium(input) {
+        return message;
     }
     format!("No importer reads {}. Kelvin imports Eagle, Altium, CADSTAR, PADS, EasyEDA, gEDA, LTspice, Allegro, Fabmaster, P-Cad, SolidWorks PCB and legacy KiCad files, and a folder or zip of Gerbers and drills", input.display())
 }
@@ -224,7 +215,9 @@ fn altium_pair(board: &Path, project: &Path, sch_id: Option<&str>, confined: boo
     if !confined {
         match import_project(SchematicFormat::Altium, &schematic, project, false, sch_id, UnmappedLayers::Keep) {
             Ok(mut imported) => {
-                let own = altium_project_documents(&schematic).board.is_some_and(|named| named.canonicalize().ok() == board.canonicalize().ok());
+                let own = altium_project_documents(&schematic).board.filter(|named| named.is_file())
+                    .or_else(|| with_any_case(&schematic, "pcbdoc"))
+                    .is_some_and(|named| named.canonicalize().is_ok_and(|path| board.canonicalize().is_ok_and(|opened| path == opened)));
                 if !own || imported["board"].is_null() {
                     let placed = super::project_import_board::import_into_project(board, project, None, false)?;
                     imported["board"] = placed["board"].clone();
