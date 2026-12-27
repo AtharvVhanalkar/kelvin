@@ -1,6 +1,6 @@
 # Progress
 
-[Agent mode and bots](docs/progress/041-agent-mode.md) · Chief built and saved a three-part indicator in one run. The regulator passed stock library checks. Kelvin enforces 11 of 12 demo distances and identifies the missing reference.
+[Agent mode and bots](docs/progress/041-agent-mode.md) · Astra chose the tools and saved a three-part indicator. KiCad checked the saved project cleanly. The test relay replayed the original reply after the capture timed out. Helpers now receive project libraries, including nested tables.
 
 [Studio rendering, model coverage, frame times and three failed blind trials](docs/progress/024-studio.md)
 

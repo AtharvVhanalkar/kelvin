@@ -1,5 +1,25 @@
 # Agent mode and bots
 
+## Chief built the indicator with a live model, 27 December
+
+Astra chose the Kelvin commands, routed both connections and saved the board. KiCad found no errors, warnings, open connections or schematic differences in the saved copy. The timed capture closed before the answer arrived, so the test relay supplied the original reply on Continue.
+
+### One signed run
+
+Evidence is in `~/kelvin-build/041/live23/`. On 3fbe074103, scripted taps selected Chief and Full access in the headless Linux app and sent a synthetic indicator request. The existing signed-in Astra 6.3 low ran locally through a test relay. The box received no sign-in. See `chief.txt`, `tool-results.json`, `review.log` and `usage.json`. The one 53.2 s invocation used 212,891 input tokens including 196,816 cached, plus 1,050 output tokens. That is 213,941 total, 17,125 excluding cached input.
+
+- Kelvin refused the first attempted edit before planning. The model researched parts, recorded its sources and plan, built the design and inspected the board and 3D renders. Nine tool calls, one expected refusal. The board measures 30 × 20 mm with two copper layers, J1, a 1 kΩ resistor, an LED, two M3 clearance holes, polarity labels and a front ground pour.
+- The saved private project survived the capture ending. After reopening the same job and pressing Continue, the relay returned only the pending response and usage on attempt two. The journal matches `final.txt`, the app ran both checks and saved the project. No second model call or further edit. See `live.log`, `recover.py` and `resumed.log`. This leaves uninterrupted delivery and live provider reconnection unverified.
+- KiCad 10.0.8 checked separate copies of the private save and the app delivery with stock libraries under project rules. ERC and DRC after refill passed, with all six contacts on three nets accounted for. All five project and library table hashes match. See `verified.log`, `independent.log` and the ten entries in `astra-indicator.zip`. No hardware test, assembly check, sourcing or order.
+- Inspected `live.png`, `return.png` and `recovered.png` from the native app. Grade B for recovery. The paused state offers Continue, the answer shows the actual board, both check results and Open the project. Inspected the exact tool images `proof-10-1.png` and `proof-11-1.png`. The fixed-angle 3D view shows the board and pads without detailed component bodies.
+
+### Findings from independent checks
+
+- A fresh permissions review found no additional change needed. In `refusals`, all nine restricted saves left the three design files unchanged, and a task render could not write a file.
+- The script API hid 41 library warnings. Compare `before-report` with `final-report`. After 3fbe074103 the same calls report 33 electrical and eight board warnings with no tables, zero with stock tables and two footprint mismatches on the altered copy. In the scripted Layout request, Chief and the helper now have identical tables outside their merge snapshots. See `before.named`, `final.named` and `final-helper`.
+- A regulator with local libraries was clean at the source but gained nine warnings in the helper. Copying the referenced native symbol and footprint files cleared all nine at 37af448479. A nested symbol table still produced 25 warnings. At f0622a394a both copies passed, all six library input hashes matched and the unrelated text file stayed out. See `local-before`, `local-after`, `nested-before` and `nested-after`. Only newly created copies get these inputs. Existing tasks keep their own working files.
+- On f0622a394a, `final-build` records 10/10 source checks, Linux app, CLI and xtask builds, a locked offline workspace check across all targets and 13/13 crew cases in 48 s. The Mac mini passed the same workspace check in 64 s in `../native-mac23/nested.log`. The first archive command named an absent site directory, so the retry used the full tracked tree. Rune and dependency warnings remain. No Windows run. All three assigned boxes are suspended.
+
 ## Checking a finished board, 27 December
 
 After each build the person needs to decide whether to open Checks. Show electrical and board warnings beside the saved board in the reply. Keep the existing project action and keyboard path. An incomplete report must never count as a clean check.
@@ -32,7 +52,7 @@ Evidence lives under `~/kelvin-build/041/`. Pass applies only to the stated exer
 | 1. Tasks | Pass for the three-board, restart and CPU exercises | `task21/{second,final}.log` covers 9 accepts, 12 undos, five resumed chats and 40 F9 switches. GPU presentation time remains unverified. |
 | 2. Accounts | Blocked | The signed local Codex provider worked. Multiple accounts, native sign-in and a mixed-provider crew remain unproved. The crew brief defers the latter until 1 January. |
 | 3. Bots | Unverified | Permission refusals, editable memory and settings keyboard replays passed. The saved prompt comparison in `prompts/runs` evaluated wording without tools. It cannot rank models per job. |
-| 4. Planning and crew | Unverified | 13/13 crew cases in `verify22/tables5`. Chief handled a one-part plan alone in the real app with a scripted provider. The repeated signed two-board trial below passed the frozen scoring checks. Live concurrent providers and ten real end-to-end builds remain. |
+| 4. Planning and crew | Unverified | 13/13 crew cases in `live23/final-build`. A live Chief planned, built and inspected the indicator. The final answer needed relay recovery. Uninterrupted delivery, concurrent providers and the ten-build trial remain open. |
 | 5. Pins, sources and package | Unverified | Supported load 7/7 in `logs/dc2.log`. The corrected SHT40 DC fixture passed 7/7 and rejected seven negative inputs. The regulator passed KiCad 10.0.8 ERC, DRC and parity with zero warnings against stock libraries, including a second run with nine previously ignored checks enabled. All four trial packages passed. Saved stock is not a live quote. The large external benchmark has no authorization. |
 | 6. Custom bots | Unverified | Created, edited, shared, stripped grants and saved a weekly schedule. No week-long trial with five outside users. |
 | 7. Distances | Unverified | `logs/ruler2.log` covers 10,000,000 nm, reopen and release. 41/41 save and distance checks passed. Kelvin enforces 11 of 12 KiCad 11 demo distances. The twelfth lacks a referenced item. The timed novice exercise remains open. |
@@ -93,7 +113,7 @@ Replayed the frozen two-board method in `trial21/` on local signed-in Astra 6.3 
 
 ### Follow-up from this checkpoint
 
-The overnight trial above used a signed-in provider to design the board and a scripted agent for the in-app edits. A live provider driving the entire build is still unverified. No account goes on a box. Repeat on macOS and Windows before release. No claim of order readiness follows from the scripted coupon, and the interactive provider tests remain open. The fixed-angle 3D preview uses available local models only. Keep previous path-only receipts conservative because the original baseline cannot be reconstructed.
+The overnight trial above used a signed-in provider to design the board and a scripted agent for the in-app edits. The later `live23` indicator run covers live design actions through save and inspection. No account goes on a box. Repeat on macOS and Windows before release. No claim of order readiness follows from the scripted coupon, and the interactive provider tests remain open. The fixed-angle 3D preview uses available local models only. Keep previous path-only receipts conservative because the original baseline cannot be reconstructed.
 
 ### Project delivery and recovery
 
