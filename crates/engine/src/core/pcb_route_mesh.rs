@@ -29,6 +29,7 @@ pub(super) mod openings;
 mod polish;
 mod search;
 mod setup;
+mod spacing;
 mod stubs;
 mod style;
 mod timed;
@@ -218,7 +219,7 @@ impl Desk<'_> {
             }
             Err(verdict)
         } else {
-            self.judge.checked(laid, self.couples, self.request.fixed, board, mesh)
+            self.judge.checked(laid, self.couples, self.request.fixed, board, mesh).map(|checked| self.respace(mesh, laid, board, checked))
         };
         Some(found).filter(|_| !self.request.job.cancelled())
     }
