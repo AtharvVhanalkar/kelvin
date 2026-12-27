@@ -413,7 +413,7 @@ pub struct Ui {
     Window pub common: Box<CommonSettings>,
     Window pub toolbars: Box<toolbar_config::Toolbars>,
     Window pub eeschema: Box<EeschemaSettings>,
-    Window pub ai: bool,
+    Window pub ai: bool, Window pub outside_review: model::AgentMode,
     Window pub hints_on: bool,
     Window pub move_keeps_wires: bool,
     Window pub pcbnew: Box<PcbnewSettings>,
@@ -741,7 +741,7 @@ impl State {
                 common: Box::default(),
                 toolbars: Box::default(),
                 eeschema: Box::default(),
-                ai: true,
+                ai: true, outside_review: model::AgentMode::Review,
                 hints_on: true,
                 move_keeps_wires: crate::preferences::wires::at_start(),
                 pcbnew: Box::default(),
@@ -1505,7 +1505,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let toasts_expired = feedback::poll(s, now, tx) | crate::receipt::poll(s, now, tx);
     s.update_readouts();
     let panned = stage::step_auto_pan(s, now, tx);
-    let flashed = s.tick_cross_flash(now) | status_flash::tick(s, now, tx);
+    let flashed = s.tick_cross_flash(now) | status_flash::tick(s, now, tx) | s.tick_agent_cursor(now, tx);
     let detailed = s.sync_vertex_pane() | s.repaint_board_detail() | s.repaint_gerber_detail() | s.repaint_sheet_detail();
     let tooled = tools::poll(s, now, tx);
     let ticked = match s.doc.agent.session.as_mut().and_then(|session| s.agents.sessions.iter().find(|known| known.0 == session.id).map(|known| (session, known.2))) {

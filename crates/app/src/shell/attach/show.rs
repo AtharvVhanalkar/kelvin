@@ -73,7 +73,7 @@ impl State {
         self.agents.pointing = Some(Pointing { sheet: framed.index, marks: framed.drawn.clone() });
     }
 
-    fn frame_in_canvas(&self, frame: Box2I) -> (V2, V2) {
+    pub(super) fn frame_in_canvas(&self, frame: Box2I) -> (V2, V2) {
         let (lo, hi) = (V2::new(frame.left(), frame.top()), V2::new(frame.right(), frame.bottom()));
         if self.ui.view != View::Board {
             return (lo, hi);
@@ -105,7 +105,7 @@ pub(in crate::shell) fn on_key(s: &mut State, ev: &KeyEvent, tx: &Tx) -> bool {
     true
 }
 
-fn stroke(shape: Shape, points: &[[f32; 2]], closed: bool, color: rune::Color) -> Shape {
+pub(super) fn stroke(shape: Shape, points: &[[f32; 2]], closed: bool, color: rune::Color) -> Shape {
     let halo = marks::agent_mark_halo();
     shape.stroke_with(points.to_vec(), closed, LINE + 2.0 * HALO, LineCap::Round, halo).stroke_with(points.to_vec(), closed, LINE, LineCap::Round, color)
 }
@@ -119,11 +119,11 @@ fn ring(at: [f32; 2]) -> Vec<[f32; 2]> {
         .collect()
 }
 
-struct Placed {
+pub(super) struct Placed {
     rect: [f32; 4],
 }
 
-fn tag(s: &State, placed: &mut Vec<Placed>, key: String, [anchor_x, anchor_y]: [f32; 2], [away_x, away_y]: [f32; 2], label: &str, color: rune::Color) -> El {
+pub(super) fn tag(s: &State, placed: &mut Vec<Placed>, key: String, [anchor_x, anchor_y]: [f32; 2], [away_x, away_y]: [f32; 2], label: &str, color: rune::Color) -> El {
     let c = &s.theme.c;
     let [width, height] = s.canvases[s.ui.view.canvas()].viewport();
     let [_, _, w, h] = rune::memo::layout(&key).unwrap_or([0.0, 0.0, TAG_CHAR * label.chars().count() as f32 + 12.0, TAG_HEIGHT]);

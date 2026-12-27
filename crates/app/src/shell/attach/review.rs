@@ -80,7 +80,7 @@ fn compare(engine: Engine, dark: bool) -> Result<Review, String> {
 
 impl State {
     pub(in crate::shell) fn auto_review(&self, session: u64) -> bool {
-        self.doc.agent.mode.applies_at_once() && self.agents.run_card.as_ref().is_none_or(|card| card.session == session)
+        self.mode_of(session).applies_at_once() && self.agents.run_card.as_ref().is_none_or(|card| card.session == session)
     }
 
     pub(in crate::shell) fn start_run_step(&mut self, session: u64) {

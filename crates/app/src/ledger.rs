@@ -5,6 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::shell::model::AgentMode;
 use crate::update_notice::{remember_in, section};
 
 #[derive(Debug)]
@@ -86,6 +87,7 @@ pub struct Ledger {
     pub newer_told: Vec<String>,
     pub hints_on: Option<bool>,
     pub ai: Option<bool>,
+    pub outside_review: Option<AgentMode>,
     pub found: Option<FoundRec>,
     pub imported: Option<ImportedRec>,
     pub started_fresh_at: Option<u64>,
@@ -197,6 +199,7 @@ pub(crate) fn read_in(dir: &Path) -> Ledger {
             Some("off") => Some(false),
             _ => field(&held, "ai"),
         },
+        outside_review: field(&held, "outside_review"),
         hints: field(&held, if held.contains_key("hint_counts") { "hint_counts" } else { "hints" }),
         agents: field(&held, "agents"),
         reopened: field(&held, "reopened"),
@@ -213,13 +216,28 @@ pub(crate) fn update(dir: &Path, change: impl FnOnce(&mut Value)) -> Result<(), 
     })
 }
 
-pub(crate) fn save_hints(dir: &Path, on: bool) -> Result<(), String> {
-    update(dir, |data| {
-        if data["hint_counts"].is_null() && data["hints"].is_object() {
-            data["hint_counts"] = data["hints"].take();
+impl crate::shell::State {
+    pub(crate) fn save_ledger_preferences(&self, preferences: &crate::preferences::Preferences, dir: Option<&Path>) -> Result<(), String> {
+        let hints_changed = self.ui.hints_on != preferences.hints_on;
+        let review_changed = self.ui.outside_review != preferences.outside_review;
+        if !hints_changed && !review_changed {
+            return Ok(());
         }
-        data["hints"] = json!(on);
-    })
+        let Some(dir) = dir else {
+            return if review_changed && !crate::dialogs::session_only() { Err("The settings folder is missing.".into()) } else { Ok(()) };
+        };
+        update(dir, |data| {
+            if hints_changed {
+                if data["hint_counts"].is_null() && data["hints"].is_object() {
+                    data["hint_counts"] = data["hints"].take();
+                }
+                data["hints"] = json!(preferences.hints_on);
+            }
+            if review_changed {
+                data["outside_review"] = json!(preferences.outside_review);
+            }
+        })
+    }
 }
 
 pub(crate) fn remember_old_format(dir: &Path, project: &Path) -> bool {

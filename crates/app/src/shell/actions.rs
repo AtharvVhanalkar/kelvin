@@ -593,6 +593,7 @@ impl State {
             Action::AcceptProposal => self.settle_proposal(true),
             Action::AgentBar => agentbar::toggle(self), Action::AgentMode => agentbar::show_mode_menu(self), Action::WhatsNew => whats_new::open_list(self),
             Action::StopAgent => self.stop_agent(),
+            Action::FollowAgent => self.toggle_follow(),
             Action::KeepAgentRun => self.keep_agent_run(),
             Action::UndoAgentRun => self.undo_agent_run(),
             Action::RejectProposal => self.settle_proposal(false),
