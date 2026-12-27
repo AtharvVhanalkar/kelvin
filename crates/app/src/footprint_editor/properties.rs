@@ -11,7 +11,7 @@ use crate::shell::chrome::{Cut, FieldState, Weight, button, face, field_state, g
 use crate::shell::feedback::Kind;
 use crate::shell::inspector::switch;
 use crate::shell::keymap::Action;
-use crate::shell::model::{field_length, length_nm};
+use crate::shell::model::{Units, field_length, length_nm};
 use crate::shell::{LayerId, State, View, icons, layers_panel, parts};
 use crate::theme::{radius, size, space, text as ty};
 
@@ -25,7 +25,7 @@ const FLAGS: [(&str, &str, i32); 4] = [
     ("exclude_from_bom", "Exclude from BOM", FP_EXCLUDE_FROM_BOM),
     ("dnp", "Do not populate", FP_DNP),
 ];
-const FIELD_LABEL_W: f32 = 96.0;
+const FIELD_LABEL_W: f32 = 4.0 * space::FIELD_H;
 const GROUPS_HELP: &str = "Groups of pad numbers, a group in each part between semicolons: 1, 2; 3, 4.";
 const OVERRIDE_HELP: &str = "Empty: the value of the netclass or the board.";
 
@@ -112,14 +112,14 @@ impl TextProperty {
         }
     }
 
-    fn value(self, s: &State, raw: &str) -> Result<Value, String> {
+    fn value(self, units: Units, raw: &str) -> Result<Value, String> {
         let trimmed = raw.trim();
         match self {
             TextProperty::Name | TextProperty::Description | TextProperty::Keywords | TextProperty::Field(_) => Ok(json!(raw)),
             TextProperty::NetTies | TextProperty::Jumpers => Ok(json!(raw.split(';').map(str::trim).filter(|group| !group.is_empty()).collect::<Vec<_>>())),
             _ if trimmed.is_empty() => Ok(Value::Null),
             TextProperty::PasteRatio => trimmed.parse::<f64>().ok().filter(|ratio| ratio.is_finite()).map(|ratio| json!(ratio)).ok_or_else(|| format!("\u{201c}{trimmed}\u{201d} is not a percentage.")),
-            _ => length_nm(trimmed, s.doc.cursor.units).map(|nm| json!(nm)).ok_or_else(|| format!("\u{201c}{trimmed}\u{201d} is not a length.")),
+            _ => length_nm(trimmed, units).map(|nm| json!(nm)).ok_or_else(|| format!("\u{201c}{trimmed}\u{201d} is not a length.")),
         }
     }
 }
@@ -127,6 +127,7 @@ impl TextProperty {
 pub struct Draft {
     document: String,
     property: TextProperty,
+    units: Units,
     initial: String,
     text: TextEdit,
     error: Option<String>,
@@ -151,7 +152,7 @@ impl State {
         let Some(footprint) = self.footprint_editor.board.as_ref().and_then(|board| board.footprints.first()) else { return };
         let initial = property.shown(self, footprint);
         let text = TextEdit::new(initial.clone());
-        self.footprint_editor.draft = Some(Draft { document, property, initial, text, error: None, armed: false, sent: false });
+        self.footprint_editor.draft = Some(Draft { document, property, units: self.doc.cursor.units, initial, text, error: None, armed: false, sent: false });
         tx.focus_when_shown(property.key(), true);
     }
 
@@ -160,12 +161,12 @@ impl State {
         if draft.sent || self.engine.is_none() {
             return false;
         }
-        let (document, property, raw, unchanged) = (draft.document.clone(), draft.property, draft.text.text.clone(), draft.text.text == draft.initial);
+        let (document, property, units, raw, unchanged) = (draft.document.clone(), draft.property, draft.units, draft.text.text.clone(), draft.text.text == draft.initial);
         if unchanged || self.footprint_document(&document).is_none() {
             self.footprint_editor.draft = None;
             return true;
         }
-        match property.value(self, &raw) {
+        match property.value(units, &raw) {
             Ok(value) => {
                 if let Some(draft) = self.footprint_editor.draft.as_mut() {
                     draft.sent = true;
@@ -241,15 +242,15 @@ fn pick_zone(s: &mut State, index: usize) {
 fn text_row(s: &State, footprint: &Footprint, property: TextProperty, help: &'static str) -> El {
     let c = &s.theme.c;
     let label = s.tr(&property.label(footprint)).to_owned();
+    let open = s.footprint_editor.open.as_deref();
+    let draft = s.footprint_editor.draft.as_ref().filter(|draft| draft.property == property && open == Some(draft.document.as_str()));
     let unit = if property.is_length() {
-        Some(s.doc.cursor.units.short_name())
+        Some(draft.map_or(s.doc.cursor.units, |draft| draft.units).short_name())
     } else if property == TextProperty::PasteRatio {
         Some("%")
     } else {
         None
     };
-    let open = s.footprint_editor.open.as_deref();
-    let draft = s.footprint_editor.draft.as_ref().filter(|draft| draft.property == property && open == Some(draft.document.as_str()));
     let cell = match draft {
         Some(draft) => row()
             .h(space::FIELD_H)
@@ -332,7 +333,7 @@ fn switch_row(s: &State, key: String, label: String, on: bool, lead: Option<El>,
     row().key(key)
         .min_h(space::ROW_H)
         .px(space::ROW_PAD)
-        .gap(8.0)
+        .gap(crate::theme::step::S2)
         .items_center()
         .radius(radius::ROW)
         .hover(c.hover)
@@ -408,7 +409,7 @@ fn copper_row(s: &State, footprint: &Footprint) -> El {
     };
     row().min_h(space::ROW_H)
         .px(space::ROW_PAD)
-        .gap(8.0)
+        .gap(crate::theme::step::S2)
         .items_center()
         .child(text(s.tr("Copper layers").to_owned()).font(ty::LABEL).color(c.ink_muted))
         .child(spacer())
@@ -427,7 +428,7 @@ fn section(s: &State, index: usize, title: &str, toggle: fn(&mut State)) -> El {
 }
 
 fn link(s: &State, key: &'static str, label: &'static str, open: fn(&mut State)) -> El {
-    button(&s.theme.kit, key, label, Weight::Secondary).w_full().h(28.0).on_press(move |s: &mut State| {
+    button(&s.theme.kit, key, label, Weight::Secondary).w_full().h(space::ROW_H).on_press(move |s: &mut State| {
         if s.commit_footprint_text() {
             open(s);
         }
@@ -572,9 +573,13 @@ mod tests {
         s.footprint_editor.draft.as_mut().unwrap().text = TextEdit::new("abc");
         assert!(!s.commit_footprint_text());
         assert_eq!(s.footprint_editor.draft.as_ref().unwrap().text.text, "abc", "a bad length keeps what was typed");
+        s.open_library_footprint(FIRST.into(), true);
+        s.toggle_footprint_3d();
+        assert!(s.footprint_editor.open.as_deref() == Some(SECOND) && !s.footprint_editor.show_3d && s.footprint_editor.draft.is_some(), "refused text keeps its footprint in view until it is corrected");
         s.footprint_editor.draft.as_mut().unwrap().text = TextEdit::new("0.25");
+        s.doc.cursor.units = Units::Inch;
         assert!(s.commit_footprint_text());
-        assert_eq!(clearance(&s), Some(250_000));
+        assert_eq!(clearance(&s), Some(250_000), "a length is read in the units it was typed in");
 
         s.toggle_footprint_3d();
         s.set_open_footprint("clearance", json!(100_000));

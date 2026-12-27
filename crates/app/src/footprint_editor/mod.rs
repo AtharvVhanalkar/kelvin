@@ -209,6 +209,9 @@ impl State {
     }
 
     pub fn open_library_footprint(&mut self, lib_id: String, reveal: bool) {
+        if !self.commit_footprint_text() {
+            return;
+        }
         if self.footprint_document(&lib_id).is_none() {
             let Some(engine) = self.engine.as_mut() else { return };
             if let Err(error) = engine.apply_without_undo(&[Call { command: "footprint.edit".into(), args: json!({ "footprint": lib_id }) }]) {
