@@ -57,6 +57,11 @@ impl Checkpoints {
         self.guard(plan, board, inputs, job).is_some_and(|guard| guard.passes(&board_with(board, log), job))
     }
 
+    pub(in crate::core) fn held_copper(&self) -> Option<(usize, &[Entry])> {
+        let (_, _, Reverse(pairs), ..) = self.held?;
+        Some((pairs, &self.clean))
+    }
+
     pub(in crate::core) fn offer(&mut self, plan: &Plan, board: &Board, inputs: &RouterInputs, checked: Checked, job: &Job) -> bool {
         let score = checked.score();
         if self.held.is_some_and(|held| held <= score) || crate::core::pcb_route_verify::high_voltage::check(plan, board, &checked.log, inputs, job).is_err() {

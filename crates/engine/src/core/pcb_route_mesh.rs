@@ -19,6 +19,7 @@ mod distance;
 mod ground;
 mod halo;
 mod heap;
+mod detour;
 mod hunt;
 mod judge;
 mod lattice;
@@ -199,6 +200,7 @@ impl Desk<'_> {
         let improving = checked.open > 0 && checkpoints.held_open().is_some_and(|old| checked.open < old);
         if self.offer(checked, checkpoints) {
             limited::extend(self, mesh, checkpoints, improving);
+            detour::extend(self, mesh, checkpoints);
         }
     }
 
