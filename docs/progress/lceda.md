@@ -236,7 +236,7 @@ ASCII PcbDoc reader, repaired and then marked:
 - A length the reader cannot parse is written to the import log and read as 0, so a broken `LOCATION.X` no longer lands the part at the origin without a word. It is a logged 0, not a refused file: a hard error would need `Result` through all 31 length call sites and there is no KiCad oracle for the format.
 - unverified: none of the three was checked against a board exported by LCEDA; no such board exists in this tree, so they are read from the code only.
 
-Owner's decision of 2026-12-27: the raised test counts (`crates/app` 452, `crates/engine` 2226) stand. No test was added in either repair, so `test-bar` is unmoved.
+The raised test counts recorded here earlier were returned to main's numbers in the Greptile pass below.
 
 ## Greptile on PR #177
 
