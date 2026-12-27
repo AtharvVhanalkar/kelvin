@@ -16,6 +16,8 @@ use super::report::Report;
 use super::report::Category;
 use super::{Error, ORIGIN};
 
+const INNER_LAYERS: usize = 8;
+
 const ARC_ERROR: i32 = 5000;
 
 pub(super) struct Export<'a> {
@@ -74,11 +76,11 @@ impl Export<'_> {
     pub fn copper_name(&self, layer: PcbLayerId) -> Option<String> {
         let stack = self.board.enabled_layers.cu_stack();
         let at = stack.iter().position(|l| *l == layer)?;
-        Some(match layer {
-            F_CU => "top".to_owned(),
-            B_CU => "bottom".to_owned(),
-            _ => format!("inner{at}"),
-        })
+        match layer {
+            F_CU => Some("top".to_owned()),
+            B_CU => Some("bottom".to_owned()),
+            _ => (at <= INNER_LAYERS).then(|| format!("inner{at}")),
+        }
     }
 
     fn outline(&mut self) {
@@ -126,6 +128,9 @@ impl Export<'_> {
         let at = |layer| stack.iter().position(|l| *l == layer);
         let (start, end) = (at(via.padstack.drill.start).unwrap_or(0), at(via.padstack.drill.end).unwrap_or(stack.len() - 1));
         let span: Vec<String> = stack[start.min(end)..=start.max(end)].iter().filter_map(|l| self.copper_name(*l)).collect();
+        if [start, end].iter().any(|l| self.copper_name(stack[*l]).is_none()) {
+            return self.report.dropped("via ending on a copper layer Circuit JSON cannot name", via.uuid.to_string());
+        }
         let (x, y) = self.xy(via.pos);
         let fields = json!({
             "x": x,
@@ -145,8 +150,11 @@ impl Export<'_> {
 
     fn track(&mut self, track: &Track) {
         let Some(layer) = self.copper_name(track.layer) else {
-            return self.report.dropped("track on a layer that is not enabled", track.uuid.to_string());
+            return self.report.dropped("track on a copper layer that is not enabled or that Circuit JSON cannot name", track.uuid.to_string());
         };
+        if track.start == track.end && track.mid.is_none() {
+            return self.report.dropped("zero-length track", track.uuid.to_string());
+        }
         let points = match track.mid {
             Some(mid) => {
                 self.report.changed("arc track exported as straight segments", track.uuid.to_string());
@@ -183,6 +191,11 @@ pub fn export(source: &str) -> Result<(Value, Report), Error> {
     let origin = board.design.aux_origin;
     if origin != V2::default() {
         export.report.add(Category::Field, format!("board file: drill/place origin ({}, {}) mm", mm(origin.x), mm(origin.y)), "");
+    }
+    for layer in board.enabled_layers.cu_stack() {
+        if export.copper_name(layer).is_none() {
+            export.report.dropped("copper layer beyond inner8, which Circuit JSON cannot name: nothing on it is exported", board.layer_name(layer));
+        }
     }
     export.outline();
     for footprint in &board.footprints {

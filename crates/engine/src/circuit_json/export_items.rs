@@ -97,12 +97,16 @@ impl Export<'_> {
             },
         };
         for layer in &copper {
+            let Some(name) = self.copper_name(*layer) else {
+                self.report.dropped("SMT pad on a copper layer Circuit JSON cannot name", id);
+                continue;
+            };
             let back = *layer == B_CU;
             let (mask, paste) = if back { (B_MASK, B_PASTE) } else { (F_MASK, F_PASTE) };
             let outer = back || *layer == F_CU;
             let mut fields = base.clone();
             fields.extend(geometry.as_object().expect("geometry is an object").iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k.clone(), v.clone())));
-            fields.insert("layer".to_owned(), json!(self.copper_name(*layer)));
+            fields.insert("layer".to_owned(), json!(name));
             if outer && !layers.contains(mask) {
                 fields.insert("is_covered_with_solder_mask".to_owned(), json!(true));
             }
@@ -538,15 +542,19 @@ impl Export<'_> {
         let mut exported = false;
         for layer in layers {
             let Some(fill) = zone.fills.get(&layer) else { continue };
+            let Some(name) = self.copper_name(layer) else {
+                self.report.dropped("zone fill on a copper layer Circuit JSON cannot name", id.as_str());
+                continue;
+            };
             for outline in &fill.outlines {
-                let fields = json!({ "shape": "polygon", "layer": self.copper_name(layer), "source_net_id": net_id(zone.net), "points": self.points(&outline.points), "covered_with_solder_mask": true });
+                let fields = json!({ "shape": "polygon", "layer": name, "source_net_id": net_id(zone.net), "points": self.points(&outline.points), "covered_with_solder_mask": true });
                 self.push("pcb_copper_pour", fields);
                 exported = true;
             }
         }
         if exported {
             self.report.changed("zone exported as its filled copper only; outline and fill rules are not carried", id);
-        } else {
+        } else if zone.fills.values().all(|fill| fill.outlines.is_empty()) {
             self.report.dropped("zone without a fill: fill the zones before the export", id);
         }
     }

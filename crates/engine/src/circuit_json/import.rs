@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 
 use crate::geom::V2;
 use crate::pcb::board::Board;
@@ -218,7 +218,6 @@ pub(super) fn new_footprint(reference: &str, value: &str, item: &str, pos: V2, l
 }
 
 fn components(import: &mut Import, parts: &HashMap<String, SourcePart>) {
-    let mut references = HashSet::new();
     for mut component in import.all("pcb_component") {
         let id = component.id.clone();
         let part = component.text("source_component_id").and_then(|source| parts.get(&source));
@@ -237,16 +236,7 @@ fn components(import: &mut Import, parts: &HashMap<String, SourcePart>) {
             }
         };
         let rotation = component.degrees("rotation").unwrap_or(0.0);
-        let mut reference = part.map_or_else(|| id.clone(), |p| p.name.clone());
-        let mut next = 2;
-        let wanted = reference.clone();
-        while !reference.is_empty() && !references.insert(reference.clone()) {
-            reference = format!("{wanted}_{next}");
-            next += 1;
-        }
-        if reference != wanted {
-            import.report.changed(format!("two components are named {wanted}; one became {reference}"), id.clone());
-        }
+        let reference = part.map_or_else(|| id.clone(), |p| p.name.clone());
         let value = part.map(|p| p.value.as_str()).unwrap_or("");
         let name = component.object("metadata").and_then(|mut metadata| {
             let mut kicad = metadata.object("kicad_footprint");
@@ -257,7 +247,7 @@ fn components(import: &mut Import, parts: &HashMap<String, SourcePart>) {
             metadata.finish(&mut import.report);
             name
         });
-        let mut footprint = new_footprint(&reference, value, name.as_deref().unwrap_or(&wanted), point(x, y), layer);
+        let mut footprint = new_footprint(&reference, value, name.as_deref().unwrap_or(&reference), point(x, y), layer);
         footprint.orient = EdaAngle(rotation).normalized();
         let mut dnp = component.flag("do_not_place").unwrap_or(false);
         if let Some(part) = part {
