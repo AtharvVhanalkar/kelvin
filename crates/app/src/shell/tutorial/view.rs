@@ -20,11 +20,11 @@ fn copy(s: &State, open: &Open) -> (usize, &'static str, String) {
         Step::Parts => (1, "Place the parts", format!("Still needed: {}. Choose Place symbol{}, search Tutorial: and click the sheet to place each one.", open.facts.missing.join(", "), keys(s, Action::PlaceSymbol))),
         Step::Wire => (2, "Wire the loop", format!("Draw three wires{}: connector to resistor, resistor to LED pin A, LED pin K back to the connector.", keys(s, Action::DrawWires))),
         Step::Footprints => (3, "Assign footprints", format!("Select each part, search Tutorial: and choose Assign, then Save to Schematic. {} of 3 assigned.", open.facts.assigned)),
-        Step::Update => (4, "Send the circuit to the board", format!("Update PCB from schematic{}, apply and close. The parts follow your pointer; click the board to drop them.", keys(s, Action::UpdatePcbFromSchematic))),
+        Step::Update => (4, "Send the circuit to the board", format!("Update PCB from schematic{}, choose Update PCB, then close the dialog. Click the board to drop the parts.", keys(s, Action::UpdatePcbFromSchematic))),
         Step::Arrange => (5, "Arrange the parts", format!("Move each part inside the board outline. Click it, press Move{}, then click where it goes.", keys(s, Action::Move))),
         Step::Route => (6, "Route the tracks", format!("Route{} from pad to pad until no ratsnest lines remain.", keys(s, Action::RouteSingleTrack))),
         Step::Check => (7, "Check the board", "Run the design rules check. Fix any error it lists, then run it again.".to_owned()),
-        Step::Look => (8, "See it in 3D", "Look over the board you made. Drag to turn it.".to_owned()),
+        Step::Look => (8, "See it in 3D", "Open the 3D view to look over the board you made.".to_owned()),
         Step::Export => (9, "Export for manufacturing", match open.exported {
             [false, false] => "Plot the Gerber files into the project folder, then write the drill files there.".to_owned(),
             [true, _] => "Gerbers are written. Now write the drill files into the same project folder.".to_owned(),

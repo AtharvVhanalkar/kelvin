@@ -34,15 +34,12 @@ fn joined([connector, resistor, led]: [&Component; 3]) -> bool {
 }
 
 fn signature(board: &Board) -> u64 {
+    let mut footprints: Vec<_> = board.footprints.iter().map(|footprint| (footprint.uuid.to_string(), footprint.pos.x, footprint.pos.y, footprint.orient.degrees().to_bits())).collect();
+    let mut tracks: Vec<_> = board.tracks.iter().filter_map(|item| if let BoardTrack::Track(track) = item { Some((track.start.x, track.start.y, track.end.x, track.end.y)) } else { None }).collect();
+    footprints.sort();
+    tracks.sort();
     let mut hash = DefaultHasher::new();
-    for footprint in &board.footprints {
-        (footprint.uuid.to_string(), footprint.pos.x, footprint.pos.y, footprint.orient.degrees().to_bits()).hash(&mut hash);
-    }
-    for item in board.tracks.iter() {
-        if let BoardTrack::Track(track) = item {
-            (track.start.x, track.start.y, track.end.x, track.end.y, track.net).hash(&mut hash);
-        }
-    }
+    (footprints, tracks).hash(&mut hash);
     hash.finish()
 }
 
