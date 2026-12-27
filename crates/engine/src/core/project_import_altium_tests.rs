@@ -81,6 +81,38 @@ fn an_altium_project_or_its_zip_imports_the_board() {
         let refused = project_op("project.import", &json!({ "format": "altium", "input": empty_archive, "path": project, "create_folder": false })).expect_err("a zip without a PrjPcb is refused");
         assert!(refused.to_string().contains("no Altium project file (.PrjPcb)"), "{refused}");
     }),
+        ("libraries_beside_the_project_folder_in_a_zip_are_copied_and_no_temporary_path_is_written", || {
+        let source = corpus("eDP_adapter_dvt1_source");
+        let mut zip = ZipWriter::new(Vec::new());
+        for entry in fs::read_dir(&source).expect("the source folder reads") {
+            let path = entry.expect("the source entry reads").path();
+            let name = path.file_name().expect("a name").to_string_lossy().into_owned();
+            let mut bytes = fs::read(&path).expect("the file reads");
+            if name.ends_with(".PrjPcb") {
+                bytes.extend_from_slice(b"\r\n[Document90]\r\nDocumentPath=..\\One\\Parts.PcbLib\r\n[Document91]\r\nDocumentPath=..\\Two\\Parts.PcbLib\r\n");
+            }
+            zip.add(&format!("Project/{name}"), LocalTime::now(), &bytes).expect("the entry enters the archive");
+        }
+        let libraries = [("One", "pcblib/Tracks.v6.PcbLib"), ("Two", "pcblib/Espressif ESP32-WROOM-32.PcbLib")];
+        for (folder, library) in libraries {
+            zip.add(&format!("{folder}/Parts.PcbLib"), LocalTime::now(), &fs::read(corpus(library)).expect("the library reads")).expect("the library enters the archive");
+        }
+        let archive = private_dir("zip-libs-source").join("libs.zip");
+        fs::write(&archive, zip.finish().expect("the archive finishes")).expect("the archive is written");
+        let target = private_dir("zip-libs-target");
+        import(&archive, &target.join("imported.kicad_pro"));
+        let rows = table(&target, LibraryTableType::Footprint).rows;
+        for ((_, library), (nickname, file)) in libraries.into_iter().zip([("Parts", "Parts.PcbLib"), ("Parts_2", "Parts_2.PcbLib")]) {
+            assert_eq!(fs::read(target.join(file)).expect("the library is copied"), fs::read(corpus(library)).expect("the library reads"), "{file}");
+            assert!(rows.iter().any(|row| row.nickname == nickname && row.uri == format!("${{KIPRJMOD}}/{file}")), "{rows:?}");
+        }
+        for entry in fs::read_dir(&target).expect("the target reads") {
+            let path = entry.expect("the entry reads").path();
+            if path.is_file() {
+                assert!(!String::from_utf8_lossy(&fs::read(&path).expect("the file reads")).contains("kelvin-lceda-"), "{}", path.display());
+            }
+        }
+    }),
     ];
     crate::test_ref::run_cases(cases);
 }
@@ -121,7 +153,7 @@ fn a_library_under_the_source_project_is_copied_and_one_outside_keeps_its_path()
     let target = private_dir("libs-target");
     let names: BTreeSet<String> = [&inside, &outside, &missing].iter().map(|path| path.display().to_string()).collect();
     let mut log = WxLog::default();
-    add_local_libraries(LibraryTableType::Footprint, &names, &source, &target, &mut log).expect("the libraries are added");
+    add_local_libraries(LibraryTableType::Footprint, &names, &source, &target, None, &mut log).expect("the libraries are added");
 
     assert!(target.join("Inside.PcbLib").is_file());
     assert!(!target.join("Outside.PcbLib").exists());
@@ -136,7 +168,7 @@ fn a_library_under_the_source_project_is_copied_and_one_outside_keeps_its_path()
     let mut nicknames = source_library_nicknames(&names);
     nicknames.sort();
     assert_eq!(nicknames, vec!["Inside".to_string(), "Missing".to_string(), "Outside".to_string()]);
-    add_local_libraries(LibraryTableType::Footprint, &names, &source, &target, &mut log).expect("the second call works");
+    add_local_libraries(LibraryTableType::Footprint, &names, &source, &target, None, &mut log).expect("the second call works");
     assert_eq!(table(&target, LibraryTableType::Footprint).rows.len(), 2);
 }
 
@@ -149,7 +181,7 @@ fn a_footprint_that_one_source_library_holds_resolves_to_that_library() {
     let espressif = footprint_enumerate(&target.join("Espressif.PcbLib")).expect("the library lists its footprints");
     assert!(!tracks.is_empty() && !espressif.is_empty());
     let set: BTreeSet<String> = ["Tracks.PcbLib", "Espressif.PcbLib"].iter().map(|name| target.join(name).display().to_string()).collect();
-    add_local_libraries(LibraryTableType::Footprint, &set, &target, &target, &mut WxLog::default()).expect("the libraries are added");
+    add_local_libraries(LibraryTableType::Footprint, &set, &target, &target, None, &mut WxLog::default()).expect("the libraries are added");
     let mut sources = SourceLibraries::new(&target, table(&target, LibraryTableType::Footprint));
     let libraries = vec!["Tracks".to_string(), "Espressif".to_string()];
     for name in tracks.iter().filter(|name| !espressif.contains(name)) {
