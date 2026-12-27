@@ -272,6 +272,7 @@ interface KelvinExport {
  * Example: return kelvin.parts.search("AMS1117-3.3")
  */
 interface KelvinParts {
+  (filter?: string | string[] | Partial<Record<string, string | string[] | boolean | number>>): KelvinPart[];
   /**
    * LCSC search, exact part numbers first. Needs network.
    * limit is 1 to 50 (default 10). price is USD, null when unknown.
@@ -731,7 +732,7 @@ declare namespace kelvin {
    * Example: for (const p of kelvin.parts({value: "10k"})) p.fields.MPN = "RC0603FR-0710KL"
    * Example: return kelvin.parts("U*").map(p => [p.ref, p.x, p.y])
    */
-  function parts(filter?: string | string[] | Partial<Record<string, string | string[] | boolean | number>>): KelvinPart[];
+  const parts: KelvinParts;
 
   /**
    * The bill of materials: one row per part type, without parts that are not fitted or not in the BOM. Columns are Reference, Value, Footprint, Quantity and Symbol, or any field name. With path the rows are also written there.
@@ -879,13 +880,6 @@ declare namespace kelvin {
    * Example: return kelvin.commands()
    */
   function commands(): { commands: number; queries: number; groups: string; hint: string };
-  /**
-   * Imports another tool's design (Eagle, Altium, CADSTAR, PADS, EasyEDA, gEDA, LTspice, Allegro, Fabmaster, P-Cad, legacy KiCad) into a new KiCad project and opens it; file can also be a folder or zip of Gerbers and drills, which gives a board only. No design needs to be open. file is the schematic or the board; the other one is found beside it. to is the new .kicad_pro, default the file's name. sch_id picks one schematic of an EasyEDA Pro project. Source layers with no KiCad layer go to user layers, and notes says which and what could not be carried over. Existing files are kept unless overwrite is true. The new design is open from the next call.
-   * At level project the files must be inside the project folder; gEDA, LTspice and Altium schematics need level all.
-   * Example: return kelvin.import({file: "sensor.brd", to: "sensor-rev-e.kicad_pro"})
-   */
-  function importDesign(options: { file: string; to?: string; sch_id?: string; overwrite?: boolean }): { project: string; files: string[]; notes: string[]; design: any; next: string };
-  export { importDesign as import };
   /**
    * Git merge conflicts of a schematic, board or project file. With file, lists each conflict: the part or item it sits in and the text of both sides. With take, "ours" or "theirs" for all or one entry per conflict in the order of the list, writes the resolved file after checking that it reads. An entry {text} puts other text there. The next call reads the file again.
    * Example: return kelvin.conflicts({file: "amp.kicad_sch", take: ["ours", "theirs", {text: '(property "Value" "47k"'}]})
@@ -1063,8 +1057,6 @@ declare namespace kelvin {
     open(options: { model: string; look?: "porcelain" | "dark" | "warm"; open?: boolean; render?: boolean; samples?: number; resolution?: [number, number]; elevation?: number; azimuth?: number }): { script: string; blender: string | null; picture?: string; rendered?: string; opened?: boolean; note?: string; would_open?: string };
   };
 
-  const parts: KelvinParts;
-
   /**
    * Reads a datasheet PDF in the project folder: with neither page nor find, the outline (headings with page numbers);
    * with find, for each phrase the pages holding it and a snippet of each hit (at most max hits per phrase, default 5);
@@ -1198,6 +1190,13 @@ declare namespace kelvin {
 }
 
 declare namespace kelvin {
+  /**
+   * Imports another tool's design (Eagle, Altium, CADSTAR, PADS, EasyEDA, gEDA, LTspice, Allegro, Fabmaster, P-Cad, legacy KiCad) into a new KiCad project and opens it; file can also be a folder or zip of Gerbers and drills, which gives a board only. No design needs to be open. file is the schematic or the board; the other one is found beside it. to is the new .kicad_pro, default the file's name. sch_id picks one schematic of an EasyEDA Pro project. Source layers with no KiCad layer go to user layers, and notes says which and what could not be carried over. Existing files are kept unless overwrite is true. The new design is open from the next call.
+   * At level project the files must be inside the project folder; gEDA, LTspice and Altium schematics need level all.
+   * Example: return kelvin.import({file: "sensor.brd", to: "sensor-rev-e.kicad_pro"})
+   */
+  function importDesign(options: { file: string; to?: string; sch_id?: string; overwrite?: boolean }): { project: string; files: string[]; notes: string[]; design: any; next: string };
+  export { importDesign as import };
   const _export: KelvinExport;
   export { _export as export };
 }
