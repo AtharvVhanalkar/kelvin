@@ -101,7 +101,7 @@ pub(in crate::shell) fn line(s: &State, frame: &Frame) -> Option<El> {
         .grow(1.0)
         .min_w(0.0)
         .gap(2.0)
-        .child(text(format!("Step {number} of {STEPS} \u{b7} {title}")).font(ty::BODY_STRONG).color(c.ink).truncate())
+        .child(text(if open.step == Step::Done { format!("Done \u{b7} {title}") } else { format!("Step {number} of {STEPS} \u{b7} {title}") }).font(ty::BODY_STRONG).color(c.ink).truncate())
         .child(text(sentence.clone()).font(ty::LABEL).color(c.ink_muted).wrap().max_lines(2).help_when_truncated(sentence));
     let pause = if open.step == Step::Done { "Close guide" } else { "Pause" };
     let pause = button(s, "tutorial-pause", pause, Weight::Secondary).on_press_tx(|s: &mut State, tx| {

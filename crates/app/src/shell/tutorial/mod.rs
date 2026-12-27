@@ -134,6 +134,7 @@ impl State {
             return false;
         };
         let at = (self.engine_nonce, engine.revision());
+        let arrived = open.read_at.is_none();
         if open.read_at != Some(at) {
             open.facts = facts::read(engine);
             open.read_at = Some(at);
@@ -155,6 +156,9 @@ impl State {
         let moved = step != open.step;
         open.step = step;
         self.tutorial.open = Some(open);
+        if arrived && matches!(step, Step::Parts | Step::Wire | Step::Footprints | Step::Update) && self.tutorial_row() > 0.0 {
+            self.set_view(View::Schematic);
+        }
         moved
     }
 }
