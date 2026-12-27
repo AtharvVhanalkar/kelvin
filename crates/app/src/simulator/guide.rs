@@ -9,6 +9,7 @@ use serde_json::Value;
 
 use super::view::pill;
 use super::{analysis, sim};
+use crate::shell::explain::{ErrorKind, explain};
 use crate::shell::{State, View, chrome};
 use crate::theme::{Colors, motion, radius, space, step, text as ty};
 
@@ -177,7 +178,7 @@ impl State {
                     s.manager.run_example_when_loaded = Some(file);
                 }
             }
-            Err(error) => s.say(crate::shell::feedback::Kind::Refusal { near: None }, super::TITLE, format!("The example circuit could not be written: {error}")),
+            Err(error) => s.say_error(explain(ErrorKind::CannotWrite, &error.to_string(), None)),
         });
     }
 }
@@ -322,12 +323,16 @@ pub(super) fn panel(s: &State, c: &Colors, w: f32, h: f32) -> El {
         .py(step::S4)
         .gap(step::S4)
         .child(col().gap(step::S1).child(text("Set up a simulation").font(ty::BODY_STRONG).color(c.ink)).child(example))
-        .children(simulator.error.as_ref().map(|error| text(format!("Last run failed: {error}")).font(ty::LABEL).color(c.error).wrap()))
-        .children(guide.error.as_ref().map(|error| text(error.clone()).font(ty::LABEL).color(c.error).wrap()))
-        .child(step(c, 1, "A source", !guide.sources.is_empty(), source))
-        .child(step(c, 2, "Ground", guide.ground, ground))
-        .child(step(c, 3, "Choose an analysis", true, analysis_step(c, guide, command)))
-        .child(step(c, 4, "Pick signals", !simulator.chosen.is_empty(), signal_step(c, guide, command, &simulator.chosen)))
-        .child(step(c, 5, "Run", false, run));
+        .children(super::failure::last_failure(simulator).map(|reason| text(format!("Last run failed: {reason}")).font(ty::LABEL).color(c.error).wrap()))
+        .children(guide.error.as_ref().map(|error| text(error.clone()).font(ty::LABEL).color(c.error).wrap()));
+    let body = if guide.error.is_some() {
+        body.child(run)
+    } else {
+        body.child(step(c, 1, "A source", !guide.sources.is_empty(), source))
+            .child(step(c, 2, "Ground", guide.ground, ground))
+            .child(step(c, 3, "Choose an analysis", true, analysis_step(c, guide, command)))
+            .child(step(c, 4, "Pick signals", !simulator.chosen.is_empty(), signal_step(c, guide, command, &simulator.chosen)))
+            .child(step(c, 5, "Run", false, run))
+    };
     chrome::scrolled(col().w(w).h(h).min_h(0.0)).child(body)
 }

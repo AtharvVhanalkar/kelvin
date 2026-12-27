@@ -2,11 +2,13 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 use kelvin_engine::core::DocId;
+use kelvin_engine::fab::FabError;
 use kelvin_engine::fab::house::House;
 use kelvin_engine::fab::order::{self, Staged};
 
 use super::State;
 use super::confirm::{self, Dialog, Icon, Reply};
+use super::explain::{ErrorKind, explain};
 use crate::project_manager::files;
 use crate::shell::feedback::Kind;
 
@@ -65,14 +67,22 @@ impl State {
     }
 
     pub(super) fn order_board(&mut self, report: &Path) {
-        let Some(board) = self.order_source() else { return };
-        match order::stage(report, &board) {
-            Ok(staged) => self.ask_to_order(staged),
-            Err(error) => self.say(Kind::Refusal { near: None }, "Cannot order this export", error.to_string()),
+        if let Some(staged) = self.stage_order(report) {
+            self.ask_to_order(staged, report.to_owned());
         }
     }
 
-    fn ask_to_order(&mut self, staged: Staged) {
+    fn stage_order(&mut self, report: &Path) -> Option<Staged> {
+        let board = self.order_source()?;
+        match order::stage(report, &board) {
+            Ok(staged) => return Some(staged),
+            Err(FabError::Io(path, error)) => self.say_error(explain(ErrorKind::CannotRead, &error.to_string(), Some(&path))),
+            Err(FabError::Load(message) | FabError::Export(message) | FabError::Invalid(message)) => self.say(Kind::Refusal { near: None }, "Cannot order this export", message),
+        }
+        None
+    }
+
+    fn ask_to_order(&mut self, staged: Staged, report: PathBuf) {
         let nonce = self.engine_nonce;
         let name = staged.zip_name();
         let extra = details(&staged);
@@ -83,7 +93,10 @@ impl State {
                 staged.files
             );
             Dialog::new("Send Gerbers to PCBWay?", &message, move |s, answer| {
-                if answer.reply == Reply::Ok && s.engine_nonce == nonce && s.order_source().is_some() {
+                if answer.reply == Reply::Ok
+                    && s.engine_nonce == nonce
+                    && let Some(staged) = s.stage_order(&report)
+                {
                     s.send_order(staged);
                 }
             })
@@ -91,7 +104,10 @@ impl State {
         } else {
             let message = format!("Kelvin sends nothing to JLCPCB: it has no upload open to Kelvin. Upload {name} on the quote page yourself, check the order and pay there.");
             Dialog::new("Order from JLCPCB", &message, move |s, answer| {
-                if answer.reply == Reply::Ok && s.engine_nonce == nonce && s.order_source().is_some() {
+                if answer.reply == Reply::Ok
+                    && s.engine_nonce == nonce
+                    && let Some(staged) = s.stage_order(&report)
+                {
                     if let Some(folder) = staged.zip.parent() {
                         files::launch(folder);
                     }
@@ -107,7 +123,7 @@ impl State {
         let (send, receive) = std::sync::mpsc::channel();
         let waker = self.waker.clone();
         let started = std::thread::Builder::new().name("kelvin-order-upload".into()).spawn(move || {
-            if send.send(order::send_to_pcbway(&staged).map_err(|error| error.to_string())).is_ok()
+            if send.send(order::send_to_pcbway(&staged).map_err(|failure| failure.to_string())).is_ok()
                 && let Some(waker) = waker
             {
                 waker();
@@ -118,7 +134,7 @@ impl State {
                 self.order.sending = Some(receive);
                 self.say(Kind::Progress, "Sending to PCBWay", "Your browser opens when the upload is done.");
             }
-            Err(error) => self.say(Kind::Refusal { near: None }, "The upload did not start", error.to_string()),
+            Err(error) => self.say_error(explain(ErrorKind::Job, &error.to_string(), None)),
         }
     }
 }
@@ -128,6 +144,9 @@ fn open_page(address: &str) {
 }
 
 pub(super) fn poll(s: &mut State) -> bool {
+    if s.confirm.is_open() || s.tour_holds() {
+        return false;
+    }
     let Some(receive) = &s.order.sending else { return false };
     let result = match receive.try_recv() {
         Ok(result) => result,
@@ -149,8 +168,14 @@ pub(super) fn poll(s: &mut State) -> bool {
 mod tests {
     use kelvin_engine::fab::bundle::{Options, build};
     use rune::{Key, KeyEvent, Mods, Tx};
+    use serde_json::json;
 
     use super::*;
+    use crate::shell::leaving;
+    use crate::shell::test_support::opened;
+    use crate::shell::workspace::{close_active, close_tab, park_and_add};
+
+    const QUESTION: &str = "Send Gerbers to PCBWay?";
 
     const BOARD: &str = r#"(kicad_pcb
 	(version 20260206)
@@ -165,15 +190,82 @@ mod tests {
 "#;
 
     #[test]
-    fn enter_on_the_pcbway_question_sends_nothing() {
-        let folder = crate::test_ref::scratch("order-enter");
+    fn an_order_leaves_only_by_choice_from_saved_settings_and_its_answer_outlives_the_tabs() {
+        kelvin_engine::offline::forbid_network();
+        let folder = crate::test_ref::scratch("order-tabs");
         let board = folder.join("t.kicad_pcb");
         std::fs::write(&board, BOARD).unwrap();
+        std::fs::write(folder.join("t.kicad_pro"), "{}").unwrap();
         let built = build(&Options { house: House::Pcbway, board: board.clone(), out: folder.join("out"), check_zones: false, smd_only: false, drc: false }).unwrap();
-        let mut s = crate::shell::test_support::opened(board);
+        let mut s = opened(&board);
         s.order_board(&built.report);
-        assert_eq!(s.confirm.asking(), Some("Send Gerbers to PCBWay?"));
+        assert_eq!(s.confirm.asking(), Some(QUESTION));
         confirm::on_key(&mut s, &KeyEvent { key: Key::Enter, mods: Mods::default() }, &mut Tx::default());
         assert!(s.confirm.asking().is_none() && !s.order.sending(), "Enter started an upload");
+
+        for (command, args) in [
+            ("drc_rules.set", json!({ "text": "(version 1)\n(rule wide (constraint clearance (min 3mm)))\n" })),
+            ("net_classes.set", json!({ "classes": [{ "name": "Default", "clearance": 3_000_000 }] })),
+        ] {
+            let mut stale = opened(&board);
+            stale.order_board(&built.report);
+            stale.run_command(command, args);
+            let engine = stale.engine.as_ref().unwrap();
+            assert!(engine.settings_modified() && !engine.modified().contains(&DocId::Board), "{command} changes settings only");
+            confirm::answer(&mut stale, Reply::Ok);
+            assert!(!stale.order.sending(), "{command} between the question and Send");
+            stale.order_board(&built.report);
+            assert_eq!(stale.confirm.asking(), None, "{command} before the question");
+        }
+
+        let mut stale = opened(&board);
+        stale.order_board(&built.report);
+        std::fs::write(folder.join("t.kicad_pro"), r#"{"board":{}}"#).unwrap();
+        confirm::answer(&mut stale, Reply::Ok);
+        assert!(!stale.order.sending(), "another program changed the settings between the question and Send");
+        std::fs::write(folder.join("t.kicad_pro"), "{}").unwrap();
+
+        let answers = |s: &State| (s.confirm.asking().map(str::to_owned), s.ui.toasts.iter().any(|toast| toast.title == "Sent to PCBWay"));
+        let upload = |s: &mut State| {
+            let (send, receive) = std::sync::mpsc::channel();
+            s.order.sending = Some(receive);
+            send
+        };
+
+        let send = upload(&mut s);
+        park_and_add(&mut s);
+        s.open_for_test(&board);
+        s.order_board(&built.report);
+        assert!(s.confirm.asking().is_none() && s.order.sending(), "another tab started a second upload");
+        assert!(leaving::holds(&s), "Kelvin would quit during the upload");
+        close_tab(&mut s, 0);
+        assert!(s.workspace.count() == 1 && s.order.sending(), "closing the sending tab dropped the upload");
+        send.send(Ok("no-such-order-page".to_owned())).unwrap();
+        assert!(poll(&mut s) && !s.order.sending());
+        assert_eq!(answers(&s), (None, true));
+
+        for reply in [Reply::No, Reply::Cancel] {
+            let mut s = opened(&board);
+            park_and_add(&mut s);
+            s.open_for_test(&board);
+            s.run_command("drc_rules.set", json!({ "text": "(version 1)\n" }));
+            let send = upload(&mut s);
+            close_active(&mut s);
+            assert!(s.confirm.is_open(), "unsaved work asks before the tab closes");
+            send.send(Err("synthetic failure".to_owned())).unwrap();
+            poll(&mut s);
+            confirm::answer(&mut s, reply);
+            poll(&mut s);
+            assert_eq!(s.confirm.asking(), Some("Error"), "the failed upload was not reported after {reply:?}");
+        }
+
+        let mut s = opened(&board);
+        let send = upload(&mut s);
+        s.begin_tour().unwrap();
+        send.send(Err("synthetic failure".to_owned())).unwrap();
+        poll(&mut s);
+        s.tour_give_up();
+        poll(&mut s);
+        assert_eq!(s.confirm.asking(), Some("Error"), "the failed upload was lost with the tour");
     }
 }
