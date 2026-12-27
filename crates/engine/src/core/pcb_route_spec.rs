@@ -475,6 +475,21 @@ impl Spec {
         Key { net, layer: layer.0, reach, inside, exactly_at: on_an_edge.then_some((at.x, at.y)) }
     }
 
+    pub(super) fn pair_delay(&mut self, net: i32, layer: PcbLayerId, at: V2) -> Option<i64> {
+        self.rules.set_track(TRACK_A, net, layer, at, DUMMY_WIDTH);
+        let item = self.rules.dummy(TRACK_A);
+        self.rules.with(|engine, expr| {
+            let limit = engine.eval_rules(expr, DrcConstraintType::Skew, Some(item), None, layer);
+            let set = |option: ConstraintOption| limit.options >> option as u8 & 1 == 1;
+            (set(ConstraintOption::TimeDomain)
+                && set(ConstraintOption::SkewWithinDiffPairs)
+                && limit.severity(engine) != Severity::Ignore
+                && limit.value.has_max()
+                && limit.value.max() >= 0)
+                .then(|| i64::from(limit.value.max()))
+        })
+    }
+
     pub(super) fn class_name(&self, net: i32) -> String {
         self.classes.get(net as usize).unwrap_or(&self.rules.net_settings.default_net_class).name()
     }
