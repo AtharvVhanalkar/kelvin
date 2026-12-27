@@ -35,7 +35,8 @@ impl Engine {
     pub fn unread_notices(&self) -> Vec<String> {
         let board = self.design.board.iter().filter_map(|(_, board)| notice(&board.unread()));
         let schematic = self.design.schematic.iter().filter_map(|schematic| notice(&schematic.kicad11_unseen()));
-        board.chain(schematic).collect()
+        let distances = self.design.board.iter().filter_map(|(_, board)| crate::kicad11::length::warning(board));
+        distances.chain(board).chain(schematic).collect()
     }
 
     pub fn open(path: &Path) -> Result<Engine, OpenError> {

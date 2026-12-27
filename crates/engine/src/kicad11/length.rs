@@ -26,6 +26,7 @@ pub struct Member {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Axis {
     Distance,
+    Radius,
     X,
     Y,
 }
@@ -82,8 +83,8 @@ fn point(board: &Board, member: Member) -> Result<V2, String> {
     if let Some(Drawing::Shape(shape)) = drawing(board, item) {
         let s = &shape.base;
         match (s.shape, anchor) {
-            (ShapeType::Segment | ShapeType::Arc, Anchor::Start) => return Ok(s.start),
-            (ShapeType::Segment | ShapeType::Arc, Anchor::End) => return Ok(s.end),
+            (ShapeType::Segment | ShapeType::Arc | ShapeType::Bezier, Anchor::Start) => return Ok(s.start),
+            (ShapeType::Segment | ShapeType::Arc | ShapeType::Bezier, Anchor::End) => return Ok(s.end),
             (ShapeType::Circle, Anchor::Center) => return Ok(s.start),
             (ShapeType::Arc, Anchor::Center) => return Ok(s.arc_center),
             (ShapeType::Arc, Anchor::Mid) => return Ok(s.arc_mid()),
@@ -107,7 +108,7 @@ fn point(board: &Board, member: Member) -> Result<V2, String> {
             }
         }
     }
-    Err(format!("missing or unsupported {anchor:?} on {item}"))
+    Err(format!("Missing or unsupported {anchor:?} on {item}"))
 }
 
 fn dimension_axis(board: &Board, id: Kiid) -> Result<Axis, String> {
@@ -116,6 +117,7 @@ fn dimension_axis(board: &Board, id: Kiid) -> Result<Axis, String> {
     };
     match dim.kind {
         DimensionKind::Aligned { .. } => Ok(Axis::Distance),
+        DimensionKind::Radial { .. } => Ok(Axis::Radius),
         DimensionKind::Orthogonal { vertical: true, .. } => Ok(Axis::Y),
         DimensionKind::Orthogonal {
             vertical: false, ..
@@ -125,18 +127,69 @@ fn dimension_axis(board: &Board, id: Kiid) -> Result<Axis, String> {
 }
 
 fn measure(board: &Board, endpoints: [Member; 2], axis: Axis) -> Result<i64, String> {
+    if axis == Axis::Radius {
+        let item = endpoints[0].item;
+        return match drawing(board, item) {
+            Some(Drawing::Shape(shape)) if matches!(shape.base.shape, ShapeType::Circle | ShapeType::Arc) => {
+                Ok(i64::from(shape.base.radius()))
+            }
+            _ => Err(format!("missing circle or arc {item}")),
+        };
+    }
     let a = point(board, endpoints[0])?;
     let b = point(board, endpoints[1])?;
     let x = i64::from(b.x) - i64::from(a.x);
     let y = i64::from(b.y) - i64::from(a.y);
     Ok(match axis {
         Axis::Distance => (x as f64).hypot(y as f64).round() as i64,
+        Axis::Radius => unreachable!(),
         Axis::X => x.abs(),
         Axis::Y => y.abs(),
     })
 }
 
-fn read(board: &Board, record: &List, bindings: &[[Member; 2]]) -> Result<Length, String> {
+#[derive(Default)]
+struct Bindings {
+    coincident: Vec<[Member; 2]>,
+    on_line: Vec<[Member; 2]>,
+}
+
+impl Bindings {
+    fn bound(&self, board: &Board, member: Member) -> Result<Member, String> {
+        let mut pending = vec![member];
+        let mut seen = Vec::new();
+        let mut target = None;
+        while let Some(current) = pending.pop() {
+            if seen.contains(&current) { continue; }
+            seen.push(current);
+            for &[p, q] in &self.coincident {
+                let other = if p == current { q } else if q == current { p } else { continue };
+                if matches!(drawing(board, other.item), Some(Drawing::Dimension(_))) {
+                    if !matches!(other.anchor, Anchor::Start | Anchor::End) {
+                        return Err(format!("invalid dimension anchor on {}", other.item));
+                    }
+                    pending.push(other);
+                } else if target.replace(other).is_some_and(|prior| prior != other) {
+                    return Err(format!("ambiguous binding on {}", member.item));
+                }
+            }
+        }
+        target.ok_or_else(|| format!("missing binding on {}", member.item))
+    }
+
+    fn radial(&self, board: &Board, item: Kiid) -> Result<[Member; 2], String> {
+        let center = self.bound(board, Member { item, anchor: Anchor::Start })?;
+        let end = Member { item, anchor: Anchor::End };
+        let rim = Member { item: center.item, anchor: Anchor::Whole };
+        let mut outlines = self.on_line.iter().filter(|pair| pair[0] == end);
+        if center.anchor != Anchor::Center || outlines.next() != Some(&[end, rim]) || outlines.next().is_some() {
+            return Err(format!("the center and rim of {item} must bind to the same circle or arc"));
+        }
+        Ok([center, rim])
+    }
+}
+
+fn read(board: &Board, record: &List, bindings: &Bindings) -> Result<Length, String> {
     let mm = record
         .child("value")
         .and_then(|v| v.atom(0)?.f64())
@@ -182,22 +235,11 @@ fn read(board: &Board, record: &List, bindings: &[[Member; 2]]) -> Result<Length
             }
             dimension = Some(a.item);
             axis = dimension_axis(board, a.item)?;
-            let bound = |member| {
-                let mut targets = bindings.iter().filter_map(|&[p, q]| {
-                    if p == member {
-                        Some(q)
-                    } else if q == member {
-                        Some(p)
-                    } else {
-                        None
-                    }
-                });
-                match (targets.next(), targets.next()) {
-                    (Some(target), None) => Ok(target),
-                    _ => Err(format!("missing or ambiguous binding for {member:?}")),
-                }
-            };
-            [bound(a)?, bound(b)?]
+            if axis == Axis::Radius {
+                bindings.radial(board, a.item)?
+            } else {
+                [bindings.bound(board, a)?, bindings.bound(board, b)?]
+            }
         }
         &[a, b] => [a, b],
         _ => return Err("expected one segment or two points".into()),
@@ -217,7 +259,7 @@ pub fn locks(board: &Board) -> Result<Vec<Lock>, String> {
         return Ok(Vec::new());
     };
     let root = sexpr::parse_without_comments(origin.original()).map_err(|e| e.to_string())?;
-    let mut bindings: Vec<[Member; 2]> = Vec::new();
+    let mut bindings = Bindings::default();
     let mut records = Vec::new();
     for record in root.children().filter(|r| r.name() == "constraint") {
         if field(record, "driving").as_deref() == Some("no") {
@@ -225,11 +267,11 @@ pub fn locks(board: &Board) -> Result<Vec<Lock>, String> {
         }
         match field(record, "type").as_deref() {
             Some("fixed_length") => records.push(record),
-            Some("coincident") => {
+            Some(kind @ ("coincident" | "point_on_line")) => {
                 if let Ok(pair) = members(record)
                     && let Ok(pair) = pair.try_into()
                 {
-                    bindings.push(pair);
+                    if kind == "coincident" { bindings.coincident.push(pair); } else { bindings.on_line.push(pair); }
                 }
             }
             _ => {}
@@ -255,6 +297,16 @@ pub fn locks(board: &Board) -> Result<Vec<Lock>, String> {
         }
     }
     Ok(result)
+}
+
+pub fn warning(board: &Board) -> Option<String> {
+    let records = match locks(board) {
+        Ok(records) => records,
+        Err(reason) => return Some(format!("Kelvin could not check the fixed distances. {reason}")),
+    };
+    let mut missing = records.iter().filter_map(|lock| Some((&lock.uuid, lock.length.as_ref().err()?)));
+    let (id, why) = missing.next()?;
+    Some(format!("Kelvin cannot enforce {} of {} fixed distances. Check constraint {id} in KiCad ({why}).", 1 + missing.count(), records.len()))
 }
 
 pub fn validate(before: &Board, after: &Board) -> Result<(), String> {
