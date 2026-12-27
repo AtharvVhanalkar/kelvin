@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-The combined build closed 660 of 661 connections on Ocellus, one fewer than the isolated repair. On OpenRX the automatic repair reached 135 of 136, and a hand-selected repair proved that all 136 can fit. VME’s latest completed run left 145 gaps and kept paired wires together for 46% of their length.
+The combined router connected all 400 links on Neo, 135 of 136 on OpenRX and 660 of 661 on Ocellus. The last Ocellus connection fits by hand, so the automatic result is still a regression. Zynq produced identical copper on two and four cores but left 463 connections open, 17 more than an earlier four-core run.
 
 ## Starting point
 
@@ -337,6 +337,22 @@ Ocellus regressed to 660/661 on this combination. KiCad found one gap on ETH1_EN
 
 On c-1 `runs/hold-full-v` found 145/4,651 gaps by both checks. Of those, 39 had length rules, 41 belonged to pairs, 33 shared a copper area and 32 were other signals. 21 of 42 pairs closed with 46.147% together, versus 16 and 26.07% before the early rule check. The run took 1,208.66 s wall, 1,991.80 CPU, 4,625 MB. It reached the 1,200 s limit with six new width warnings, two unused holes, zero new errors, zero splits and no lost shapes or locked copper. Copper b3dadad3a6d. Rebuild from the private `hold-src.tgz` on c-1, use `HOLES=1 LOSSES=1 EARLYCHECK=1 FOLD=0.5 NECK=1 LATER=1`. The first usable draft took 21 failed inspections. Two verified examples show that the hole that cuts a narrow copper area can be several millimetres from the disconnected pin. The next trial follows missing copper through the prior fill to find the responsible path. See [the pair losses](040-finish-vme-pairs.md) for the separate signal work.
 
+## 27 December, 02:30 UTC. Combined public boards
+
+These are the completed c-2 tests above on `b6cf903e4a`. The independent count and KiCad agreed. Across all five runs there were zero new KiCad errors, zero broken joins, zero missing shapes and zero lost locked items. A sliver is a very thin piece of copper. Both Zynq runs hit the time limit. Their judged board files compared byte for byte with `cmp`. Check the c-2 `~/finish/runs/link-{test2,z4}` directories for the records.
+
+| Board | Cores | Open / initial | Added warnings | Wall s | CPU s | Peak MB | Copper hash prefix |
+| --- | ---: | ---: | --- | ---: | ---: | ---: | --- |
+| Neo | 2 | 0 / 400 | 0 | 540.40 | 778.80 | 872 | 6271787e0a |
+| OpenRX | 2 | 1 / 136 | 0 | 283.80 | 302.45 | 414 | cb2a1f4671 |
+| Ocellus | 2 | 1 / 661 | 0 | 139.29 | 171.34 | 467 | 1cc7683b14 |
+| Zynq | 2 | 463 / 1,243 | 1 sliver | 923.76 | 1,457.39 | 932 | 614accbad6 |
+| Zynq | 4 | 463 / 1,243 | 1 sliver | 914.66 | 2,072.62 | 998 | 614accbad6 |
+
+The [Ocellus inspection](040-finish-ocellus-delta.md) in `9f7c8d7a40` found two obstructions. On a copy, KiCad accepted a narrower 1.125 mm stretch of power trace with the signal restored. Widening that stretch again caused three clearance errors. An automatic retry still has to preserve the power rule.
+
+On c-1 `runs/deflect-full-v` kept four more memory connections at the end of the length search than `hold-full-v` but saved a worse board at timeout. KiCad and the second count found 227 gaps, including 27 with length rules, 38 on pairs and 47 on signals with poured copper. The remaining 115 were ordinary connections. The result closed 21 pairs at 46.147% together. There were eight new width warnings, two unused holes, no new errors, no split joins and no missing shapes or locked copper. Time was 1,207.84 s wall and 1,920.38 CPU s, peak 4,881 MB. Copper eda5b4013d.
+
 ## Refuted
 
 | Experiment | Measurement |
@@ -398,7 +414,8 @@ On c-1 `runs/hold-full-v` found 145/4,651 gaps by both checks. Of those, 39 had 
 | Use the default 0.6 mm via to identify sites to protect | C-1 logs/hold-v found zero sites in the chip. Its allowed 0.4 mm alternative found 232 candidates. |
 | Treat a direct landing and a steeper bend as enough to fix Thor | C-1 fitted-full-t still left U56.22 disconnected. Its 85.28% share is below steep-full-t's 85.55%. |
 | Try more distances between the two holes at the same pair exit | C-1 logs/many-t offered 142 pairs at 92.01%, below 143 at 92.82% in widen-t. The two trials varied only the distances. Neither number is the final board. |
+| Protect local holes without changing the final whole-board checks | C-1 deflect-full-v saved 227 gaps against 145 on hold-full-v. Its faster length pass closed four more, but the ordinary routes ran out of time. |
 
 ## Next
 
-Check the new two- and four-core Zynq results and the Ocellus difference. On c-1 inspect deflect-full-v, mate-full-v, row-full-t and gap-full-v, preserve the original inputs and the logs. Separate the off-centre via effect from the temporary reserved contacts on Thor. Bring the VME gap count below 127, and keep improving pair retention. Rerun the bus and signal exams after integration. The sealed set remains closed.
+On c-1 compare gap-full-v, mate-full-v, row-full-t and spare-full-t. Retest the chip exits on the exact VME failure in [the two unused holes](040-finish-vme-loose.md). Check candidate paired exits first for continuity, then for KiCad rules on the final board. Recover the Ocellus and Zynq regressions. Continue OpenRX, Sisu, Thor and VME. Rerun the signal and bus checks, followed by public comparisons on the production build. Keep the sealed set closed during tuning.
