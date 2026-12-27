@@ -31,6 +31,7 @@ pub(super) mod dfm;
 mod one_by_one;
 mod power;
 mod pocket;
+mod escapes;
 mod promote;
 mod retry;
 mod reroute;
@@ -782,7 +783,7 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
     let stitched = !from_mesh && stitch::recover(plan, base_board, inputs, &mut log, &mut failed, &rules, &mut fills, job)?;
     let rerouted = !from_mesh && reroute::recover(plan, base_board, inputs, &mut log, &mut failed, &rules, &mut fills, job)?;
     let escaped = !from_mesh && pocket::recover(plan, base_board, inputs, &mut log, &mut failed, &rules, &mut fills, job)?;
-    let bridged = if from_mesh { None } else { planes::bridge(&mut stitch::Pass { plan, base: base_board, inputs, rules: &rules, fills: &mut fills, job }, &mut log, &mut failed)? };
+    let bridged = if from_mesh { None } else { escapes::recover(&mut stitch::Pass { plan, base: base_board, inputs, rules: &rules, fills: &mut fills, job }, &mut log, &mut failed)? };
     if power_changed || reshaped || completed || stitched || rerouted || escaped || bridged.is_some() {
         tool = None;
     }
