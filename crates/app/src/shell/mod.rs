@@ -1561,7 +1561,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     cx.web_focus();
     cx.focus_ring(2.0, 1.0, s.theme.c.focus_ring);
     if !modal_open(s) && !s.confirm.is_open() && let Some(compare) = crate::vcs::compare::view(s, cx) {
-        return compare;
+        return compare.children(palette::menu::text_menu::layer(s, cx.layout_size("compare").unwrap_or([1440.0, 900.0])));
     }
     let [window_w, window_h] = cx.layout_size("shell").unwrap_or([1440.0, 900.0]);
     if s.first_run.is_some() {
