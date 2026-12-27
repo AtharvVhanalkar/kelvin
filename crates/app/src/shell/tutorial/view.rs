@@ -1,8 +1,9 @@
-use rune::{Color, El, col, row, text};
+use rune::{El, col, row, text};
 
 use super::super::chrome::{self, Weight};
 use super::super::frame::Frame;
 use super::super::keymap::Action;
+use super::super::whats_new::canvas_ground;
 use super::super::{State, View};
 use super::{Open, ROW, Step};
 use crate::theme::{step, text as ty};
@@ -84,15 +85,6 @@ fn actions(s: &State, open: &Open) -> Vec<El> {
     }
 }
 
-fn ground(s: &State) -> Color {
-    if s.ui.view == View::Board3d {
-        return s.theme.c.ground;
-    }
-    let [r, g, b] = s.canvases[s.ui.view.canvas()].scene.background;
-    let decode = rune::color::srgb_decode;
-    Color { r: decode(r), g: decode(g), b: decode(b), a: 1.0 }
-}
-
 pub(in crate::shell) fn line(s: &State, frame: &Frame) -> Option<El> {
     let open = s.tutorial_showing()?;
     let c = &s.theme.c;
@@ -108,6 +100,6 @@ pub(in crate::shell) fn line(s: &State, frame: &Frame) -> Option<El> {
         tx.instant();
         s.pause_tutorial();
     });
-    let strip = row().key("tutorial-row").role("status").h(ROW).px(step::S3).gap(12.0).items_center().fill(ground(s)).child(words).children(actions(s, open)).child(pause);
+    let strip = row().key("tutorial-row").role("status").h(ROW).px(step::S3).gap(12.0).items_center().fill(canvas_ground(s)).child(words).children(actions(s, open)).child(pause);
     Some(strip.pin(Some(frame.sidebar), Some(frame.below_tabs()), Some(frame.inspector), None))
 }

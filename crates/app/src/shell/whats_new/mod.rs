@@ -16,7 +16,7 @@ use super::dock::keeping_still;
 use super::keymap::{Action, action_named};
 use super::{State, View, open};
 
-pub(super) use view::{line, list};
+pub(super) use view::{canvas_ground, line, list};
 
 pub(crate) const RUNNING: &str = env!("CARGO_PKG_VERSION");
 pub(super) const ROW: f32 = 36.0;
