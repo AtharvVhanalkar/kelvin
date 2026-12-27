@@ -357,6 +357,7 @@ Owner, 26 December: "i might just start out with 1 chief bot, and the chief bot 
    - changes go into the open project by themselves, as one undo step for each accepted piece, with a saved version before the first one;
    - it goes on until every check that Kelvin can run passes and the package is complete, or until its time or tokens are used. A failed check starts another repair, a repair that fails twice starts another approach with a fresh helper, and Reviewer reads the result before it is delivered;
    - it ends with the finished thing: the board in 3D, the files, the price, and two short lists: what it decided for you, and what nobody could check. Each decision can be opened and changed, which starts only the work that depends on it.
+   With full access a bot also searches the web. A bot that asks first searches only in a project where the person has allowed downloads.
    Full access is about the person's projects in Kelvin. It places no order, spends no money outside the agent account, flashes no hardware, changes no account and touches no file outside the project. A bot cannot switch it on for itself or for another bot.
 
 9. **Research, then a plan, then the work.** Owner, 26 December: "it should first plan everything and research on how to build, and then take that plan and push it on all the subagents". With full access this order is a rule that Kelvin keeps, not advice: until the crew has a plan, a bot can read, search and start helpers that only read; it cannot edit the design or start a helper that can.
@@ -650,3 +651,30 @@ Together 66 % fewer input tokens, 21 calls instead of 37, 32 % less time. Most i
 **Several parts in one answer.** A view line may name up to six parts (`board U4 R15 R16`); they are framed together and marked in the reply.
 
 Open: one run for each task is a small sample. Claude was measured by prompt size only. Codex before 0.160 may refuse the new settings (read from its settings schemas, not run). Codex still reads the person's own `AGENTS.md`; the bot is told that it is not meant for it. No live bot has chosen `app` by itself yet. Droid and OpenCode launches are unchanged.
+
+## Bots change project settings, 27 December
+
+**The fault.** A bot could draw but not set a net class, a board rule, a custom rule, a kept distance or the page. It failed the routing task of the first comparison for that reason. Lifting the limit alone would have lost those changes: a proposal carried only the drawings, so Accept would have dropped them without a word. The cramped schematics had the same cause: the automatic tidy step changes the paper size, which was refused.
+
+**Now.**
+- Bots for layout, schematic, design and the whole project may change project settings. Parts, case, firmware and read jobs may not. The lead of a new, unsaved project may also add sheets, libraries and files to it.
+- A proposal carries the settings. `core/task_merge/settings.rs` joins them with the person's: objects by key, net classes and patterns by name, anything else as a question to the person. They land with the drawings in one undo step, and the review names them ("..., and the net classes").
+- Two helpers that each add a net class do not clash.
+- `do` in a job takes `setup`, `undo`, `expected_rules`, `accept`, `checkpoint`, `key`, `job` and the paging words. It still refuses `path`, `create`, `plugin` and `deliver`. Before, a reply told the bot to send `expected_rules` and the next call refused it.
+- A net class that changes no clearance leaves the copper pours alone, unless a custom rule names net classes.
+- A script's own error is shown before a plan exists. "Plan first" used to hide it.
+- A new project takes the name in "called X" with its underscores, and a title. A whole drawn sheet without texts of its own ends centred on its page.
+
+**Proof.** `cargo xtask crew` case `one`: two helpers each add a class, the person adds a third, accepts, saves and reopens: all three are there; one undo removes only the bots' two. 13 of 13 cases pass.
+
+## Schematics in sections, 27 December
+
+`kelvin.build` now draws a new sheet the way a person would for a review: one framed and titled area for each job of the circuit, the supply pins and their capacitors on one wire, names written along the wires, wires colored by supply voltage and bus, a key for the colors, notes, and a filled title block. A caller may give `sections` and `notes`; without them, designs of 8 parts or more get sections by themselves. The contract is in `docs/ax/mcp.md`.
+
+- `sch_tidy/sections.rs` groups parts and lays out the frames. `layout/bench.rs`, `layout/feeder.rs`, `layout/around.rs` and `layout/flank.rs` draw inside a frame. `hues.rs` picks the colors.
+- `sch_tidy/guard.rs` compares nets, ERC findings and stacked symbols before and after. When it refuses, the sheet keeps the plain drawing and the reply says why in `no_sections`.
+- Names between frames are local labels, so nets keep names such as `/SDA`.
+
+**A refused save says what to do.** A bot whose change adds an error finding gets the rule and the place, and may accept it with `error:RULE`, as with warnings.
+
+**Proof.** Six test sheets (a sensor board, a motor controller and an RP2040 board, each with given and with automatic sections) draw in frames with 0 ERC errors. A second `tidy_schematic` keeps every net name, frame and note. Full suite: 3,256 tests in 45 programs. `cargo checks`, `cargo xtask words` and `cargo xtask crew` (13 of 13) pass. In a live run the bot placed the via of the comparison that it had failed twice: it saved the exact position with `error:hole_to_hole` and told the person about the 0.05 mm gap.

@@ -25,6 +25,7 @@
   };
   const byClass = (a, b) => rankOf(a.ref) - rankOf(b.ref) || natural(a.ref, b.ref);
   const TIDY_PARTS = 250;
+  const SECTION_PARTS = 8;
   const PAPERS = [["A4", 297, 210], ["A3", 420, 297], ["A2", 594, 420], ["A1", 841, 594], ["A0", 1189, 841]];
   const textMm = (text) => String(text).length * 1.1;
   const grid = (mm) => mm100(Math.round(mm / 1.27) * 1.27);
@@ -438,7 +439,7 @@
         problem({ part, field, why: `${at}.${field} is not supported`, fix });
       }
     };
-    checkKeys(spec, "spec", "spec", ["parts", "nets", "rails", "ignore", "unused", "sheet", "board", "finish", "dry_run"]);
+    checkKeys(spec, "spec", "spec", ["parts", "nets", "rails", "ignore", "unused", "sheet", "board", "finish", "dry_run", "sections", "notes"]);
     const cards = new Map();
     const cardOf = (symbol) => {
       if (cards.has(symbol)) return cards.get(symbol);
@@ -673,6 +674,25 @@
       problem({ part: "spec", why: `unused is ${shown(spec.unused)}`, fix: 'write unused: "no_connect" (the default) or unused: "leave"' });
     }
     const ignoreResolved = new Set();
+    const sectionOf = new Map();
+    if (spec.sections !== undefined && spec.sections !== null) {
+      const fix = 'write sections: {"3.3 V supply": ["U2", "C1", "C2"], "Indicators": ["R7", "D1"]}';
+      if (!isObject(spec.sections)) problem({ part: "spec", field: "sections", why: `sections is ${shown(spec.sections)}`, fix });
+      else for (const [title, refs] of Object.entries(spec.sections)) {
+        if (!title.trim() || !Array.isArray(refs)) {
+          problem({ part: "spec", field: "sections", why: `section ${shown(title)} is ${shown(refs)}`, fix });
+          continue;
+        }
+        for (const ref of refs) {
+          if (!partsByRef.has(ref)) problem({ part: "spec", field: "sections", why: `${shown(ref)} in section ${shown(title)} is not one of the parts`, fix: "list references of this spec" });
+          else if (sectionOf.has(ref)) problem({ part: "spec", field: "sections", why: `${ref} is in the sections ${shown(sectionOf.get(ref))} and ${shown(title)}`, fix: `keep ${ref} in one section` });
+          else sectionOf.set(ref, title);
+        }
+      }
+    }
+    if (spec.notes !== undefined && spec.notes !== null && !(Array.isArray(spec.notes) && spec.notes.every((note) => typeof note === "string" && note.trim()))) {
+      problem({ part: "spec", field: "notes", why: `notes is ${shown(spec.notes)}`, fix: 'write notes: ["The sensor answers at I2C address 0x44."]' });
+    }
     if (spec.ignore !== undefined && spec.ignore !== null) {
       if (!Array.isArray(spec.ignore)) {
         problem({ part: "spec", why: `ignore is ${shown(spec.ignore)}`, fix: 'write ignore: ["U1.12"]' });
@@ -1299,19 +1319,24 @@
         if (twins.length) repeats[ref] = twins;
       }
       const undrawn = [];
+      const drawing = (refs, plain) => {
+        if (plain || refs.size < SECTION_PARTS && !spec.sections) return {};
+        const titled = Object.entries(spec.sections || {}).map(([title, held]) => ({ title, refs: held.filter((ref) => refs.has(ref)) })).filter((one) => one.refs.length);
+        return { sections: titled.length ? titled : "auto", ...(spec.notes?.length ? { notes: spec.notes } : {}) };
+      };
       const fromBuild = [...drawnIds()].filter((id) => !had.has(id));
       for (const sheet of new Set(addedRows.map((row) => row.sheet))) {
         const rows = addedRows.filter((row) => row.sheet === sheet);
         const document = placeOf(sheet).document;
         const tidied = traced && rows.length > TIDY_PARTS
           ? { error: new Error(`${rows.length} parts are more than the ${TIDY_PARTS} that are laid out from a board`) }
-          : k.attempt(() => k.apply("schematic.tidy", { document, refs: [...new Set(rows.map((row) => row.ref))], added: fromBuild }));
+          : k.attempt(() => k.apply("schematic.tidy", { document, refs: [...new Set(rows.map((row) => row.ref))], added: fromBuild, ...drawing(new Set(rows.map((row) => row.ref)), traced) }));
         if (tidied.error) {
           if (pages.has(document)) k.apply("schematic.set_page_settings", { document, paper: pages.get(document) });
           undrawn.push(`The new parts on ${sheet} stay in rows with labels: ${causeOf(tidied.error)}`);
           k.apply("item.autoplace_fields", { ids: rows.map((row) => row.id) });
           k.attempt(() => k.apply("schematic.tidy", { document, refs: [], added: fromBuild }));
-        }
+        } else if (spec.sections && tidied.value?.output.at(-1).no_sections) undrawn.push(`${sheet} has no titled sections: ${tidied.value.output.at(-1).no_sections}`);
       }
       const holeIds = addedRows.filter((row) => holeSymbols.has(row.ref)).map((row) => row.id);
       if (holeIds.length) k.apply("item.set_attribute", { ids: holeIds, attribute: "exclude_from_pos_files", value: true });

@@ -175,7 +175,7 @@ pub(crate) fn save_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "accept": { "type": "array", "items": { "enum": ["rules", "capped", "no_check", "unconnected"] }, "description": "Held reasons a save refusal names." },
+            "accept": { "type": "array", "items": { "type": "string" }, "description": "Held reasons a save refusal names: rules, capped, no_check, unconnected, error:RULE." },
             "expected_rules": { "type": ["string", "array"], "description": "After review, send rule_id or exact rule_diff." }
         },
         "additionalProperties": false,

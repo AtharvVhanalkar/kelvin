@@ -143,8 +143,8 @@ pub(crate) fn carry_conversation(s: &mut State, from: &Path, to: &Path) {
     } else {
         bar.journal.unsaved.get(&store::file_for(&home.store, from))
     };
-    if let Err(error) = store::carry(&home.store, from, to, source) {
-        s.say(super::feedback::Kind::SaveFailed, "Could not move the conversations", error.to_string());
+    if store::carry(&home.store, from, to, source).is_err() {
+        s.say(super::feedback::Kind::SaveFailed, "Could not move the conversations", "They stay with the old project. Check that the disk has room and that Kelvin can write to its settings folder.");
     }
 }
 

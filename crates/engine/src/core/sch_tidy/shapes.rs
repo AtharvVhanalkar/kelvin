@@ -3,7 +3,7 @@ use crate::geom::box2::Box2I;
 use crate::sch::bounding_box::{label_bbox, symbol_body_bbox, symbol_field_bbox};
 use crate::sch::field::FieldId;
 use crate::sch::label::{Label, LabelKind, LabelShape, SpinStyle, set_spin_style};
-use crate::sch::lib_symbol::{LibItem, LibSymbol};
+use crate::sch::lib_symbol::{LibItem, LibSymbol, PowerKind};
 use crate::sch::symbol::Symbol;
 use crate::sch::wires;
 
@@ -13,7 +13,7 @@ use super::world::{DIRS, DOWN, LEFT, Pt, RIGHT, Rect, UP, add, back, dir_index, 
 use crate::core::design::{Design, DocId};
 use crate::core::sch_create::{orientation, pin_outward};
 use crate::core::sch_edit::{autoplace_placed_label, autoplace_placed_symbol};
-use crate::core::sch_pin_connect::power_template;
+use crate::core::sch_pin_connect::{power_template, seat_power_text};
 
 const HALF: i32 = GRID / 2;
 const SLACK: i32 = 2000;
@@ -48,7 +48,7 @@ pub(super) struct Turner<'a> {
 }
 
 impl Turner<'_> {
-    pub(super) fn turned(&self, symbol: &Symbol, angle: i64, mirror: &str) -> Symbol {
+    pub(super) fn turned(&self, symbol: &Symbol, lib: &LibSymbol, angle: i64, mirror: &str) -> Symbol {
         let mut turned = symbol.clone();
         let moved = V2::ZERO - turned.position;
         turned.position = V2::ZERO;
@@ -56,8 +56,23 @@ impl Turner<'_> {
             field.text.pos += moved;
         }
         turned.transform.set_orientation(orientation(angle, mirror));
-        autoplace_placed_symbol(self.design, self.doc, &mut turned);
+        if lib.power == PowerKind::Normal {
+            autoplace_placed_symbol(self.design, self.doc, &mut turned);
+            self.lift(&mut turned, lib);
+        } else {
+            seat_power_text(self.design, self.doc, &mut turned, lib);
+        }
         turned
+    }
+
+    fn lift(&self, symbol: &mut Symbol, lib: &LibSymbol) {
+        let body = self.body(symbol, lib);
+        let top = body.origin().y.min(body.end().y);
+        let low = symbol.fields.iter().filter(|field| field.text.visible && !field.text.text.is_empty()).map(|field| symbol_field_bbox(symbol, field, &field.text.text)).filter(|held| held.origin().y.min(held.end().y) < top).map(|held| held.origin().y.max(held.end().y)).max();
+        let Some(over) = low.map(|low| low - top).filter(|over| (1..GRID).contains(over)) else { return };
+        for field in symbol.fields.iter_mut().filter(|field| field.text.visible) {
+            field.text.pos.y -= (over + HALF - 1).div_euclid(HALF) * HALF;
+        }
     }
 
     fn body(&self, symbol: &Symbol, lib: &LibSymbol) -> Box2I {
@@ -77,7 +92,7 @@ impl Turner<'_> {
     }
 
     pub(super) fn shape(&self, symbol: &Symbol, lib: &LibSymbol, angle: i64, mirror: &str, reference: &str, order: &[crate::kiid::Kiid], penalty: i32) -> Option<Turned> {
-        let turned = self.turned(symbol, angle, mirror);
+        let turned = self.turned(symbol, lib, angle, mirror);
         let placed = wires::symbol_pins(&turned, Some(lib));
         let mut pins = Vec::new();
         let mut solids = Vec::new();
@@ -136,7 +151,8 @@ impl Turner<'_> {
         let drawn: Vec<Rect> = (0..4)
             .map(|spin| {
                 let label = self.label(kind, text, shape, spin, V2::ZERO);
-                rect_of(label_bbox(&label, text, &self.design.drawing, &|_| String::new()))
+                let held = rect_of(label_bbox(&label, text, &self.design.drawing, &|_| String::new()));
+                if spin % 2 == 0 && (held.y0, held.y1) == (-3, 3) { Rect { y0: -2, y1: 2, ..held } } else { held }
             })
             .collect();
         let mark = |path: Vec<Pt>, spin: usize| {
@@ -147,7 +163,7 @@ impl Turner<'_> {
             let outward = DIRS[index];
             if outward == LEFT || outward == RIGHT {
                 let other = DOWN;
-                [0, 2, 4, 6]
+                [2, 4, 0, 6]
                     .iter()
                     .map(|&stub| mark(if stub == 0 { Vec::new() } else { vec![times(outward, stub)] }, index))
                     .chain([-2, 2].iter().map(|&turn| mark(vec![times(outward, 2), add(times(outward, 2), times(other, turn))], index)))
@@ -176,7 +192,7 @@ impl Turner<'_> {
         let mut angles = [0i64; 4];
         let mut found = [false; 4];
         for angle in [0, 90, 180, 270] {
-            let turned = self.turned(&symbol, angle, "");
+            let turned = self.turned(&symbol, lib, angle, "");
             let body = self.body(&turned, lib);
             let middle = V2::new(body.origin().x / 2 + body.end().x / 2, body.origin().y / 2 + body.end().y / 2);
             let toward = if middle.x.abs() > middle.y.abs() { (middle.x.signum(), 0) } else { (0, middle.y.signum()) };
@@ -213,6 +229,9 @@ impl Turner<'_> {
                 list.push(mark(vec![times(outward, 8), add(times(outward, 8), times(natural, 2))], natural));
                 list.push(mark(Vec::new(), outward));
                 list.push(mark(vec![times(outward, 2)], outward));
+                for reach in [10, 12, 14, 16, 20] {
+                    list.push(mark(vec![times(outward, reach), add(times(outward, reach), times(natural, 2))], natural));
+                }
             } else {
                 for side in [(1, 0), (-1, 0)] {
                     let turn = add(times(outward, 2), times(side, 4));

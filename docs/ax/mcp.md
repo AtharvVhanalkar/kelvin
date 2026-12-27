@@ -32,6 +32,22 @@ To register Kelvin in an agent program, run `kelvin ax setup --install CLIENT`. 
 
 An attached reply can start with two lines. `here:` gives the view, and the selected parts with value, footprint, place, pins and nets. `person:` gives what the person moved, changed, added or removed since this session's last call, with the `kelvin.board.reroute` call when moved parts left connections open. Each line is sent only when it is new.
 
+A bot's job may also change the project's own settings: net classes, design rules, text variables and the title block. They arrive in the chat as changes to accept, like any edit.
+
+A save that would add a design rule error is refused, and the reply names the rule. If the person asked for exactly that, save again with `accept: ["error:hole_to_hole"]` and tell them what it breaks. Every other new error still stops the save.
+
+## Drawing a schematic in sections
+
+`kelvin.build` draws a new schematic of eight parts or more in titled frames. Pass `sections` to choose them and `notes` to print short facts beside them:
+
+```js
+kelvin.build({parts, nets,
+  sections: {"USB-C input": ["J1", "R1", "R2"], "3.3 V supply": ["U2", "C1", "C2"]},
+  notes: ["Hold BOOT and tap RESET to load firmware."]})
+```
+
+Without `sections`, Kelvin groups the parts by the chip or connector that they serve. `kelvin.tidy_schematic({sections, notes})` redraws a whole sheet in the same way. If a frame would change a net or add a finding to the electrical rules check, the sheet is drawn without frames and `no_sections` says why.
+
 ## Cancelling a call
 
 A client sends `notifications/cancelled` with the `requestId` of the running call. The server discards the call's job and sends no reply for that request. Discarding is not stopping: nothing of the call is kept where the command checks its job between steps.

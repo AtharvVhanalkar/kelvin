@@ -176,6 +176,18 @@ impl World {
         self.wires.get(&at).and_then(|list| list.iter().find(|(held, _)| *held == net)).map_or(0, |(_, mask)| *mask)
     }
 
+    pub(super) fn solid_at(&self, half: Pt) -> bool {
+        self.blocked.contains(&half)
+    }
+
+    pub(super) fn open_to(&self, at: Pt, net: usize) -> bool {
+        self.wires.get(&at).is_none_or(|list| list.iter().all(|(held, _)| *held == net)) && self.reserved.get(&at).is_none_or(|held| *held == net)
+    }
+
+    pub(super) fn text_fits(&self, rect: Rect, net: usize) -> bool {
+        !buckets(rect).any(|bucket| self.near.get(&bucket).is_some_and(|held| held.iter().any(|held| held.overlaps(rect)))) && rect.cells().all(|cell| self.open_to(cell, net) && !self.pins.contains_key(&cell))
+    }
+
     fn has_wire(&self, at: Pt) -> bool {
         self.wires.contains_key(&at)
     }

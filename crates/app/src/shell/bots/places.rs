@@ -167,8 +167,9 @@ fn get_it(s: &State, like: Like) -> El {
 }
 
 fn open_page(s: &mut State, tx: &mut Tx, like: Like) {
-    if let Err(error) = tx.open_url(page_of(like)) {
-        s.say(Kind::Info, "Could not open the page", error.to_string());
+    let page = page_of(like);
+    if tx.open_url(page).is_err() {
+        s.say(Kind::Info, "Could not open the page", format!("Open {page} in your browser."));
     }
 }
 

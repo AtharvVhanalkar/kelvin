@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::sch::bounding_box::{shape_bbox, symbol_body_bbox, text_bbox};
+use crate::sch::common::Color;
 use crate::sch::connectivity::design::Design as Resolver;
 use crate::sch::connectivity::items::{ItemType, is_point_on_segment};
 use crate::sch::field::FieldId;
@@ -14,6 +15,7 @@ use crate::sch::symbol::{Symbol, Transform};
 use crate::sch::wires;
 
 use super::GRID;
+use super::hues::{Hue, hue};
 use super::beside::{Read, Surroundings};
 use super::layout::{Net, NetKind, Part, Role};
 use super::shapes::{Turned, Turner};
@@ -23,8 +25,7 @@ use crate::core::commit::Commit;
 use crate::core::design::{Design, DocId, Item};
 use crate::core::sch_connection::recalculate;
 use crate::core::sch_create::shown_reference;
-use crate::core::sch_edit::autoplace_placed_symbol;
-use crate::core::sch_pin_connect::{add_power, power_template};
+use crate::core::sch_pin_connect::{add_power, power_template, seat_power_text};
 
 const WIRED_PINS: usize = 6;
 
@@ -103,6 +104,7 @@ pub(super) struct Name {
 
 #[derive(Debug, Clone)]
 struct NetData {
+    net: String,
     name: Name,
     power: Option<(Symbol, LibSymbol)>,
     angles: [i64; 4],
@@ -117,6 +119,9 @@ pub(super) struct Anchor {
 }
 
 struct PartData {
+    symbol_name: String,
+    reference: Option<String>,
+    value: String,
     symbol: Option<Kiid>,
     flag: Option<(Symbol, LibSymbol)>,
     turned: Vec<Turned>,
@@ -181,7 +186,7 @@ fn place_power(commit: &mut Commit, doc: DocId, spare: &mut Vec<Kiid>, at: V2, h
         field.text.pos += moved;
     }
     symbol.transform = transform;
-    autoplace_placed_symbol(commit.design(), doc, &mut symbol);
+    seat_power_text(commit.design(), doc, &mut symbol, lib);
     commit.replace(doc, id, Item::Sch(SchItem::Symbol(symbol)))
 }
 
@@ -606,9 +611,9 @@ impl Sheetwork {
             let tagged = power.is_some() || kind != NetKind::Signal || moving > WIRED_PINS;
             let named = external || !auto || carried.iter().any(|name| name.kind != LabelKind::Directive);
             let negative = net.rsplit('/').next().is_some_and(|name| name.starts_with('-'));
-            nets.push(Net { kind, tagged, named, negative, driven: powered.contains(net.as_str()), marks });
-            index_of.insert(net, nets.len() - 1);
-            net_data.push(NetData { name: primary, power, angles, extra });
+            nets.push(Net { kind, tagged, named, crosses: external, negative, driven: powered.contains(net.as_str()), marks });
+            index_of.insert(net.clone(), nets.len() - 1);
+            net_data.push(NetData { net, name: primary, power, angles, extra });
         }
 
         let mut parts = Vec::new();
@@ -655,7 +660,7 @@ impl Sheetwork {
                 return Err(CommandError::Refused(format!("{} has pins that no orientation puts on the grid", one.reference)));
             }
             parts.push(Part { shapes: turned.iter().map(|turned| turned.shape.clone()).collect(), nets: nets_of, role, input, series });
-            data.push(PartData { symbol: Some(one.symbol.uuid), flag: None, turned });
+            data.push(PartData { symbol_name: one.symbol.lib_id.item_name.as_str().to_owned(), reference: Some(one.reference.clone()), value: value_of(&one.symbol), symbol: Some(one.symbol.uuid), flag: None, turned });
         }
         let mut added_parts = 0;
         for (net, (symbol, lib)) in flags {
@@ -669,7 +674,7 @@ impl Sheetwork {
                 continue;
             }
             parts.push(Part { shapes: turned.iter().map(|turned| turned.shape.clone()).collect(), nets: vec![Some(index)], role: Role::Small, input: false, series: false });
-            data.push(PartData { symbol: None, flag: Some((symbol, lib)), turned });
+            data.push(PartData { symbol_name: String::new(), reference: None, value: value_of(&symbol), symbol: None, flag: Some((symbol, lib)), turned });
             added_parts += 1;
         }
 
@@ -716,6 +721,36 @@ impl Sheetwork {
         Ok(Sheetwork { parts, nets, added_parts, removed, reused, anchors, around, fixed_bottom, left, data, net_data, texts })
     }
 
+    pub(super) fn reference(&self, part: usize) -> Option<&str> {
+        self.data[part].reference.as_deref()
+    }
+
+    pub(super) fn value(&self, part: usize) -> String {
+        self.data[part].value.clone()
+    }
+
+    pub(super) fn is_led(&self, part: usize) -> bool {
+        self.parts[part].nets.len() == 2 && self.data[part].symbol_name.contains("LED")
+    }
+
+    pub(super) fn is_input(&self, part: usize) -> bool {
+        let held = &self.parts[part];
+        held.role == Role::Port && (self.data[part].symbol_name.contains("USB") || held.nets.iter().flatten().all(|&net| self.nets[net].kind != NetKind::Signal))
+    }
+
+    pub(super) fn is_button(&self, part: usize) -> bool {
+        self.reference(part).is_some_and(|reference| natural(reference).0 == "SW")
+    }
+
+    pub(super) fn hues(&self) -> Vec<Option<Hue>> {
+        self.nets.iter().zip(&self.net_data).map(|(net, held)| hue(&held.net, net.kind)).collect()
+    }
+
+    pub(super) fn net_name(&self, net: usize) -> &str {
+        let name = &self.net_data[net].net;
+        name.rsplit('/').next().unwrap_or(name)
+    }
+
     pub(super) fn open_pins(&self, part: usize, shape: usize) -> Vec<(Pt, usize)> {
         let turned = &self.data[part].turned[shape];
         turned.open.iter().map(|&pin| (turned.shape.pins[pin].0, pin)).collect()
@@ -754,7 +789,7 @@ impl Sheetwork {
         }
     }
 
-    pub(super) fn put_mark(&self, commit: &mut Commit, doc: DocId, spare: &mut Vec<Kiid>, net: usize, side: usize, at: V2) -> Result<bool, CommandError> {
+    pub(super) fn put_mark(&self, commit: &mut Commit, doc: DocId, spare: &mut Vec<Kiid>, net: usize, side: usize, at: V2, tint: Color) -> Result<bool, CommandError> {
         let held = &self.net_data[net];
         if let Some((symbol, lib)) = &held.power {
             let mut transform = symbol.transform;
@@ -762,7 +797,8 @@ impl Sheetwork {
             place_power(commit, doc, spare, at, symbol, lib, transform)?;
             return Ok(true);
         }
-        let label = self.label_at(commit, doc, held.name.kind, &held.name.text, held.name.shape, side, at);
+        let mut label = self.label_at(commit, doc, held.name.kind, &held.name.text, held.name.shape, side, at);
+        label.text.color = tint;
         self.put_label(commit, doc, spare, label)?;
         Ok(false)
     }

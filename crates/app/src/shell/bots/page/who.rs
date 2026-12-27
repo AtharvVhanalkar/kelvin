@@ -106,7 +106,7 @@ pub(super) fn chooser(s: &State, bot: &Bot) -> El {
         pick(s, format!("face-mark-{n}"), NAMES[n].to_owned(), usize::from(now.mark) == n, move |face| face.mark = n as u8)
             .child(faces::mark_only(n, 24.0, c.ink))
     })));
-    let colors = line().label("Colour").children((0..faces::COLORS).map(|n| {
+    let colors = line().label("Color").children((0..faces::COLORS).map(|n| {
         const NAMES: [&str; faces::COLORS] = ["Green", "Blue", "Ochre", "Orange", "Violet", "Teal", "Slate"];
         let chosen = usize::from(now.color) == n;
         pick(s, format!("face-color-{n}"), NAMES[n].to_owned(), chosen, move |face| face.color = n as u8)
