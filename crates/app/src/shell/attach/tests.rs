@@ -285,7 +285,7 @@
         let (mut s, symbol) = opened("applies");
         in_mode(&mut s, AgentMode::TrustedLive);
         s.doc.agent.mode = AgentMode::TrustedLive;
-        s.ui.outside_review = AgentMode::Review;
+        s.ui.outside_review = AgentMode::TrustedLive;
         s.agents = Default::default();
         s.agents.owners.join(1, Some("a-run-the-bar-never-started".into()), None).unwrap();
         s.agents.sessions.push((1, "Probe".into(), 0.0));
