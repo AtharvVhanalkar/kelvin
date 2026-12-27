@@ -237,10 +237,10 @@ fn components(import: &mut Import, parts: &HashMap<String, SourcePart>) {
             }
         };
         let rotation = component.degrees("rotation").unwrap_or(0.0);
-        let mut reference = part.map(|p| p.name.clone()).filter(|name| !name.is_empty()).unwrap_or_else(|| id.clone());
+        let mut reference = part.map_or_else(|| id.clone(), |p| p.name.clone());
         let mut next = 2;
         let wanted = reference.clone();
-        while !references.insert(reference.clone()) {
+        while !reference.is_empty() && !references.insert(reference.clone()) {
             reference = format!("{wanted}_{next}");
             next += 1;
         }

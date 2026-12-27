@@ -194,7 +194,8 @@ impl Import {
                 } else {
                     self.mapped_points(&mut element, "route")
                 };
-                points.windows(2).filter(|p| p[0] != p[1]).map(|p| segment_shape(layer, p[0], p[1], width)).collect()
+                let dot = points.len() > 1 && points.iter().all(|p| *p == points[0]);
+                points.windows(2).filter(|p| dot || p[0] != p[1]).take(if dot { 1 } else { usize::MAX }).map(|p| segment_shape(layer, p[0], p[1], width)).collect()
             }
             "rect" => self.outline_rect(&mut element, "ccw_rotation").map_or_else(Vec::new, |corners| {
                 if filled { vec![poly_shape(layer, &corners, width)] } else { closed_lines(layer, &corners, width) }

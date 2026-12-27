@@ -136,6 +136,7 @@ impl Export<'_> {
                 Some(mut shape) => {
                     shape["layer"] = json!(if layers.contains(F_PASTE) { "top" } else { "bottom" });
                     self.push("pcb_solder_paste", shape);
+                    self.report.changed("paste-only pad exported as a bare paste opening, which imports as a drawing", id);
                 }
                 None => self.report.dropped("pad without copper", id),
             }

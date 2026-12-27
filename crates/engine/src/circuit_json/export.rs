@@ -13,6 +13,7 @@ use crate::pcb::track::{BoardTrack, Track, Via};
 
 use super::audit::audit;
 use super::report::Report;
+use super::report::Category;
 use super::{Error, ORIGIN};
 
 const ARC_ERROR: i32 = 5000;
@@ -21,7 +22,6 @@ pub(super) struct Export<'a> {
     pub board: &'a Board,
     pub report: Report,
     pub elements: Vec<Value>,
-    origin: V2,
     counters: BTreeMap<&'static str, usize>,
     pub net_ports: BTreeMap<i32, Vec<String>>,
 }
@@ -40,7 +40,7 @@ pub(super) fn trace_id(code: i32) -> Option<String> {
 
 impl Export<'_> {
     pub fn xy(&self, p: V2) -> (f64, f64) {
-        (f64::from(p.x - self.origin.x) / 1e6, f64::from(self.origin.y - p.y) / 1e6)
+        (f64::from(p.x - ORIGIN.x) / 1e6, f64::from(ORIGIN.y - p.y) / 1e6)
     }
 
     pub fn point(&self, p: V2) -> Value {
@@ -104,7 +104,7 @@ impl Export<'_> {
         let low = outline.iter().fold(None, |a: Option<V2>, p| Some(a.map_or(*p, |a| V2 { x: a.x.min(p.x), y: a.y.min(p.y) })));
         let high = outline.iter().fold(None, |a: Option<V2>, p| Some(a.map_or(*p, |a| V2 { x: a.x.max(p.x), y: a.y.max(p.y) })));
         let size = low.zip(high);
-        let centre = size.map_or(self.origin, |(a, b)| V2 { x: a.x + (b.x - a.x) / 2, y: a.y + (b.y - a.y) / 2 });
+        let centre = size.map_or(ORIGIN, |(a, b)| V2 { x: a.x + (b.x - a.x) / 2, y: a.y + (b.y - a.y) / 2 });
         let fields = json!({
             "center": self.point(centre),
             "width": size.map(|(a, b)| mm(b.x - a.x)),
@@ -177,13 +177,12 @@ impl Export<'_> {
 
 pub fn export(source: &str) -> Result<(Value, Report), Error> {
     let board = crate::pcb::parse_board(source).map_err(|error| Error::Board(error.to_string()))?;
-    let origin = board.design.aux_origin;
     let mut report = Report::default();
     audit(source, &mut report)?;
-    let mut export = Export { board: &board, report, elements: Vec::new(), origin, counters: BTreeMap::new(), net_ports: BTreeMap::new() };
-    if origin != ORIGIN {
-        let (x, y) = (mm(origin.x), mm(origin.y));
-        export.report.changed(format!("coordinates are relative to the drill/place origin ({x}, {y}) mm with Y up"), "");
+    let mut export = Export { board: &board, report, elements: Vec::new(), counters: BTreeMap::new(), net_ports: BTreeMap::new() };
+    let origin = board.design.aux_origin;
+    if origin != ORIGIN && origin != V2::default() {
+        export.report.add(Category::Field, format!("board file: drill/place origin ({}, {}) mm", mm(origin.x), mm(origin.y)), "");
     }
     export.outline();
     for footprint in &board.footprints {
