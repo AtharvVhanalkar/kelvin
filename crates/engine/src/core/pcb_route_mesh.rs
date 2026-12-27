@@ -16,6 +16,7 @@ use super::pcb_route_verify::board_with;
 mod couples;
 mod crew;
 mod distance;
+mod exits;
 mod ground;
 mod halo;
 mod heap;
@@ -299,7 +300,11 @@ impl Desk<'_> {
             let Verdict { mut bad, mut couples, detached, mut lost, .. } = match self.inspect(mesh, hasty) {
                 None => return,
                 Some(Ok(checked)) => {
+                    let open = checked.open;
                     self.submit(mesh, checked, checkpoints);
+                    if open > 0 && checkpoints.held_open() == Some(open) && !self.request.plan.windows.is_empty() && self.request.plan.connections.len() > DENSE {
+                        exits::recover(self, mesh, checkpoints);
+                    }
                     return;
                 }
                 Some(Err(verdict)) => verdict,
