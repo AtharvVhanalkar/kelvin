@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-VME now keeps the USB data pair connected, bringing this run to 35 of 42 pairs, but it still has 163 gaps. KiCad confirmed that a hand-routed memory clock fits beside those other wires. On Thor, repeating the same four-core run changed which routes survived the first check, and I’m tracing the first difference.
+Sisu connects 395 of 396 gaps and OpenRX closes all 136. The last Sisu pad has no legal exit, and the two modem wires still run apart. On VME, KiCad confirmed 11 extra joins on a saved board, while the best run from scratch still leaves 126 gaps.
 
 ## Starting point
 
@@ -539,6 +539,16 @@ C-1 `python3 ~/finish/ckcheck.py old both` replays the [memory clock](040-finish
 
 C-1 `PART=1 ~/finish/bin/port pcb autoroute board.kicad_pcb -o routed.kicad_pcb --json --force --max-seconds 1200` on copies of the same Thor arena input stops just after screening. `/tmp/port040/port-two` and `port-four` agreed at 190 sections, ordered geometry f7c54249a14ad7af, 76.24 and 56.33 s. A second four-core run in `repeat` kept 192 at 46.91 s, 25d9465358a056ee. The difference is real even with no change in core count. The first trial of the supply search on a saved VME board still counted only 150 requests, so its threshold left the new holes untested. The four ground wires that join existing pads brought this to 146.
 
+## Three different ways to lose a connection
+
+The [automatic Sisu run](040-finish-ground-joins.md) at `bf84d35451` removed one gap with one new ground via after moving two signal wires. KiCad refilled both projects, found no new error and matched every open. The 674.48 s Sisu result had 772 drills clear of all 1,089 pads, and the 219.85 s OpenRX run kept the same copper. Sisu's last open is LS1 to FB5. The modem pair has 17.793 mm skew and 0% side by side, so this is only a connectivity result.
+
+On c-1, replaying the saved `tide-full-v` copper through the dense supply experiment in `bin/helm` with `TESTSURFACE=1 BIGPOUR=1 SUPPLY=1 CONTACTS=1` took 122.48 s. Six paths through holes and four surface links took 150 opens to 139. The independent `judge2 router-arena --set core --from /tmp/supply040/helm/changes --board vme --limit 1200 --cores 2 --jobs 1 --no-pictures --out /tmp/supply040/helm/replayed` found 139, 33/42 pairs, 73.829% coupled, eight width warnings and no new error, broken join, lost lock or missing shape. Copper `de812587412`. The time in the copied record belongs to the earlier run. The original 1,200 s limit still applies to any combined run.
+
+On Thor I recorded the copper on both sides of each operation before the main search. One of six ordinary runs differed at `landing::reserve`. Two proposed crossings, DP3.TX0 and DP2.TX3, intersect in four places. The check blamed the first track in each report. Replacing only the identifiers in the same 97 pieces six times gave four removals of both pairs, one of DP3 alone and one of DP2 alone. See c-1 `/tmp/port040/quay-trial/log`. The next experiment breaks ties by proposal order, and tries the other order separately.
+
+The [long clock arm](040-finish-long-clock.md) at `e50efa81c5` combined with a sketch of the short one passes the clock limits in the unscreened 58-section VME proposal. KiCad after refill counted 45 errors, 252 warnings and 499 opens on that partial board. The original had 45, 253 and 499. The open report is capped. This does not prove that the complete router will keep the clock.
+
 ## Refuted
 
 | Experiment | Measurement |
@@ -627,7 +637,9 @@ C-1 `PART=1 ~/finish/bin/port pcb autoroute board.kicad_pcb -o routed.kicad_pcb 
 | Skip the third exit beside a supply pad on Thor | `crisp-full-t` with `SKIPPOUR=1` and `joint-full-t` both left the U8 control wire open. Both gave 93.946%, 144 pairs, six width and two dangling warnings, 0 new errors, no lost joins, shapes or locks, copper 907d7583774. Respectively 1,202.13 and 1,201.50 s wall, 1,690.91 and 1,692.95 CPU. |
 | Prefer paired wires that avoid all thin pieces of a fill | VME `scar-full-v` left 158 open with 31/42 pairs at 69.292%, seven width warnings in 1,208.30 s wall, 1,882.37 CPU. No new errors or losses. Copper 9ece5549fda. |
 | More frequent intermediate saves with a rotated VME layer order | `dory-full-v` at `TURN=70 RATE=3 INTERVAL=3` left 162 open, 34 pairs at 75.216% and six width warnings in 1,207.03 s, 1,951.46 CPU. No new errors or losses. Copper 68edee19101. |
+| Reserve both conflicting pairs with repeatable item IDs | All three checks dropped both. Two and four cores kept the same 190 sections, hash f7c54249a14ad7af. Two more proposal sections survive when DP2 takes priority. |
+| Defer the VME checkpoint and protect all pairs from isolated copper blame | `pier-full-v` kept 36/42 pairs at 79.316%, but 157 opens with 14 width warnings in 1,206.80 s wall, 1,939.93 CPU. No errors or lost joins. Copper 12ae8d030bc. |
 
 ## Next
 
-Trace the earliest differing Thor pair with `bin/helm`. Measure the supply search with the dense threshold removed only in the replay diagnostic. Compare `pier-full-v` and `dock-full-v`, then integrate the memory clock, receiver, Zynq and Sisu work. Sealed stays closed.
+Check both priorities and the full Thor run with `bin/ferry`. Check the two automatic clock arms on the initial VME proposal with `bin/barge`. Compare `dock-full-v`, integrate the receiver and Zynq work, then try the late supply pass inside the normal limit. Sealed stays closed.
