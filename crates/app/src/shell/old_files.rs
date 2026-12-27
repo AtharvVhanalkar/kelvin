@@ -82,7 +82,7 @@ fn start(s: &mut State, title: &'static str, said: String, work: impl FnOnce() -
 
 pub fn take(s: &mut State) -> bool {
     let Some(done) = &s.manager.old_files else { return false };
-    if super::workspace::busy(s) || s.tour.is_some() {
+    if super::workspace::busy(s) || s.tour.is_some() || s.first_run.as_ref().is_some_and(|open| open.busy() || open.scanning.is_some()) {
         return false;
     }
     let done = match done.try_recv() {
@@ -98,6 +98,7 @@ pub fn take(s: &mut State) -> bool {
         Done::Converted(project, report) => {
             s.manager.converted = Some((project.clone(), report));
             crate::project_manager::open(s, &project, false);
+            s.first_run_take_project(project);
         }
     }
     true

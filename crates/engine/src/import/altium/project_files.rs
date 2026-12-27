@@ -35,11 +35,19 @@ fn on_disk(path: PathBuf) -> PathBuf {
     }
 }
 
+// Forced by LiChuang EDA exports: their .PrjPcb files are written in GB18030, and reading them as UTF-8 loses every non-ASCII document path, so the import would find no schematic or board.
+pub(super) fn decode_ini_bytes(bytes: &[u8]) -> String {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => text.to_string(),
+        Err(_) => encoding_rs::GB18030.decode(bytes).0.into_owned(),
+    }
+}
+
 pub fn altium_project_documents(project_file: &Path) -> ProjectDocuments {
     let mut documents = ProjectDocuments::default();
     let Ok(bytes) = std::fs::read(project_file) else { return documents };
     let project_directory = project_file.parent().unwrap_or(Path::new(""));
-    for group in read_ini(&String::from_utf8_lossy(&bytes)) {
+    for group in read_ini(&decode_ini_bytes(&bytes)) {
         let Some(number) = group.name.strip_prefix("Document") else { continue };
         if number.parse::<i64>().is_err() {
             continue;

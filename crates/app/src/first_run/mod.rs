@@ -271,6 +271,7 @@ impl State {
         ledger::record(ledger::Event::Session);
         let onboarding = ledger::read();
         self.ui.ai = onboarding.ai.unwrap_or(true);
+        self.ui.outside_review = onboarding.outside_review.unwrap_or_default();
         self.ui.hints_on = onboarding.hints_on.unwrap_or(true);
         self.palette.saw_kicad_keys = onboarding.reopened.contains_key("coming_from_kicad");
         if session_only() {
@@ -565,6 +566,14 @@ impl State {
             self.close_first_run();
         } else {
             self.first_run_start_fresh();
+        }
+    }
+
+    pub(crate) fn first_run_take_project(&mut self, project: PathBuf) {
+        match self.first_run.as_ref().map(|open| open.blocked.as_ref()) {
+            Some(Some(Blocked::NoKicad | Blocked::TooNew)) => self.finish_gate(),
+            Some(None) => self.first_run_add_project(project),
+            _ => {}
         }
     }
 
