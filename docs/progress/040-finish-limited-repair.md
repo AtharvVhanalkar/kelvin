@@ -25,3 +25,11 @@ The KiCad JSON gives the layer of the sliver but no items. The script `sliver` r
 The first diagnostic checkpoint had 1,758 tracks and vias and 527.34 s left for search. Both planner modes returned 36 sections on this checkpoint. The ordinary planner left 32 loose tips. The extra diagnostic call spends part of the search budget, so its later checkpoints cannot establish how much time the baseline had.
 
 On Falera, link and via both finished all 235 connections with no new findings. Wall time fell from 117.29 to 102.02 s and CPU time from 128.25 to 123.96 s in one run each. All 1,438 copper elements matched, with SHA-256 beginning c7d4380cc33f. All 155 drills cleared 571 pads, with at least 0.075532 mm to spare.
+
+## What the pair planner could use
+
+On the diagnostic run (`stage/stages.log`), the second accepted checkpoint had 3,090 items with 222.35 s left for search. The ordinary planner returned 36 sections again. It left 48 loose tips across 22 sections, so 14 reached both ends, down from 20 on the first checkpoint. The final output matched all 3,133 baseline items after stripping UUIDs. The 43 extra items were 35 on PL_B13_L15 and eight on PL_DDR_SYSCLK. This puts the difference from the earlier 446 run in the ordinary search before this extension. It does not establish why the earlier source made different choices.
+
+The via trial lost all 43 on two cores (467 open) and the 35 connector items on four (465 open). It added nothing and retained all 3,090 ordinary items. KiCad and the second count agreed. On two and four cores respectively, wall times were 920.90 and 916.52 s and CPU times 1,388.11 and 1,995.33 s. Both had the same sliver and no new error, split pad group, lost shape or lost locked copper. The 564 and 566 drills cleared all 3,000 pads by at least 0.098522 mm. Reject the change.
+
+The next trial, balanced, delays the attachment search until the second half of the budget. It measures both members with the board's delay calculator, converts the difference to length on the shorter member's longest segment and asks the existing tuner for that much extra copper. The third trial, short, keeps the ordinary planner and only tunes attached sections that the native skew check names.
