@@ -29,7 +29,8 @@ pub(super) fn route(plan: &Plan, base: &Board, inputs: &RouterInputs, spec: &Ref
         let board = stage.as_ref().unwrap_or(base);
         let recipe = Recipe { first_via_length: recipe.via_length, ..recipe };
         let survey = setup::Survey { plan, base: board, inputs, starts: &starts, trapped: &BTreeSet::new(), recipe, coupled: 0, job };
-        let log = attempt(&survey, spec, stage.is_some())?;
+        let mut log = attempt(&survey, spec, stage.is_some())?;
+        super::super::pcb_route_check::settle(plan, board, inputs, &mut log, &mut BTreeMap::new(), job);
         let copper = |entry: &Entry| entry.changes.iter().filter_map(written).cloned().collect();
         let Some(kept) = guard.keep(log, |log| board_with(board, log), copper, job) else { break };
         for entry in &kept {

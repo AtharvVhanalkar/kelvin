@@ -17,6 +17,7 @@ mod rules;
 mod seek;
 mod seen;
 mod stretch;
+mod slide;
 mod style;
 mod trace;
 mod weave;

@@ -53,7 +53,8 @@ impl Points {
         Points { by_net }
     }
 
-    pub(super) fn links(&self, nets: [i32; 2], dense: bool) -> Vec<Link> {
+    pub(super) fn links(&self, nets: [i32; 2], mode: super::world::Mode) -> Vec<Link> {
+        let dense = mode != super::world::Mode::Standard;
         let [Some(p), Some(n)] = nets.map(|net| self.by_net.get(&net)) else { return Vec::new() };
         let ends = matched(p, n, if dense { FAN_OUT } else { FARTHEST_APART });
         let middle = |(p, n): &(Point, Point)| V2::new(p.at.x + (n.at.x - p.at.x) / 2, p.at.y + (n.at.y - p.at.y) / 2);
@@ -74,9 +75,9 @@ impl Points {
         }
         let mut ways: Vec<(f64, usize, usize)> = (0..ends.len()).flat_map(|a| (0..a).map(move |b| (a, b))).map(|(a, b)| (apart(middle(&ends[a]), middle(&ends[b])), a, b)).collect();
         ways.sort_by(|a, b| a.0.total_cmp(&b.0).then((a.1, a.2).cmp(&(b.1, b.2))));
-        let pair_only = p.len() == 2 && n.len() == 2;
+        let use_edges = p.len() == 2 && n.len() == 2 || mode == super::world::Mode::Matched;
         let end = |index: usize| End {
-            half_pad: if pair_only { [ends[index].0.half_pad, ends[index].1.half_pad] } else { [None; 2] },
+            half_pad: if use_edges { [ends[index].0.half_pad, ends[index].1.half_pad] } else { [None; 2] },
             at: [ends[index].0.at, ends[index].1.at],
             lead: [ends[index].0.lead, ends[index].1.lead],
             layers: ends[index].0.layers & ends[index].1.layers,

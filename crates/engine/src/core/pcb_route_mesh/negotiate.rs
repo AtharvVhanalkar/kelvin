@@ -134,7 +134,12 @@ impl<'a> Mesh<'a> {
             let (layer, x, y) = self.lattice.split(node);
             layers.contains(&layer).then(|| ((x - cx).pow(2) + (y - cy).pow(2), index, slot))
         });
-        away.min().filter(|&(away, ..)| away <= reach.saturating_pow(2)).map(|(_, index, slot)| (index, slot))
+        let holes = self.nets.iter().enumerate().filter(|(_, net)| net.code != but).flat_map(|(index, net)| {
+            net.paths.iter().enumerate().flat_map(move |(slot, path)| {
+                path.vias(self.lattice).map(move |(x, y)| ((x - cx).pow(2) + (y - cy).pow(2), index, slot))
+            })
+        });
+        away.chain(holes).min().filter(|&(away, ..)| away <= reach.saturating_pow(2)).map(|(_, index, slot)| (index, slot))
     }
 
     pub(super) fn nearby(&self, but: i32, at: V2, layers: &[bool], count: usize) -> Vec<(usize, usize)> {

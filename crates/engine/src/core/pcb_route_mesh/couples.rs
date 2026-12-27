@@ -40,6 +40,18 @@ pub(super) fn couples(base: &Board, inputs: &RouterInputs, nets: &BTreeSet<i32>,
     }).collect())
 }
 
+pub(super) fn check_pairs(couples: &mut Vec<Couple>, board: &Board, inputs: &RouterInputs, job: &Job) {
+    use super::super::pcb_route_verify::{PAIRED, PLACEMENT, SIZES, violations};
+
+    let proposed = couples.iter().collect::<Vec<_>>();
+    let owner = owners(&proposed);
+    let trial = with_couples(board, &proposed);
+    let codes: Vec<_> = PLACEMENT.iter().chain(&PAIRED).chain(&SIZES).copied().collect();
+    let found = violations(inputs.board_file(), inputs.project_file(), inputs.rules(), trial, Some(&codes), &[], job);
+    let blocked: BTreeSet<_> = found.iter().filter_map(|v| v.items.iter().find_map(|id| owner.get(id))).map(|&index| couples[index].nets).collect();
+    couples.retain(|pair| !blocked.contains(&pair.nets));
+}
+
 pub(super) fn screen(couples: &mut Vec<Couple>, board: &Board, whole: &Whole<'_>, complete: bool) -> Result<(), CommandError> {
     if couples.is_empty() {
         return Ok(());

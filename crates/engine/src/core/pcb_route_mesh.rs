@@ -132,6 +132,9 @@ pub(super) fn route(plan: &Plan, original: &Board, inputs: &RouterInputs, spec: 
     if timed || dense {
         let Some(guard) = checkpoints.guard(plan, original, inputs, job) else { return Ok(()) };
         let whole = Whole::guarded(original, inputs, job, guard.clone());
+        if timed && dense && !couples.is_empty() {
+            couples::check_pairs(&mut couples, original, inputs, job);
+        }
         couples::screen(&mut couples, original, &whole, timed)?;
         if timed {
             let paired = couples::with_couples(original, &couples.iter().collect::<Vec<_>>());
@@ -225,7 +228,7 @@ impl Desk<'_> {
 
     fn finish(&self, mesh: &Mesh<'_>, laid: &[Laid], board: &Board, mut verdict: Verdict, hasty: bool) -> Option<Found> {
         let found = if verdict.faults() > 0 {
-            if hasty {
+            if hasty || self.request.plan.connections.len() > DENSE && !self.request.plan.windows.is_empty() {
                 verdict.lost.extend(self.judge.splits(mesh, board));
             }
             Err(verdict)
@@ -403,6 +406,7 @@ fn attempt(request: &Request<'_>, recipe: Recipe, starts: &BTreeMap<i32, V2>, tr
     order.sort_by_key(|&index| (mesh.nets[index].bounds(&lattice).map_or(0, |bounds| bounds.span()), index));
     let desk = Desk { request, base, couples, judge };
     let mut best: Option<(usize, usize, Vec<Net>)> = None;
+    let mut delivered = false;
     let mut next = EARLY_HARVEST;
     let whole = mesh.open();
     let step = whole / WORTH_A_HARVEST;
@@ -434,6 +438,7 @@ fn attempt(request: &Request<'_>, recipe: Recipe, starts: &BTreeMap<i32, V2>, tr
             break;
         }
         let Some(found) = desk.look(&mut mesh) else { break };
+        let inspected = found.is_ok();
         let mut verdict = match found {
             Ok(checked) => {
                 desk.submit(&mesh, checked, checkpoints);
@@ -456,7 +461,10 @@ fn attempt(request: &Request<'_>, recipe: Recipe, starts: &BTreeMap<i32, V2>, tr
         mesh.learn(verdict);
         if best.as_ref().is_none_or(|(least, ..)| open + faults < *least) {
             best = Some((open + faults, check, mesh.nets.clone()));
-            if open + faults > 0 && mesh.effort() > FIRST_HARVEST && !desk.has_time() {
+            delivered = inspected;
+            let improve = plan.connections.len() <= DENSE || plan.windows.is_empty() || checkpoints.held_open().is_none() || check % 3 == 0 || open + faults < 100;
+            if !delivered && improve && open + faults > 0 && mesh.effort() > FIRST_HARVEST && !desk.has_time() {
+                delivered = true;
                 desk.harvest(&mut mesh, checkpoints, usize::MAX, false);
             }
         }
@@ -477,7 +485,7 @@ fn attempt(request: &Request<'_>, recipe: Recipe, starts: &BTreeMap<i32, V2>, tr
         let starts = &starts.iter().filter(|(net, _)| stuck.contains(net)).map(|(&net, &at)| (net, at)).collect();
         ways::in_the_way(&setup::Survey { base: before, starts, coupled: 0, ..survey }, spec, &desk.judge.known.bridged, couples, &mesh)
     })?;
-    if !clean && (blockers.is_empty() || !desk.has_time()) {
+    if !clean && !delivered && (blockers.is_empty() || !desk.has_time()) {
         desk.harvest(&mut mesh, checkpoints, usize::MAX, false);
     }
     let open = mesh.open();

@@ -416,9 +416,10 @@ impl<'a> Weaver<'a> {
             let Some(Laid { mut duo, .. }) = self.take(link) else { continue };
             let world = &self.worlds[self.style_of[link]];
             let nets = self.links[link].nets;
-            let constrained = nets.iter().any(|&net| spec.net(net).is_some_and(|n| n.counted || !n.length.is_empty() || n.skew.is_some()));
+            let timed = nets.iter().any(|&net| spec.net(net).is_some_and(|n| n.counted || !n.length.is_empty()));
+            let constrained = timed || nets.iter().any(|&net| spec.net(net).is_some_and(|n| n.skew.is_some()));
             if world.mode == super::world::Mode::Standard || constrained {
-                even(world, &mut duo, (nets, self.leads(link)), |piece| world.clear(piece) && !self.is_taken(link, piece));
+                even(world, &mut duo, timed, (nets, self.leads(link)), |piece| world.clear(piece) && !self.is_taken(link, piece));
             }
             self.lay(link, duo);
         }

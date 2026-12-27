@@ -151,7 +151,7 @@ pub(super) fn reserve(
         .copied()
         .take_while(|_| !job.cancelled())
         .filter_map(|nets| {
-            let mut links = points.links(nets, true);
+            let mut links = points.links(nets, super::world::Mode::Close);
             if links.len() == 1 { links.pop() } else { None }
         })
         .filter_map(|link| field.across(link))

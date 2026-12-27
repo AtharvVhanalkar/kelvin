@@ -124,7 +124,7 @@ fn read(board: &Board, spec: &mut Spec, design: &BoardDesignSettings, layers: &[
     let (mut links, mut style_of) = (Vec::new(), Vec::new());
     let classes = Classes::of(spec, layers, couples);
     let mut finest = COARSEST;
-    for link in couples.iter().flat_map(|&nets| points.links(nets, dense)) {
+    for link in couples.iter().flat_map(|&nets| points.links(nets, mode)) {
         let class = classes.row(spec, link.nets[0]);
         let mut style = sizes_of(spec, design, layers, link.nets, [link.ends[0].at[0], link.ends[1].at[0]], class);
         if (0..layers.len()).any(|layer| style.half(layer) > WIDEST_HALF) {
@@ -184,7 +184,6 @@ pub(in crate::core) fn plan(board: &Board, inputs: &RouterInputs, wanted: Option
     let design = BoardDesignSettings::load(inputs.project_file(), board);
     let layers = signal_stack(board);
     let mut couples = couples(board, &spec);
-    couples.retain(|nets| wanted.is_none_or(|wanted| nets.iter().any(|net| wanted.contains(net))));
     let mode = if !dense {
         Mode::Standard
     } else if couples.iter().flatten().any(|&net| spec.net(net).is_some_and(|n| !n.length.is_empty())) {
@@ -192,6 +191,7 @@ pub(in crate::core) fn plan(board: &Board, inputs: &RouterInputs, wanted: Option
     } else {
         Mode::Close
     };
+    couples.retain(|nets| wanted.is_none_or(|wanted| nets.iter().any(|net| wanted.contains(net))));
     let reserved = if mode == Mode::Close {
         super::landing::reserve(board, inputs, &mut spec, &design, &layers, &couples, job)?
     } else {
@@ -200,7 +200,7 @@ pub(in crate::core) fn plan(board: &Board, inputs: &RouterInputs, wanted: Option
     let mut board = board.clone();
     board.tracks.extend(reserved.iter().flat_map(|r| r.laid.iter().flat_map(|l| l.copper.iter().cloned())));
     couples.retain(|nets| !reserved.iter().any(|j| j.nets == *nets));
-    let exits = Exits::plan(&board, inputs, &couples, &mut spec, (job, &pace))?;
+    let exits = Exits::plan(&board, inputs, &couples, &mut spec, mode, (job, &pace))?;
     board.tracks.extend(exits.copper.values().flatten().cloned());
     let Planned { links, style_of, mut worlds } = read(&board, &mut spec, &design, &layers, &couples, &exits, mode);
     if worlds.is_empty() {
@@ -239,6 +239,43 @@ pub(in crate::core) fn plan(board: &Board, inputs: &RouterInputs, wanted: Option
     for bad in refused_of(&drawn_all(&weaver))? {
         weaver.put_back(bad, checked[bad].clone());
     }
+    if mode == Mode::Matched {
+        use super::super::pcb_escape::whole::Whole;
+        use super::super::pcb_route_limits::CopperIds;
+        let check = Whole::of(&board, inputs, job)?;
+        for _ in 0..2 {
+            if pace.is_over() {
+                break;
+            }
+            let mut planned = drawn_all(&weaver);
+            let mut ids = CopperIds::new(&board, []);
+            for (i, items) in planned.iter_mut().enumerate() {
+                if links[i].nets.iter().any(|&n| spec.net(n).is_some_and(|r| !r.length.is_empty() || r.counted))
+                    || weaver.duo(i).is_some_and(|d| d.loose.contains(&true))
+                {
+                    items.clear();
+                }
+                items.iter_mut().for_each(|i| ids.assign(i));
+            }
+            let bad = check.harmful(&owned_by_link(&planned))?;
+            let mut nudge = Vec::new();
+            let mut replan = BTreeSet::new();
+            for i in bad {
+                let shape = &shapes[style_of[i]];
+                for item in &planned[i] {
+                    if let BoardTrack::Via(v) = item {
+                        let block = Block { outline: Outline::Disc { at: v.pos, radius: 0 }, net: SHUT, gap: shape.clearance };
+                        nudge.push(Wall { layers: 0, vias: true, block });
+                        replan.insert(i);
+                    }
+                }
+            }
+            if replan.is_empty() {
+                break;
+            }
+            weaver.repair(&replan, &nudge);
+        }
+    }
     let needs = needs(&board, &drawn_all(&weaver), inputs, &spec, &links);
     let broken: BTreeSet<[i32; 2]> = links.iter().zip(&needs).filter(|(_, need)| need.broken).map(|(link, _)| link.nets).collect();
     let stopped = pace.is_over();
@@ -257,6 +294,10 @@ pub(in crate::core) fn plan(board: &Board, inputs: &RouterInputs, wanted: Option
     let kept_of = |found: &[Result<Laid, &'static str>]| -> Vec<Vec<BoardTrack>> { found.iter().map(|laid| laid.as_ref().map_or_else(|_| Vec::new(), |laid| laid.copper.clone())).collect() };
     for link in refused_of(&kept_of(&found))? {
         found[link] = Err("the copper would break a rule of the board");
+    }
+    if mode == Mode::Matched {
+        let before = kept_of(&found);
+        super::slide::ease(&board, inputs, &mut found, before, refused_of, job)?;
     }
     for link in breaking(&board, inputs, &design, (&spec, &links), &kept_of(&found), job) {
         found[link] = Err("no way was found that meets the pair rules of its nets");
