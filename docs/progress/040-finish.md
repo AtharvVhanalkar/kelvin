@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-OpenRX, Ocellus and Falera all finished in the combined build, with no new errors or warnings. A new trial on VME closed 33 of 42 signal pairs and ran their wires together for 73.69% of the total, still below 95%. Four memory connections on Zynq now have working examples that pass the timing checks on a copy.
+A repaired copy of Thor connects all 2,946 points and keeps paired wires together for 96.011% of their length. The automatic run reached 95.415% with three gaps, and a new search fixed the ground wiring on a second copy. VME passed the error checks but still has over a hundred gaps.
 
 ## Starting point
 
@@ -489,6 +489,14 @@ I removed RX1 or LED2 on two copies of the unstripped QA22475. The save guard re
 
 On c-1 VME `stow-full-v` retried missing pairs against the remaining pairs after refill. Its first retry kept SFP0.TX and PCIE.REFCLK, its second kept nothing. Together with the shorter ends it gave 33/42 pairs and 73.690% together. KiCad and the independent count left 143/4,651 open, 23 on time limits, 16 on other paired signals, 53 on filled nets and 51 on other wires. Zero new errors, nine new width warnings, zero joins broken and no locked copper or shapes lost. Copper 3d4909be29f, 1,208.21 s wall, 1,902.74 s CPU, 4,830 MB, hit the limit. Run the same VME command as tend with `bin/stow` and `LEADS=2 TRYMORE=2` added. [The four working Zynq detours](040-finish-delay-paths.md) remove four timing failures as well as four gaps on a copy. The count drops from 360 to 356 after accounting for the 199-item report cap. The other two direct routes cross solder mask openings.
 
+## 27 December, 05:24 UTC. A complete Thor with the pairs together
+
+The arena on c-1 checked the repaired copy with `bin/judge2 router-arena --set core --from /tmp/fullusb/changes --board thor --limit 1200 --cores 2 --jobs 1 --no-pictures --out /tmp/fullusb/replayed`. The result is 2,946/2,946 and 144/144 pairs with 96.011% together, five width warnings, no new errors, joins broken, locks or shapes lost. Copper 82de17cefbc. This proves the shape fits. There is no automatic timing result for that edit. The separate proof on `lead75-full-t` reached 95.034% with copper 5e5bfb222fd and three width warnings. See [the changes to the pair ends](040-finish-thor-shares.md).
+
+The first board came from c-4 `/dev/shm/free040/near75`, the lead75 options with MATE=65. That automatic run finished in 935.96 s (1,578.58 CPU) on four cores at 1,200 s with 144/144 pairs, 96.011% together, 4 gaps, five width warnings and no errors or broken joins. Copper 13bb4dd384c. On c-1 `python3 strand2.py add right` joined three ground pads along the front to a through hole at (123.33, 71.45) mm. [The USB edit](040-finish-thor-usb.md) gave the interrupt signal room by shifting both neighbouring tracks 0.2 mm. A new automatic surface search against the original four gaps, `TESTSURFACE=1 ~/finish/bin/reef pcb autoroute judged.kicad_pcb --max-seconds 180 --json` in `/tmp/near75/surface1`, found the same way out for all three ground pads in 23.22 seconds with zero new holes. KiCad refill found one gap and the same five width warnings. This run used a diagnostic entry point to isolate the repair.
+
+The full `stern-full-t` run at 105 reached 144/144 paired, 95.415%, 3 gaps on the same ground row and USB interrupt, six width warnings, no new errors or lost objects, 812.48 s wall, 1,288.93 CPU, 2,242 MB, copper a056c2e8636. All ten source checks passed before that run. On VME, `keel-full-v` left 132/4,651 open (40 ordinary, 37 timed, 31 on filled nets and 24 paired). 30/42 pairs at 67.045%, seven width warnings, no new errors or broken joins. Copper a5f8aef519e in 1,207.17 s wall, 1,894 CPU, 6,979 MB, hit the limit. Both are independent public trials, ahead of the combined check.
+
 ## Refuted
 
 | Experiment | Measurement |
@@ -567,7 +575,9 @@ On c-1 VME `stow-full-v` retried missing pairs against the remaining pairs after
 | Finish Thor VCC with only the direct walkaround | The trial connected VCC but left a new gap on net 41 in Kelvin after refill in either direction. The check refused both. |
 | Raise the mesh separation fee to 225 | Thor duty-full-t left 4 gaps, 143 of 144 pairs at 92.256%, seven width warnings at 1,202.32 s, against lead75 at 105. |
 | VME reverse the order of inner layers for re-planning (exchange-full-v) | The pair count before timing rose from 43 to 45. The length check then removed 78 tracks and one join. An unowned BA0 segment blocked every later candidate. The router saved no new copper after 1,192.73 s. |
+| Thor row joined to the closest pin on the left | This took a hole from the +5V fill and opened that net. Going to the right preserves it. |
+| Sort signal layers by local crowding on VME, RESTACK=200 | quiet-full-v gave 164 gaps, 33 pairs at 71.652%, 19 width warnings and two loose items in 1,206.89 s wall, 1,879.05 CPU, copper 4b37e1baa75. No error or join loss. |
 
 ## Next
 
-Recheck how BA0 lost one end after length matching, keep only intact timed groups and give rejected pairs another pass against retained tracks. Verify coupled exits and cleanup on both dense boards. Turn the four Zynq examples into checked, reusable paths. Keep the sealed set closed until the public trials are done.
+Check the automatic surface repair with a reserved lane for the third ordinary pin next to a pair. On VME measure whole-net timing rejection with both inner-layer orders, track stranded branches and compare the open counts. Combine the ordinary and timed Zynq repairs. Keep the sealed set closed through public tuning.
