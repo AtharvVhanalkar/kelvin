@@ -1,5 +1,6 @@
 use super::{Menu, Pick, Row, SHEETS, first_item};
 use crate::shell::State;
+use crate::shell::keymap::mod_name;
 
 pub fn open(s: &mut State, menu: rune::TextMenu, tx: &mut rune::Tx) {
     if s.first_run.is_some() {
@@ -18,7 +19,7 @@ pub fn open(s: &mut State, menu: rune::TextMenu, tx: &mut rune::Tx) {
             };
             Row::Item {
                 label: item.title().to_owned(),
-                keys: key.map(|key| vec!["Ctrl".to_owned(), key.to_owned()]).unwrap_or_default(),
+                keys: key.map(|key| vec![mod_name().to_owned(), key.to_owned()]).unwrap_or_default(),
                 pick: Pick::Text(item.id().to_owned()),
                 disabled: (!item.is_enabled()).then_some("Nothing is selected"),
                 checked: item.is_checked().then_some(true),
