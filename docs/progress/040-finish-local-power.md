@@ -32,3 +32,28 @@ The local via search closed R12.1. The independent arena and KiCad refill agreed
 The crossing search closed C5.1 to C16.1. In /tmp/lp040/second, the arena and KiCad both report 132/136 in 297.41 s, copper 41b0fcf23c, zero errors, 92 warnings and all 89 drills clear of the pads. No broken input joins, lost shapes, lost locked copper or new warnings. A saved copper diff shows a single ground segment removed, a 0.09 mm diagonal added and the R12.1 connection at the full 0.300387 mm preferred width. The scratch binary printed candidates to stderr. No diagnostics ship.
 
 The remaining power gap separates the C5 group from U3.15. The third trial tests the short bend around a via in the geometry proof. It caches the last successful refill and checks minimum copper connection width.
+
+## Controls on c-3
+
+The local open set contains OpenRX and Falera only. An attempt to include Apple and Koppar stopped before the judge started a child. I used all four boards from the loop set. In /tmp/lp040, `bash core /tmp/drills040/drill old` ran the earlier drill fix. Its routing directory matches the baseline. Its verifier predates two net-chain checks, so the four-board baseline uses an earlier binary. `bash core /tmp/lp040/third-bin new` ran the third build. Two cores per board, four jobs, 900 s limit. The two primary boards use the fresh b8d184355b baseline.
+
+All four controls kept identical copper. Both independent counts agreed. Zero errors, new warnings, broken joins, lost shapes, lost locked copper or drill overlaps. The scratch checker now includes rectangular anchors on StickHub's two custom pads. PIC has no vias.
+
+| Board | Joined | Seconds before and after | Warnings | Vias | Copper |
+| --- | --- | --- | --- | --- | --- |
+| PIC | 86/86 | 8.13 and 8.58 | 63 | 0 | 1948740829 |
+| Sonde | 48/48 | 1.12 and 1.14 | 25 | 1 | d211098089 |
+| Mixer | 173/173 | 6.25 and 6.23 | 120 | 18 | 69b2d93e04 |
+| StickHub | 128/128 | 35.23 and 32.23 | 94 | 65 | a463dbb64c |
+
+See controls-before.log, controls-after.log and results.py. All 10 source checks passed after removing two macOS metadata files from the scratch copy. No new tests.
+
+## Final automatic result
+
+OpenRX now joins 133/136. All three power gaps closed automatically. The remaining signals are TXEN24 A at U3.19, RXEN24 A at U3.20 and NSS_A at U3.24. Signal escape work belongs with the neighbouring routing change. The 136/136 goal remains open.
+
+- /tmp/lp040/third/openrx on c-3 took 287.72 s. Both the arena and KiCad 10.0.8 refill counted three gaps, zero errors and the same 92 warnings. Copper 45733c98aa. All 90 drills cleared 491 pad shapes. Minimum gap 0.073698 mm.
+- The saved copper diff replaced three router-created CTRL1 and CTRL2 segments with local bends at the original 0.09 mm width. This left ground connected beside the R3.1 via. The two R3.1 segments and the R12.1 segment kept the preferred 0.300387 mm width. The C5.1 to C16.1 diagonal used the board class width of 0.09 mm. An explicit width still applies. MISO and the initial mesh stayed unchanged.
+- Falera kept 235/235, 155 vias, copper c7d4380cc3, zero errors, 143 warnings and minimum drill gap 0.075532 mm. It took 94.72 s. A concurrent comparison against the earlier drill build took 120.03 s before and 120.85 s after with identical copper. Machine load varied. OpenRX took 44.90 s longer than its fresh baseline. The two main boards ran without a competing build in the final trial.
+- No new warning, broken join, lost shape or lost locked copper on either board. Full verification, zone refill and connectivity readback ran. No stop or prefix check. No new fallback. The code tries a bounded set of via sites on small power groups and accepts only candidates whose refilled boards preserve the old pad groups. The bends apply only to new signal segments.
+- To check saved evidence on c-3, run `cd /tmp/lp040 && bash verify third/openrx third/falera && python3 results.py third/{openrx,falera} controls/new/{pic,sonde,mixer,stickhub}`. The arena command is the last line of run-third. The perf target in /tmp/drills040 is 1.9 GB. The pre-existing shared target was left alone. The box is paused.
