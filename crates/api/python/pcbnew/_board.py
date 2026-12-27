@@ -992,6 +992,7 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
     def _commit_edits(self, created, changed, removed):
         session = self._session
         response = None
+        created = sorted(created, key=lambda item: isinstance(item, items.FOOTPRINT))
         with session.commit():
             created_ids = {id(item) for item in created}
             for item in changed + created:

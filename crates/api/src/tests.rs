@@ -533,5 +533,16 @@ fn a_new_item_never_gets_an_id_that_another_item_holds() {
     assert_eq!(tables.iter().filter(|held| held[..] == cells).count(), 1, "the first copy keeps the free cell ids");
     let distinct: std::collections::HashSet<_> = tables.iter().flatten().collect();
     assert_eq!(distinct.len(), 6, "the other copies get their own cell ids");
+
+    let later = kelvin_engine::kiid::Kiid::random();
+    let pad = bt::Pad { id: kiid(&later), pad_stack: Some(Default::default()), position: Some(Default::default()), ..Default::default() };
+    let first = bt::Footprint { items: vec![pack_any(&pad)], ..Default::default() };
+    let items = vec![
+        pack_any(&bt::FootprintInstance { position: Some(Default::default()), definition: Some(first), ..Default::default() }),
+        pack_any(&bt::FootprintInstance { id: kiid(&later), position: Some(Default::default()), definition: Some(Default::default()), ..Default::default() }),
+    ];
+    send(&mut server, &cmd::CreateItems { header: Some(item_header(board_document("pic_programmer.kicad_pcb"))), items, container: None });
+    let board = &server.engine.design().board.as_ref().expect("a board").1;
+    assert!(board.footprints.iter().any(|footprint| footprint.uuid == later), "the later footprint keeps its id and the earlier pad gives way");
     let _ = fs::remove_dir_all(&directory);
 }

@@ -492,9 +492,11 @@ impl PcbHandler {
         let mut nets = pending.nets.take().unwrap_or_else(|| board.nets.clone());
         let ctx = BoardCtx::new(board, self.board_uuid);
         let mut taken = HashSet::new();
-        if create && pcbnew_python_session && items.iter().any(|any| unpack_any::<bt::FootprintInstance>(any).is_some()) {
+        let footprints: Vec<bt::FootprintInstance> = if create && pcbnew_python_session { items.iter().filter_map(unpack_any).collect() } else { Vec::new() };
+        if !footprints.is_empty() {
             taken = taken_uuids(engine, pending);
             taken.insert(self.board_uuid);
+            taken.extend(footprints.iter().filter_map(|footprint| Kiid::parse(&footprint.id.as_ref()?.value)));
         }
         let mut results = Vec::new();
         for any in items {
