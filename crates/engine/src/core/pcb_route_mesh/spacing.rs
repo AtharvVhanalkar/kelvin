@@ -20,6 +20,7 @@ use super::{
 };
 
 mod fine;
+mod surface;
 
 const STEP: i32 = 25_000;
 const MAX_LINK: i64 = 6_000_000;
@@ -171,6 +172,26 @@ impl Draft<'_> {
         Some([style.width[layer], style.neck[layer]])
     }
 
+    fn verify(&self, desk: &Desk<'_>, before: &Checked, joins: &Joins) -> Option<(Checked, Joins)> {
+        if desk.judge.placed(self.mesh, &self.laid).faults() > 0 {
+            return None;
+        }
+        let poured = desk.judge.pour(&self.laid)?;
+        if desk.judge.poured(self.mesh, &self.laid, &poured).faults() > 0 {
+            return None;
+        }
+        let checked = desk.judge.checked(&self.laid, desk.couples, desk.request.fixed, &poured, self.mesh).ok()?;
+        if checked.open >= before.open || checked.board_open >= before.board_open {
+            return None;
+        }
+        let joined: BTreeSet<_> = checked.log.iter().flat_map(|entry| &entry.of).copied().collect();
+        if !before.log.iter().flat_map(|entry| &entry.of).all(|id| joined.contains(id)) {
+            return None;
+        }
+        let next = Joins::new(&poured);
+        joins.lost_pad(&next).is_none().then_some((checked, next))
+    }
+
     fn try_site(&mut self, desk: &Desk<'_>, exit: &Exit, at: V2, size: (i32, i32), hits: &BTreeSet<Kiid>) -> Option<()> {
         let mut hits = hits.clone();
         let mut displaced: Vec<Track> = Vec::new();
@@ -296,26 +317,9 @@ impl Desk<'_> {
             if draft.try_site(self, exit, at, size, &hits).is_none() {
                 continue;
             }
-            let placed = self.judge.placed(mesh, &draft.laid);
-            if placed.faults() > 0 {
-                continue;
-            }
-            let poured = self.judge.pour(&draft.laid)?;
-            let verdict = self.judge.poured(mesh, &draft.laid, &poured);
-            if verdict.faults() > 0 {
-                continue;
-            }
-            if let Ok(checked) = self.judge.checked(&draft.laid, self.couples, self.request.fixed, &poured, mesh)
-                && checked.open < before.open
+            if let Some((checked, next)) = draft.verify(self, before, joins)
+                && checked.log.iter().any(|entry| entry.of.contains(&index))
             {
-                let joined: BTreeSet<_> = checked.log.iter().flat_map(|entry| &entry.of).copied().collect();
-                if !joined.contains(&index) || !before.log.iter().flat_map(|entry| &entry.of).all(|id| joined.contains(id)) {
-                    continue;
-                }
-                let next = Joins::new(&poured);
-                if joins.lost_pad(&next).is_some() {
-                    continue;
-                }
                 *joins = next;
                 return Some((checked, draft.laid));
             }
@@ -324,12 +328,17 @@ impl Desk<'_> {
     }
 
     pub(super) fn respace(&self, mesh: &Mesh<'_>, laid: &[Laid], board: &Board, mut checked: Checked) -> Checked {
+        let mut joins = None;
+        let mut now = None;
+        if let Some((better, next, paths)) = self.surface(mesh, laid, board, &checked) {
+            checked = better;
+            joins = Some(next);
+            now = Some(paths);
+        }
         if !(1..=2).contains(&checked.open) || self.request.job.cancelled() {
             return checked;
         }
 
-        let mut joins = None;
-        let mut now = None;
         let mut budget = 2;
         for (i, c) in self.request.plan.connections.iter().enumerate() {
             if checked.open == 0 || budget == 0 || self.request.job.cancelled() {
