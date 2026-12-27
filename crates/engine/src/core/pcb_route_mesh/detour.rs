@@ -208,7 +208,11 @@ fn clear_via(board: &Board, point: V2, diameter: i32, clearance: i32) -> bool {
         BoardTrack::Track(t) => Seg::new(t.start, t.end).distance(point) >= gap + t.width / 2,
     }) && board.footprints.iter().flat_map(|fp| &fp.pads).all(|pad| {
         let size = pad.size(F_CU);
-        (pad.pos - point).euclidean_norm() >= gap + size.x.max(size.y) / 2
+        let diameter = match pad.shape(F_CU) {
+            PadShape::Circle | PadShape::Oval => size.x.max(size.y),
+            _ => size.euclidean_norm(),
+        };
+        (pad.pos - point).euclidean_norm() >= gap + diameter / 2
     })
 }
 
@@ -237,12 +241,48 @@ fn cuts(board: &Board, before: &Joins, after: &Joins, laid: &[lay::Laid]) -> BTr
     cuts
 }
 
+pub(super) struct Pending {
+    nets: Vec<super::Net>,
+    couples: Vec<super::Couple>,
+    improving: bool,
+}
+
+pub(super) fn defer(desk: &Desk<'_>, mesh: &Mesh<'_>, improving: bool) -> bool {
+    if desk.request.plan.connections.len() <= super::LARGE
+        || mesh.effort() >= super::FIRST_HARVEST
+        || mesh.job.search_time_left().is_none()
+        || desk.request.inputs.project_file().is_none_or(|p| read_tuning_profiles(p).iter().all(|profile| !profile.enable_time_domain_tuning))
+    {
+        return false;
+    }
+    desk.request.pending.set(Some(Pending {
+        nets: mesh.nets.clone(),
+        couples: desk.couples.iter().copied().cloned().collect(),
+        improving,
+    }));
+    true
+}
+
+pub(super) fn resume(desk: &Desk<'_>, mesh: &mut Mesh<'_>, checkpoints: &mut Checkpoints) {
+    let Some(pending) = desk.request.pending.take() else { return };
+    if mesh.job.cancelled() {
+        return;
+    }
+    let couples: Vec<_> = pending.couples.iter().collect();
+    let base = super::couples::with_couples(desk.request.base, &couples);
+    let judge = desk.judge.over(&base, super::couples::owners(&couples));
+    let saved = Desk { request: desk.request, base: &base, couples: &couples, judge };
+    let live = mesh.nets.clone();
+    mesh.adopt(pending.nets);
+    super::limited::extend(&saved, mesh, checkpoints, pending.improving);
+    extend(&saved, mesh, checkpoints);
+    mesh.adopt(live);
+}
+
 pub(super) fn extend(desk: &Desk<'_>, mesh: &Mesh<'_>, checkpoints: &mut Checkpoints) {
     let request = desk.request;
     let Some((pairs, fixed)) = checkpoints.held_copper() else { return };
-    let early = request.plan.connections.len() > super::LARGE && mesh.effort() < super::FIRST_HARVEST;
     if mesh.job.cancelled()
-        || early && mesh.job.search_time_left().is_some_and(|left| left > mesh.job.elapsed())
         || request.inputs.project_file().is_none_or(|p| read_tuning_profiles(p).iter().all(|profile| !profile.enable_time_domain_tuning))
     {
         return;
