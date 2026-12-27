@@ -22,6 +22,19 @@ fn absolute_document_path(path: &str, project_directory: &Path) -> PathBuf {
     if converted.is_absolute() { normalize(&converted) } else { normalize(&project_directory.join(converted)) }
 }
 
+// Forced by Altium: it writes projects on Windows, so a listed name may differ in case from the file.
+fn on_disk(path: PathBuf) -> PathBuf {
+    let (false, Some(parent), Some(name)) = (path.exists(), path.parent(), path.file_name()) else { return path };
+    let parent = on_disk(parent.to_path_buf());
+    let wanted = name.to_string_lossy().to_lowercase();
+    let folder = if parent.as_os_str().is_empty() { Path::new(".") } else { &parent };
+    let mut found = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.file_name()).filter(|entry| entry.to_string_lossy().to_lowercase() == wanted);
+    match (found.next(), found.next()) {
+        (Some(only), None) => parent.join(only),
+        _ => parent.join(name),
+    }
+}
+
 pub fn altium_project_documents(project_file: &Path) -> ProjectDocuments {
     let mut documents = ProjectDocuments::default();
     let Ok(bytes) = std::fs::read(project_file) else { return documents };
@@ -35,7 +48,7 @@ pub fn altium_project_documents(project_file: &Path) -> ProjectDocuments {
         if path.is_empty() {
             continue;
         }
-        let file = absolute_document_path(path, project_directory);
+        let file = on_disk(absolute_document_path(path, project_directory));
         let extension = file.extension().map(|extension| extension.to_string_lossy().to_lowercase()).unwrap_or_default();
         if documents.board.is_none() && BOARD_EXTENSIONS.contains(&extension.as_str()) {
             documents.board = Some(file.clone());
