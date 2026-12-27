@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-Thor connected all 2,946 points and kept paired wires side by side for 93.76% of their length in the best complete experiment. VME has 154 gaps on the integrated build, against a best of 127. The same update that improved VME reopened eight connections on OpenRX, and the two machines agree on exactly which eight.
+The new route finished all 136 connections on OpenRX again. On QA14559 it joined the last two ground areas that Kelvin had missed when it counted only planned wires. The biggest remaining gaps are on Zynq and VME, and Thor still falls short of the target for wires that should run together.
 
 ## Starting point
 
@@ -463,6 +463,24 @@ On VME `python3 classV.py turn-full-v lean-full-v` counts 37 and 25 gaps on time
 
 The public two-core check at 900 s found an OpenRX regression. `rep-kite` on c-1 and `rep-account-open` on c-4 both closed all 136 with copper a67f645f5f81 in 232.30 and 234.12 s. `rep-turn` and `turn-open` on the same machines left eight with d3737b26fc3 in 199.93 and 196 s. No new warnings or errors on either. The change lies between `c8d4009fb4` and `2c31367309`. C-4 keeps its 20 public Freerouting 2.6.0 results in `~/finish/free/records.jsonl`. Only Mochi and OpenAirScope closed cleanly. They reach the physical maximum, so a strict win on connection count is impossible on those two.
 
+## 27 December, 04:50 UTC. Isolated copper and whole-board counts
+
+The [20 open boards](040-finish-public.md) used one binary. On c-4 `turn-core` then closed 18 of the other 19 public core boards. There were no new errors and no lost locked copper or pad groups. QA14559 left one gap. QA22475 joined every pad, but the input was stripped of three coils. Its output contains only 6.57, 6.85 and 6.47 mm on nets that held 2,419, 2,410 and 903 mm in the original. A completed connection does not restore a coil. The judge compares against the original design, not just the copper available to the router. Keep the shape warning visible. The other two core boards were Thor and VME on c-1.
+
+At the first change of decision on OpenRX, KiCad's isolated patch marker was at (108.056294, 109.471258) mm. The through via on net 41 was 8.25 grid steps away. It displaced a track 25 steps away on the affected layer. The grid was 0.045 mm. A marker on a patch is not the point where the copper was cut. `f412599d19` keeps the trace for that layer when there is no measured limit. A via on any layer still counts when there is a distance limit or no trace.
+
+| C-1 trial | Board | Gaps | Wall / CPU s | Copper |
+| --- | --- | ---: | ---: | --- |
+| double-rx | OpenRX | 8 | 151.54 / 171.01 | d3737b26fc3 |
+| track-rx | OpenRX | 0 | 204.61 / 221.61 | a67f645f5f8 |
+| seek-rx | OpenRX | 0 | 199.50 / 216.55 | a67f645f5f8 |
+| kite14559 | QA14559 | 0 | 46.07 / 90.19 | 2d0d33f4492 |
+| seek14559 | QA14559 | 0 | 18.44 / 36.89 | d6713e1fcf4 |
+
+All five runs added zero errors and zero warnings. The saved reports show no broken joins or lost copper. `bin/split` with DOUBLE=1 repeats the old inspections, TRACK=1 uses the old trace choice. `bin/seek` is the narrower change plus board-wide scoring and area repair. The two copies of QA14559 differed only in generated UUID lines. On c-4 `turn` saved 205 of 205 planned routes, yet two ground zones remained apart at (166.75, 100.75) and (173.75, 100.75) mm. On c-1 the new check discarded a first bridge that left a 0.1421 mm connection at a 0.2 mm minimum. The next candidate joined all 240. One closed pair fell from 86.32% to 68.59% together versus kite. `9dd4105307` keeps the board-wide count and checks the refill before accepting the extra via.
+
+On VME [52 of 53 ordinary gaps](040-finish-vme-ordinary.md) have a bare chip or component pad. [Unused branches](040-finish-pair-ends.md) on the saved pair copper explain two loose ends. On Zynq [368 of 463 gaps](040-finish-delay-limits.md) have a minimum or maximum arrival time. Of these 230 also need to match other signals. Six independent links have a plausible same-layer delay. A projection of time alone does not prove space for a trace.
+
 ## Refuted
 
 | Experiment | Measurement |
@@ -537,7 +555,10 @@ The public two-core check at 900 s found an OpenRX regression. `rep-kite` on c-1
 | Plan Sisu's modem pair before the separate routes | [Two runs](040-finish-modem-route.md) kept 394/396 and did not repeat a timing gain. |
 | Reduce the price of leaving a pair to 1.5 | Thor left one opening and only 91.060% together. |
 | Extend the memory clock with one taller bend | At best 6.3314 mm exposed against 5 mm. It also left two loose vias on a neighbouring pair. |
+| Repeat the old inspection schedule | On OpenRX the same eight gaps and identical d3737b26fc3 copper remained. |
+| Finish Thor VCC with only the direct walkaround | The trial connected VCC but left a new gap on net 41 in Kelvin after refill in either direction. The check refused both. |
+| Raise the mesh separation fee to 225 | Thor duty-full-t left 4 gaps, 143 of 144 pairs at 92.256%, seven width warnings at 1,202.32 s, against lead75 at 105. |
 
 ## Next
 
-Isolate which decision in `2c31367309` reopened OpenRX. Verify the power-area bridge on a copy of the one-gap Thor result. Compare the public core and open sets, test rerouting missing VME pairs after the accepted pairs are fixed, and try to keep Thor pairs on signal layers. Continue the Zynq and Sisu work. Keep sealed closed until the router is fixed.
+Run keel control boards, verify the saved copper after trimming abandoned pair branches, and compare Thor with and without the penalty for leaving a pair. Check removal of timed nets on VME, then reserve scarce chip exits. Verify real Zynq links on occupied copper. Compare the public core set and hold the sealed set until tuning ends.
