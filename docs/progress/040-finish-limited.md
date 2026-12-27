@@ -81,3 +81,22 @@ KiCad 10.0.8 `pcbnew/drc/drc_engine.cpp` sets the per-code limit at line 61, ass
 Suppose k of the original length entries remain and k is less than 199. The single pad guarantees at least k + 1 failures. KiCad must list at least k + 1 entries, of which only k can match the old list. At least one new entry must surface, regardless of ordering. It will name H16 if that is the only hidden failure left. While others remain it may name a different signal. That is a limit on the report comparison. It does not imply that physical routing of the DDR or storage signals is impossible.
 
 The programs `solo.py` and `lastslot.py` repeat the checks. The paired reference control in `pairproof.py` found 70 maximum-gap warnings on 29 of the 32 J2 pairs. The other three pairs together passed a separate refill with zero new findings. They were PL_B12_L15, PL_B12_L21 and PL_B13_L08. Restoring the REFCLK and SYSCLK reference copper added seven gap findings.
+
+## Measuring and tuning the single-ended routes
+
+Both runs used the same 85 candidates, 72 DQ and DM signals plus 13 storage signals. The raw pass measured the surviving routes after checking congestion. It logged 22 lower-bound failures, seven upper-bound failures and 18 skew findings. The fitted pass measured the path with the effective tuning profile, including pad and via delays. It converted the missing delay to distance on the longest segment's layer for the existing length tuner. The time budget expired after 19 measurements, before a fitted checkpoint.
+
+| Run | Open of 1,243 | Gain / loss vs 465 by net | New errors / warnings | Wall s | CPU s | Vias |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| raw | 449 | 24 / 8 | 1 / 0 | 920.26 | 2205.36 | 582 |
+| fit | 451 | 22 / 8 | 0 / 0 | 918.55 | 2105.42 | 580 |
+
+The two extra raw joins were PS_QSPI_CS0_B. Its resolved length again exposed PL_DDR_CKE_S0. The other gains came from changes in ordinary search. Both versions lost eight joins across six nets relative to the control, including three on VREF_DDR_1. Both counts agreed with the independent check. Neither version broke existing groups, lost shapes or locked copper, or overlapped a pad with a drill. Reject both.
+
+## An escape outside the connector pads
+
+The three J2 pairs with no gap warnings use ten vias. All ten drills overlap pads. Restoring all three pairs on the occupied 465 control also produced 55 clearances, 38 shorts, 15 crossings and two hole clearance errors. PL_B13_L08 alone reduced the control to 463 without new findings but put both drills in J2 pads.
+
+For a geometry check I kept that reference trunk and replaced the two ends on a scratch copy. Both vias moved beyond the pad ends, with matching 45 degree flares on the front and short returns on the back. At 0.27 mm outward and 0.27 mm beyond each pad end, the local 0.15 mm clearance measured 0.1445 mm twice. At 0.31 mm on both axes the refill passed. Among 569 vias and 3,000 pads the minimum drill margin was 0.098074 mm. The full severity report had 699 findings, none new by type, severity and sorted item IDs. Exactly two open entries disappeared and none appeared.
+
+To check the hidden length results separately, I added the same modified pair to the scratch input with the 199 listed routes restored. The length count fell from 163 to 161. Neither member appeared in any finding. This second board has unrelated warnings and pad overlaps from the other reference routes. The exercise establishes physical feasibility for one pair. It is neither an arena submission nor a route Kelvin generated. See `occupied.py`, `fan.py`, `fan31.py`, `unmasked.py` and `fancompare.py`.
