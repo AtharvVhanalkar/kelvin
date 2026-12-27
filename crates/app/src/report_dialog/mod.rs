@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 common/dialogs/dialog_HTML_reporter_base.cpp (DIALOG_HTML_REPORTER: the dialog Report with a message box and OK), common/dialogs/dialog_book_reporter.cpp (DIALOG_BOOK_REPORTER: a notebook of message boxes, AddHTMLPage, DeleteAllPages, OnErrorLinkClicked) and common/widgets/wx_html_report_box.cpp (Report, Flush, Clear), with the Clear button of STATUSBAR_WARNING_REPORTER_DIALOG of common/widgets/kistatusbar.cpp.
 
-use rune::{Cursor, El, col, el, row, text};
+use rune::{Cursor, El, col, row, text};
 
 use crate::shell::State;
 use crate::shell::checks::inspect::{Block, blocks};
