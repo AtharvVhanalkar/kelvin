@@ -79,13 +79,13 @@ fn client_row(open: &ConnectAgents, c: &Colors, entry: &Row) -> El {
 
 const OUTSIDE_MODES: [(AgentMode, &str, &str); 3] = [
     (AgentMode::Review, "Review", "Accept or reject each change before it applies. The agent waits for you."),
-    (AgentMode::ApplyThenReview, "Auto-apply", "Changes apply at once; keep or undo the run afterwards. Saving and file operations still ask."),
+    (AgentMode::ApplyThenReview, "Auto-apply", "Changes apply at once. Keep or undo the run afterwards. Saving and file operations still ask."),
     (AgentMode::TrustedLive, "Trusted", "Changes apply and save inside the project without asking. Undo the run any time."),
 ];
 
 fn review_choice(s: &State, c: &Colors) -> El {
     let choices = OUTSIDE_MODES.map(|(mode, title, detail)| {
-        let on = s.ui.outside_review == mode;
+        let on = s.preferences.as_ref().is_some_and(|p| p.outside_review == mode);
         row().key(format!("outside-review-{title}")).gap(step::S3).items_center().px(step::S2).py(step::S1H).radius(radius::ROW)
             .fill(if on { c.selected_wash } else { c.panel.alpha(0.0) })
             .hover(c.hover).press(c.pressed).cursor(Cursor::Pointer).focusable(true)
@@ -97,7 +97,7 @@ fn review_choice(s: &State, c: &Colors) -> El {
     col().gap(step::S1).role("radiogroup").label("Review for agents outside Kelvin")
         .child(text("When an outside agent changes a design").font(ty::BODY_STRONG).color(c.ink))
         .children(choices)
-        .child(note(c, "Takes effect at once, in every project on this computer. What an agent may access does not change."))
+        .child(note(c, "Save preferences to apply this choice to every project on this computer. Access permissions stay the same."))
 }
 
 pub fn view(s: &State) -> El {
