@@ -29,6 +29,7 @@ pub struct RunUndone {
     pub applied: Applied,
     pub steps: usize,
     pub stopped_at: Option<String>,
+    pub past_save: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,6 +49,7 @@ pub(super) struct Entry {
     pub run: Option<u64>,
     pub after: Vec<String>,
     pub dirty: Dirty,
+    pub saved: bool,
 }
 
 #[derive(Debug)]
@@ -109,6 +111,20 @@ impl Engine {
         self.agent_run.is_some() && self.before_run.run == self.agent_run && self.before_run.texts.contains_key(file)
     }
 
+    pub(super) fn mark_saved(&mut self) {
+        if let Some(entry) = self.undo.last_mut() {
+            entry.saved = true;
+        }
+    }
+
+    fn files_unlike_design(&self) -> Vec<PathBuf> {
+        let kept = self.design.documents().into_iter().filter(|doc| matches!(doc, DocId::Board | DocId::Screen(_)));
+        kept.map(|doc| (self.design.file(doc).to_path_buf(), doc))
+            .filter(|(file, doc)| std::fs::read_to_string(file).is_ok_and(|saved| saved != self.design.render(*doc)))
+            .map(|(file, _)| file)
+            .collect()
+    }
+
     pub fn text_before_run(&self, file: &Path) -> Option<String> {
         if self.saved_in_run(file) { self.before_run.texts[file].clone() } else { std::fs::read_to_string(file).ok() }
     }
@@ -119,7 +135,7 @@ impl Engine {
             Author::Human => None,
         };
         let after = std::mem::take(&mut self.pending_marks);
-        self.undo.push(Entry { label, author, pickers, named, run, after, dirty });
+        self.undo.push(Entry { label, author, pickers, named, run, after, dirty, saved: false });
         self.redo.clear();
     }
 
@@ -199,6 +215,7 @@ impl Engine {
             from -= 1;
         }
         let steps = self.undo.len() - from;
+        let saved = self.undo[from..].iter().any(|entry| entry.saved);
         let blocker = (from > start).then(|| &self.undo[from - 1]);
         if steps == 0 {
             return Err(blocker.map_or(RunUndoError::Nothing, |entry| RunUndoError::NotThisRuns { who: who(entry), label: entry.label.clone() }));
@@ -212,19 +229,21 @@ impl Engine {
         if let Some(author) = author {
             self.credit_newest_edit(author);
         }
-        Ok(RunUndone { applied, steps, stopped_at })
+        let past_save = if saved { self.files_unlike_design() } else { Vec::new() };
+        Ok(RunUndone { applied, steps, stopped_at, past_save })
     }
 
     pub(super) fn fold_undo_from(&mut self, from: usize, label: &str) {
         let mut folded = self.undo.drain(from..);
         let Some(first) = folded.next() else { return };
-        let Entry { author, mut pickers, mut named, run, after, mut dirty, .. } = first;
+        let Entry { author, mut pickers, mut named, run, after, mut dirty, mut saved, .. } = first;
         for entry in folded {
             pickers.extend(entry.pickers);
             named.join(entry.named);
             dirty.then(entry.dirty);
+            saved |= entry.saved;
         }
-        self.undo.push(Entry { label: label.to_owned(), author, pickers, named, run, after, dirty });
+        self.undo.push(Entry { label: label.to_owned(), author, pickers, named, run, after, dirty, saved });
     }
 
     pub fn merge_undo_since(&mut self, depth: usize, label: &str) {
