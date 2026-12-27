@@ -2012,7 +2012,7 @@ KiCad 10.0.8 rebuilds net classes, stackup and board finish from the dialog cont
 - Why: the archives LCEDA exports carry GB18030 names without the UTF-8 flag; CP437 turns them into a different name, and the project then names files the design refers to by the original name.
 - Outputs: archives Kelvin writes are unchanged; only names read from such an archive differ, and they are the ones the export meant.
 - Test: none. Unverified: no archive with a GB18030 entry name was run through it.
-- Decided: 2026-12-27, by the orchestrator.
+- Decided: 2026-12-27, written by the audit repair; the orchestrator ratifies it at the merge.
 
 ### A `.PrjPcb` exported by LiChuang EDA: the ini text is decoded as GB18030 when it is not UTF-8
 
@@ -2024,7 +2024,7 @@ KiCad 10.0.8 rebuilds net classes, stackup and board finish from the dialog cont
 - Why: without it the Altium project import finds no schematic and no board for an export whose paths are Chinese.
 - Outputs: only which documents the import opens. Nothing Kelvin writes changes.
 - Test: none. Unverified: no project with a Chinese document path was run through it.
-- Decided: 2026-12-27, by the orchestrator.
+- Decided: 2026-12-27, written by the audit repair; the orchestrator ratifies it at the merge.
 
 ### A board exported by LiChuang EDA as ASCII PcbDoc: Kelvin reads a format KiCad cannot read
 
@@ -2036,4 +2036,4 @@ KiCad 10.0.8 rebuilds net classes, stackup and board finish from the dialog cont
 - Why: the export a user gets from LCEDA for a board they own is otherwise unreadable, which loses the work.
 - Outputs: no file Kelvin writes changes. Only `project.import` of such a file succeeds where it used to be refused.
 - Test: none. Unverified: one exported board was tried; records it does not handle are dropped (see docs/progress/lceda.md).
-- Decided: 2026-12-27, by the orchestrator.
+- Decided: 2026-12-27, written by the audit repair; the orchestrator ratifies it at the merge.
