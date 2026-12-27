@@ -1,6 +1,6 @@
 # Sisu through holes
 
-The full run at d57c343eaa closes four of the eight baseline openings. LS1, the RP USB pair and MODEM_USB_P remain open.
+The full arena run at e6812258fa closes six of the eight baseline openings. LS1 and MODEM_USB_P remain open. Only the LS1 obstruction is independent of other routes.
 
 ## Reproduce on kelvin-c-4
 
@@ -103,3 +103,11 @@ The first diagnostic ranked both vias against one midpoint, leaving too little s
 With the input fill state, the fourth diagnostic joined both RP nets. See pre4/log, pre4/said.json and pre4proof. Full refill found two gaps, zero errors, unchanged warnings and no new drill overlaps. This diagnostic does not count as an arena run. The final build took 187 s. The inactive cache is back in ~/target/debug/incremental. The inherited shared target is 67 GB and contains other workers' builds.
 
 The paired-open-controls run matched the full baseline copper hashes, gaps, warnings, errors, joins, locked items and shapes on all three boards. Koppar took 41.89 s, Radian 13.44 s and Ocellus 161.07 s. Ocellus still has just ETH1_ENSW open.
+
+## Full paired run
+
+With paired in place of base, the arena at e6812258fa scored 394/396. The router reported time_limit at 892.856 s and saved the result. The judge reported 895.343 s wall, 1174.456 s CPU, 853 MB peak, hit_limit true and normal child exit. The record in paired-open/records.jsonl reports zero new errors, broken joins, lost shapes or lost locked copper. Copper SHA-256 was 152d19facf35e6fd203d8b8b8411fca3f0c09e75f75b841ff2081696c45095e5. The independent bash verify paired run found zero errors, 199 library warnings, 12 off-center tracks, four connection width warnings, LS1.1 to FB5.2 open and J5.6 to U14.3 open. All 784 drills cleared the pads. The original ground drawing overlap remained.
+
+The Ocellus repeat in base-ocellus-repeat and paired-ocellus-repeat took 136.78 and 134.22 s respectively, with the same copper hash. The initial slowdown did not repeat.
+
+On the final board, dprobe/barrier.py with ../proof-paired instead of proof-fresh reproduced both cuts with the same intervals. MODEM_USB_N has 41 B.Cu and 28 F.Cu segments and no inner route. To check the inner alternative, skewprobe/test.rpt comes from adding just one 0.1 mm wide MODEM_USB_P track on In1.Cu from (25, 88.628799) to (27, 88.628799) to a scratch copy and running the same original-rule KiCad refill with --severity-error. KiCad compared the 2 mm span with the RP_USB_N length of 29.1117 mm on In4.Cu and reported skew of −27.1117 mm. At 2.05 mm it also reported excessive uncoupled length in long.rpt. These intentionally isolated test segments add an open on the scratch copy. With the mate entirely outside, the 2 mm uncoupled ceiling and 28.6117 mm minimum for skew do not overlap. In2.Cu and In3.Cu forbid USB tracks. Closing J5.6 would require changing other copper, for example a coordinated reroute of the modem pair. This is a fixed-copper bound, not a global impossibility claim.
