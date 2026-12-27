@@ -504,7 +504,10 @@ pub fn assembly_checks(house: House, assembly: &Assembly) -> Vec<Check> {
             checks.push(Check::new(Level::Info, "Rotations", format!("{} turned by the JLCPCB table: {}", counted(assembly.rotated.len(), "part"), listed(&assembly.rotated))));
         }
         if !assembly.rotation_unchecked.is_empty() {
-            checks.push(Check::new(Level::Warn, "Rotation not in the table", format!("check these in the assembler's 3D preview: {}. To turn one, put the degrees to add in its symbol field ft_rotation_offset", listed(&assembly.rotation_unchecked))));
+            checks.push(Check::new(Level::Warn, "Rotation not in the table", format!("check these in the assembler's 3D preview: {}. Put the degrees to add in the symbol field ft_rotation_offset, or 0 if the part is right", listed(&assembly.rotation_unchecked))));
+        }
+        if !assembly.rotation_by_name.is_empty() {
+            checks.push(Check::new(Level::Warn, "Rotation by package name", format!("JLCPCB can draw one package differently for each part number, so check these in its 3D preview: {}. Put the degrees to add in the symbol field ft_rotation_offset, or 0 if the part is right", listed(&assembly.rotation_by_name))));
         }
     }
     if !house.assembles() {
