@@ -569,6 +569,10 @@ impl State {
         }
     }
 
+    pub(crate) fn first_run_working(&self) -> bool {
+        self.first_run.as_ref().is_some_and(|open| open.busy() || open.scanning.is_some())
+    }
+
     pub(crate) fn first_run_take_project(&mut self, project: PathBuf) {
         match self.first_run.as_ref().map(|open| open.blocked.as_ref()) {
             Some(Some(Blocked::NoKicad | Blocked::TooNew)) => self.finish_gate(),
