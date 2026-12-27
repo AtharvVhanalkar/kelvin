@@ -210,6 +210,24 @@ impl<'a> Judge<'a> {
             verdict.lost.extend(self.cuts_of(mesh, &now, lost));
             return Err(verdict);
         }
+        let loose = if self.couple_of.is_empty() { Default::default() } else { now.loose_ends(poured, |id| self.couple_of.contains_key(id)) };
+        let trimmed = if loose.is_empty() {
+            None
+        } else {
+            let mut board = poured.clone();
+            board.tracks.retain(|item| !loose.contains(&item.uuid()));
+            planes::refill(&mut board, self.inputs, self.job, false).ok().and_then(|_| {
+                let after = Joins::new(&board);
+                if now.lost_pad(&after).is_some() || after.unconnected_nets().count() > now.unconnected_nets().count() {
+                    return None;
+                }
+                if self.check(board.clone(), &PAIRED, &[]).iter().any(|v| v.items.iter().any(|id| self.couple_of.contains_key(id))) {
+                    return None;
+                }
+                guard.harms_poured(&board, &after, self.job)?.is_empty().then_some((board, after))
+            })
+        };
+        let (poured, now) = trimmed.as_ref().map_or((poured, &now), |(board, after)| (board, after));
         let connections = &self.plan.connections;
         let meshed: BTreeSet<i32> = mesh.nets.iter().map(|net| net.code).collect();
         let joined: Vec<bool> = connections.iter().map(|connection| now.met(guard.joins(), poured, connection)).collect();
@@ -220,6 +238,10 @@ impl<'a> Judge<'a> {
         }
         log.extend(couples::entries(couples, connections));
         log.extend_from_slice(fixed);
+        if trimmed.is_some() {
+            super::super::pcb_route_check::prune(&mut log, &loose);
+            log.retain(|entry| !entry.changes.is_empty());
+        }
         credit(&mut log, &joined, |index| connections[index].net);
         let mut tried: BTreeSet<_> = mesh.nets.iter().filter(|net| net.tries > 0).map(|net| net.code).collect();
         tried.extend(fixed.iter().flat_map(|entry| entry.of.iter().map(|&index| connections[index].net)));
