@@ -7,6 +7,7 @@ mod layout;
 mod nets;
 mod sections;
 mod shapes;
+mod titles;
 mod world;
 
 pub use self::declutter::crowded_texts;

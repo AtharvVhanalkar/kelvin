@@ -107,6 +107,19 @@ impl Island<'_> {
         Some(())
     }
 
+    fn spell_wires(&mut self) {
+        let spots: Vec<(usize, Pt, Pt)> = self.pins.iter().filter(|(net, _)| self.nets[**net].named && !self.nets[**net].tagged).flat_map(|(net, pins)| pins.iter().filter(|pin| pin.outward.1 == 0).map(|pin| (*net, pin.at, pin.outward))).collect();
+        for (net, from, side) in spots {
+            if self.connected(net, &[from]).iter().any(|cell| self.named_at.contains(cell)) {
+                continue;
+            }
+            let run = (0..FARTHEST).take_while(|&step| self.world.mask(add(from, times(side, step)), net) & 1 << dir_index(side) != 0).count() as i32;
+            if run > self.spelled(net) {
+                self.spell(net, from, side, run);
+            }
+        }
+    }
+
     fn end_label(&mut self, net: usize, at: Pt, side: Pt) -> Option<()> {
         let (index, extra) = self.nets[net].marks[dir_index(side)].iter().enumerate().take(4).filter(|(_, mark)| mark.path.len() < 2).find_map(|(index, mark)| Some((index, self.mark_extra(net, at, mark)?)))?;
         self.keep(&extra);
@@ -115,7 +128,7 @@ impl Island<'_> {
         Some(())
     }
 
-    fn spelled(&self, net: usize) -> i32 {
+    pub(super) fn spelled(&self, net: usize) -> i32 {
         let rect = self.nets[net].marks[dir_index(RIGHT)].iter().find(|mark| mark.path.is_empty()).map_or(Rect::point((0, 0)), |mark| mark.solids[0]);
         halved(rect).1 + 1
     }
@@ -457,6 +470,7 @@ fn bench<'a>(parts: &'a [Part], nets: &'a [Net], members: &[usize], rows: &BTree
             drawn.row(&left, Some(*chip));
         }
         drawn.join_twins();
+        drawn.spell_wires();
         drawn.name_groups();
         tries += 1;
         if tries > 8 || drawn.crowded.iter().all(|pin| labelled.contains(pin)) {

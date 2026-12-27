@@ -9,7 +9,7 @@ use crate::sch::connectivity::items::{ItemType, is_point_on_segment};
 use crate::sch::field::FieldId;
 use crate::sch::items::LineLayer;
 use crate::sch::label::{Label, LabelKind, LabelShape};
-use crate::sch::lib_symbol::{LibSymbol, PinType, PowerKind};
+use crate::sch::lib_symbol::{LibItem, LibSymbol, PinType, PowerKind};
 use crate::sch::screen::{SchItem, Screen};
 use crate::sch::symbol::{Symbol, Transform};
 use crate::sch::wires;
@@ -17,7 +17,7 @@ use crate::sch::wires;
 use super::GRID;
 use super::hues::{Hue, hue};
 use super::beside::{Read, Surroundings};
-use super::layout::{Net, NetKind, Part, Role};
+use super::layout::{self, Net, NetKind, Part, Role};
 use super::shapes::{Turned, Turner};
 use super::world::Pt;
 use crate::core::CommandError;
@@ -119,6 +119,8 @@ pub(super) struct Anchor {
 }
 
 struct PartData {
+    library: String,
+    inputs: Vec<usize>,
     symbol_name: String,
     reference: Option<String>,
     value: String,
@@ -198,6 +200,10 @@ fn ground(name: &str) -> bool {
 fn supply(name: &str) -> bool {
     let upper = name.rsplit('/').next().unwrap_or(name).to_ascii_uppercase();
     upper.starts_with('+') || ["VCC", "VDD", "VBUS", "VBAT", "VIN"].iter().any(|word| upper == *word)
+}
+
+fn feeds_in(pin: &str) -> bool {
+    matches!(pin.to_ascii_uppercase().trim_end_matches(|c: char| c.is_ascii_digit()), "IN" | "VIN" | "VI" | "PVIN" | "AVIN" | "VCC" | "VBAT" | "VSUP" | "SUP")
 }
 
 fn port(reference: &str, symbol: &Symbol) -> bool {
@@ -633,6 +639,12 @@ impl Sheetwork {
                 order.push(pin.uuid);
                 nets_of.push(pin.net.as_ref().and_then(|net| index_of.get(net).copied()));
             }
+            let inputs = one
+                .pins
+                .iter()
+                .filter(|pin| one.symbol.pins.iter().find(|held| held.uuid == pin.uuid).is_some_and(|held| one.lib.items.iter().any(|item| matches!(item, LibItem::Pin(own) if own.number == held.number && feeds_in(&own.name)))))
+                .filter_map(|pin| index_of.get(pin.net.as_ref()?).copied())
+                .collect();
             let is_port = port(&one.reference, &one.symbol);
             let unit = one.lib.unit_count > 1;
             let role = if is_port { Role::Port } else if order.len() >= 3 || unit { Role::Chip } else { Role::Small };
@@ -660,7 +672,7 @@ impl Sheetwork {
                 return Err(CommandError::Refused(format!("{} has pins that no orientation puts on the grid", one.reference)));
             }
             parts.push(Part { shapes: turned.iter().map(|turned| turned.shape.clone()).collect(), nets: nets_of, role, input, series });
-            data.push(PartData { symbol_name: one.symbol.lib_id.item_name.as_str().to_owned(), reference: Some(one.reference.clone()), value: value_of(&one.symbol), symbol: Some(one.symbol.uuid), flag: None, turned });
+            data.push(PartData { library: one.symbol.lib_id.lib_nickname.as_str().to_owned(), inputs, symbol_name: one.symbol.lib_id.item_name.as_str().to_owned(), reference: Some(one.reference.clone()), value: value_of(&one.symbol), symbol: Some(one.symbol.uuid), flag: None, turned });
         }
         let mut added_parts = 0;
         for (net, (symbol, lib)) in flags {
@@ -674,7 +686,7 @@ impl Sheetwork {
                 continue;
             }
             parts.push(Part { shapes: turned.iter().map(|turned| turned.shape.clone()).collect(), nets: vec![Some(index)], role: Role::Small, input: false, series: false });
-            data.push(PartData { symbol_name: String::new(), reference: None, value: value_of(&symbol), symbol: None, flag: Some((symbol, lib)), turned });
+            data.push(PartData { library: String::new(), inputs: Vec::new(), symbol_name: String::new(), reference: None, value: value_of(&symbol), symbol: None, flag: Some((symbol, lib)), turned });
             added_parts += 1;
         }
 
@@ -727,6 +739,27 @@ impl Sheetwork {
 
     pub(super) fn value(&self, part: usize) -> String {
         self.data[part].value.clone()
+    }
+
+    pub(super) fn library(&self, part: usize) -> &str {
+        &self.data[part].library
+    }
+
+    pub(super) fn is_crystal(&self, part: usize) -> bool {
+        ["Crystal", "Resonator"].iter().any(|word| self.data[part].symbol_name.starts_with(word))
+    }
+
+    pub(super) fn makes(&self, part: usize) -> Option<usize> {
+        let supplies = |part: usize| self.parts[part].nets.iter().flatten().copied().filter(|&net| self.nets[net].kind == NetKind::Supply);
+        if layout::is_feeder(&self.parts[part], &self.nets) {
+            return supplies(part).find(|&net| self.nets[net].driven);
+        }
+        if !self.library(part).starts_with("Regulator_") {
+            return None;
+        }
+        let switched = |other: usize| self.parts[other].series && self.parts[other].nets.iter().flatten().any(|net| self.nets[*net].kind == NetKind::Signal && self.parts[part].nets.contains(&Some(*net)));
+        let made: BTreeSet<usize> = supplies(part).chain((0..self.parts.len()).filter(|&other| switched(other)).flat_map(supplies)).filter(|net| !self.data[part].inputs.contains(net)).collect();
+        made.first().copied().filter(|_| made.len() == 1)
     }
 
     pub(super) fn is_led(&self, part: usize) -> bool {

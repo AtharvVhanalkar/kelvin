@@ -678,3 +678,5 @@ Open: one run for each task is a small sample. Claude was measured by prompt siz
 **A refused save says what to do.** A bot whose change adds an error finding gets the rule and the place, and may accept it with `error:RULE`, as with warnings.
 
 **Proof.** Six test sheets (a sensor board, a motor controller and an RP2040 board, each with given and with automatic sections) draw in frames with 0 ERC errors. A second `tidy_schematic` keeps every net name, frame and note. Full suite: 3,256 tests in 45 programs. `cargo checks`, `cargo xtask words` and `cargo xtask crew` (13 of 13) pass. In a live run the bot placed the via of the comparison that it had failed twice: it saved the exact position with `error:hole_to_hole` and told the person about the 0.05 mm gap.
+
+- Automatic grouping: when a build names no sections, `sch_tidy/titles.rs` groups parts by job and titles each frame from the library part and the rail it makes. Proof: 3,256 tests in 45 programs passed on this change; six sheets drew with 0 ERC errors.

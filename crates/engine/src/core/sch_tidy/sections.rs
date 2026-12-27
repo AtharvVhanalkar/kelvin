@@ -14,7 +14,8 @@ use crate::font::text::pen_size_for_bold;
 
 use super::layout::{self, Drawing, NetKind, Role};
 use super::nets::Sheetwork;
-use super::hues::{Hue, color, volts};
+use super::hues::{Hue, color};
+use super::titles::job;
 use super::world::{Pt, Rect};
 use super::{GRID, PAPERS, cells_of_mm, point};
 use crate::core::CommandError;
@@ -34,6 +35,7 @@ const TITLE_BLOCK: (i32, i32) = (122, 46);
 const HEADING: i32 = 15_000;
 const KEY_WIDTH: i32 = 5_000;
 const KEY_NAMES: usize = 4;
+const SMALL_CHIP: usize = 16;
 const NOTES: &str = "Notes";
 const KEY: &str = "Wire colors";
 const BUTTONS: &str = "Buttons";
@@ -189,20 +191,34 @@ fn sorted(sheet: &Sheetwork, wanted: &Wanted) -> Option<Vec<Section>> {
             }
         }
     }
-    let mut named = BTreeMap::new();
+    let mut named: BTreeMap<String, usize> = BTreeMap::new();
     for part in 0..parts.len() {
         if home[part].is_some() || parts[part].role == Role::Small || flags.contains(&part) || parts[part].nets.iter().all(Option::is_none) {
             continue;
         }
         let reference = sheet.reference(part).unwrap_or_default().to_owned();
         let index = *named.entry(reference).or_insert_with(|| {
-            sections.push(Section { title: supply_title(sheet, part).unwrap_or_else(|| sheet.value(part)), parts: Vec::new() });
+            sections.push(Section { title: job(sheet, part), parts: Vec::new() });
             sections.len() - 1
         });
         home[part] = Some(index);
     }
     let pins = |net: usize| parts.iter().flat_map(|part| &part.nets).filter(|held| **held == Some(net)).count();
     let signals = |part: usize| parts[part].nets.iter().flatten().copied().filter(|&net| !nets[net].tagged).collect::<Vec<_>>();
+    if wanted.sections.is_empty() {
+        for part in 0..parts.len() {
+            let crystal = sheet.is_crystal(part);
+            if home[part].is_none() || !(crystal || parts[part].role == Role::Port && !sheet.is_input(part)) {
+                continue;
+            }
+            let near = signals(part);
+            let chips: Vec<usize> = (0..parts.len()).filter(|&other| other != part && !sheet.is_crystal(other) && parts[other].role == Role::Chip && parts[other].nets.iter().flatten().any(|net| near.contains(net))).collect();
+            let homes: BTreeSet<Option<usize>> = chips.iter().map(|&chip| home[chip]).collect();
+            if homes.len() == 1 && (crystal || chips.iter().map(|&chip| parts[chip].nets.len()).sum::<usize>() <= SMALL_CHIP) {
+                home[part] = home[chips[0]];
+            }
+        }
+    }
     loop {
         let next = (0..parts.len()).filter(|part| home[*part].is_none() && !flags.contains(part)).find_map(|part| {
             let mut near = signals(part);
@@ -218,14 +234,16 @@ fn sorted(sheet: &Sheetwork, wanted: &Wanted) -> Option<Vec<Section>> {
     for part in waiting {
         let rails: Vec<usize> = parts[part].nets.iter().flatten().copied().filter(|&net| nets[net].kind == NetKind::Supply).collect();
         let on = |index: usize, role: Role| (0..parts.len()).filter(|&other| home[other] == Some(index) && parts[other].role == role && parts[other].nets.iter().flatten().any(|net| rails.contains(net))).collect::<Vec<_>>();
-        let feeds = |index: usize| (0..parts.len()).any(|other| home[other] == Some(index) && layout::is_feeder(&parts[other], nets));
+        let feeds = |index: usize| {
+            (0..parts.len()).filter(|&other| home[other] == Some(index) && sheet.makes(other).is_some()).map(|other| if layout::is_feeder(&parts[other], nets) { 1 } else { 2 }).max()
+        };
         home[part] = (0..sections.len()).filter(|&index| !on(index, Role::Chip).is_empty()).min_by_key(|&index| {
-            let held = on(index, Role::Small).len();
+            let held = on(index, Role::Small).iter().filter(|&&other| !parts[other].series).count();
             let pins: usize = on(index, Role::Chip).iter().map(|&chip| parts[chip].nets.len()).sum();
             let need = match (feeds(index), held) {
-                (true, 0) if bulk(part) => 0,
-                (true, _) => 1000 + held,
-                (false, _) => 1 + 100 * held / pins,
+                (Some(room), _) if held < room && bulk(part) => 0,
+                (Some(_), _) => 1000 + held,
+                (None, _) => 1 + 100 * held / pins,
             };
             (need, std::cmp::Reverse(pins), index)
         });
@@ -257,11 +275,17 @@ fn sorted(sheet: &Sheetwork, wanted: &Wanted) -> Option<Vec<Section>> {
     for (part, index) in home.into_iter().enumerate() {
         sections[index?].parts.push(part);
     }
+    if wanted.sections.is_empty() {
+        let shared: BTreeSet<String> = sections.iter().enumerate().filter(|(at, one)| !one.parts.is_empty() && sections.iter().enumerate().any(|(other, held)| other != *at && !held.parts.is_empty() && held.title == one.title)).map(|(_, one)| one.title.clone()).collect();
+        for (reference, index) in named.into_iter().filter(|(_, index)| shared.contains(&sections[*index].title)).collect::<Vec<_>>() {
+            sections[index].title = format!("{} {reference}", sections[index].title);
+        }
+    }
     sections.retain(|section| !section.parts.is_empty());
     let last = |section: &Section| section.parts.iter().all(|&part| parts[part].nets.iter().all(Option::is_none));
     let place = |section: &Section| {
         let any = |want: &dyn Fn(usize) -> bool| section.parts.iter().any(|&part| want(part));
-        if any(&|part| layout::is_feeder(&parts[part], nets)) {
+        if any(&|part| sheet.makes(part).is_some()) {
             1
         } else if any(&|part| parts[part].role == Role::Chip) {
             2
@@ -276,15 +300,6 @@ fn sorted(sheet: &Sheetwork, wanted: &Wanted) -> Option<Vec<Section>> {
     }
     sections.sort_by_key(last);
     Some(sections)
-}
-
-fn supply_title(sheet: &Sheetwork, part: usize) -> Option<String> {
-    if !layout::is_feeder(&sheet.parts[part], &sheet.nets) {
-        return None;
-    }
-    let rail = sheet.parts[part].nets.iter().flatten().copied().find(|&net| sheet.nets[net].kind == NetKind::Supply && sheet.nets[net].driven)?;
-    let name = sheet.net_name(rail);
-    Some(volts(name).map_or_else(|| format!("{name} supply"), |level| format!("{level} V supply")))
 }
 
 fn size(rect: Rect) -> (i32, i32) {

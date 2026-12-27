@@ -508,6 +508,10 @@ impl<'a> Island<'a> {
                 match self.world.route(net, from, drawn.pins[pin].1, &goals, &trial.extra, REACH) {
                     Some((path, price)) => {
                         cost += price - straight;
+                        if self.labels_first && self.parts[part].role == Role::Port && self.nets[net].named {
+                            let run: i32 = path.windows(2).map(|ends| distance(ends[0], ends[1])).sum();
+                            cost += 4 * (self.spelled(net) + 2 - run).max(0);
+                        }
                         trial.extra.wires.push((net, path.clone()));
                         routes.push((net, pin, path));
                     }
