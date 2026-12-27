@@ -705,11 +705,11 @@ kelvin.apply("predefined_sizes.set", {via_dimensions: [{diameter_mm: 1.1, drill_
 
 ## Reuse before drawing
 
-Search LCSC and import before drawing; `kelvin.lib.create` is for a part that is not sold. Both commands need `KELVIN_LEVEL=all`, since `part.search` and `part.import` are refused below level `all`.
+Search LCSC and import before drawing; `kelvin.lib.create` is for a part that is not sold. Both commands need access level `all`; when they are refused, ask the user to raise the level or to import the part.
 
 ```
-KELVIN_LEVEL=all kelvin parts search "raspberry pi pico" --limit 5 --json
-KELVIN_LEVEL=all kelvin parts import C7203002 C783414 --project . --json
+kelvin parts search "raspberry pi pico" --limit 5 --json
+kelvin parts import C7203002 C783414 --project . --json
 ```
 
 The part number decides the pin numbering: read `kelvin.find({kind:"pin",ref:"U1"})` before wiring (C7203002 is the Pico module, its pin 21 is GP16), and measure `kelvin.find({kind:"pad",ref:"U1"})` before placing a module footprint that may be longer than expected. For a passive keep `Device:R` or `Device:C` and put the LCSC number in a field the BOM reads (`LCSC Part #`, `LCSC Part`, `LCSC`).
