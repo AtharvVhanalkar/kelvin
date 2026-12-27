@@ -1,6 +1,6 @@
 # Progress
 
-[Agent mode and bots](docs/progress/041-agent-mode.md) · The 26–27 December ledger covers native bot previews, cancellation and restart, the eight-part regulator, the two-board trial and outstanding checks.
+[Agent mode and bots](docs/progress/041-agent-mode.md) · Chief built and saved a three-part indicator in one run. The regulator passed stock library checks. Kelvin enforces 11 of 12 demo distances and identifies the missing reference.
 
 [Studio rendering, model coverage, frame times and three failed blind trials](docs/progress/024-studio.md)
 
