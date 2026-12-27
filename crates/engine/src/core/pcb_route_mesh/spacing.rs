@@ -20,6 +20,7 @@ use super::{
 };
 
 mod fine;
+mod supply;
 mod surface;
 
 const STEP: i32 = 25_000;
