@@ -55,7 +55,7 @@ pub(super) fn complete(plan: &Plan, board: &Board, inputs: &RouterInputs, spec: 
     rejected.retain(|r| !proposals.iter().any(|p| p.nets == r.nets) && r.nets.iter().all(|net| !plan.windows.contains_key(net)));
     let (repairs, detours) = super::skirts::adjust(board, rejected, &mut spec.borrow_mut());
     let restore = |proposals: &mut Vec<Couple>, repairs: Vec<Vec<Couple>>| -> Result<(), CommandError> {
-        for mut retry in repairs {
+        for retry in repairs {
             if job.cancelled() {
                 break;
             }
@@ -63,11 +63,12 @@ pub(super) fn complete(plan: &Plan, board: &Board, inputs: &RouterInputs, spec: 
                 continue;
             }
             let anchored = with_couples(board, &proposals.iter().collect::<Vec<_>>());
-            restore_pair(plan, &anchored, inputs, spec, proposals, &mut retry, job)?;
+            restore_pair(plan, &anchored, inputs, spec, proposals, retry, job)?;
         }
         Ok(())
     };
     restore(proposals, repairs)?;
+    let mut retry = Vec::new();
     for _ in 0..2 {
         missing.retain(|net| !proposals.iter().any(|pair| pair.nets.contains(net)));
         if missing.is_empty() || job.cancelled() {
@@ -78,6 +79,8 @@ pub(super) fn complete(plan: &Plan, board: &Board, inputs: &RouterInputs, spec: 
         if fresh.is_empty() {
             break;
         }
+        retry = fresh.iter().filter(|pair| fresh.iter().filter(|other| other.nets == pair.nets).count() == 2)
+            .cloned().collect();
         join_leads(plan, &anchored, inputs, spec, &mut fresh, job)?;
         check_pairs(plan, &mut fresh, &anchored, inputs, spec, job);
         screen(&mut fresh, &anchored, &Whole::of(&anchored, inputs, job)?, true)?;
@@ -87,24 +90,38 @@ pub(super) fn complete(plan: &Plan, board: &Board, inputs: &RouterInputs, spec: 
         proposals.extend(fresh);
     }
     restore(proposals, detours)?;
+    while let Some(mut a) = retry.pop() {
+        if job.cancelled() {
+            break;
+        }
+        let Some(index) = retry.iter().position(|b| b.nets == a.nets) else { continue };
+        let mut b = retry.remove(index);
+        if proposals.iter().any(|pair| pair.nets == a.nets) {
+            continue;
+        }
+        let anchored = with_couples(board, &proposals.iter().collect::<Vec<_>>());
+        if pcb_pair::complete_branch(plan, &anchored, inputs, &mut spec.borrow_mut(), a.nets, [&mut a.copper, &mut b.copper], job)? {
+            restore_pair(plan, &anchored, inputs, spec, proposals, vec![a, b], job)?;
+        }
+    }
     Ok(())
 }
 
-fn restore_pair(plan: &Plan, anchored: &Board, inputs: &RouterInputs, spec: &RefCell<Spec>, proposals: &mut Vec<Couple>, retry: &mut Vec<Couple>, job: &Job) -> Result<(), CommandError> {
+fn restore_pair(plan: &Plan, anchored: &Board, inputs: &RouterInputs, spec: &RefCell<Spec>, proposals: &mut Vec<Couple>, mut retry: Vec<Couple>, job: &Job) -> Result<(), CommandError> {
     let mut ids = CopperIds::new(anchored, []);
     for item in retry.iter_mut().flat_map(|pair| &mut pair.copper) {
         ids.assign(item);
     }
     let count = retry.len();
-    check_pairs(plan, retry, anchored, inputs, spec, job);
+    check_pairs(plan, &mut retry, anchored, inputs, spec, job);
     if retry.len() != count || job.cancelled()
         || !retry.iter().flat_map(|pair| &pair.copper).all(|item| approach::allowed(plan, anchored, &mut spec.borrow_mut(), item))
     {
         return Ok(());
     }
-    screen(retry, anchored, &Whole::of(anchored, inputs, job)?, true)?;
+    screen(&mut retry, anchored, &Whole::of(anchored, inputs, job)?, true)?;
     if retry.len() == count {
-        proposals.append(retry);
+        proposals.extend(retry);
     }
     Ok(())
 }
