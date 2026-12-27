@@ -17,7 +17,7 @@ use crate::pcb::track::BoardTrack;
 
 use super::{Couple, owners, with_couples};
 
-fn allowed(plan: &Plan, board: &Board, spec: &mut Spec, t: &BoardTrack) -> bool {
+pub(super) fn allowed(plan: &Plan, board: &Board, spec: &mut Spec, t: &BoardTrack) -> bool {
     if plan.protect.kept(board, t) {
         return false;
     }
@@ -27,7 +27,7 @@ fn allowed(plan: &Plan, board: &Board, spec: &mut Spec, t: &BoardTrack) -> bool 
                 && plan.net_intent(t.net).and_then(|i| i.min_width_nm).is_none_or(|min| t.width >= min)
                 && [t.start, t.end].into_iter().all(|at| spec.permits_track(t.net, t.layer, at, t.width))
         }
-        BoardTrack::Via(_) => true,
+        BoardTrack::Via(v) => spec.permits_via(v.net, v.pos, v.width(crate::pcb::layer::F_CU), v.padstack.drill.size.x),
     }
 }
 

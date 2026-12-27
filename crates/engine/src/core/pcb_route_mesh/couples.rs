@@ -52,7 +52,7 @@ pub(super) fn complete(plan: &Plan, board: &Board, inputs: &RouterInputs, spec: 
     check_pairs(plan, proposals, board, inputs, spec, job);
     let mut rejected = proposals.clone();
     screen(proposals, board, whole, true)?;
-    rejected.retain(|r| !proposals.iter().any(|p| p.nets == r.nets));
+    rejected.retain(|r| !proposals.iter().any(|p| p.nets == r.nets) && r.nets.iter().all(|net| !plan.windows.contains_key(net)));
     let (repairs, detours) = super::skirts::adjust(board, rejected, &mut spec.borrow_mut());
     let restore = |proposals: &mut Vec<Couple>, repairs: Vec<Vec<Couple>>| -> Result<(), CommandError> {
         for mut retry in repairs {
@@ -63,14 +63,7 @@ pub(super) fn complete(plan: &Plan, board: &Board, inputs: &RouterInputs, spec: 
                 continue;
             }
             let anchored = with_couples(board, &proposals.iter().collect::<Vec<_>>());
-            let count = retry.len();
-            check_pairs(plan, &mut retry, &anchored, inputs, spec, job);
-            if retry.len() == count {
-                screen(&mut retry, &anchored, &Whole::of(&anchored, inputs, job)?, true)?;
-                if retry.len() == count {
-                    proposals.extend(retry);
-                }
-            }
+            restore_pair(plan, &anchored, inputs, spec, proposals, &mut retry, job)?;
         }
         Ok(())
     };
@@ -94,6 +87,25 @@ pub(super) fn complete(plan: &Plan, board: &Board, inputs: &RouterInputs, spec: 
         proposals.extend(fresh);
     }
     restore(proposals, detours)?;
+    Ok(())
+}
+
+fn restore_pair(plan: &Plan, anchored: &Board, inputs: &RouterInputs, spec: &RefCell<Spec>, proposals: &mut Vec<Couple>, retry: &mut Vec<Couple>, job: &Job) -> Result<(), CommandError> {
+    let mut ids = CopperIds::new(anchored, []);
+    for item in retry.iter_mut().flat_map(|pair| &mut pair.copper) {
+        ids.assign(item);
+    }
+    let count = retry.len();
+    check_pairs(plan, retry, anchored, inputs, spec, job);
+    if retry.len() != count || job.cancelled()
+        || !retry.iter().flat_map(|pair| &pair.copper).all(|item| approach::allowed(plan, anchored, &mut spec.borrow_mut(), item))
+    {
+        return Ok(());
+    }
+    screen(retry, anchored, &Whole::of(anchored, inputs, job)?, true)?;
+    if retry.len() == count {
+        proposals.append(retry);
+    }
     Ok(())
 }
 

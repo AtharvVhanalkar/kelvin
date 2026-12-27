@@ -1,3 +1,5 @@
+mod rectangle;
+
 use crate::geom::V2;
 use crate::pcb::board::Board;
 use crate::pcb::layer::PcbLayerId;
@@ -357,6 +359,11 @@ pub(super) fn adjust(board: &Board, mut rejected: Vec<Couple>, spec: &mut Spec) 
                     }
                     continue;
                 } else if line.start.y < line.end.y {
+                    if let Some(change) = rectangle::around(board, pair, line, turns) {
+                        let mut group = vec![change];
+                        rotate_tracks(&mut group, (4 - turns) % 4);
+                        repairs.push(group);
+                    }
                     let Some(group) = rejected.iter().filter(|other| other.nets != pair.nets)
                         .find_map(|other| along(board, pair, other, line, turns)) else { continue };
                     group
