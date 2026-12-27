@@ -14,3 +14,31 @@ Starting from n134, remove the west branch of MOSI and reconnect its two other v
 - On n134, removing SCK alone leaves the new NSS_A via across the northern exit. Removing both gives a continuous front path to U4 in enline. This leaves both displaced signals to reconnect.
 
 Next, test a search over chains of generated vias and verify each result after refill.
+
+## Automatic route
+
+On kelvin-c-3, run `bash /tmp/pockets/enbuild NAME` at the synced source root, with a fresh NAME. The script builds the perf binary, runs the arena with two cores and a 900 s deadline per board, copies each judged design, refills it with KiCad, checks the connection count and audits all drills. See /tmp/pockets/summaryNAME and /dev/shm/pockets/NAME. The earlier control set used four cores on the three loop boards.
+
+| Board | Before en0 | Chain en2 | Seconds before / after | Warnings | Copper after |
+| --- | --- | --- | --- | --- | --- |
+| OpenRX | 134/136 | 135/136 | 286.91 / 271.87 | 92 | cb2a1f4671 |
+| Falera | 235/235 | 235/235 | 104.84 / 88.94 | 143 | c7d4380cc3 |
+| PIC | 86/86 | 86/86 | 7.73 / 6.02 | 63 | 1948740829 |
+| Sonde | 48/48 | 48/48 | 0.88 / 0.64 | 25 | d211098089 |
+| Mixer | 173/173 | 173/173 | 6.59 / 5.62 | 120 | 69b2d93e04 |
+
+At bc2f0681f9 with the plane bridge, OpenRX copper cc9d4864b6 differs from n134 on five nets near NSS_A. Both runs kept the four control hashes from /tmp/pockets/summary1. The arena and KiCad agreed on all five boards. No lost joins, locked items or shapes. Zero errors and no new warnings. All drills clear. OpenRX had 92 holes against 491 pads, minimum gap 4.271 µm at U1.4.
+
+The first search en1 stayed at 134 in 277.06 s. Half-width steps exhausted the 4,500 point budget between the MOSI vias. In en2, a full-width first step on inner layers found that path. The first choice for RST_A at (105.415, 115.030) failed the refill check. The second at (105.100, 116.245) passed on In2. The search reuses generated copper only. It checks drill clearance separately from trace clearance, including pads on the same net.
+
+## Both signals out in nine nets
+
+The manual route etest/en136 changes nine nets from en0, including TXEN24 and RXEN24 themselves. It copies no routes from another order. SHA-256 34391a45c3832c2f68e5e4635a612b1dcc9e6285fdc4137405f71f915c52f3ff. KiCad refill found 136/136 with zero errors. The 92 warnings matched en0 by type, description and item IDs. The project bytes and every board expression outside segments and vias matched the stripped input. All 91 drills cleared all 491 pad shapes by at least 4.271 µm.
+
+In /tmp/pockets use the environment above. enbase is the judged board from en0. Run python3 on enalt, enalt2, enalt4, enright2, enclock and enproof in order. Then `cd etest && bash check en136`. The proof is independent of the automatic 135 route.
+
+1. BUSY_A moves to (106.960, 113.460). RXEN24 passes to its left through a gap only 5 µm wider than the track. TXEN24 passes on its right. Their new vias are at (106.417, 113.990) and (106.890, 114.165). A ground via at (110.350, 106.580) keeps T2.10 connected beside the other RXEN24 via.
+2. RST_A takes the eastern MOSI via site. MOSI uses the western CHIP_EN site. CHIP_EN runs on the back through the gap beside L1.1. Moving the RXEN24 via 92 µm to the right opened that gap. The first alternative, enfull, isolated C5.2 and crossed the supply.
+3. Removing the ground via at C9.2 let CHIP_EN pass, but left C9.2 on an island. Moving the supply via down in enalt5 left the island. Instead, enright2 runs the supply to its other via at (109.915, 115.075). That cuts C25.2 off from TP4. Moving the clock via to (110.185, 116.320) lets ground pass between them.
+
+The remaining automatic gap is RXEN24. The nine-net route needs both exits chosen together before the first signal occupies the path between them. Its 30.7 mm reset detour on In2 also needs a shorter path.

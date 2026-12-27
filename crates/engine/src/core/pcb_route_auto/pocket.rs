@@ -1,3 +1,5 @@
+mod chain;
+
 use super::stitch::Pass;
 use super::{BaseFills, CommandError, Entry, Job, PAD_ERROR, Plan, RouterInputs, Spec, layers_of, planes};
 use crate::core::pcb_route_check::Joins;
@@ -19,7 +21,10 @@ use std::collections::BinaryHeap;
 use std::collections::{BTreeMap, BTreeSet};
 
 fn path(tool: &mut RouterTool, job: &Job, track: &Track, keep: Option<(V2, i32)>) -> Option<Vec<V2>> {
-    let step = (track.width / 2).max(25_000);
+    search(tool, job, track, keep, (track.width / 2).max(25_000))
+}
+
+fn search(tool: &mut RouterTool, job: &Job, track: &Track, keep: Option<(V2, i32)>, step: i32) -> Option<Vec<V2>> {
     let mut clear =
         |a, b| keep.is_none_or(|(p, r)| Seg::new(a, b).distance(p) >= r) && tool.segment_free(a, b, track.layer, net_handle(track.net), track.width);
     let (start, end) = (track.start, track.end);
@@ -186,7 +191,7 @@ impl Pass<'_> {
         Ok(true)
     }
 
-    fn pocket(&mut self, log: &[Entry], board: &Board, index: usize, ends: [ItemRef; 2]) -> Result<Option<Vec<Entry>>, CommandError> {
+    fn pocket(&mut self, log: &[Entry], board: &Board, index: usize, ends: [ItemRef; 2], chain: bool) -> Result<Option<Vec<Entry>>, CommandError> {
         let c = self.plan.connections[index];
         let net = c.net;
         let [Item::Pad(a), Item::Pad(b)] = ends.map(|e| board.item(e)) else {
@@ -215,6 +220,13 @@ impl Pass<'_> {
             local_solder_mask_margin: None,
             uuid: Kiid::NIL,
         };
+        if chain {
+            return if la == lb && diameter <= i32::MAX / 16 {
+                self.chain(log, board, index, &stub(a.pos, b.pos, la), &sizes)
+            } else {
+                Ok(None)
+            };
+        }
         let mut tool = self.inputs.build(board)?;
         tool.use_command_settings();
         let mut ban = ViaBan::of(board, &[], diameter, drill, tool.hole_to_hole_min());
@@ -374,7 +386,11 @@ pub(super) fn recover(
     };
     let mut changed = false;
     let mut current = None;
-    for index in failed.keys().copied().collect::<Vec<_>>() {
+    let pending = failed.keys().copied().collect::<Vec<_>>();
+    for (chain, index) in [false, true].into_iter().flat_map(|chain| pending.iter().map(move |&index| (chain, index))) {
+        if !failed.contains_key(&index) {
+            continue;
+        }
         if job.cancelled() {
             break;
         }
@@ -397,7 +413,7 @@ pub(super) fn recover(
             continue;
         }
         for ends in [[c.source, c.target], [c.target, c.source]] {
-            if let Some(trial) = pass.pocket(log, board, index, ends)? {
+            if let Some(trial) = pass.pocket(log, board, index, ends, chain)? {
                 *log = trial;
                 failed.remove(&index);
                 current = None;
