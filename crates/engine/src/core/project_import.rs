@@ -120,7 +120,79 @@ fn source_files(format: SchematicFormat, input: &Path) -> Result<(Option<PathBuf
     Ok((schematic, board, properties))
 }
 
+fn zip_archive_input(input: &Path) -> bool {
+    input.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("zip"))
+}
+
+fn extract_zip_project(input: &Path) -> Result<(PathBuf, PathBuf), CommandError> {
+    let bytes = fs::read(input).map_err(|_| CommandError::Refused(format!("Cannot read file '{}'.", input.display())))?;
+    let entries = crate::project::zip::entries(&bytes)
+        .map_err(|error| CommandError::Refused(format!("Cannot read ZIP archive '{}': {error}.", input.display())))?;
+    const MAX_ENTRIES: usize = 4096;
+    const MAX_ENTRY_BYTES: u64 = 256 * 1024 * 1024;
+    const MAX_TOTAL_BYTES: u64 = 512 * 1024 * 1024;
+    let total = entries.iter().map(|entry| entry.size).sum::<u64>();
+    if entries.len() > MAX_ENTRIES || total > MAX_TOTAL_BYTES || entries.iter().any(|entry| entry.size > MAX_ENTRY_BYTES) {
+        return Err(CommandError::Refused(format!(
+            "Refusing to extract '{}': {} entries and {total} bytes is past what a project archive may hold.",
+            input.display(),
+            entries.len()
+        )));
+    }
+    let destination = std::env::temp_dir().join(format!("kelvin-lceda-{}", crate::kiid::Kiid::random()));
+    let mut project = None;
+    for entry in &entries {
+        let Some(parts) = crate::project::pcm::split_archive_entry_name(&entry.name) else {
+            let _ = fs::remove_dir_all(&destination);
+            return Err(CommandError::Refused(format!(
+                "Refusing to extract file '{}': the archive entry points outside of the destination directory.",
+                entry.name
+            )));
+        };
+        let mut target = destination.clone();
+        target.extend(&parts);
+        if entry.is_dir() {
+            let _ = fs::create_dir_all(&target);
+            continue;
+        }
+        let folder = target.parent().unwrap_or(&destination).to_path_buf();
+        let _ = fs::create_dir_all(&folder);
+        let data = match crate::project::zip::read(&bytes, entry) {
+            Ok(data) => data,
+            Err(error) => {
+                let _ = fs::remove_dir_all(&destination);
+                return Err(CommandError::Refused(format!("Cannot read ZIP entry '{}': {error}.", entry.name)));
+            }
+        };
+        if fs::write(&target, data).is_err() {
+            let _ = fs::remove_dir_all(&destination);
+            return Err(CommandError::Refused(format!("Cannot extract file '{}'.", entry.name)));
+        }
+        if project.is_none() && target.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("prjpcb")) {
+            project = Some(target);
+        }
+    }
+    match project {
+        Some(project) => Ok((destination, project)),
+        None => {
+            let _ = fs::remove_dir_all(&destination);
+            Err(CommandError::Refused(format!("The archive '{}' has no Altium project file (.PrjPcb).", input.display())))
+        }
+    }
+}
+
 pub(super) fn import_project(format: SchematicFormat, input: &Path, path: &Path, create_folder: bool, sch_id: Option<&str>, unmapped: UnmappedLayers) -> Result<Value, CommandError> {
+    if format == SchematicFormat::Altium && zip_archive_input(input) {
+        let (root, project) = extract_zip_project(input)?;
+        let result = import_project_files(format, &project, path, create_folder, sch_id, unmapped);
+        let _ = fs::remove_dir_all(&root);
+        result
+    } else {
+        import_project_files(format, input, path, create_folder, sch_id, unmapped)
+    }
+}
+
+fn import_project_files(format: SchematicFormat, input: &Path, path: &Path, create_folder: bool, sch_id: Option<&str>, unmapped: UnmappedLayers) -> Result<Value, CommandError> {
     let (schematic_input, board_input, properties) = source_files(format, input)?;
     let project_file = new_project_file(path, create_folder);
     let project_dir = project_file.parent().unwrap_or(Path::new(""));
