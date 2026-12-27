@@ -43,7 +43,7 @@ fn offset(axis: V2, amount: i32) -> V2 {
     V2::new(axis.x * amount, axis.y * amount)
 }
 
-fn segment(net: i32, layer: PcbLayerId, width: i32, start: V2, end: V2) -> Track {
+pub(super) fn segment(net: i32, layer: PcbLayerId, width: i32, start: V2, end: V2) -> Track {
     Track { start, mid: None, end, width, layer, net, locked: false, has_solder_mask: false, local_solder_mask_margin: None, uuid: Kiid::NIL }
 }
 

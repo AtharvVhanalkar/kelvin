@@ -70,10 +70,15 @@ pub(super) fn screen(plan: &Plan, board: &Board, inputs: &RouterInputs, spec: &R
                 if !(paired(a) && ordinary(b) || paired(b) && ordinary(a)) {
                     continue;
                 }
-                rows.push((p, layer, size, ahead, around));
+                let (near, away) = if paired(a) { (b, -around) } else { (a, around) };
+                let far = part.pads.iter().find(|q| {
+                    let delta = q.pos - near.pos;
+                    q.net != near.net && q.is_on_layer(layer) && ordinary(q) && (1..550_000).contains(&delta.dot(away)) && delta.dot(ahead).abs() < 35_000
+                });
+                rows.push((p, layer, size, ahead, around, near, far));
             }
         }
-        for (p, layer, size, ahead, around) in rows {
+        for (p, layer, size, ahead, around, near, far) in rows {
             let net = p.net;
             if plan.plane_nets.contains(&net) {
                 continue;
@@ -122,6 +127,15 @@ pub(super) fn screen(plan: &Plan, board: &Board, inputs: &RouterInputs, spec: &R
             if exits == 1
                 && let Some(at) = site
             {
+                if let Some(far) = far {
+                    let direction = if (at - p.pos).dot(ahead) > 0 { ahead } else { -ahead };
+                    let half = (if direction.x != 0 { size.x } else { size.y }) / 2;
+                    let offset = direction * (half + via + 3 * sizes.clearance + width / 2);
+                    let track = super::spacing::segment(near.net, layer, width, near.pos + offset, far.pos + offset);
+                    let mut item = BoardTrack::Track(track);
+                    ids.assign(&mut item);
+                    field.tracks.push(item);
+                }
                 used.push(at);
                 let mut item = BoardTrack::Via(through_via(at, net, &rules));
                 ids.assign(&mut item);
