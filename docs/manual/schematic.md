@@ -69,6 +69,14 @@ Kelvin includes KiCad's stock symbol and footprint libraries.
 - Drop a part ZIP from SnapEDA, Ultra Librarian, Samacsys or EasyEDA on the window. Kelvin shows what it found and whether pins and pads match, adds the part to the project library `kelvin-parts` and starts placing it. It asks before it replaces a different part.
 - Type an LCSC number such as `C6186` in the command palette to add that part and place it. Stock and price show with the date they were read.
 
+### Online parts
+
+Open the parts panel with `\` to search LCSC Mall. **All** searches LCSC Mall and PartReel together and alternates their results. **LCEDA** and **PartReel** search one library each.
+
+PartReel is a community registry of KiCad parts. Its rows show "PartReel" in the Number column, have no price or stock, and say "Unverified" when PartReel hasn't checked them. Check such a part against its datasheet.
+
+**Place** imports the selected part into `libs/kelvin-parts` in your project and starts placing its symbol. Save any open edits to that library first.
+
 ## Check the schematic
 
 Before moving to layout, run **Inspect > Electrical Rules Checker** or click **Run ERC** in the **Checks** panel. Use **Next Marker** and **Previous Marker** in the **Inspect** menu to step through findings. See [Checks](checks.md).
