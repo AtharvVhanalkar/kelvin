@@ -31,6 +31,7 @@ from ._maps import NETCODES_MAP, NETNAMES_MAP
 from ._plot import PCB_PLOT_PARAMS
 from ._session import Session
 from ._shape_engine import _EMPTY_BOARD
+from ._table import give_copied_tables_ids_of_their_own
 
 __all__ = [
     "BOARD",
@@ -793,6 +794,7 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
         copied = getattr(item, "_unplaced_copy", False) or isinstance(item, items.FOOTPRINT)
         if copied and any(member is not item and member.m_Uuid.AsString() == item.m_Uuid.AsString() for member in self._pool_for(item)):
             item._proto.id.value = str(uuid.uuid4())
+        give_copied_tables_ids_of_their_own(self, item)
         item._board = self
         if getattr(item, "_home", None) is not None or getattr(item, "_unplaced_copy", False):
             item._placed()

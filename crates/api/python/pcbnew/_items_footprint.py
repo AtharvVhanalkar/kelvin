@@ -350,6 +350,10 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
         taken = {child._proto.id.value for child in (*self._pads, *self._graphics, *self._zones) if child is not item and hasattr(child._proto, "id")}
         if hasattr(item._proto, "id") and (not item._proto.id.value or item._proto.id.value in taken):
             item._proto.id.value = str(uuid.uuid4())
+        if self._board is not None:
+            from ._table import give_copied_tables_ids_of_their_own
+
+            give_copied_tables_ids_of_their_own(self._board, item)
         if isinstance(item, PAD):
             self._pads.append(item)
         elif isinstance(item, ZONE):
