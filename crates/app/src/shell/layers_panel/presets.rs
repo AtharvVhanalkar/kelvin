@@ -15,7 +15,7 @@ use super::super::model::LayerId;
 use super::super::tools::{grid_shown, toggle_grid};
 use super::super::{State, View};
 use super::objects::FOOTPRINT_EDITOR;
-use crate::dialogs::save_app_settings;
+use crate::dialogs::{app_settings, practice, save_app_settings, session_only};
 use crate::theme::{motion, radius, space, text as ty};
 use crate::shell::feedback::Kind;
 
@@ -123,8 +123,8 @@ fn visible_objects(s: &State) -> Vec<i32> {
     VISIBILITY_LAYERS.iter().map(|&(_, layer)| layer).filter(|&layer| object_visible(s, layer)).collect()
 }
 
-fn same_objects(s: &State, preset: &Preset, shown: &[i32]) -> bool {
-    let Some(objects) = &preset.objects else { return true };
+fn same_objects(s: &State, objects: Option<&Vec<i32>>, shown: &[i32]) -> bool {
+    let Some(objects) = objects else { return true };
     if s.ui.view == View::Footprint {
         return FOOTPRINT_EDITOR.iter().all(|layer| objects.contains(layer) == shown.contains(layer));
     }
@@ -143,8 +143,11 @@ pub fn current(s: &State) -> Option<String> {
     let presets = all(s);
     let compared = compared_layers(s);
     let bits = visible_bits(s) & compared;
-    let matches = |preset: &&Preset| preset.flip == s.shown_appearance().flipped && same_objects(s, preset, &shown) && bits == preset_bits(preset) & compared;
-    presets.iter().find(matches).map(|preset| preset.name.clone())
+    let a = s.shown_appearance();
+    let layers_match = |preset: &Preset| preset.flip == a.flipped && bits == preset_bits(preset) & compared;
+    let exact = presets.iter().find(|preset| layers_match(preset) && same_objects(s, preset.objects.as_ref(), &shown));
+    let chosen = || presets.iter().find(|preset| s.ui.view == View::Footprint && preset.builtin && a.mru.first() == Some(&preset.name) && layers_match(preset) && same_objects(s, a.last_builtin_objects.as_ref(), &shown));
+    exact.or_else(chosen).map(|preset| preset.name.clone())
 }
 
 pub fn mru(s: &State) -> Vec<String> {
@@ -178,8 +181,9 @@ fn show(s: &mut State, name: &str) -> bool {
     s.shown_appearance_mut().layer_bits = Some(preset_bits(&preset));
     s.redraw_layers();
     if let Some(objects) = &objects {
+        let hidden = &mut s.shown_appearance_mut().hidden;
         for &(_, layer) in &VISIBILITY_LAYERS {
-            s.shown_appearance_mut().set_visible(layer, objects.contains(&layer));
+            if objects.contains(&layer) { hidden.remove(&layer) } else { hidden.insert(layer) };
         }
         s.show_shown_appearance();
         if s.ui.view == View::Footprint && grid_shown(s) != objects.contains(&LAYER_GRID) {
@@ -243,9 +247,15 @@ fn write(s: &mut State, presets: &[LayerPreset]) -> bool {
         for preset in &mut presets {
             preset.render_layers.sort_by_key(|name| render_layer_from_visibility_string(name));
         }
-        s.ui.footprint_editor.pcb_display_layer_presets = json!(presets);
+        let wanted = json!(presets);
+        let before = std::mem::replace(&mut s.ui.footprint_editor.pcb_display_layer_presets, wanted.clone());
         save_app_settings(new_footprint_editor_settings, &s.ui.footprint_editor);
-        return true;
+        if session_only() || practice() || app_settings(new_footprint_editor_settings).pcb_display_layer_presets == wanted {
+            return true;
+        }
+        s.ui.footprint_editor.pcb_display_layer_presets = before;
+        s.say(Kind::Refusal { near: None }, "Layer presets", "The settings of the footprint editor (fpedit.json) could not be written, so nothing was changed.");
+        return false;
     }
     let call = Call { command: "layer_presets.set".into(), args: json!({ "presets": presets }) };
     match s.engine_apply(call) {

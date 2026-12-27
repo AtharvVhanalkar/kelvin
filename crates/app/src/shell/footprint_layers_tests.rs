@@ -1,6 +1,7 @@
 use kelvin_engine::geom::V2;
 use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::layer::{F_CU, F_FAB, F_SILKS};
+use kelvin_engine::settings::layer_ids::{LAYER_FP_REFERENCES, LAYER_FP_TEXT, LAYER_PADS};
 
 use super::keymap::Action;
 use super::layers_panel::presets;
@@ -74,8 +75,14 @@ fn the_footprint_editor_keeps_its_layers_apart_from_the_board_and_draws_on_its_o
 
     s.show_footprint_editor();
     presets::apply(&mut s, "Front Layers");
+    s.shown_appearance_mut().set_visible(LAYER_FP_REFERENCES, false);
     s.shown_appearance_mut().preset_name = rune::TextEdit::new("Mine");
     presets::save_current(&mut s);
+    s.shown_appearance_mut().set_visible(LAYER_FP_REFERENCES, true);
+    presets::apply(&mut s, "Mine");
+    assert!(!s.shown_appearance().visible(LAYER_FP_REFERENCES) && s.shown_appearance().visible(LAYER_FP_TEXT), "a preset brings back the objects as they were saved");
+    presets::apply(&mut s, "All Layers");
+    s.shown_appearance_mut().set_visible(LAYER_PADS, false);
     presets::apply(&mut s, "Back Layers");
     assert_eq!(s.ui.footprint_editor.pcb_display_layer_presets[0]["name"], "Mine", "a preset saved here goes to the settings of the footprint editor");
     assert!(s.engine.as_ref().unwrap().project.as_ref().unwrap().file.layer_presets().is_empty(), "and not to the project");
