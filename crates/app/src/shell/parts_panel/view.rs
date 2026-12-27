@@ -9,7 +9,7 @@ use crate::theme::{radius, space, step, text as ty};
 use kelvin_app::canvas::CANVAS_MARK;
 
 const COLUMNS: [(&str, Option<f32>); 7] = [("Part", None), ("LCSC #", Some(84.0)), ("Package", Some(104.0)), ("Manufacturer", Some(120.0)), ("Price", Some(76.0)), ("Stock", Some(88.0)), ("Library", Some(64.0))];
-const PREVIEW_COLUMN_W: f32 = 298.0;
+const PREVIEW_COLUMN_W: f32 = 2.0 * TILE_W + step::S1H + 2.0 * step::S2;
 
 pub(super) fn view(s: &State) -> Option<El> {
     let panel = s.parts_panel.as_ref()?;
@@ -111,9 +111,9 @@ fn category_row(s: &State, key: &str, label: &str, id: Option<i64>, selected: bo
     };
     row()
         .key(key.to_owned())
-        .h(26.0)
-        .px(6.0)
-        .gap(4.0)
+        .h(space::RAIL_H)
+        .px(step::S1H)
+        .gap(step::S1)
         .items_center()
         .radius(radius::ROW)
         .fill(if selected { c.accent_wash } else { Color::TRANSPARENT })
@@ -134,9 +134,9 @@ fn sub_category_row(s: &State, node: &super::CatalogNode, selected: bool) -> El 
     let id = node.id;
     row()
         .key(format!("parts-subcategory-{id}"))
-        .h(24.0)
-        .px(6.0)
-        .gap(4.0)
+        .h(space::FIELD_H)
+        .px(step::S1H)
+        .gap(step::S1)
         .items_center()
         .radius(radius::ROW)
         .fill(if selected { c.accent_wash } else { Color::TRANSPARENT })
@@ -146,17 +146,17 @@ fn sub_category_row(s: &State, node: &super::CatalogNode, selected: bool) -> El 
         .focus_selected(selected)
         .label(format!("Category {}", press_label.clone()))
         .on_press(move |s: &mut State| select_category(s, Some(id), press_label.clone()))
-        .child(el().w(10.0))
+        .child(el().w(step::S2H))
         .child(el().grow(1.0).min_w(0.0).child(Cut::Tail.text(label).font(ty::LABEL).color(c.ink_muted)))
 }
 
 fn note(s: &State, message: &str) -> El {
-    row().key("parts-categories-note").px(8.0).py(6.0).child(text(message.to_owned()).font(ty::LABEL).color(s.theme.c.ink_muted).wrap())
+    row().key("parts-categories-note").px(step::S2).py(step::S1H).child(text(message.to_owned()).font(ty::LABEL).color(s.theme.c.ink_muted).wrap())
 }
 
 fn categories(s: &State, panel: &PartsPanel) -> El {
     let c = &s.theme.c;
-    let mut list = col().key("parts-categories-list").w_full().gap(1.0).px(6.0).py(4.0);
+    let mut list = col().key("parts-categories-list").w_full().gap(step::HAIR).px(step::S1H).py(step::S1);
     list = list.child(category_row(s, "parts-category-all", "All", None, panel.catalog.is_none(), false));
     for node in &panel.catalogs {
         let selected = panel.catalog == Some(node.id);
@@ -168,15 +168,15 @@ fn categories(s: &State, panel: &PartsPanel) -> El {
             }
         }
     }
-    let mut content = col().key("parts-categories-content").w_full().gap(2.0).child(list);
+    let mut content = col().key("parts-categories-content").w_full().gap(step::HALF).child(list);
     match &panel.catalogs_state {
         None | Some(super::CatalogState::Loading) => content = content.child(note(s, "Loading categories\u{2026}")),
         Some(super::CatalogState::Failed(message)) => content = content.child(
             col()
                 .key("parts-categories-failed")
-                .px(8.0)
-                .py(6.0)
-                .gap(6.0)
+                .px(step::S2)
+                .py(step::S1H)
+                .gap(step::S1H)
                 .child(text(message.clone()).font(ty::LABEL).color(c.error).wrap())
                 .child(chrome::button(&s.theme.kit, "parts-categories-retry", "Try again", Weight::Secondary).on_press(|s: &mut State| reload_catalogs(s))),
         ),
@@ -202,7 +202,7 @@ fn slot(width: Option<f32>) -> El {
 
 fn header(s: &State) -> El {
     let c = &s.theme.c;
-    let mut line = row().key("parts-panel-header").h(space::ROW_H).px(space::ROW_PAD).pr(step::S4).gap(8.0).items_center();
+    let mut line = row().key("parts-panel-header").h(space::ROW_H).px(space::ROW_PAD).pr(step::S4).gap(step::S2).items_center();
     for (name, width) in COLUMNS {
         let right = matches!(name, "Price" | "Stock");
         let label = text(name).font(ty::LABEL_STRONG).color(c.ink_muted);
@@ -242,7 +242,7 @@ fn row_line(s: &State, at: usize) -> El {
         .key(format!("parts-panel-row-{at}"))
         .h(space::ROW_H)
         .px(space::ROW_PAD)
-        .gap(8.0)
+        .gap(step::S2)
         .items_center()
         .radius(radius::ROW)
         .fill(if lit { c.accent_wash } else { Color::TRANSPARENT })
@@ -291,7 +291,7 @@ fn idle_hint(panel: &PartsPanel) -> String {
 fn status(s: &State, panel: &PartsPanel) -> Option<El> {
     let c = &s.theme.c;
     let message = |value: String, color: Color| {
-        row().key("parts-panel-status").grow(1.0).min_h(space::ROW_H * 2.0).px(step::S3).gap(8.0).items_center().role("status").child(text(value).font(ty::LABEL).color(color).wrap())
+        row().key("parts-panel-status").grow(1.0).min_h(space::ROW_H * 2.0).px(step::S3).gap(step::S2).items_center().role("status").child(text(value).font(ty::LABEL).color(color).wrap())
     };
     match &panel.stage {
         Stage::Idle => Some(message(idle_hint(panel), c.ink_muted)),
@@ -311,7 +311,7 @@ fn status(s: &State, panel: &PartsPanel) -> Option<El> {
                 .grow(1.0)
                 .min_h(space::ROW_H * 2.0)
                 .px(step::S3)
-                .gap(8.0)
+                .gap(step::S2)
                 .items_center()
                 .role("status")
                 .child(text(text_value.clone()).font(ty::LABEL).color(c.error).wrap().grow(1.0).min_w(0.0))
@@ -364,7 +364,7 @@ fn tile(s: &State, key: &str, label: &str, content: Option<El>, hint: String) ->
         Some(content) => row().key(format!("{key}-well")).w(TILE_W).h(TILE_H).radius(radius::ROW).fill(c.well).child(content),
         None => row().key(format!("{key}-well")).w(TILE_W).h(TILE_H).radius(radius::ROW).fill(c.well).center().child(text(hint).font(ty::LABEL).color(c.ink_muted)),
     };
-    col().key(key.to_owned()).gap(2.0).child(text(label.to_owned()).font(ty::LABEL_STRONG).color(c.ink_muted)).child(well)
+    col().key(key.to_owned()).gap(step::HALF).child(text(label.to_owned()).font(ty::LABEL_STRONG).color(c.ink_muted)).child(well)
 }
 
 fn model_tile(s: &State, panel: &PartsPanel) -> El {
@@ -405,13 +405,13 @@ fn model_tile(s: &State, panel: &PartsPanel) -> El {
     } else {
         row().key("parts-preview-3d-well").w(TILE_W).h(TILE_H).radius(radius::ROW).fill(c.well).center().child(text(hint).font(ty::LABEL).color(c.ink_muted))
     };
-    col().key("parts-preview-3d").gap(2.0).child(text("3D").font(ty::LABEL_STRONG).color(c.ink_muted)).child(well)
+    col().key("parts-preview-3d").gap(step::HALF).child(text("3D").font(ty::LABEL_STRONG).color(c.ink_muted)).child(well)
 }
 
 fn preview(s: &State, panel: &PartsPanel) -> El {
     let c = &s.theme.c;
     let selected = panel.rows.get(panel.cursor);
-    let place = chrome::button_if(&s.theme.kit, "parts-panel-place", "Place", Weight::Primary, selected.is_some()).on_press(|s: &mut State| {
+    let place = chrome::button_if(&s.theme.kit, "parts-panel-place", "Place", Weight::Primary, selected.is_some() && panel.import_job.is_none()).on_press(|s: &mut State| {
         let at = s.parts_panel.as_ref().map_or(0, |panel| panel.cursor);
         open_row(s, at);
     });
@@ -419,7 +419,7 @@ fn preview(s: &State, panel: &PartsPanel) -> El {
         .key("parts-preview-header")
         .h(space::ROW_H)
         .px(step::S2)
-        .gap(6.0)
+        .gap(step::S1H)
         .items_center()
         .child(place)
         .child(el().grow(1.0))
@@ -432,20 +432,20 @@ fn preview(s: &State, panel: &PartsPanel) -> El {
     let photo_content = panel.preview.photo.as_ref().map(|pixels| el().key("parts-preview-photo-img").w_full().h_full().pixels_fit(pixels, SurfaceFit::Fit));
     let grid = col()
         .key("parts-preview-grid")
-        .gap(6.0)
+        .gap(step::S1H)
         .child(
             row()
-                .gap(6.0)
+                .gap(step::S1H)
                 .child(tile(s, "parts-preview-symbol", "S", symbol_content, tile_hint(panel, "Symbol")))
                 .child(tile(s, "parts-preview-footprint", "F", footprint_content, tile_hint(panel, "Footprint"))),
         )
         .child(
             row()
-                .gap(6.0)
+                .gap(step::S1H)
                 .child(tile(s, "parts-preview-photo", "P", photo_content, tile_hint(panel, "Photo")))
                 .child(model_tile(s, panel)),
         );
-    let mut details = col().key("parts-preview-details").w_full().gap(3.0);
+    let mut details = col().key("parts-preview-details").w_full().gap(step::HALF);
     if let Some(found) = selected {
         details = details.child(text(format!("{} {}", found.number, found.title)).font(ty::LABEL_STRONG).color(c.ink).wrap());
         if !found.package.is_empty() {
@@ -476,5 +476,5 @@ fn preview(s: &State, panel: &PartsPanel) -> El {
         .min_h(0.0)
         .border_sides([0.0, 0.0, 0.0, 0.5], c.rule)
         .child(header)
-        .child(chrome::scrolled(col().key("parts-preview-scroll").w_full().grow(1.0).min_h(0.0)).child(col().key("parts-preview-body").w_full().gap(8.0).px(8.0).py(6.0).child(grid).child(details)))
+        .child(chrome::scrolled(col().key("parts-preview-scroll").w_full().grow(1.0).min_h(0.0)).child(col().key("parts-preview-body").w_full().gap(step::S2).px(step::S2).py(step::S1H).child(grid).child(details)))
 }

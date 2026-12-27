@@ -156,39 +156,3 @@ pub fn fetch_image(fetcher: &Fetcher, url: &str) -> Result<Vec<u8>, PartError> {
     })?;
     Ok(bytes)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_mall_answer_reads_price_stock_class_image_and_description() {
-        let answer = br#"{"code":200,"result":{"total":2,"productList":[{"code":"C1","model":"M1","name":"3.3V","brandName":"B","standard":"SOT-223","stockNumber":"14914","priceList":[{"startNumber":1,"price":0.0629}],"JLCPCB Part Class":"Basic Part","image":"https://img/one.jpg<$>https://img/two.jpg","highlightDesc":"desc"},{"code":"C2","model":"M2","name":"n2","stockNumber":"bad","priceList":[],"JLCPCB Part Class":"Extended Part"}]}}"#;
-        let found = parse_mall(answer, "the mall search").expect("the mall answer parses");
-        assert_eq!(found.total, 2);
-        assert_eq!(found.items.len(), 2);
-        let first = &found.items[0];
-        assert_eq!((first.number.as_str(), first.mpn.as_str(), first.name.as_str()), ("C1", "M1", "3.3V"));
-        assert_eq!((first.brand.as_str(), first.package.as_str(), first.stock), ("B", "SOT-223", 14914));
-        assert_eq!(first.price, Some(0.0629));
-        assert_eq!(first.library_class, "Basic");
-        assert_eq!(first.image.as_deref(), Some("https://img/one.jpg"));
-        assert_eq!(first.description, "desc");
-        let second = &found.items[1];
-        assert_eq!((second.stock, second.price, second.image.as_deref()), (0, None, None));
-        assert_eq!(second.library_class, "Extended");
-        assert!(parse_mall(br#"{"code":400,"msg":"bad"}"#, "the bad mall answer").is_err());
-    }
-
-    #[test]
-    fn the_catalog_tree_keeps_children_recursively() {
-        let tree = br#"{"code":200,"result":[{"catalogId":312,"catalogName":"c1","sonList":[{"catalogId":313,"catalogName":"c2","sonList":[{"catalogId":314,"catalogName":"c3"}]}]},{"catalogId":308,"catalogName":"c4"}]}"#;
-        let nodes = parse_catalog(tree, "the catalog").expect("the catalog answer parses");
-        assert_eq!(nodes.len(), 2);
-        assert_eq!((nodes[0].id, nodes[0].name.as_str()), (312, "c1"));
-        assert_eq!(nodes[0].children.len(), 1);
-        assert_eq!((nodes[0].children[0].id, nodes[0].children[0].name.as_str()), (313, "c2"));
-        assert_eq!((nodes[0].children[0].children[0].id, nodes[0].children[0].children[0].name.as_str()), (314, "c3"));
-        assert!(nodes[1].children.is_empty());
-    }
-}

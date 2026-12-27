@@ -41,7 +41,13 @@ pub fn parse_ascii_pcb(bytes: &[u8], pcb: &mut AltiumPcb<'_>) -> Result<(), IoEr
             "DXPRule" => rules.push(ARule6::from_props(&props)),
             "Polygon" => polygons.push(APolygon6::from_props(&props, &mut pcb.log)),
             "Arc" => arcs.push(arc_from_props(&props, &mut pcb.log)),
-            "Pad" => pads.push(pad_from_props(&props, &mut pcb.log)),
+            "Pad" => {
+                let pad = pad_from_props(&props, &mut pcb.log);
+                if pad.padmode != pad_mode::SIMPLE && pad.layer == layer::MULTI_LAYER {
+                    return Err(IoError::new(format!("pad {} has PADMODE={}: the per-layer lands of an ASCII PcbDoc are not read, so this board is not imported", pad.name, pad.padmode)));
+                }
+                pads.push(pad);
+            }
             "Via" => vias.push(via_from_props(&props, &mut pcb.log)),
             "Track" => tracks.push(track_from_props(&props, &mut pcb.log)),
             "Text" => texts.push(text_from_props(&props, &mut pcb.log)),
@@ -214,9 +220,6 @@ fn pad_from_props(props: &Props, log: &mut Log) -> APad6 {
     let holeshape = read_int(props, "HOLETYPE", i32::from(pad_hole_shape::ROUND)) as u8;
     let slotsize = read_len(props, "HOLEWIDTH", "0mil", log);
     let padmode = read_int(props, "PADMODE", 0) as u8;
-    if padmode == 2 {
-        log.push("a PADMODE=2 pad has a full stack; its inner-layer lands are not read".to_string());
-    }
     let size_and_shape = Some(Box::new(APad6SizeAndShape {
         holeshape,
         slotsize,
@@ -364,21 +367,28 @@ fn text_from_props(props: &Props, log: &mut Log) -> AText6 {
     }
 }
 
-fn raw_holes(props: &Props, holecount: i32) -> Vec<Vec<AltiumVertice>> {
-    let mut holes = Vec::new();
-    for h in 0..holecount.max(0) {
-        let count = read_int(props, &format!("HOLE{h}VERTEXCOUNT"), 0).max(0);
-        let mut hole = Vec::with_capacity(count.min(4096) as usize);
-        for i in 0..count {
-            let x = raw_prop(props, &format!("H{h}VX{i}"));
-            let y = raw_prop(props, &format!("H{h}VY{i}"));
-            hole.push(AltiumVertice::at(V2::new(x, -y)));
+fn raw_contour(props: &Props, declared: i32, x_prefix: &str, y_prefix: &str, log: &mut Log) -> Vec<AltiumVertice> {
+    let mut contour = Vec::new();
+    for i in 0..declared.max(0) {
+        let (x, y) = (format!("{x_prefix}{i}"), format!("{y_prefix}{i}"));
+        if !props.contains_key(&x) && !props.contains_key(&y) {
+            log.push(format!("a region declares {declared} vertices and holds {i}"));
+            break;
         }
-        if !hole.is_empty() {
-            holes.push(hole);
-        }
+        contour.push(AltiumVertice::at(V2::new(raw_prop(props, &x), -raw_prop(props, &y))));
     }
-    holes
+    contour
+}
+
+fn raw_holes(props: &Props, holecount: i32, log: &mut Log) -> Vec<Vec<AltiumVertice>> {
+    let declared = usize::try_from(holecount).unwrap_or(0);
+    if declared > props.len() {
+        log.push(format!("a region declares {declared} holes, more than its record has properties"));
+    }
+    (0..declared.min(props.len()))
+        .map(|h| raw_contour(props, read_int(props, &format!("HOLE{h}VERTEXCOUNT"), 0), &format!("H{h}VX"), &format!("H{h}VY"), log))
+        .filter(|hole| !hole.is_empty())
+        .collect()
 }
 
 fn region_from_props(props: &Props, extended: bool, log: &mut Log) -> ARegion6 {
@@ -397,22 +407,15 @@ fn region_from_props(props: &Props, extended: bool, log: &mut Log) -> ARegion6 {
             _ => AltiumRegionKind::Unknown,
         }
     };
-    let holecount = read_int(props, "HOLECOUNT", 0).max(0);
+    let holecount = read_int(props, "HOLECOUNT", 0);
     let outline = if extended {
         let mut outline = Vec::new();
         altium_parse_polygons(props, &mut outline);
         outline
     } else {
-        let count = read_int(props, "MAINCONTOURVERTEXCOUNT", 0).max(0);
-        let mut outline = Vec::with_capacity(count.min(4096) as usize);
-        for i in 0..count {
-            let x = raw_prop(props, &format!("MVX{i}"));
-            let y = raw_prop(props, &format!("MVY{i}"));
-            outline.push(AltiumVertice::at(V2::new(x, -y)));
-        }
-        outline
+        raw_contour(props, read_int(props, "MAINCONTOURVERTEXCOUNT", 0), "MVX", "MVY", log)
     };
-    let holes = raw_holes(props, holecount);
+    let holes = raw_holes(props, holecount, log);
     ARegion6 {
         is_locked: read_bool(props, "LOCKED", false),
         is_teardrop: read_bool(props, "TEARDROP", false),

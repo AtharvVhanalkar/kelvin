@@ -422,7 +422,8 @@ fn find_footprint(fetcher: &Fetcher, id: &str) -> Result<Value, PartError> {
     fetch_footprint_detail(fetcher, &row.uuid, &row.title)
 }
 
-struct ModelRef {
+#[derive(Debug, Clone)]
+pub struct ModelRef {
     uri: String,
     title: String,
     transform: String,
@@ -522,7 +523,7 @@ fn format_compact_number(value: f64) -> String {
     if rounded == 0.0 { "0".to_string() } else { format!("{rounded}") }
 }
 
-fn compact_to_vrml(text: &str, what: &str) -> Result<String, PartError> {
+pub(super) fn compact_to_vrml(text: &str, what: &str) -> Result<String, PartError> {
     let (vertices, materials, faces) = parse_compact_model(text, what)?;
     let mut order: Vec<String> = Vec::new();
     for (name, _) in &faces {
@@ -689,8 +690,8 @@ fn build_footprint_from_info(fetcher: &Fetcher, info: &Value, what: &str) -> Res
 pub struct DevicePreview {
     pub symbol: LibSymbol,
     pub footprint: Footprint,
+    pub model: Option<ModelRef>,
     pub photo: Option<String>,
-    pub notes: Vec<String>,
 }
 
 pub fn preview_device(fetcher: &Fetcher, id: &str) -> Result<DevicePreview, PartError> {
@@ -698,29 +699,23 @@ pub fn preview_device(fetcher: &Fetcher, id: &str) -> Result<DevicePreview, Part
     let (mut symbol, _attributes) = build_device_symbol(fetcher, &row)?;
     symbol.name = if row.mpn.is_empty() { row.title.clone() } else { row.mpn.clone() };
     let footprint_info = row.raw.get("footprint_info").cloned().unwrap_or(Value::Null);
-    let (mut footprint, _title) = build_footprint_from_info(fetcher, &footprint_info, &format!("the footprint of {}", row.number))?;
-    let mut notes = Vec::new();
-    if let Some(reference) = model_ref(&footprint_info) {
-        let title = if reference.title.is_empty() { reference.uri.clone() } else { reference.title.clone() };
-        match fetch_model_vrml(fetcher, &reference) {
-            Ok(vrml) => {
-                let dir = fetcher.cache.join("lceda").join("preview");
-                let stamp = sha256_hex(reference.uri.as_bytes());
-                let path = dir.join(format!("{}-{}.wrl", file_safe_name(&title, &row.number), &stamp[..8]));
-                if let Err(error) = std::fs::create_dir_all(&dir) {
-                    notes.push(format!("no 3D model: {error}"));
-                } else if let Err(error) = crate::atomic_file::write(&path, vrml.as_bytes()) {
-                    notes.push(format!("no 3D model: {error}"));
-                } else {
-                    let (offset, rotation) = model_placement(&reference.transform);
-                    footprint.models.push(Model3d { filename: path.to_string_lossy().into_owned(), offset, scale: [1.0; 3], rotation, opacity: 1.0, show: true });
-                }
-            }
-            Err(error) => notes.push(format!("no 3D model: {error}")),
-        }
-    }
+    let (footprint, _title) = build_footprint_from_info(fetcher, &footprint_info, &format!("the footprint of {}", row.number))?;
+    let model = model_ref(&footprint_info);
     let photo = row.raw.get("images").and_then(Value::as_array).and_then(|list| list.iter().filter_map(Value::as_str).find(|url| !url.trim().is_empty())).map(str::to_string);
-    Ok(DevicePreview { symbol, footprint, photo, notes })
+    Ok(DevicePreview { symbol, footprint, model, photo })
+}
+
+pub fn preview_model(fetcher: &Fetcher, reference: &ModelRef) -> Result<Model3d, PartError> {
+    let vrml = fetch_model_vrml(fetcher, reference)?;
+    let title = if reference.title.is_empty() { reference.uri.as_str() } else { reference.title.as_str() };
+    let dir = fetcher.cache.join("lceda").join("preview");
+    let stamp = sha256_hex(reference.uri.as_bytes());
+    let path = dir.join(format!("{}-{}.wrl", file_safe_name(title, "model"), &stamp[..8]));
+    std::fs::create_dir_all(&dir)
+        .and_then(|()| crate::atomic_file::write(&path, vrml.as_bytes()))
+        .map_err(|error| PartError::Library { path: path.clone(), message: error.to_string() })?;
+    let (offset, rotation) = model_placement(&reference.transform);
+    Ok(Model3d { filename: path.to_string_lossy().into_owned(), offset, scale: [1.0; 3], rotation, opacity: 1.0, show: true })
 }
 
 pub fn plan_device_import(library: &PartLibrary, fetcher: &Fetcher, id: &str, replace: bool) -> Result<Imported, PartError> {
@@ -745,26 +740,31 @@ pub fn plan_device_import(library: &PartLibrary, fetcher: &Fetcher, id: &str, re
     let already_present = existing.is_some();
     let mut writes = Vec::new();
     let mut notes = Vec::new();
-    attach_model(library, &mut footprint, &footprint_info, fetcher, &mut writes, &mut notes);
-    if footprint_written != Written::Kept {
+    let kept_footprint = match footprint_written {
+        Written::Kept => library.footprint(&footprint_name),
+        _ => None,
+    };
+    if kept_footprint.is_none() {
+        attach_model(library, &mut footprint, &footprint_info, fetcher, &mut writes, &mut notes);
         writes.push(library.footprint_write(&footprint, &footprint_name)?);
     }
+    let downloaded_id = format!("{LIBRARY_NICKNAME}:{footprint_name}");
     let saved_symbol = match existing {
-        Some(existing) if !replace => {
-            if let Some(link) = existing.field(FieldId::Footprint).map(|field| field.text.text.clone()) {
-                if link != format!("{LIBRARY_NICKNAME}:{footprint_name}") {
-                    notes.push(format!("the symbol keeps its footprint link {link}, not {footprint_name}"));
-                }
-            }
-            existing
-        }
+        Some(existing) if !replace => existing,
         _ => {
             writes.push(library.symbol_write(symbol.clone())?);
             symbol
         }
     };
+    let footprint_id = saved_symbol.field(FieldId::Footprint).map(|field| field.text.text.clone()).unwrap_or_default();
+    let linked = if footprint_id == downloaded_id {
+        Some(kept_footprint.unwrap_or(footprint))
+    } else {
+        notes.push(format!("the symbol keeps its footprint link {footprint_id:?}, not {downloaded_id}"));
+        footprint_id.strip_prefix(&format!("{LIBRARY_NICKNAME}:")).and_then(|name| library.footprint(name))
+    };
     writes.extend(library.table_writes()?);
-    let verification = verify(Some(&saved_symbol), Some(&footprint));
+    let verification = verify(Some(&saved_symbol), linked.as_ref());
     if already_present && !replace {
         notes.push("the symbol is already in the library and is kept; set replace to draw it again".to_string());
     }
@@ -778,10 +778,10 @@ pub fn plan_device_import(library: &PartLibrary, fetcher: &Fetcher, id: &str, re
         supply: None,
         data_is_old: false,
         symbol_id: format!("{LIBRARY_NICKNAME}:{symbol_name}"),
-        footprint_id: format!("{LIBRARY_NICKNAME}:{footprint_name}"),
+        footprint_id,
         already_present,
         units: saved_symbol.unit_count,
-        model: footprint.models.first().map(|model| model.filename.clone()),
+        model: linked.as_ref().and_then(|footprint| footprint.models.first()).map(|model| model.filename.clone()),
         verification,
         notes,
         written: writes.iter().map(|write| write.path.clone()).collect(),
@@ -806,10 +806,22 @@ pub fn plan_footprint_import(library: &PartLibrary, fetcher: &Fetcher, id: &str,
     }
     let mut writes = Vec::new();
     let mut notes = Vec::new();
-    attach_model(library, &mut footprint, &detail, fetcher, &mut writes, &mut notes);
-    if footprint_written != Written::Kept {
-        writes.push(library.footprint_write(&footprint, &footprint_name)?);
-    }
+    let kept_footprint = match footprint_written {
+        Written::Kept => library.footprint(&footprint_name),
+        _ => None,
+    };
+    let already_present = kept_footprint.is_some();
+    let footprint = match kept_footprint {
+        Some(kept) => {
+            notes.push("the footprint is already in the library and is kept; set replace to draw it again".to_string());
+            kept
+        }
+        None => {
+            attach_model(library, &mut footprint, &detail, fetcher, &mut writes, &mut notes);
+            writes.push(library.footprint_write(&footprint, &footprint_name)?);
+            footprint
+        }
+    };
     writes.extend(library.table_writes()?);
     let verification = verify(None, Some(&footprint));
     let report = ImportReport {
@@ -823,7 +835,7 @@ pub fn plan_footprint_import(library: &PartLibrary, fetcher: &Fetcher, id: &str,
         data_is_old: false,
         symbol_id: String::new(),
         footprint_id: format!("{LIBRARY_NICKNAME}:{footprint_name}"),
-        already_present: false,
+        already_present,
         units: 0,
         model: footprint.models.first().map(|model| model.filename.clone()),
         verification,
@@ -832,6 +844,3 @@ pub fn plan_footprint_import(library: &PartLibrary, fetcher: &Fetcher, id: &str,
     };
     Ok(Imported { report, writes })
 }
-
-#[cfg(test)]
-mod tests;

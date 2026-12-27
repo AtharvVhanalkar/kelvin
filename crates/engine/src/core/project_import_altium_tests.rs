@@ -38,7 +38,15 @@ fn board_footprint_names(board: &str) -> BTreeSet<String> {
 }
 
 #[test]
-fn an_altium_project_imports_its_board_and_caches_the_footprints_of_the_board() {
+fn an_altium_project_or_its_zip_imports_the_board() {
+    let cases: &[(&str, fn())] = &[
+        ("a_project_imports_its_board_and_caches_the_footprints_of_the_board", a_project_imports_its_board_and_caches_the_footprints_of_the_board),
+        ("a_project_zip_imports_its_schematic_and_board_and_refuses_a_zip_without_a_project", a_project_zip_imports_its_schematic_and_board_and_refuses_a_zip_without_a_project),
+    ];
+    crate::test_ref::run_cases(cases);
+}
+
+fn a_project_imports_its_board_and_caches_the_footprints_of_the_board() {
     let source = private_dir("source").join("eDP");
     crate::test_ref::copy_dir(&corpus("eDP_adapter_dvt1_source"), &source);
     let target = private_dir("target");
@@ -180,8 +188,7 @@ fn add_folder_to_zip(zip: &mut ZipWriter<Vec<u8>>, root: &Path, folder: &Path) {
     }
 }
 
-#[test]
-fn an_altium_project_zip_imports_its_schematic_and_board_and_refuses_a_zip_without_a_project() {
+fn a_project_zip_imports_its_schematic_and_board_and_refuses_a_zip_without_a_project() {
     let source = corpus("eDP_adapter_dvt1_source");
     let mut zip = ZipWriter::new(Vec::new());
     add_folder_to_zip(&mut zip, &source, &source);
