@@ -23,7 +23,7 @@ fn track(net: &Net, mesh: &Mesh<'_>, layer: usize, start: V2, end: V2, thin: boo
     BoardTrack::Track(Track { start, mid: None, end, width, layer: mesh.lattice.layers[layer], has_solder_mask: false, local_solder_mask_margin: None, net: net.code, locked: false, uuid: Kiid::NIL })
 }
 
-fn through(at: V2, net: i32, (diameter, drill): (i32, i32)) -> BoardTrack {
+pub(super) fn through(at: V2, net: i32, (diameter, drill): (i32, i32)) -> BoardTrack {
     let mut via = Via { pos: at, net, ..Via::new() };
     via.padstack.copper_layer_mut(F_CU).shape.size = V2::new(diameter, diameter);
     via.padstack.drill.start = F_CU;
@@ -50,6 +50,7 @@ fn copper(mesh: &Mesh<'_>, net: &Net, path: &Path, exits: &mut BTreeSet<(usize, 
     items
 }
 
+#[derive(Clone)]
 pub(super) struct Laid {
     pub(super) net: usize,
     pub(super) path: usize,
@@ -142,5 +143,5 @@ pub(super) fn entries(mesh: &Mesh<'_>, laid: &[Laid], connections: &[Connection]
         by_net.entry(connection.net).or_default().push((index, connection));
     }
     let of: Vec<Vec<Vec<usize>>> = mesh.nets.iter().map(|net| assigned(mesh, net, by_net.get(&net.code).map_or(&[], Vec::as_slice))).collect();
-    laid.iter().map(|laid| Entry { of: of[laid.net][laid.path].clone(), changes: laid.changes.clone(), narrowed: None }).collect()
+    laid.iter().map(|laid| Entry { of: if laid.path == usize::MAX { Vec::new() } else { of[laid.net][laid.path].clone() }, changes: laid.changes.clone(), narrowed: None }).collect()
 }
