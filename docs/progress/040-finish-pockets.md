@@ -19,3 +19,11 @@ Run `bash run` with fresh output paths, then `bash verify before`. The arena use
 | PIC | 86/86 | 7.60 | 63 | 0 | 1948740829 |
 | Sonde | 48/48 | 0.92 | 25 | 1 | d211098089 |
 | Mixer | 173/173 | 3.47 | 120 | 18 | 69b2d93e04 |
+
+## Manual proof on the stripped input
+
+The earlier /var/tmp/kelvin-040-rx-repair/finish copper closed all 136 joins but added five solder mask warnings under the rear RX lettering. Starting from orig, hybrid copies only segments and vias from that layout. It moves the R12.1 supply via to the baseline position. The five BOOT bends in sweep left one or two warnings. Moving the ground via down to (113.92, 104.55) shorted U7.13. Removing it left a ground island.
+
+The island in g2 has a 32 µm band for a via beside U7. Moving the ground via and its attached track to (114.215, 104.580) and bending BOOT below the lettering closed the island with 92 warnings and no errors. The closest drill cleared U1.4 by only 0.701 µm. Moving that drill to the n134 position broke the RST_B hole clearance by 12 µm. A bend on In3 at (108.82, 114.30) cleared it.
+
+Run `bash check ground5` in /tmp/pockets. SHA-256 78faf73d72e0c0021b92eea64498a0ec043660c4dd336ad10f91efd79aad2964. KiCad 10.0.8 refill found 136/136, zero errors, 86 library warnings, four edge warnings and two courtyard warnings. All 97 drills cleared the 491 pad shapes by at least 5 µm. Project bytes matched the stripped input. This proves feasibility with a different routing order. It does not prove automatic closure, manufacturing tolerance or RF performance.
