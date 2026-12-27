@@ -113,3 +113,26 @@ pub fn run(argv: &[String]) -> Outcome {
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_conversion_never_writes_over_a_file_and_names_what_it_left_out() {
+        let folder = std::env::temp_dir().join(format!("kelvin-circuit-json-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let (source, board) = (folder.join("a.circuit.json"), folder.join("a.kicad_pcb"));
+        fs::write(&source, r#"[{"type":"pcb_board","pcb_board_id":"b","center":{"x":0,"y":0},"width":20,"height":10},{"type":"schematic_box","schematic_box_id":"box_7"}]"#).unwrap();
+        let import = ["import".to_owned(), source.display().to_string(), "--json".to_owned()];
+        fs::write(&board, "mine").unwrap();
+        assert_eq!(run(&import).code, ERR_INVALID_OUTPUT_CONFLICT);
+        assert_eq!(fs::read_to_string(&board).unwrap(), "mine");
+        fs::remove_file(&board).unwrap();
+        let done = run(&import);
+        assert_eq!(done.code, 0);
+        assert!(done.stdout.contains("box_7"), "{}", done.stdout);
+        assert!(fs::read_to_string(&board).unwrap().starts_with("(kicad_pcb"));
+        fs::remove_dir_all(&folder).unwrap();
+    }
+}

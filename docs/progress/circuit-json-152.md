@@ -20,11 +20,9 @@ On a Linux box with KiCad 10.0.8:
 ## Known gaps
 
 - Schematics are not converted.
-- No test was added: the test count per crate is capped and only the orchestrator raises it. Candidates: an export never writes over a file; an import lists an element it does not convert.
 - Design rules, net classes, stack-up and zone settings are not carried.
 - A zone is exported as its filled copper only. Arc tracks become segments.
 - Circuit JSON names copper up to `inner8`. Items on further layers are listed and left out.
 - A paste-only pad comes back as a drawing on the paste layer.
-- The manual has no entry yet.
 - Upstream's `circuit-json-to-kicad` negates the X of a plated hole offset; `circuit-to-svg` does not. Kelvin follows `circuit-to-svg`.
 - Not run: Windows, macOS, the full oracle gates.
