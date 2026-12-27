@@ -2,7 +2,6 @@ use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
-use std::thread::JoinHandle;
 
 use kelvin_ax::access::Level;
 use kelvin_ax::attach::tool_name;
@@ -17,6 +16,7 @@ use serde_json::{Value, json};
 
 use super::model::{AgentMode, AgentSession, Proposal};
 use super::plugins::Change;
+use super::work::Work;
 use super::{BoardChange, State, View};
 use crate::shell::feedback::Kind;
 
@@ -101,7 +101,7 @@ pub struct Agents {
 struct Running {
     session: u64,
     ending: Arc<owner::Ending>,
-    job: JoinHandle<Views>,
+    job: Work<Views>,
 }
 
 pub(super) struct Proposing {
@@ -111,13 +111,13 @@ pub(super) struct Proposing {
     named: Option<Out>,
     reply: Answer,
     revision: u64,
-    preview: JoinHandle<Previewed>,
+    preview: Work<Previewed>,
 }
 
 pub(super) struct GhostJob {
     revision: u64,
     frame: bool,
-    handle: JoinHandle<Option<super::ghost_diff::Ghost>>,
+    handle: Work<Option<super::ghost_diff::Ghost>>,
 }
 
 impl Agents {
@@ -695,19 +695,14 @@ impl State {
         let mut views = std::mem::take(&mut self.agents.views);
         let waker = self.waker.clone().or_else(|| self.agents.wake_window.clone());
         let ending = reply.ending.clone();
-        let job = std::thread::Builder::new()
-            .name("kelvin-agent-call".into())
-            .spawn(move || {
-                let answer = job(&mut views, &|| reply.ended());
-                if !reply.refused() {
-                    let _ = reply.send(answer);
-                }
-                if let Some(wake) = waker {
-                    wake();
-                }
-                views
-            })
-            .expect("the agent call thread starts");
+        let job = Work::start(std::thread::Builder::new().name("kelvin-agent-call".into()), waker, move || {
+            let answer = job(&mut views, &|| reply.ended());
+            if !reply.refused() {
+                let _ = reply.send(answer);
+            }
+            views
+        })
+        .expect("the agent call thread starts");
         self.agents.running = Some(Running { session, ending, job });
     }
 
@@ -731,16 +726,10 @@ impl State {
         }
         let (mut aside, revision, previewed) = (engine.aside(), engine.revision(), calls.clone());
         let waker = self.waker.clone().or_else(|| self.agents.wake_window.clone());
-        let preview = std::thread::Builder::new()
-            .name("kelvin-proposal".into())
-            .spawn(move || {
-                let preview = aside.preview_batch_staged(&previewed, |_, diff| diff.added.iter().chain(&diff.modified).filter_map(|c| Kiid::parse(&c.id)).collect::<HashSet<Kiid>>());
-                if let Some(wake) = waker {
-                    wake();
-                }
-                preview
-            })
-            .expect("the proposal thread starts");
+        let preview = Work::start(std::thread::Builder::new().name("kelvin-proposal".into()), waker, move || {
+            aside.preview_batch_staged(&previewed, |_, diff| diff.added.iter().chain(&diff.modified).filter_map(|c| Kiid::parse(&c.id)).collect::<HashSet<Kiid>>())
+        })
+        .expect("the proposal thread starts");
         self.agents.proposing = Some(Proposing { session, calls, asked, named, reply, revision, preview });
     }
 
@@ -833,15 +822,7 @@ impl State {
         let (Some(Pending { change: Change::Calls(calls), asked, .. }), Some(engine)) = (self.agents.pending.as_ref(), self.engine.as_ref()) else { return };
         let (calls, asked, mut aside, revision) = (calls.clone(), asked.clone(), engine.aside(), engine.revision());
         let waker = self.waker.clone().or_else(|| self.agents.wake_window.clone());
-        let handle = std::thread::Builder::new()
-            .name("kelvin-ghost".into())
-            .spawn(move || {
-                let ghost = super::ghost_diff::of_calls(&mut aside, &calls, &asked, waker.clone());
-                if let Some(wake) = waker {
-                    wake();
-                }
-                ghost
-            })
+        let handle = Work::start(std::thread::Builder::new().name("kelvin-ghost".into()), waker.clone(), move || super::ghost_diff::of_calls(&mut aside, &calls, &asked, waker))
             .expect("the ghost thread starts");
         self.agents.ghost_job = Some(GhostJob { revision, frame, handle });
     }

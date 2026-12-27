@@ -239,6 +239,7 @@ fn main() {
     let app = if cfg!(target_os = "macos") { app.titlebar(shell::titlebar::mac_titlebar()) } else { app };
     #[cfg(windows)]
     {
+        rune::set_app_icon_resource(1);
         let handle = app.handle();
         remote_panel::host::connect(std::rc::Rc::new(move || handle.wake()));
     }
