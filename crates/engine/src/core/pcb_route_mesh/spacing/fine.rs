@@ -79,6 +79,7 @@ pub(super) fn line(desk: &Desk<'_>, tool: &mut RouterTool, track: &Track, margin
         via_cost: STEP,
         lone: 0,
         soft: 300,
+        beside_mate: None,
     };
     let window = Bounds { low: (0, 0), high: (grid.nx as i32 - 1, grid.ny as i32 - 1) };
     let errand = Errand { sources: &[(a, 0)], goals: &[b], doors: &FxHashMap::default(), pool: &[], window, lands: &|_| false, via_clear: &|_, _| false };
