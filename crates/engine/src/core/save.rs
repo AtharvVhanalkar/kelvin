@@ -94,6 +94,12 @@ impl Engine {
         files
     }
 
+    pub fn renote_project_written_as(&self, text: &str) {
+        if let Some(project) = &self.project {
+            self.disk.renote_holding(&project.path, text);
+        }
+    }
+
     pub fn accept_disk_changes(&self) {
         self.disk.note_known();
     }
