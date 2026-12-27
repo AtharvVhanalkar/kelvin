@@ -154,16 +154,19 @@ pub(super) fn route(plan: &Plan, original: &Board, inputs: &RouterInputs, spec: 
     let mut best = recipes[0];
     for recipe in recipes {
         if hunt.is_over(checkpoints) {
-            return Ok(());
+            break;
         }
         if hunt.with(recipe, checkpoints)? {
             best = recipe;
         }
     }
-    if hunt.kept.is_empty() || hunt.is_over(checkpoints) {
-        return Ok(());
+    if !hunt.kept.is_empty() && !hunt.is_over(checkpoints) {
+        hunt.without_pairs(best, checkpoints)?;
     }
-    hunt.without_pairs(best, checkpoints)
+    if dense && !timed && plan.full_check && !job.cancelled() {
+        checkpoints.recouple(plan, original, inputs, job)?;
+    }
+    Ok(())
 }
 
 fn retie(mesh: &mut Mesh<'_>, board: &Board, base_tracks: usize) {

@@ -80,9 +80,23 @@ fn spans(board: &Board, net: i32, movable: &BTreeSet<Kiid>, layers: &[PcbLayerId
     spans
 }
 
-fn route(grid: Grid, ends: [V2; 2], walls: &[(Outline, i32)], guide: &[(V2, V2)], reach: i32, pace: &Pace) -> Option<Vec<V2>> {
+enum Run {
+    ExistingMate,
+    First,
+    Alongside,
+}
+
+fn route(grid: Grid, ends: [V2; 2], walls: &[(Outline, i32)], guide: &[(V2, V2)], reach: i32, mode: Run, pace: &Pace) -> Option<Vec<V2>> {
+    let (reach, penalty, corner) = match mode {
+        Run::ExistingMate => (reach, 2, 20),
+        Run::First => (0, 1, 32),
+        Run::Alongside => (reach.checked_add(reach / 2)?, 4, 32),
+    };
     let [a, b] = ends;
     let [Some(start), Some(goal)] = ends.map(|at| grid.nearest(at)) else { return None };
+    if grid.at(start) != a || grid.at(goal) != b {
+        return None;
+    }
     let mut closed = vec![false; grid.cells()];
     let mut near = vec![false; grid.cells()];
     for &(u, v) in guide {
@@ -118,8 +132,8 @@ fn route(grid: Grid, ends: [V2; 2], walls: &[(Outline, i32)], guide: &[(V2, V2)]
             if closed[n] {
                 continue;
             }
-            let bend = if prev[c] != usize::MAX && prev[c] + n != 2 * c { 32 } else { 0 };
-            let next = cost + bend + if dir % 2 == 0 { 10 } else { 14 } * if near[n] { 1 } else { 4 };
+            let bend = if prev[c] != usize::MAX && prev[c] + n != 2 * c { corner } else { 0 };
+            let next = cost + bend + if dir % 2 == 0 { 10 } else { 14 } * if near[n] { 1 } else { penalty };
             if best[n] <= next {
                 continue;
             }
@@ -147,11 +161,152 @@ fn route(grid: Grid, ends: [V2; 2], walls: &[(Outline, i32)], guide: &[(V2, V2)]
     Some(line)
 }
 
-pub(in crate::core) fn recover(board: &Board, inputs: &RouterInputs, movable: &BTreeSet<Kiid>, job: &Job) -> Result<Vec<Patch>, CommandError> {
+fn follow(
+    board: &Board,
+    spec: &mut Spec,
+    design: &BoardDesignSettings,
+    [net, mate]: [i32; 2],
+    span: &Span,
+    reach: i32,
+    mode: Run,
+    pace: &Pace,
+) -> Option<Vec<BoardTrack>> {
+    let layer = span.layer;
+    let guide: Vec<_> = board
+        .tracks
+        .iter()
+        .filter_map(|t| match t {
+            BoardTrack::Track(t) if t.net == mate && t.layer == layer && t.mid.is_none() => Some((t.start, t.end)),
+            _ => None,
+        })
+        .collect();
+    if !matches!(mode, Run::First) && guide.is_empty() {
+        return None;
+    }
+    let area = Bounds::of(span.ends).expect("a span has two ends").grown(5_000_000);
+    let grid = Grid::over(area, if matches!(mode, Run::ExistingMate) { 50_000 } else { 25_000 });
+    if grid.cells() > 4_000_000 {
+        return None;
+    }
+    let style = sizes_of(spec, design, &[layer], [net, mate], span.ends, (0, Vec::new()));
+    let gap = |near| clearance_near(spec, &[layer], net, near);
+    let walls = Walls::new(board, design, Frame::whole_board(), area, &[layer], style.rules).collect(|_, _| false, gap);
+    let obstacles: Vec<_> = walls
+        .into_iter()
+        .filter(|w| w.layers != 0)
+        .filter_map(|w| {
+            let block = w.block;
+            if block.net == net
+                && match &block.outline {
+                    Outline::Disc { at, .. } => span.ends.contains(at),
+                    Outline::Capsule { a, b, .. } => a == b && span.ends.contains(a),
+                    _ => false,
+                }
+            {
+                return None;
+            }
+            Some((block.outline, block.gap + span.width / 2))
+        })
+        .collect();
+    let path = route(grid, span.ends, &obstacles, &guide, reach, mode, pace)?;
+    if path.windows(2).any(|ab| obstacles.iter().any(|(wall, gap)| wall.distance(ab[0], ab[1]) < f64::from(*gap))) {
+        return None;
+    }
+    let mut add = Vec::new();
+    for ab in path.windows(2) {
+        if !spec.permits_track(net, layer, ab[0], span.width) {
+            return None;
+        }
+        push_track(&mut add, ab[0], ab[1], layer, span.width, net);
+    }
+
+    Some(add)
+}
+
+fn bypass(board: &Board, net: i32, movable: &BTreeSet<Kiid>, main: &Span) -> Option<Span> {
+    let runs = spans(board, net, movable, &board.enabled_layers.cu_stack());
+    let [a, b] = runs.as_slice() else { return None };
+    let at = *a.ends.iter().find(|at| b.ends.contains(at))?;
+    let via = board.tracks.iter().find_map(|item| match item {
+        BoardTrack::Via(v) if v.net == net && v.pos == at && !v.locked && movable.contains(&v.uuid) => Some(v.uuid),
+        _ => None,
+    })?;
+    let mut ends = [a, b].map(|run| run.ends[usize::from(run.ends[0] == at)]);
+    ends.sort();
+    if ends.iter().zip(main.ends).any(|(&p, q)| apart(p, q) > 3_000_000.) {
+        return None;
+    }
+    let mut remove = a.remove.clone();
+    remove.extend(&b.remove);
+    remove.insert(via);
+    Some(Span { ends, layer: main.layer, width: main.width, remove })
+}
+
+fn shorten_leads(board: &Board, patch: &mut Patch, movable: &BTreeSet<Kiid>, net: i32, mut extra: i64) {
+    for item in &board.tracks {
+        let BoardTrack::Track(t) = item else { continue };
+        if t.net != net || t.mid.is_some() || !t.layer.is_external_copper() || t.locked || !movable.contains(&t.uuid) || patch.remove.contains(&t.uuid) {
+            continue;
+        }
+        for (tip, end) in [(t.start, t.end), (t.end, t.start)] {
+            let delta = end - tip;
+            if delta.x != 0 && delta.y != 0 {
+                continue;
+            }
+            let Some(pad) = board
+                .footprints
+                .iter()
+                .flat_map(|fp| &fp.pads)
+                .find(|p| p.net == net && p.is_on_layer(t.layer) && p.hit_test_on_layer(tip, 0, t.layer, super::super::pcb_route_auto::PAD_ERROR))
+            else {
+                continue;
+            };
+            let Some(half) = super::direct::half_pad(pad, &[t.layer]) else { continue };
+            let radius = half.x.min(half.y) - (t.width + 1) / 2;
+            let offset = tip - pad.pos;
+            let room = if delta.x != 0 {
+                (radius - offset.y.abs()).min(radius) - offset.x * delta.x.signum()
+            } else {
+                (radius - offset.x.abs()).min(radius) - offset.y * delta.y.signum()
+            };
+            let amount = room.min(delta.euclidean_norm() - t.width / 2).min(extra.min(i64::from(i32::MAX)) as i32);
+            if amount <= 0 {
+                continue;
+            }
+            let at = tip + V2::new(delta.x.signum(), delta.y.signum()) * amount;
+            if (at - pad.pos).euclidean_norm() > radius {
+                continue;
+            }
+            patch.remove.insert(t.uuid);
+            push_track(&mut patch.add, at, end, t.layer, t.width, net);
+            extra -= i64::from(amount);
+            if extra == 0 {
+                return;
+            }
+            break;
+        }
+    }
+}
+
+fn together(board: &Board, spec: &mut Spec, design: &BoardDesignSettings, nets: [i32; 2], spans: [&Span; 2], reach: i32, pace: &Pace) -> Option<Patch> {
+    let remove = spans.iter().flat_map(|s| s.remove.iter().copied()).collect::<BTreeSet<_>>();
+    let mut bare = board.clone();
+    bare.tracks.retain(|t| !remove.contains(&t.uuid()));
+    let first = follow(&bare, spec, design, nets, spans[0], reach, Run::First, pace)?;
+    let before = bare.tracks.len();
+    bare.tracks.extend(first);
+    let mut add = follow(&bare, spec, design, [nets[1], nets[0]], spans[1], reach, Run::Alongside, pace)?;
+    bare.tracks.truncate(before);
+    bare.tracks.extend(add.iter().cloned());
+    add.extend(follow(&bare, spec, design, nets, spans[0], reach, Run::Alongside, pace)?);
+    Some(Patch { remove, add })
+}
+
+pub(in crate::core) fn recover(board: &Board, inputs: &RouterInputs, movable: &BTreeSet<Kiid>, job: &Job) -> Result<Option<Patch>, CommandError> {
     let pace = Pace::new(job, 1);
-    let layers: Vec<_> = signal_stack(board).into_iter().filter(|&l| !l.is_external_copper() && !board.zones.iter().any(|z| !z.is_rule_area && z.layers.contains(l))).collect();
+    let layers: Vec<_> = signal_stack(board).into_iter().filter(|&l| !l.is_external_copper()).collect();
     if layers.is_empty() || movable.is_empty() || pace.is_over() {
-        return Ok(Vec::new());
+        return Ok(None);
     }
     let every = (1..board.nets.len() as i32).collect();
     let mut spec = Spec::read(board, inputs.board_file(), inputs.project_file(), inputs.rules(), &every, Some(job));
@@ -163,7 +318,7 @@ pub(in crate::core) fn recover(board: &Board, inputs: &RouterInputs, movable: &B
         }
         if nets.iter().any(|&n| {
             spec.net(n).is_none_or(|s| !s.length.is_empty() || s.skew.is_some() || s.uncoupled_max.is_some())
-                || board.footprints.iter().flat_map(|fp| &fp.pads).filter(|pad| pad.net == n).count() != 2
+                || !board.tracks.iter().any(|item| item.net() == n && movable.contains(&item.uuid()))
         }) {
             continue;
         }
@@ -180,78 +335,61 @@ pub(in crate::core) fn recover(board: &Board, inputs: &RouterInputs, movable: &B
         }
     }
     options.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut winner = None;
-    let mut best = 0.01;
-    for (before, [net, mate], span, reach) in options.into_iter().take(24) {
+
+    let mut combined = Patch { remove: BTreeSet::new(), add: Vec::new() };
+    let mut changed = BTreeSet::new();
+    let mut current = board.clone();
+    for (before, nets @ [net, mate], span, reach) in options.into_iter().take(24) {
         if pace.is_over() {
             break;
         }
-        let layer = span.layer;
-        let guide: Vec<_> = board
-            .tracks
-            .iter()
-            .filter_map(|t| match t {
-                BoardTrack::Track(t) if t.net == mate && t.layer == layer && t.mid.is_none() => Some((t.start, t.end)),
-                _ => None,
-            })
-            .collect();
-        if guide.is_empty() {
+        if changed.contains(&net) {
             continue;
         }
-        let area = Bounds::of(span.ends).expect("a span has two ends").grown(5_000_000);
-        let grid = Grid::over(area, 50_000);
-        if grid.cells() > 4_000_000 {
-            continue;
-        }
-        let mut bare = board.clone();
+        let mut bare = current.clone();
         bare.tracks.retain(|t| !span.remove.contains(&t.uuid()));
-        let style = sizes_of(&mut spec, &design, &[layer], [net, mate], span.ends, (0, Vec::new()));
-        let gap = |near| clearance_near(&mut spec, &[layer], net, near);
-        let walls = Walls::new(&bare, &design, Frame::whole_board(), area, &[layer], style.rules).collect(|_, _| false, gap);
-        let obstacles: Vec<_> = walls
-            .into_iter()
-            .filter(|w| w.layers != 0)
-            .filter_map(|w| {
-                let block = w.block;
-                if block.net == net
-                    && match &block.outline {
-                        Outline::Disc { at, .. } => span.ends.contains(at),
-                        Outline::Capsule { a, b, .. } => a == b && span.ends.contains(a),
-                        _ => false,
-                    }
-                {
-                    return None;
-                }
-                Some((block.outline, block.gap + span.width / 2))
-            })
-            .collect();
-        let Some(path) = route(grid, span.ends, &obstacles, &guide, reach, &pace) else { continue };
-        if path.windows(2).any(|ab| obstacles.iter().any(|(wall, gap)| wall.distance(ab[0], ab[1]) < f64::from(*gap))) {
+        let bypass = if before < 0.05 && nets.iter().all(|&n| board.footprints.iter().flat_map(|fp| &fp.pads).filter(|pad| pad.net == n).count() == 2) {
+            bypass(&current, mate, movable, &span)
+        } else {
+            None
+        };
+        let removing_via = bypass.is_some();
+        let Some(mut patch) = (if let Some(other) = bypass {
+            together(&current, &mut spec, &design, nets, [&span, &other], reach, &pace)
+        } else {
+            follow(&bare, &mut spec, &design, nets, &span, reach, Run::ExistingMate, &pace).map(|add| Patch { remove: span.remove, add })
+        }) else {
             continue;
-        }
-        let mut add = Vec::new();
-        for ab in path.windows(2) {
-            push_track(&mut add, ab[0], ab[1], layer, span.width, net);
-        }
-        let skew = |b| length_of(b, &[], net).abs_diff(length_of(b, &[], mate));
+        };
+        bare.tracks.retain(|t| !patch.remove.contains(&t.uuid()));
+        let delta = |b: &Board| length_of(b, &[], net) - length_of(b, &[], mate);
         let mut trial = bare.clone();
-        trial.tracks.extend(add.iter().cloned());
-        let gain = share_of(&trial, &[], [net, mate], reach / 2) - before;
-        if gain <= best || skew(&trial) > skew(board) || pace.is_over() {
+        trial.tracks.extend(patch.add.iter().cloned());
+        if removing_via && delta(&trial).abs() > delta(board).abs() {
+            let diff = delta(&trial);
+            shorten_leads(&current, &mut patch, movable, if diff > 0 { net } else { mate }, diff.abs());
+            bare.tracks.retain(|t| !patch.remove.contains(&t.uuid()));
+            trial = bare.clone();
+            trial.tracks.extend(patch.add.iter().cloned());
+        }
+        let gain = share_of(&trial, &[], nets, reach / 2) - before;
+        if gain < 0.01 || delta(&trial).abs() > delta(board).abs() || pace.is_over() {
             continue;
         }
-        let proposed: Vec<_> = add.iter().map(|t| (0, t)).collect();
+        let proposed: Vec<_> = patch.add.iter().map(|t| (0, t)).collect();
         if !refused(&bare, inputs, &proposed, job)?.is_empty() {
             continue;
         }
-        let affected: BTreeSet<_> = trial.tracks.iter().filter(|item| [net, mate].contains(&item.net())).map(BoardTrack::uuid).collect();
+        let affected: BTreeSet<_> = trial.tracks.iter().filter(|item| nets.contains(&item.net())).map(BoardTrack::uuid).collect();
         let codes = [PAIRED[0], PAIRED[1], DrcCode::DanglingTrack, DrcCode::DanglingVia, DrcCode::UnconnectedItems];
-        let faults = violations(inputs.board_file(), inputs.project_file(), inputs.rules(), trial, Some(&codes), &[], job);
+        let faults = violations(inputs.board_file(), inputs.project_file(), inputs.rules(), trial.clone(), Some(&codes), &[], job);
         if pace.is_over() || faults.iter().any(|fault| fault.items.iter().any(|id| affected.contains(id))) {
             continue;
         }
-        best = gain;
-        winner = Some(Patch { remove: span.remove, add });
+        current = trial;
+        changed.extend(nets);
+        combined.remove.extend(patch.remove);
+        combined.add.extend(patch.add);
     }
-    Ok(winner.into_iter().collect())
+    Ok((!combined.remove.is_empty()).then_some(combined))
 }
