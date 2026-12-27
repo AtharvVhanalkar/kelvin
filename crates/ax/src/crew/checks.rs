@@ -55,30 +55,40 @@ fn found(project: &Path, check: &str, scratch: &Path) -> Option<(bool, String)> 
     let report = scratch.join(format!("{extension}-report.json"));
     let mut argv = vec!["kelvin".to_owned()];
     argv.extend(words.iter().map(|word| (*word).to_owned()));
-    argv.extend(["--severity-error", "--exit-code-violations", "--format", "json", "-o"].map(str::to_owned));
+    argv.extend(["--severity-error", "--severity-warning", "--exit-code-violations", "--format", "json", "-o"].map(str::to_owned));
     argv.extend([report.to_string_lossy().into_owned(), file.to_string_lossy().into_owned()]);
     let outcome = execute(&argv);
     Some(match outcome.code {
-        0 => (true, "No errors.".to_owned()),
-        5 => (false, first_errors(&report)),
+        0 => (true, "No errors or warnings".to_owned()),
+        5 => findings(&report),
         _ => (false, outcome.stderr.lines().next().unwrap_or("The check did not run.").to_owned()),
     })
 }
 
-fn first_errors(report: &Path) -> String {
+fn findings(report: &Path) -> (bool, String) {
     let found: serde_json::Value = std::fs::read(report).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
-    let mut all = Vec::new();
+    let mut errors = Vec::new();
+    let mut warnings = 0;
     let mut stack = vec![&found];
     while let Some(value) = stack.pop() {
         match value {
-            serde_json::Value::Object(fields) => match fields.get("description").and_then(|text| text.as_str()) {
-                Some(text) if fields.contains_key("severity") => all.push(text.to_owned()),
-                _ => stack.extend(fields.values()),
+            serde_json::Value::Object(fields) => match fields.get("severity") {
+                Some(severity) if severity == "warning" => warnings += 1,
+                Some(_) => errors.push(value["description"].as_str().unwrap_or("Unidentified violation")),
+                None => stack.extend(fields.values()),
             },
             serde_json::Value::Array(list) => stack.extend(list),
             _ => {}
         }
     }
-    all.truncate(3);
-    if all.is_empty() { "Errors were found.".to_owned() } else { all.join(", ") }
+    if errors.is_empty() && warnings == 0 {
+        return (false, "The check reported violations but the report could not be read.".to_owned());
+    }
+    let passed = errors.is_empty();
+    let mut detail = errors.into_iter().take(3).collect::<Vec<_>>().join(", ");
+    if warnings > 0 {
+        if !passed { detail.push_str(". "); }
+        detail.push_str(&format!("{warnings} warning{}", if warnings == 1 { "" } else { "s" }));
+    }
+    (passed, detail)
 }

@@ -125,9 +125,9 @@ fn facts(s: &State, made: &Finished, member: &Member) -> Option<El> {
         made.open_checks.map(|open| format!("{open} open check{}", if open == 1 { "" } else { "s" })),
     ].into_iter().flatten().collect();
     for point in &member.points {
-        if !matches!(point.found, Some((true, _))) { continue; }
-        if point.want.eq_ignore_ascii_case("drc") { facts.push("Board rules passed".into()); }
-        if point.want.eq_ignore_ascii_case("erc") { facts.push("Electrical rules passed".into()); }
+        let Some((true, detail)) = &point.found else { continue };
+        if point.want.eq_ignore_ascii_case("drc") { facts.push(format!("Board · {detail}")); }
+        if point.want.eq_ignore_ascii_case("erc") { facts.push(format!("Electrical · {detail}")); }
     }
     (!facts.is_empty()).then(|| row().flex_wrap().gap(step::S5).min_w(0.0)
         .children(facts.into_iter().map(|fact| text(fact).font(ty::BODY_MEDIUM).color(c.ink).max_lines(1))))
