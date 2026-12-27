@@ -249,7 +249,9 @@ pub(in crate::core) fn plan(board: &Board, inputs: &RouterInputs, wanted: Option
     let mut copper = exits.copper;
     for (link, laid) in links.iter().zip(&mut found) {
         if let Ok(laid) = laid {
-            laid.copper.extend(link.nets.iter().filter_map(|net| copper.remove(net)).flatten());
+            for end in &link.ends {
+                laid.copper.extend(link.nets.into_iter().zip(end.at).filter_map(|key| copper.remove(&key)).flatten());
+            }
         }
     }
     Ok(links.iter().zip(found).map(|(link, laid)| Joined { nets: link.nets, between: [link.ends[0].at[0], link.ends[1].at[0]], laid }).collect())

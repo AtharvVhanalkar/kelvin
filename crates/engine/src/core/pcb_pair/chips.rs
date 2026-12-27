@@ -30,7 +30,7 @@ pub(super) struct Leave {
 #[derive(Default)]
 pub(super) struct Exits {
     pub(super) at: BTreeMap<(u32, u32), Leave>,
-    pub(super) copper: BTreeMap<i32, Vec<BoardTrack>>,
+    pub(super) copper: BTreeMap<(i32, V2), Vec<BoardTrack>>,
 }
 
 impl Exits {
@@ -65,10 +65,10 @@ impl Exits {
     }
 
     fn keep_allowed(&mut self, board: &Board, inputs: &RouterInputs, couples: &[[i32; 2]], job: &Job) -> Result<(), CommandError> {
-        let owned: Vec<(usize, &BoardTrack)> = self.copper.iter().flat_map(|(&net, copper)| copper.iter().map(move |item| (net as usize, item))).collect();
+        let owned: Vec<(usize, &BoardTrack)> = self.copper.iter().flat_map(|(&(net, _), copper)| copper.iter().map(move |item| (net as usize, item))).collect();
         let bad: BTreeSet<i32> = refused(board, inputs, &owned, job)?.into_iter().map(|bad| bad.owner as i32).collect();
         for net in couples.iter().filter(|nets| nets.iter().any(|net| bad.contains(net))).flatten() {
-            self.copper.remove(net);
+            self.copper.retain(|(code, _), _| code != net);
             self.at.retain(|&(footprint, pad), _| board.footprints[footprint as usize].pads[pad as usize].net != *net);
         }
         Ok(())
@@ -78,7 +78,7 @@ impl Exits {
         let ItemRef::Pad { footprint, pad } = pad else { return };
         self.at.insert((footprint, pad), leave);
         let net = board.footprints[footprint as usize].pads[pad as usize].net;
-        self.copper.entry(net).or_default().extend(exit.copper[..leave.taken].iter().cloned());
+        self.copper.entry((net, leave.at)).or_default().extend(exit.copper[..leave.taken].iter().cloned());
     }
 }
 
