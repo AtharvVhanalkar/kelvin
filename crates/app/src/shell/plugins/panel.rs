@@ -1,7 +1,6 @@
 use std::path::{Path, PathBuf};
 
 use kelvin_engine::fab::choice;
-use kelvin_engine::fab::house::House;
 use kelvin_plugins::{ParamKind, Runtime, Scope};
 use rune::{Color, Cursor, El, FileDialogOptions, Key, KeyEvent, ScrollSpec, Tx, col, el, row, spacer, text, text_input};
 use rune_kit::glyphs;
@@ -13,6 +12,7 @@ use super::params::{Consent, Field, abilities};
 use crate::project_manager::files;
 use crate::theme::{Colors, radius, space, step, text as ty};
 use crate::shell::explain::{ErrorKind, describe, details, explain};
+use crate::shell::order;
 
 const NAME_W: f32 = 112.0;
 const UNIT_W: f32 = 20.0;
@@ -487,7 +487,7 @@ fn report(s: &State, c: &Colors) -> Option<El> {
             return Some(block.child(line("The run finished with no changes.".into(), c.ink_muted, ty::LABEL)));
         }
         let picture = said.picture.as_ref().map(|picture| row().key("plugin-picture").pb(4.0).child(el().w_full().radius(radius::TIP).border(0.5, c.edge).pixels(picture).role("img").label("The result of the run")));
-        return Some(block.children(said.summary.iter().map(|words| line(words.clone(), c.ink, ty::LABEL))).children(said.lines.iter().map(|words| line(words.clone(), c.ink_muted, ty::MONO))).children(written(&said.files, c)).children(order_button(s, &said.files)).children(picture));
+        return Some(block.children(said.summary.iter().map(|words| line(words.clone(), c.ink, ty::LABEL))).children(said.lines.iter().map(|words| line(words.clone(), c.ink_muted, ty::MONO))).children(written(&said.files, c)).children(said.export.as_ref().map(|export| order_button(s, export))).children(picture));
     };
     let issue = describe(ErrorKind::Plugin, &failure.to_string(), None);
     let field = panel.fields.iter().find(|field| field.param.name == failure.target);
@@ -539,18 +539,11 @@ fn written(found: &[PathBuf], c: &Colors) -> Option<El> {
     )
 }
 
-fn order_button(s: &State, files: &[PathBuf]) -> Option<El> {
-    let panel = s.native.panel.as_ref()?;
-    if panel.id != "fab-bundle" || s.native.plugin(&panel.id)?.scope != Scope::BuiltIn {
-        return None;
-    }
-    let (house, report) = files.iter().find_map(|path| {
-        let name = path.file_name()?.to_str()?;
-        [House::Jlcpcb, House::Pcbway].into_iter().find(|house| name.ends_with(&format!("-{}-report.json", house.id()))).map(|house| (house, path.clone()))
-    })?;
-    let button = chrome::button(&s.theme.kit, "plugin-order", &format!("Order from {}\u{2026}", house.name()), Weight::Secondary)
-        .on_press(move |s: &mut State| s.order_board(&report));
-    Some(row().pt(step::S1).child(button))
+fn order_button(s: &State, export: &order::Export) -> El {
+    let ordered = export.clone();
+    let button = chrome::button(&s.theme.kit, "plugin-order", &format!("Order from {}\u{2026}", export.house.name()), Weight::Secondary)
+        .on_press(move |s: &mut State| s.order_board(&ordered));
+    row().pt(step::S1).child(button)
 }
 
 fn consent_text(name: &str, id: &str, consent: &Consent, c: &Colors) -> El {

@@ -177,9 +177,9 @@ pub fn fab_written(s: &mut State) {
 fn ordering(s: &mut State, house: &str) {
     built_in(s, "fab-bundle", &[("house", house)]);
     ran(s);
-    let report = s.native.panel.as_ref().and_then(|panel| panel.said.as_ref()).and_then(|said| said.files.iter().find(|path| path.to_string_lossy().ends_with("-report.json")).cloned());
-    match report {
-        Some(report) => s.order_board(&report),
+    let export = s.native.panel.as_ref().and_then(|panel| panel.said.as_ref()).and_then(|said| said.export.clone());
+    match export {
+        Some(export) => s.order_board(&export),
         None => eprintln!("kelvin: scene set-up order: the Fab Bundle wrote no report"),
     }
 }

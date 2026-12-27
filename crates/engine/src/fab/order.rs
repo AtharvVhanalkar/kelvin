@@ -15,10 +15,12 @@ const PCBWAY_UPLOAD: &str = "https://www.pcbway.com/Common/KiCadUpFile/";
 pub const JLCPCB_QUOTE: &str = "https://cart.jlcpcb.com/quote";
 const ZIP_LIMIT: u64 = 128 * 1024 * 1024;
 
+#[derive(PartialEq)]
 pub struct Staged {
     pub house: House,
     pub zip: PathBuf,
     bytes: Vec<u8>,
+    pub report_digest: String,
     pub files: usize,
     pub width_mm: f64,
     pub height_mm: f64,
@@ -50,7 +52,8 @@ fn read(path: &Path) -> Result<Vec<u8>, FabError> {
 
 pub fn stage(report: &Path, board: &Path) -> Result<Staged, FabError> {
     let unreadable = || FabError::Invalid("the Fab Bundle report cannot be read; run Fab Bundle again".into());
-    let summary: Value = serde_json::from_slice(&read(report)?).map_err(|_| unreadable())?;
+    let report_bytes = read(report)?;
+    let summary: Value = serde_json::from_slice(&report_bytes).map_err(|_| unreadable())?;
     let house = summary["house"].as_str().and_then(House::from_id).filter(|house| *house != House::Oshpark).ok_or_else(unreadable)?;
     let folder = report.parent().ok_or_else(unreadable)?;
     let named = |key: &str| {
@@ -79,6 +82,7 @@ pub fn stage(report: &Path, board: &Path) -> Result<Staged, FabError> {
         placements: named("placements")?,
         zip,
         bytes,
+        report_digest: digest(&report_bytes),
     })
 }
 

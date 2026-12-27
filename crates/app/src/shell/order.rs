@@ -1,7 +1,8 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 use kelvin_engine::core::DocId;
+use kelvin_engine::fab::bundle::digest;
 use kelvin_engine::fab::house::House;
 use kelvin_engine::fab::order::{self, Staged};
 
@@ -9,6 +10,22 @@ use super::State;
 use super::confirm::{self, Dialog, Icon, Reply};
 use crate::project_manager::files;
 use crate::shell::feedback::Kind;
+
+#[derive(Clone)]
+pub(super) struct Export {
+    pub house: House,
+    pub report: PathBuf,
+    digest: String,
+}
+
+pub(super) fn export_of(files: &[PathBuf]) -> Option<Export> {
+    let (house, report) = files.iter().find_map(|path| {
+        let name = path.file_name()?.to_str()?;
+        [House::Jlcpcb, House::Pcbway].into_iter().find(|house| name.ends_with(&format!("-{}-report.json", house.id()))).map(|house| (house, path.clone()))
+    })?;
+    let digest = digest(&std::fs::read(&report).ok()?);
+    Some(Export { house, report, digest })
+}
 
 #[derive(Default)]
 pub struct Order {
@@ -51,22 +68,43 @@ fn details(staged: &Staged) -> String {
 }
 
 impl State {
-    pub(super) fn order_board(&mut self, report: &Path) {
+    pub(super) fn order_board(&mut self, export: &Export) {
         if self.order.sending() {
             return;
         }
-        let Some(engine) = &self.engine else { return };
-        if engine.modified().contains(&DocId::Board) {
-            self.say(Kind::Refusal { near: None }, "Save the board first", "Then run Fab Bundle again, so the order matches the board.");
-            return;
-        }
-        match order::stage(report, &engine.design().file(DocId::Board)) {
-            Ok(staged) => self.ask_to_order(staged),
-            Err(error) => self.say(Kind::Refusal { near: None }, "Cannot order this export", error.to_string()),
+        match self.stage_export(export) {
+            Ok(staged) => self.ask_to_order(export.clone(), staged),
+            Err((title, why)) => self.say(Kind::Refusal { near: None }, title, why),
         }
     }
 
-    fn ask_to_order(&mut self, staged: Staged) {
+    fn stage_export(&self, export: &Export) -> Result<Staged, (&'static str, String)> {
+        const CANNOT: &str = "Cannot order this export";
+        let Some(engine) = &self.engine else { return Err((CANNOT, "The project is busy. Try again.".to_owned())) };
+        if engine.modified().contains(&DocId::Board) || engine.project_modified() || engine.drc_rules_modified() {
+            return Err(("Save the project first", "Then run Fab Bundle again, so the order matches the board and its settings.".to_owned()));
+        }
+        let staged = order::stage(&export.report, &engine.design().file(DocId::Board)).map_err(|error| (CANNOT, error.to_string()))?;
+        if staged.report_digest != export.digest {
+            return Err((CANNOT, "The report changed since Fab Bundle wrote it. Run Fab Bundle again.".to_owned()));
+        }
+        Ok(staged)
+    }
+
+    fn still_current(&mut self, export: &Export, shown: &Staged, nonce: u64) -> bool {
+        if self.engine_nonce != nonce || self.order.sending() {
+            return false;
+        }
+        let why = match self.stage_export(export) {
+            Ok(now) if now == *shown => return true,
+            Ok(_) => ("Cannot order this export", "The export changed while the question was open. Run Fab Bundle again.".to_owned()),
+            Err(why) => why,
+        };
+        self.say(Kind::Refusal { near: None }, why.0, why.1);
+        false
+    }
+
+    fn ask_to_order(&mut self, export: Export, staged: Staged) {
         let nonce = self.engine_nonce;
         let name = staged.zip_name();
         let extra = details(&staged);
@@ -77,7 +115,7 @@ impl State {
                 staged.files
             );
             Dialog::new("Send Gerbers to PCBWay?", &message, move |s, answer| {
-                if answer.reply == Reply::Ok && s.engine_nonce == nonce {
+                if answer.reply == Reply::Ok && s.still_current(&export, &staged, nonce) {
                     s.send_order(staged);
                 }
             })
@@ -85,7 +123,7 @@ impl State {
         } else {
             let message = format!("Kelvin sends nothing to JLCPCB: it has no upload open to Kelvin. Upload {name} on the quote page yourself, check the order and pay there.");
             Dialog::new("Order from JLCPCB", &message, move |s, answer| {
-                if answer.reply == Reply::Ok && s.engine_nonce == nonce {
+                if answer.reply == Reply::Ok && s.still_current(&export, &staged, nonce) {
                     if let Some(folder) = staged.zip.parent() {
                         files::launch(folder);
                     }
@@ -167,7 +205,7 @@ mod tests {
         std::fs::write(&board, BOARD).unwrap();
         let built = build(&Options { house: House::Pcbway, board: board.clone(), out: folder.join("out"), check_zones: false, smd_only: false, drc: false }).unwrap();
         let mut s = crate::shell::test_support::opened(board);
-        s.order_board(&built.report);
+        s.order_board(&export_of(&[built.report]).unwrap());
         assert_eq!(s.confirm.asking(), Some("Send Gerbers to PCBWay?"));
         confirm::on_key(&mut s, &KeyEvent { key: Key::Enter, mods: Mods::default() }, &mut Tx::default());
         assert!(s.confirm.asking().is_none() && !s.order.sending(), "Enter started an upload");
