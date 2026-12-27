@@ -23,3 +23,15 @@ On c-1 under `~/finish/c2clock`, each directory contains a separate board, proje
 Base closed 143/144 pairs at 14.24%, proof-t 141/144 at 73.92%. Both recorded two open clock legs and no measured copper. The arena samples both legs every 0.1 mm or less. Their constant 0.980001 mm separation falls inside the recorded 1.2740013 mm reach everywhere. Equal lengths give zero drawn skew. The predicted share is 100% for this pair, raising proof-t to 142/144 and 74.62% if nothing else changes. The gauge is for scoring only. The separate fast-signal selector in `pcb_signals.rs` recognises CLK even though `ax/review/signals.rs::interface_of` returns Unknown for this name.
 
 Try a direct pair before the oversized-style skip when implicit Default preferences cannot fit. Use the ordinary class width within hard limits, project the narrower pads onto the wider ones on a common layer, and validate both tracks together through existing clearance, preflight and connectivity checks. Preserve explicit sizing and intent. Keep this path independent of the grid style so it needs no extra board-wide allocation. The construction passed KiCad. Kelvin and the arena were not run.
+
+## Automatic repair
+
+The direct pair planner now considers the ordinary class width on both sides when the preferred width is wider than the distance between contacts at both ends on every layer. It requires a shared surface layer, ordinary surface pads and implicit width and gap rules. The other signals keep their normal grid resolution. The candidate still goes through the planner's checks.
+
+On c-1 copy the three files from `~/finish/c2clock/savedcheck` to a separate folder for each run. Use `~/finish/bin/fresh do board.kicad_pcb 'return kelvin.apply("board.route_pairs",{nets:["/SoM_IO2/C2_CLK+"],preview:false})' --save --json`, then `timeout 120 "$KICAD_CLI" pcb drc --refill-zones --severity-error --format json --all-track-errors -o result.json board.kicad_pcb`.
+
+- In saved-base, bin/clock with the experiment disabled reported an empty list and left 13 gaps.
+- In saved-fresh, bin/fresh added just two 1.379 mm tracks, equal length, no holes. The saved file has 11 gaps and neither clock leg stays open. The three initial courtyard findings remain.
+- In saved-explicit, an extra clock rule sets a hard 5 mm minimum and preferred track width. The same command correctly left 13 gaps and the same three findings. The rule file has not changed on any original board.
+
+This exercises one pair on placed copper. The whole-board run still needs to meet the original two-gap ceiling and the 95% target. The command's side_by_side field reports zero for every short direct path because the current planner counts only the shared grid path.

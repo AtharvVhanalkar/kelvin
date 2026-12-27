@@ -562,6 +562,26 @@ impl Spec {
         clearance
     }
 
+    pub(super) fn ordinary_pair(&mut self, net: i32, layer: PcbLayerId, at: V2) -> Option<(i32, i32)> {
+        let partner = self.partner_of(net)?;
+        let width = self.classes.get(net as usize)?.track_width.value.filter(|&width| width > 0)?.max(self.rules.design.track_min_width);
+        let sizes = self.sizes(net, layer, at);
+        if sizes.explicit_width {
+            return None;
+        }
+        self.rules.set_track(TRACK_A, net, layer, at, width);
+        self.rules.set_track(TRACK_B, partner, layer, at, width);
+        let (a, b) = (self.rules.dummy(TRACK_A), self.rules.dummy(TRACK_B));
+        let clearance = self.rules.design.min_clearance.max(sizes.clearance);
+        self.rules.with(|engine, expr| {
+            let gap = engine.eval_rules(expr, DrcConstraintType::DiffPairGap, Some(a), Some(b), layer);
+            if found(engine, &gap) && gap.parent_rule.is_some_and(|key| !engine.rules[key].is_implicit()) {
+                return None;
+            }
+            Some((width, if gap.value.has_min() { gap.value.min().max(clearance) } else { clearance }))
+        })
+    }
+
     pub(super) fn least_width(&mut self, net: i32, layer: PcbLayerId, at: V2) -> Option<i32> {
         let partner = self.partner_of(net);
         self.rules.set_track(TRACK_A, net, layer, at, DUMMY_WIDTH);

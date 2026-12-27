@@ -91,16 +91,47 @@ struct Planned {
     worlds: Vec<World>,
 }
 
+fn fit_contacts(link: &Link, style: &mut Style, spec: &mut Spec, layers: &[PcbLayerId]) -> Option<()> {
+    if link.ends[0].layers & link.ends[1].layers == 0 || link.ends.iter().any(|end| end.half_pad.contains(&None)) {
+        return None;
+    }
+    for (index, &layer) in layers.iter().enumerate() {
+        let (mut width, mut gap) = (0, 0);
+        for end in &link.ends {
+            if apart(end.at[0], end.at[1]) >= f64::from(style.widths[index]) {
+                return None;
+            }
+            for (&net, at) in link.nets.iter().zip(end.at) {
+                let (w, g) = spec.ordinary_pair(net, layer, at)?;
+                width = width.max(w);
+                gap = gap.max(g);
+            }
+        }
+        style.widths[index] = width;
+        style.gaps[index] = gap;
+        if style.half(index) > WIDEST_HALF {
+            return None;
+        }
+    }
+    style.rules.width = style.widths[0];
+    Some(())
+}
+
 fn read(board: &Board, spec: &mut Spec, design: &BoardDesignSettings, layers: &[PcbLayerId], couples: &[[i32; 2]], exits: &Exits) -> Planned {
     let points = Points::of(board, &couples.iter().flatten().copied().collect(), layers, exits);
     let mut styles: Vec<(Style, i32)> = Vec::new();
     let (mut links, mut style_of) = (Vec::new(), Vec::new());
     let classes = Classes::of(spec, layers, couples);
+    let mut finest = COARSEST;
     for link in couples.iter().flat_map(|&nets| points.links(nets)) {
         let class = classes.row(spec, link.nets[0]);
-        let style = sizes_of(spec, design, layers, link.nets, [link.ends[0].at[0], link.ends[1].at[0]], class);
+        let mut style = sizes_of(spec, design, layers, link.nets, [link.ends[0].at[0], link.ends[1].at[0]], class);
         if (0..layers.len()).any(|layer| style.half(layer) > WIDEST_HALF) {
-            continue;
+            if fit_contacts(&link, &mut style, spec, layers).is_none() {
+                continue;
+            }
+        } else {
+            finest = finest.min((style.pitch(0) / CELLS_ACROSS).max(FINEST));
         }
         style_of.push(styles.iter().position(|(known, _)| *known == style).unwrap_or(styles.len()));
         if style_of.last() == Some(&styles.len()) {
@@ -109,7 +140,6 @@ fn read(board: &Board, spec: &mut Spec, design: &BoardDesignSettings, layers: &[
         links.push(link);
     }
     let area = Bounds::whole(board);
-    let finest = styles.iter().map(|(style, _)| style.pitch(0) / CELLS_ACROSS).min().unwrap_or(COARSEST).clamp(FINEST, COARSEST);
     let fits = |step: i32| Grid::over(area, step).cells() * (layers.len() * 3 + 6) * styles.len() <= MOST_BYTES;
     let grid = [finest, COARSEST].into_iter().find(|&step| fits(step)).map(|step| Grid::over(area, step));
     let mut worlds = Vec::new();
