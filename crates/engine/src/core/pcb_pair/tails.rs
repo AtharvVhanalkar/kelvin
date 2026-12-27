@@ -17,7 +17,7 @@ fn straight(item: &BoardTrack) -> Option<&Track> {
     }
 }
 
-fn trail(items: &[BoardTrack], first: usize, t: &Track, tip: V2) -> (Vec<usize>, Vec<V2>, bool) {
+pub(super) fn trail(items: &[BoardTrack], first: usize, t: &Track, tip: V2) -> (Vec<usize>, Vec<V2>, bool) {
     let mut edges = Vec::new();
     let mut points = vec![tip];
     let mut at = tip;
@@ -42,7 +42,7 @@ fn trail(items: &[BoardTrack], first: usize, t: &Track, tip: V2) -> (Vec<usize>,
         let Some((i, width, to)) = next.next() else {
             return (edges, points, via);
         };
-        if via
+        if (via && !edges.is_empty())
             || next.next().is_some()
             || width != t.width
             || edges.contains(&i)
@@ -134,6 +134,9 @@ fn repair(items: &mut Vec<BoardTrack>, pad: &Pad) -> bool {
         for tip in [t.start, t.end] {
             let off = tip - pad.pos;
             if !pad.hit_test_on_layer(tip, 0, t.layer, super::super::pcb_route_auto::PAD_ERROR) {
+                continue;
+            }
+            if items.iter().any(|item| matches!(item, BoardTrack::Via(v) if v.net == t.net && v.pos == tip)) {
                 continue;
             }
             let (edges, points, via) = trail(items, index, t, tip);

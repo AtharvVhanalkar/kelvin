@@ -128,15 +128,19 @@ fn tune(p: &mut Vec<V2>, i: usize, arm: &Arm) -> Option<()> {
     if missing.abs() <= 2. {
         return Some(());
     }
+    bend(p, i + 2, b, -a, w, missing)
+}
+
+pub(super) fn bend(p: &mut Vec<V2>, at: usize, along: V2, out: V2, w: i32, missing: f64) -> Option<()> {
     let c = (0.71 * f64::from(w)).round() as i32;
     let h = (missing / 2. + (4. - 2. * std::f64::consts::SQRT_2) * f64::from(c)).round() as i32;
     let top = 3 * w;
-    if h < 2 * c + w || h > 10 * w || apart(p[i + 2], p[i + 3]) < f64::from(12 * w + top + 4 * c) {
+    if h < 2 * c + w || h > 10 * w || apart(p[at], p[at + 1]) < f64::from(12 * w + top + 4 * c) {
         return None;
     }
-    let from = p[i + 2] + b * (10 * w);
+    let from = p[at] + along * (10 * w);
     let shape = [(0, 0), (c, c), (h - c, c), (h, 2 * c), (h, 2 * c + top), (h - c, 3 * c + top), (c, 3 * c + top), (0, 4 * c + top)];
-    p.splice(i + 3..i + 3, shape.map(|(x, y)| from - a * x + b * y));
+    p.splice(at + 1..at + 1, shape.map(|(x, y)| from + out * x + along * y));
     Some(())
 }
 
