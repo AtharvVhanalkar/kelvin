@@ -4,7 +4,7 @@ use std::collections::BinaryHeap;
 use super::super::Job;
 use super::{Link, Seg, V2};
 
-const STEP: i32 = 100_000;
+pub(super) const STEP: i32 = 100_000;
 const DIR: [(i32, i32); 8] = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)];
 
 struct Grid {
@@ -13,14 +13,19 @@ struct Grid {
     banned: Vec<u8>,
 }
 
+pub(super) fn margin(link: &Link) -> i32 {
+    let rate = link.traces[0].rate.min(link.traces[1].rate);
+    let reach = (i64::from(link.max) * 1_000_000 / i64::from(rate) / i64::from(STEP)).min(512) as i32;
+    (reach / if link.changes_layer() { 5 } else { 3 }).max(4)
+}
+
 impl Grid {
     fn new(link: &Link, obstacles: &[(Seg, i32)]) -> Option<(Self, usize, usize)> {
         let [a, b] = link.ends;
         let d = b - a;
         let x = (d.x as f64 / STEP as f64).round() as i32;
         let y = (d.y as f64 / STEP as f64).round() as i32;
-        let reach = (i64::from(link.max) * 1_000_000 / i64::from(link.rate) / i64::from(STEP)).min(512) as i32;
-        let margin = (reach / 3).max(4);
+        let margin = margin(link);
         let (cols, rows) = (x.abs() + 2 * margin + 1, y + 2 * margin + 1);
         if i64::from(cols) * i64::from(rows) > 250_000 {
             return None;
@@ -98,24 +103,64 @@ impl Grid {
     }
 }
 
-pub(super) fn route(link: &Link, obstacles: &[(Seg, i32)], job: &Job) -> Option<Vec<V2>> {
-    let (grid, start, goal) = Grid::new(link, obstacles)?;
-    let a = grid.search(start, job)?;
-    if a[goal].0 == i64::MAX {
+fn simplify(path: &[V2], width: i32) -> Option<Vec<V2>> {
+    if path.len() < 2 || path.windows(5).any(|w| (w[4] - w[0]).euclidean_norm() < STEP * 5 / 2) {
         return None;
     }
-    let b = grid.search(goal, job)?;
-    let target = (i64::from(link.min) + i64::from(link.max)) * 500_000 / i64::from(link.rate);
-    let mut meets: Vec<_> = (0..a.len()).filter(|&i| a[i].0 != i64::MAX && b[i].0 != i64::MAX).collect();
-    meets.sort_unstable_by_key(|&i| ((a[i].0 + b[i].0 - target).abs(), i));
-    let mut best = None;
-    let mut score = i64::MAX;
-    for mid in meets {
-        if job.cancelled() {
+    let mut points = vec![path[0]];
+    for w in path.windows(3) {
+        if (w[1] - w[0]).cross(w[2] - w[1]) != 0 || (w[1] - w[0]).dot(w[2] - w[1]) <= 0 {
+            points.push(w[1]);
+        }
+    }
+    points.push(*path.last()?);
+    let runs: Vec<_> = points.windows(2).map(|w| Seg::new(w[0], w[1])).collect();
+    runs.iter().enumerate().all(|(j, s)| {
+        runs.iter().enumerate().skip(j + 2)
+            .all(|(k, t)| s.distance_seg(t) >= width || k == j + 2 && s.distance_seg(t) == (s.b - t.a).euclidean_norm())
+    }).then_some(points)
+}
+
+pub(super) fn route(
+    link: &Link,
+    obstacles: &[(Seg, i32)],
+    other: Option<&[(Seg, i32)]>,
+    job: &Job,
+    mut via_fits: impl FnMut(V2) -> bool,
+) -> Option<[Vec<V2>; 2]> {
+    let blocked = |point: V2, obstacles: &[(Seg, i32)]| obstacles.iter().any(|(line, radius)| line.distance(point) < *radius);
+    if blocked(link.ends[0], obstacles) || blocked(link.ends[1], other.unwrap_or(obstacles)) {
+        return None;
+    }
+    let (grid, start, goal) = Grid::new(link, obstacles)?;
+    let a = grid.search(start, job)?;
+    let b = if let Some(other) = other {
+        Grid::new(link, other)?.0.search(goal, job)?
+    } else {
+        if a[goal].0 == i64::MAX {
             return None;
         }
-        if (a[mid].0 + b[mid].0 - target).abs() > target / 4 {
-            break;
+        grid.search(goal, job)?
+    };
+    let [first, last] = link.traces;
+    let target = (i64::from(link.min) + i64::from(link.max)) / 2;
+    let mut meets = Vec::new();
+    for i in 0..a.len() {
+        if a[i].0 == i64::MAX || b[i].0 == i64::MAX {
+            continue;
+        }
+        let delay = (i128::from(a[i].0) * i128::from(first.rate) + i128::from(b[i].0) * i128::from(last.rate)) / 1_000_000;
+        let error = (delay - i128::from(target)).abs();
+        if error <= i128::from((target / 4).max(i64::from(link.max) - target)) {
+            meets.push((error, i));
+        }
+    }
+    meets.sort_unstable();
+    let mut best = None;
+    let mut score = i64::MAX;
+    for (_, mid) in meets {
+        if job.cancelled() {
+            return None;
         }
         let mut path = vec![grid.points[mid]];
         let mut i = mid;
@@ -124,36 +169,28 @@ pub(super) fn route(link: &Link, obstacles: &[(Seg, i32)], job: &Job) -> Option<
             path.push(grid.points[i]);
         }
         path.reverse();
+        let split = path.len() - 1;
         i = mid;
         while i != goal {
             i = b[i].1;
             path.push(grid.points[i]);
         }
-        if path.windows(5).any(|w| (w[4] - w[0]).euclidean_norm() < STEP * 5 / 2) {
-            continue;
-        }
-        let mut points = vec![path[0]];
-        for w in path.windows(3) {
-            if (w[1] - w[0]).cross(w[2] - w[1]) != 0 || (w[1] - w[0]).dot(w[2] - w[1]) <= 0 {
-                points.push(w[1]);
-            }
-        }
-        points.push(link.ends[1]);
-        let delay: i64 = points.windows(2).map(|w| i64::from((w[1] - w[0]).euclidean_norm()) * i64::from(link.rate) / 1_000_000).sum();
+        let points = if link.changes_layer() {
+            let Some(left) = simplify(&path[..=split], first.width) else { continue };
+            let Some(right) = simplify(&path[split..], last.width) else { continue };
+            [left, right]
+        } else {
+            let Some(points) = simplify(&path, first.width) else { continue };
+            [points, Vec::new()]
+        };
+        let delay: i64 = points.iter().zip(link.traces).map(|(run, trace)| {
+            run.windows(2).map(|w| i64::from((w[1] - w[0]).euclidean_norm()) * i64::from(trace.rate) / 1_000_000).sum::<i64>()
+        }).sum();
         if !(i64::from(link.min)..=i64::from(link.max)).contains(&delay) {
             continue;
         }
-        let cost = (delay - (i64::from(link.min) + i64::from(link.max)) / 2).abs() + (points.len() as i64) * i64::from(link.rate) / 10;
-        if cost >= score {
-            continue;
-        }
-        let runs: Vec<_> = points.windows(2).map(|w| Seg::new(w[0], w[1])).collect();
-        if runs.iter().enumerate().all(|(j, s)| {
-            runs.iter()
-                .enumerate()
-                .skip(j + 2)
-                .all(|(k, t)| s.distance_seg(t) >= link.width || k == j + 2 && s.distance_seg(t) == (s.b - t.a).euclidean_norm())
-        }) {
+        let cost = (delay - target).abs() + (points[0].len() + points[1].len()) as i64 * i64::from(first.rate) / 10;
+        if cost < score && (!link.changes_layer() || via_fits(grid.points[mid])) {
             score = cost;
             best = Some(points);
         }

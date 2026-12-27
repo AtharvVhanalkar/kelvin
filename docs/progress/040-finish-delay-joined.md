@@ -40,3 +40,9 @@ The search starts on each pad's own layer. The project calculator supplies the d
 - Removing the four implicated proposals left 27 traces and 440 gaps, including four new ground gaps. On each refill the probe found the closest proposed copper to each separated island. Removing three routes and then one more retained 440 gaps with the ground connections intact. The engine repeats the checks after each removal.
 
 On kelvin-c-4 the scratch directory is `/tmp/detour040/join-probe`. The input SHA-256 starts with `4ef276195e38` and the intact trial with `b10ac727b435`. Run `python3 -B report.py island` there for the 23 times. The files `rules.out`, `rules.report`, `rules-ok.out`, `islands.rs` and `island.out` hold the original proposals, findings, screened proposals, refill experiment and survivors. The scripts `drc` and `dopath` use private project copies and the box wrapper.
+
+## Fixed 451-gap board
+
+The same experiment on the exact four-core control above reached **435 gaps** by KiCad and Kelvin. The 25 proposals had two clearance faults and one short delay. The refill separated ground pads. Removing six paths next to those islands left 12 direct joins and four through vias. The 501 non-length findings matched by type, severity and item IDs. No net gained a gap. The 360 length failures fell to 344. Every remaining net and measurement matched. All 16 new measurements were inside their original windows.
+
+On kelvin-c-4 see `/tmp/detour040/via451`. The trial board SHA-256 starts with `20b320742ec7`. Run `python3 -B report.py island`. The checks are `island-trial/out.json` with the original rules, `island-hidden/out.json` with the listed nets renamed and `island-measure/out.json` with limits raised for measurement only. The last two never select paths or decide whether the board passes.
