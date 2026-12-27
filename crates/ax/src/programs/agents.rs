@@ -15,6 +15,9 @@ pub(super) const PASSED_ENV: [&str; 19] = ["PATH", "HOME", "USER", "LOGNAME", "L
 const PASSED_PREFIX: &str = "LC_";
 const CODEX_OFF: [&str; 12] = ["shell_tool", "apps", "browser_use", "browser_use_external", "computer_use", "hooks", "image_generation", "in_app_browser", "plugins", "remote_plugin", "view_image", "tool_suggest"];
 pub const CODEX_WITHOUT_CONFIG: &str = "Kelvin starts Codex without your config.toml, so its model and provider settings do not apply: sign in with `codex login`, or name your key in agents.json";
+const CODEX_BARE: [&str; 4] = ["agents.enabled=false", "include_environment_context=false", "include_permissions_instructions=false", "skills.include_instructions=false"];
+const CODEX_SHOWS_TOOLS: [&str; 4] = ["mcp_servers.kelvin.required=true", "mcp_servers.kelvin.startup_readiness=\"catalog\"", "mcp_servers.kelvin.tool_input_schema_max_bytes=65536", "mcp_servers.kelvin.omit_tools_from=[\"deferred\",\"code_mode\"]"];
+const CODEX_INSTRUCTIONS: &str = "codex-instructions.md";
 const CODEX_TOOL_TIMEOUT_SEC: u32 = 86_400;
 const ACP_PROGRAMS: [(&str, &str, &[&str]); 2] = [("Gemini CLI", "gemini", &["--acp"]), ("Antigravity", "agy", &["acp"])];
 const SHARED_TEMP: [&str; 3] = ["/tmp", "/private/tmp", "/var/tmp"];
@@ -351,7 +354,11 @@ impl Agent {
                 (json!(server).to_string(), server, None, instructions)
             }
         };
-        let member = matches!(ask.target, Target::Member { .. });
+        let crew = match ask.target {
+            Target::Member { crew, .. } => Some(crew),
+            _ => None,
+        };
+        let member = crew.is_some();
         let work = ask.work.to_string_lossy().into_owned();
         let session = ask.session.filter(|id| session_id_ok(id));
         let home = vars.iter().find(|(key, _)| key == "HOME" || key == "USERPROFILE").map(|(_, value)| PathBuf::from(value));
@@ -384,7 +391,12 @@ impl Agent {
                     }
                     args
                 };
-                args.extend(words(&["--mcp-config", &mcp_config, "--strict-mcp-config", "--tools", if ask.search { "WebSearch" } else { "" }, "--allowedTools", if ask.search { "mcp__kelvin,WebSearch" } else { "mcp__kelvin" }, "--append-system-prompt", instructions]));
+                args.extend(words(&["--mcp-config", &mcp_config, "--strict-mcp-config", "--tools", if ask.search { "WebSearch" } else { "" }, "--allowedTools", if ask.search { "mcp__kelvin,WebSearch" } else { "mcp__kelvin" }]));
+                if member {
+                    args.extend(words(&["--system-prompt", &format!("{}\n\n{instructions}", crate::attach::BOT)]));
+                } else {
+                    args.extend(words(&["--append-system-prompt", instructions]));
+                }
                 ask.choice.append(self.like, &mut args);
                 if let Some(session) = session {
                     args.extend(words(&["--resume", session]));
@@ -401,6 +413,13 @@ impl Agent {
                     format!("mcp_servers.kelvin.env={{KELVIN_AGENT_NAME={},KELVIN_AGENT_RUN={}}}", toml_string(&self.name), toml_string(ask.run)),
                     format!("mcp_servers.kelvin.tool_timeout_sec={CODEX_TOOL_TIMEOUT_SEC}"),
                 ]);
+                settings.extend(words(&CODEX_SHOWS_TOOLS));
+                if let Some(crew) = crew {
+                    let file = crew.join(CODEX_INSTRUCTIONS);
+                    settings.push(format!("model_instructions_file={}", toml_string(&file.to_string_lossy())));
+                    settings.extend(words(&CODEX_BARE));
+                    files.push((file, crate::attach::BOT.to_owned()));
+                }
                 if token.is_some() {
                     settings.push(format!("mcp_servers.kelvin.env_vars=[\"{TOKEN_VAR}\"]"));
                 } else if env.iter().any(|(key, _)| key == "KICAD_STOCK_DATA_HOME") {

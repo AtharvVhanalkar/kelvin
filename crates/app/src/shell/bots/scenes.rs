@@ -13,7 +13,7 @@ use super::{Account, Chat, Here, Offered, Side, Standing};
 type Row = (&'static str, fn(&mut State));
 
 pub(in crate::shell) const TABLE: &[Row] = &[
-    ("desk-first", first), ("desk-none", none), ("desk-list", list), ("desk-crew", crew), ("desk-crew-chat", crew_chat), ("desk-member", member), ("desk-question", question), ("desk-question-plain", question_plain), ("desk-question-new", question_new), ("desk-stopped", stopped), ("desk-held", held), ("desk-limit", limit), ("desk-done", done), ("desk-put", put), ("desk-put-clash", put_clash), ("desk-one", one), ("desk-page", page), ("desk-new-bot", new_bot), ("desk-accounts", accounts), ("desk-history", history), ("desk-design", design), ("desk-large", large), ("desk-page-stock", stock_page), ("desk-faces", faces), ("desk-models", models), ("desk-none-accounts", none_accounts), ("desk-made", made), ("desk-page-made", page_made), ("desk-taught", taught), ("desk-page-versions", page_versions), ("desk-research", research), ("desk-plan", plan), ("desk-plan-working", plan_working), ("desk-live", live), ("desk-plan-changed", plan_changed), ("desk-plan-done", plan_done), ("desk-finished-short", finished_short), ("desk-order", order), ("desk-order-clean", order_clean), ("desk-order-ask", order_ask), ("desk-order-files", order_files), ("desk-order-new", order_new), ("desk-full", full), ("desk-full-working", full_working), ("desk-page-full", page_full),
+    ("desk-first", first), ("desk-none", none), ("desk-list", list), ("desk-crew", crew), ("desk-crew-chat", crew_chat), ("desk-member", member), ("desk-question", question), ("desk-question-plain", question_plain), ("desk-question-new", question_new), ("desk-stopped", stopped), ("desk-held", held), ("desk-limit", limit), ("desk-done", done), ("desk-put", put), ("desk-put-clash", put_clash), ("desk-one", one), ("desk-page", page), ("desk-new-bot", new_bot), ("desk-accounts", accounts), ("desk-history", history), ("desk-design", design), ("desk-large", large), ("desk-page-stock", stock_page), ("desk-faces", faces), ("desk-models", models), ("desk-none-accounts", none_accounts), ("desk-made", made), ("desk-page-made", page_made), ("desk-taught", taught), ("desk-page-versions", page_versions), ("desk-research", research), ("desk-plan", plan), ("desk-plan-working", plan_working), ("desk-live", live), ("desk-plan-changed", plan_changed), ("desk-plan-done", plan_done), ("desk-finished-short", finished_short), ("desk-order", order), ("desk-order-clean", order_clean), ("desk-order-ask", order_ask), ("desk-order-files", order_files), ("desk-order-new", order_new), ("desk-shown", shown), ("desk-offer", offer), ("desk-full", full), ("desk-full-working", full_working), ("desk-page-full", page_full),
 ];
 
 pub(in crate::shell) const fn joined<const N: usize>(own: &[Row]) -> [Row; N] {
@@ -615,6 +615,18 @@ fn plan(s: &mut State) {
 fn plan_working(s: &mut State) {
     charger(s, false);
     show(s, building(false));
+}
+
+fn shown(s: &mut State) {
+    s.bots.shown = true;
+    ordering(s, "R15 and R16 set the 13 V supply, and they sit 20 mm from U4, the converter that listens to them. A long trace there picks up noise. I'd move both next to U4.", Stage::Clean);
+    super::window::stage_shown(s, &["U4", "R15", "R16"]);
+}
+
+fn offer(s: &mut State) {
+    s.bots.shown = true;
+    ordering(s, "The schematic and the board don't match any more: R4 is in the schematic only.", Stage::Clean);
+    super::window::stage_offer(s, "Update PCB from Schematic", "This puts R4 on your board. You choose what else comes along before anything changes.");
 }
 
 fn plan_changed(s: &mut State) {

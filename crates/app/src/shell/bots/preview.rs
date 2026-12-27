@@ -235,6 +235,14 @@ impl Shot {
     }
 }
 
+fn edge(image: &image::RgbaImage) -> [u8; 4] {
+    let mut seen: BTreeMap<[u8; 4], usize> = BTreeMap::new();
+    for y in 0..image.height() {
+        for x in [0, image.width() - 1] { *seen.entry(image.get_pixel(x, y).0).or_default() += 1; }
+    }
+    seen.into_iter().max_by_key(|&(_, count)| count).map_or([0; 4], |(color, _)| color)
+}
+
 pub(super) fn shot(path: &Path, models: Option<&Path>, view: &str, focus: Option<&str>, dark: bool) -> Result<(Shot, image::RgbaImage), String> {
     let drawn = kelvin_ax::ax::reply_view(path, models, view, focus, dark)?;
     let image = image::load_from_memory(&drawn.png).map_err(|error| error.to_string())?.into_rgba8();
@@ -251,7 +259,7 @@ pub(super) fn shot(path: &Path, models: Option<&Path>, view: &str, focus: Option
     }).collect();
     let mut hasher = std::hash::DefaultHasher::new();
     hasher.write(image.as_raw());
-    Ok((Shot { pixels, spots, board: drawn.board, places, drawn: hasher.finish(), ground: image.get_pixel(0, 0).0 }, image))
+    Ok((Shot { pixels, spots, board: drawn.board, places, drawn: hasher.finish(), ground: edge(&image) }, image))
 }
 
 pub(super) fn render(work: &Path, run: &str, project: Option<&Path>, view: &str, focus: Option<&str>, dark: bool) -> Result<(Shot, image::RgbaImage), String> {
@@ -263,7 +271,7 @@ pub(super) fn available(s: &State) -> bool {
         && (m.parent.is_some() || m.seat.project.is_some() || crew::builds(m.seat.access)))
 }
 
-fn selected(s: &State) -> Option<&str> {
+pub(super) fn selected(s: &State) -> Option<&str> {
     if !s.bots.shown || s.bots.side != Some(Side::Design) || s.agents.pending.is_some() { return None; }
     if !available(s) { return None; }
     let member = s.bots.member()?;

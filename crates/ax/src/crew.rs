@@ -11,6 +11,7 @@ mod rules_tests;
 mod seat;
 mod state;
 mod tool;
+pub mod window;
 
 pub use alive::Alive;
 pub use copy::{Changes, SaveIntent, deliver, make, proposal, save_with_intent, saved_project, take, working_project};

@@ -85,12 +85,14 @@ pub fn external_docs() -> Vec<Doc> {
     docs
 }
 
+const RAW: [&str; 9] = ["documents", "footprint", "footprints", "item", "items", "near", "nets", "pads", "symbols"];
+
 pub fn unlisted_functions() -> &'static str {
     static NAMES: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
         let mut groups: std::collections::BTreeMap<String, Vec<String>> = std::collections::BTreeMap::new();
         for doc in kelvin_plugins::reference::docs() {
             let Some((group, name)) = doc.name.rsplit_once('.') else { continue };
-            if !group.starts_with("kelvin") || crate::do_tool::SCRIPT.contains(&format!("{name}(")) {
+            if !group.starts_with("kelvin") || RAW.contains(&name) || crate::do_tool::SCRIPT.contains(&format!("{name}(")) {
                 continue;
             }
             groups.entry(group.to_owned()).or_default().push(name.to_owned());

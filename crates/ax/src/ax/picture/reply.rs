@@ -50,8 +50,9 @@ pub fn reply_view(project: &Path, models: Option<&Path>, view: &str, focus: Opti
     if view == "3d" && focus.is_some() {
         return Err("A 3D view shows the whole board.".into());
     }
-    if focus.is_some_and(|name| name.is_empty() || name.contains(['/', '\\', ':']) || name.chars().any(char::is_whitespace)) {
-        return Err("Use a reference designator such as R1.".into());
+    let wanted: Vec<&str> = focus.unwrap_or_default().split_whitespace().collect();
+    if focus.is_some() && (wanted.is_empty() || wanted.iter().any(|name| name.contains(['/', '\\', ':']))) {
+        return Err("Use reference designators such as R1.".into());
     }
     let engine = Engine::open(project).map_err(|error| error.to_string())?;
     let ax = engine.ax();
@@ -62,8 +63,8 @@ pub fn reply_view(project: &Path, models: Option<&Path>, view: &str, focus: Opti
         if schematic.hierarchy.is_empty() {
             return Err("The schematic has no sheets.".into());
         }
-        let symbol = focus.map(|name| names.symbols(name).map_err(|error| error.to_string())).transpose()?.and_then(|symbols| symbols.first());
-        let index = symbol.map_or(0, |symbol| symbol.sheet);
+        let symbols = wanted.iter().map(|name| names.symbols(name).map_err(|error| error.to_string())).collect::<Result<Vec<_>, _>>()?;
+        let index = symbols.first().and_then(|places| places.first()).map_or(0, |symbol| symbol.sheet);
         let mut sheet = sheet::sheet_scene_in(&engine, index, kelvin_sheet_theme(dark));
         for handle in sheet.drawing_sheet {
             sheet.scene.remove(handle);
@@ -76,18 +77,17 @@ pub fn reply_view(project: &Path, models: Option<&Path>, view: &str, focus: Opti
             let at = names.symbols(name).ok()?.iter().find(|symbol| symbol.sheet == index)?;
             Some((name.to_owned(), *boxes.get(&at.uuid)?))
         }).collect();
-        let mut frame = match symbol {
-            Some(symbol) => boxes.get(&symbol.uuid).copied(),
-            None => sheet.bounds.map(|(lo, hi)| Box2I::by_corners(lo, hi)),
+        let mut frame = if symbols.is_empty() {
+            sheet.bounds.map(|(lo, hi)| Box2I::by_corners(lo, hi))
+        } else {
+            around(symbols.iter().flat_map(|places| places.iter()).filter(|symbol| symbol.sheet == index).filter_map(|symbol| boxes.get(&symbol.uuid).copied()))
         }.ok_or("Nothing to draw on this sheet.")?;
         pad(&mut frame, focus, SCH_IU_PER_MM, 52.0);
         (sheet.scene, frame, parts)
     } else {
         let (path, board) = engine.design().board.as_ref().ok_or("This project has no board.")?;
-        let mut frame = match focus {
-            Some(name) => names.part_boxes(board)[names.part(name).map_err(|error| error.to_string())? as usize],
-            None => ax.outline().or_else(|| content_box(board, names)).ok_or("The board is empty.")?,
-        };
+        let places = wanted.iter().map(|name| names.part(name).map(|part| names.part_boxes(board)[part as usize]).map_err(|error| error.to_string())).collect::<Result<Vec<_>, _>>()?;
+        let mut frame = around(places.into_iter()).or_else(|| ax.outline()).or_else(|| content_box(board, names)).ok_or("The board is empty.")?;
         if view == "3d" {
             let png = angled(path, models, board, frame.height() > frame.width(), 0.76)?;
             return Ok(ReplyView { png, frame, parts: Vec::new(), board: facts });
@@ -103,11 +103,15 @@ pub fn reply_view(project: &Path, models: Option<&Path>, view: &str, focus: Opti
     Ok(ReplyView { png, frame, parts, board: facts })
 }
 
+fn around(boxes: impl Iterator<Item = Box2I>) -> Option<Box2I> {
+    boxes.reduce(|mut whole, part| *whole.merge(&part))
+}
+
 fn pad(frame: &mut Box2I, focus: Option<&str>, scale: f64, span: f64) {
     if focus.is_some() {
         pad_frame(frame, scale);
-        let width = frame.width().max((span * scale) as i64).max(2 * frame.height());
-        let height = width / 2;
+        let width = frame.width().max((span * scale) as i64).max(frame.height() * 12 / 5);
+        let height = width * 5 / 12;
         frame.inflate(((width - frame.width()) / 2) as i32, ((height - frame.height()) / 2) as i32);
     } else {
         let margin = (frame.width().max(frame.height()) / 35) as i32;

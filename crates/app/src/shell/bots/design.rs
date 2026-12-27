@@ -1,7 +1,7 @@
 use rune::{Cursor, El, Shadow, el, row, spacer, text};
 use rune_kit::glyphs;
 
-use super::{Side, State, cursors, preview, side_left};
+use super::{Side, State, cursors, preview, side_left, window};
 use crate::shell::{View, chrome, frame::{BAR_H, Frame}, stage};
 use crate::theme::{motion, radius, space, step, text as ty};
 
@@ -14,7 +14,7 @@ pub(in crate::shell) fn design_left(s: &State, width: f32) -> Option<f32> {
 
 pub(super) fn view(s: &State, frame: &Frame, _left: f32, scale: f32) -> El {
     el().key("bots-design").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .child(preview::view(s, frame).unwrap_or_else(|| stage::view(s, frame, scale))).children(cursors::view(s, frame))
+        .child(preview::view(s, frame).unwrap_or_else(|| stage::view(s, frame, scale))).children(cursors::view(s, frame)).children(window::marks(s, frame))
 }
 
 fn switch(s: &State, compact: bool) -> El {

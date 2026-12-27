@@ -270,7 +270,9 @@ impl State {
         let fresh: Vec<Event> = self.agents.events.as_ref().map(|events| events.try_iter().collect()).unwrap_or_default();
         let any = !fresh.is_empty();
         for event in fresh {
-            if let Some(event) = super::workspace::route_agent_event(self, event) {
+            if matches!(event, Event::Window { .. }) {
+                self.agent_event(event);
+            } else if let Some(event) = super::workspace::route_agent_event(self, event) {
                 self.agent_event(event);
             }
         }
@@ -295,6 +297,10 @@ impl State {
             Event::Call(asked) => self.agents.queued.push_back(asked),
             Event::Connected { session, name, run } => self.agent_arrived(session, name, run.as_deref()),
             Event::Disconnected { session } => self.agent_left(session),
+            Event::Window { chat, args, reply } => {
+                let said = super::bots::window::answer(self, &chat, args);
+                let _ = reply.send(said);
+            }
         }
     }
 

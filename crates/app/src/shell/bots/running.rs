@@ -377,7 +377,7 @@ fn news_for_person(before: &Crew, after: &Crew) -> bool {
     asked || ended(before).is_none() && ended(after).is_some()
 }
 
-fn showing(s: &State, id: &str) -> bool {
+pub(super) fn showing(s: &State, id: &str) -> bool {
     s.bots.shown && matches!(&s.bots.here, Here::Chat { chat, .. } if chat == id)
 }
 

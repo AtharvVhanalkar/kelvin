@@ -241,6 +241,9 @@ pub(super) fn view(s: &State) -> Option<(El, bool)> {
         return Some((held(s, chat), true));
     }
     let Here::Chat { .. } = s.bots.here else { return None };
+    if let Some(card) = super::super::window::offer(s, chat) {
+        return Some((card, true));
+    }
     if let Some(card) = super::super::accept::card(s, chat) {
         return Some((card, true));
     }

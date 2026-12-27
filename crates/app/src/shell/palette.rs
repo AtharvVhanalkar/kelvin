@@ -118,9 +118,9 @@ impl Session {
 }
 
 #[derive(Clone)]
-struct Runnable {
-    target: Target,
-    label: String,
+pub(super) struct Runnable {
+    pub(super) target: Target,
+    pub(super) label: String,
     name: Option<&'static str>,
     aliases: Vec<&'static str>,
     meta: String,
@@ -130,7 +130,7 @@ fn command_label<'a>(s: &'a State, name: &'a str) -> String {
     super::chrome::ellipsis(s.tr(if name == "Select item(s)" { "Select Items" } else { name }))
 }
 
-fn runnables(s: &State, in_view: impl Fn(Scope) -> bool) -> Vec<Runnable> {
+pub(super) fn runnables(s: &State, in_view: impl Fn(Scope) -> bool) -> Vec<Runnable> {
     let binds = &s.keymap.binds;
     let own = |b: &Binding| b.scope != Scope::Everywhere && in_view(b.scope);
     let replaced = |b: &Binding| b.scope == Scope::Everywhere && binds.iter().any(|o| own(o) && o.name == b.name);

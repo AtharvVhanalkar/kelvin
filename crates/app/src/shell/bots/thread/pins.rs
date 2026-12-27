@@ -7,6 +7,7 @@ use super::finished;
 use crate::theme::{marks, motion, radius, step, stroke, text as ty};
 
 pub(super) const SIZE: f32 = 20.0;
+const TAG: f32 = 18.0;
 const RIM: f32 = 2.5;
 const HELD_BACK: f32 = 0.35;
 const FIRST: f64 = 0.12;
@@ -30,6 +31,17 @@ fn frame(s: &State, spot: [f32; 4], [x, y, w, h]: [f32; 4]) -> El {
     let c = &s.theme.c;
     el().absolute(x + spot[0] * w - step::HALF, y + spot[1] * h - step::HALF).size(spot[2] * w + step::S1, spot[3] * h + step::S1)
         .radius(radius::MARK).border(stroke::RING, c.accent).fill(c.accent_wash).a11y_hidden().inert()
+}
+
+pub(super) fn named(s: &State, shot: &Shot, parts: &str, area: [f32; 4]) -> Vec<El> {
+    let c = &s.theme.c;
+    let spots: Vec<(&str, [f32; 4])> = parts.split(' ').filter_map(|part| Some((part, *shot.spots.get(part)?))).collect();
+    let labels = spots.iter().map(|&(part, [left, top, ..])| {
+        let (x, y) = (area[0] + left * area[2] - step::HALF, area[1] + top * area[3] - step::HALF - TAG);
+        el().absolute(x.max(area[0]).round(), y.max(area[1]).round()).h(TAG).px(step::S1).center().radius(radius::MARK).fill(c.raised).border(stroke::HAIRLINE, c.accent)
+            .child(text(part).font(ty::MICRO).color(c.ink).max_lines(1)).a11y_hidden().inert()
+    });
+    spots.iter().map(|&(_, spot)| frame(s, spot, area)).chain(labels).collect()
 }
 
 pub(super) struct Mark {

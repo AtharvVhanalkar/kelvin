@@ -18,6 +18,7 @@ mod running;
 pub(super) mod scenes;
 mod store;
 mod thread;
+pub(super) mod window;
 pub(super) use thread::reply::tick as replay;
 
 use std::collections::BTreeMap;
@@ -138,6 +139,7 @@ pub struct Desk {
     feed: Option<running::Feed>,
     back: Option<Back>,
     store: store::Own,
+    window: window::Own,
     found: programs::Own,
 }
 
@@ -286,7 +288,7 @@ pub(super) fn poll(s: &mut State) -> bool {
     } else {
         running::start(s);
     }
-    let heard = programs::poll(&mut s.bots) | running::poll(s) | accept::poll(s) | delivery::poll(s) | thread::order::poll(s) | thread::reply::poll(s) | preview::poll(s);
+    let heard = programs::poll(&mut s.bots) | running::poll(s) | accept::poll(s) | delivery::poll(s) | thread::order::poll(s) | thread::reply::poll(s) | preview::poll(s) | window::poll(s);
     store::sync(&mut s.bots);
     heard
 }

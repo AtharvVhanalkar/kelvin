@@ -15,6 +15,7 @@ mod replay;
 mod render;
 mod session;
 mod surface;
+mod window;
 
 use std::io::Write;
 use std::path::PathBuf;

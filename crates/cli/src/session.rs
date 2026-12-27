@@ -131,6 +131,12 @@ impl Session {
         self.crew.as_mut().map(|member| crew::hold(&mut member.journal, &member.caller)).transpose()
     }
 
+    pub(crate) fn chat(&self) -> Option<String> {
+        let InCrew { journal, caller, dir, .. } = self.crew.as_ref()?;
+        let leads = caller.attempt.is_some() && journal.crew().member(&caller.name)?.parent.is_none();
+        leads.then(|| Some(dir.file_name()?.to_string_lossy().into_owned()))?
+    }
+
     pub(crate) fn has_unsaved(&self) -> bool {
         self.engine.as_ref().is_some_and(|engine| !engine.modified().is_empty() || engine.project_modified() || engine.drc_rules_modified())
     }
@@ -203,6 +209,9 @@ fn serve_project(project: Option<&str>, full_tools: bool, level: Level, source: 
     if member.is_some() {
         tools.push(crew_tool());
         session.crew = member;
+        if session.chat().is_some() {
+            tools.push(crate::window::tool());
+        }
     }
     let stdin = std::io::stdin();
     let instructions = if bare_instructions() { String::new() } else if full_tools || legacy_surface() { codemode::INSTRUCTIONS.to_owned() } else { do_tool::instructions(false) + &start_folder(session.engine.as_ref().map_or(Path::new("."), |engine| &engine.design().dir)) };
@@ -235,6 +244,7 @@ fn deed(tool: &str, args: &Value) -> String {
         "do" => "Worked on the design",
         "render" => "Looked at the design",
         "search" => "Looked something up",
+        "app" => "Used your Kelvin window",
         "open" => "Opened the design",
         _ => "Used Kelvin",
     }
@@ -487,7 +497,7 @@ pub(crate) fn for_attached(tool: Tool<Session>, call: fn(&mut Remote, &str, Valu
     Tool { description: format!("{}{}", tool.description, attached_note(&tool.name)), name: tool.name, title: tool.title, input_schema: tool.input_schema, hints: tool.hints, call }
 }
 
-fn attach_token(port: u16) -> Result<String, String> {
+pub(crate) fn attach_token(port: u16) -> Result<String, String> {
     if let Some(token) = std::env::var(TOKEN_VAR).ok().filter(|token| !token.is_empty()) {
         return Ok(token);
     }

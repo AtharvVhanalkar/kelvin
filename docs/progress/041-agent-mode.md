@@ -626,6 +626,27 @@ The tools answer in milliseconds (debug build, pic_programmer: `open` 1–3 ms, 
 
 Checked by script, no model: the board of the live run built, routed, labelled, checked, saved and pictured by one `do` in 4.3 s; a `preview: true` trial of it in 1.7 s. The jetson baseboard (1,125 parts) has a summary of 2,956 characters, read in 1.4 s. `cargo xtask crew` 13 of 13; app 418, ax 114, cli 77, plugins 207 passed; `cargo checks` 0 of 10 failed. `files_that_kelvins_own_git_job_writes_are_reloaded_and_never_blamed_on_another_program` failed once with three builds running, then passed four times.
 
-Not checked: whether a live model takes fewer turns. That needs a run on the owner's account.
+Whether a live model takes fewer turns is measured in the next section.
 
-Open: bots cannot drive the app (views, panels, selection, settings); `do`'s schema is 8.6k characters of the 11.8k tool list; Claude keeps its own system prompt (`--append-system-prompt`).
+## Bots that see their tools, and the person's window, 27 December
+
+**The fault.** Codex put Kelvin's tools behind its own tool search, started the prompt before the server had answered, and shortened each tool schema over 5,000 bytes. A Codex bot never saw the script reference of `do` and spent about half its calls on looking up functions. Every Codex launch now waits for the server and shows the tools whole (`CODEX_SHOWS_TOOLS` in `programs/agents.rs`).
+
+**The fixed prompt.** A bot replaces the coding agent's own system prompt instead of adding to it. For a trivial message: Claude 4,086 to 945 tokens; Codex 11,368 to 5,215 without Kelvin's tools, 9,816 with all of them shown. Other launches (terminal, one agent) keep the program's own prompt.
+
+**Live runs**, Codex `gpt-6.3-astra` at low effort, one run for each cell, `~/kelvin-build/041/live27`. Old is `09047d670c`.
+
+| Task | Old: input tokens, calls, time | New |
+| --- | --- | --- |
+| Which parts make 13 V; show them | 101,119, 3, 21.8 s | 22,998, 1, 14.6 s |
+| Change the LED resistors to 2.2k | 247,679, 10, 51.2 s | 47,489, 3, 23.8 s |
+| Build a small LED board | 278,092, 11, 64.3 s | 99,135, 7, 50.6 s |
+| Add C10 next to U2 and route it | 301,621, 13, 80.5 s | 143,171, 10, 58.3 s |
+
+Together 66 % fewer input tokens, 21 calls instead of 37, 32 % less time. Most input tokens are cached ones. `kicad-cli` on the three changed designs: 0 DRC errors, 0 unrouted, 0 parity, 0 ERC errors; the values and nets are the ones asked for.
+
+**The window.** The lead bot has a tool `app`: find a command, show and mark parts on the person's design, or run a command. Eight commands about appearance, units and settings run at once; each other command becomes an offer above the message box that the person presses. The contract is in `docs/ax/mcp.md`. The wire test checks that no unlisted command runs and that the design stays the same.
+
+**Several parts in one answer.** A view line may name up to six parts (`board U4 R15 R16`); they are framed together and marked in the reply.
+
+Open: one run for each task is a small sample. Claude was measured by prompt size only. Codex before 0.160 may refuse the new settings (read from its settings schemas, not run). Codex still reads the person's own `AGENTS.md`; the bot is told that it is not meant for it. No live bot has chosen `app` by itself yet. Droid and OpenCode launches are unchanged.

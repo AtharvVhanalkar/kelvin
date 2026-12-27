@@ -33,7 +33,7 @@ impl View {
 struct Embed<'a> {
     before: &'a str,
     view: View,
-    focus: Option<&'a str>,
+    focus: Option<String>,
     after: &'a str,
 }
 
@@ -52,13 +52,15 @@ fn embed(words: &str) -> Option<Embed<'_>> {
         "3d" => View::Solid,
         _ => return None,
     };
-    let focus = fields.next();
-    if fields.next().is_some() || focus.is_some_and(|part| view == View::Solid || part.len() > 32 ||
+    let parts: Vec<&str> = fields.collect();
+    if parts.len() > MOST_PARTS || !parts.is_empty() && view == View::Solid || parts.iter().any(|part| part.len() > 32 ||
         !part.starts_with(|c: char| c.is_ascii_alphabetic()) ||
         !part.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))) { return None; }
+    let focus = (!parts.is_empty()).then(|| parts.join(" "));
     Some(Embed { before: before.trim_end(), view, focus, after: after.trim_start() })
 }
 
+const MOST_PARTS: usize = 6;
 const LIVE: usize = usize::MAX;
 const LIVE_EVERY: Duration = Duration::from_secs(2);
 const LIVE_FACE: f32 = 16.0;
@@ -153,7 +155,7 @@ fn latest(s: &State) -> Option<Preview> {
             _ => continue,
         };
         if let Some(item) = embed(words) {
-            return Some(Preview::new(index, item.view, item.focus.map(str::to_owned)));
+            return Some(Preview::new(index, item.view, item.focus));
         }
         if matches!(entry, Entry::Ended { phase: Phase::Done, .. }) && (finished::applies(s, member) || super::order::shown(s).is_some()) && !words.is_empty() {
             return Some(Preview::new(index, View::Board, None));
@@ -350,7 +352,7 @@ fn picture(s: &State, preview: &Preview, w: f32, h: f32, large: bool) -> El {
     let pixels = &shot.pixels;
     if !large {
         let place = fitted(pixels, w, h);
-        let marks = if preview.live() { s.bots.thread.reply.replay.fresh(s, place) } else if preview.focus().is_none() && preview.view != View::Solid { super::order::pins(s, shot, place).unwrap_or_else(|| pins::over(s, shot, place)) } else { Vec::new() };
+        let marks = if preview.live() { s.bots.thread.reply.replay.fresh(s, place) } else if let Some(parts) = preview.focus() { pins::named(s, shot, parts, place) } else if preview.view != View::Solid { super::order::pins(s, shot, place).unwrap_or_else(|| pins::over(s, shot, place)) } else { Vec::new() };
         return area.fill(shot.ground(c.ground)).key("bots-view-expand").role("button").focusable(true).cursor(Cursor::Pointer)
             .label(format!("Enlarge {label}")).help("Enlarge view")
             .child(el().size(w, h).pixels_fit(pixels, SurfaceFit::Fit))
@@ -400,7 +402,7 @@ fn panel(s: &State, p: &Preview, width: f32) -> El {
     col().key("bots-view").min_w(0.0).radius(radius::PLATE).clip_rounded(radius::PLATE).border(0.5, c.rule)
         .child(row().px(step::S2).py(step::S1).items_center().child(tabs(s, p, "bots-view")).child(spacer())
             .children(scope(s, p, "bots-view", width)))
-        .child(picture(s, p, width, (width * 0.52).clamp(172.0, 316.0), false))
+        .child(picture(s, p, width, if p.focus().is_some() { width * 5.0 / 12.0 } else { (width * 0.52).clamp(172.0, 316.0) }, false))
         .children(s.bots.thread.reply.replay.strip(s, width))
         .children(finished::verdict(s, shot.filter(|_| !p.live())))
         .children(ends(s, p).then(|| finished::sections(s)).flatten())
@@ -442,7 +444,7 @@ pub(super) fn body(s: &State, index: usize, words: &str, column: f32, style: &Ma
         panel(s, p, column.max(1.0))
     } else if let Some(item) = parsed {
         let view = item.view;
-        let focus = item.focus.map(str::to_owned);
+        let focus = item.focus;
         row().child(button(&s.theme.kit, format!("bots-preview-{index}"), &format!("Show {}", view.label().to_lowercase()), Weight::Secondary)
             .on_press(move |s: &mut State| {
                 s.bots.thread.reply.worker.cancel();
