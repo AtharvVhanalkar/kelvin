@@ -781,7 +781,8 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
     let completed = !from_mesh && power::complete(plan, base_board, inputs, &mut log, &mut failed, &field_stats.relaxed, &rules, &mut fills, job)?;
     let stitched = !from_mesh && stitch::recover(plan, base_board, inputs, &mut log, &mut failed, &rules, &mut fills, job)?;
     let rerouted = !from_mesh && reroute::recover(plan, base_board, inputs, &mut log, &mut failed, &rules, &mut fills, job)?;
-    if power_changed || reshaped || completed || stitched || rerouted {
+    let bridged = if from_mesh { None } else { planes::bridge(&mut stitch::Pass { plan, base: base_board, inputs, rules: &rules, fills: &mut fills, job }, &mut log, &mut failed)? };
+    if power_changed || reshaped || completed || stitched || rerouted || bridged.is_some() {
         tool = None;
     }
     let mut read_back = ReadBack::default();
@@ -859,6 +860,7 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
     let narrowed: Vec<Value> = log.iter().filter_map(|entry| entry.narrowed.clone()).collect();
     let route_order: Vec<_> = log.iter().flat_map(|e|&e.of).map(|&i| plan.net_names[connections[i].net as usize].as_str()).collect();
     let unreached = not_tried(base_board, &plan.net_names, connections, &log, &failed, job.stopped_because());
+    let skipped = planes::remaining(plan, base_board, inputs, job, &log, bridged.filter(|_| stop == Stop::Run));
     let (changes, entries) = super::pcb_route_auto_job::changes_by_net(plan, base_board, log);
     if stop == Stop::Run && plan.repair.is_none() && !plan.second_pass && !changes.is_empty() {
         job.keep_draft(base_board, &changes, routed);
@@ -903,7 +905,7 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
         elapsed_ms: u64::try_from(job.elapsed().as_millis()).unwrap_or(u64::MAX),
         stopped,
         length_nm: added_length(&changes),
-        skipped: plan.skipped.clone(),
+        skipped,
         narrowed,
         read_back,
         not_tried_count: unreached.len(),
