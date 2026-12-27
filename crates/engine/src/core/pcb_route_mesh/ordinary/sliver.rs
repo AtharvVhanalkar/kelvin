@@ -14,7 +14,7 @@ fn extend_via(mesh: &Mesh<'_>, board: &Board, issue: &Violation) -> Option<Chang
     let room = board.zones.iter().filter(|z| !z.is_rule_area && z.layers.contains(layer)).map(|z| z.clearance + z.min_thickness).max()?;
     let side = grid.layer_index(layer)?;
     let at = grid.nearest(issue.position);
-    let (index, slot) = mesh.closest(0, side..side + 1, at, room / grid.pitch + 3)?;
+    let (index, slot) = mesh.closest(0, side..side + 1, at, Some(room / grid.pitch + 3))?;
     let net = &mesh.nets[index];
     let path = &net.paths[slot];
     let reach = (room + mesh.styles[net.style].via.0 / 2) / grid.pitch + 1;
