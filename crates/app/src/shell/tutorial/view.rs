@@ -1,6 +1,6 @@
 use rune::{El, col, row, text};
 
-use super::super::chrome::{self, Weight};
+use super::super::chrome::{self, Cut, Weight};
 use super::super::frame::Frame;
 use super::super::keymap::Action;
 use super::super::whats_new::canvas_ground;
@@ -89,11 +89,12 @@ pub(in crate::shell) fn line(s: &State, frame: &Frame) -> Option<El> {
     let open = s.tutorial_showing()?;
     let c = &s.theme.c;
     let (number, title, sentence) = copy(s, open);
+    let heading = if open.step == Step::Done { format!("Done \u{b7} {title}") } else { format!("Step {number} of {STEPS} \u{b7} {title}") };
     let words = col()
         .grow(1.0)
         .min_w(0.0)
-        .gap(2.0)
-        .child(text(if open.step == Step::Done { format!("Done \u{b7} {title}") } else { format!("Step {number} of {STEPS} \u{b7} {title}") }).font(ty::BODY_STRONG).color(c.ink).truncate())
+        .gap(step::S1)
+        .child(chrome::cut(text(heading.clone()).font(ty::BODY_STRONG).color(c.ink), heading, Cut::Tail))
         .child(text(sentence.clone()).font(ty::LABEL).color(c.ink_muted).wrap().max_lines(2).help_when_truncated(sentence));
     let pause = if open.step == Step::Done { "Close guide" } else { "Pause" };
     let pause = button(s, "tutorial-pause", pause, Weight::Secondary).on_press_tx(|s: &mut State, tx| {

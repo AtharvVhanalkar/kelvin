@@ -35,6 +35,7 @@ struct Open {
     facts: Facts,
     read_at: Option<(u64, u64)>,
     exported: [bool; 2],
+    scanned_at: Option<(u64, u64, usize, bool)>,
     step: Step,
 }
 
@@ -122,7 +123,7 @@ impl State {
             self.tutorial_failed("Couldn't read the tutorial progress", &error);
             Progress::default()
         });
-        self.tutorial.open = Some(Box::new(Open { project, progress, facts: Facts::default(), read_at: None, exported: [false; 2], step: Step::Parts }));
+        self.tutorial.open = Some(Box::new(Open { project, progress, facts: Facts::default(), read_at: None, exported: [false; 2], scanned_at: None, step: Step::Parts }));
     }
 
     fn tutorial_refresh(&mut self) -> bool {
@@ -148,7 +149,16 @@ impl State {
         if open.facts.routed && self.ui.view == View::Board3d && self.viewer3d.built.is_some() {
             open.progress.viewed = Some(board);
         }
-        open.exported = open.progress.checked.map_or([false; 2], |checked| files::exported(&open.project, checked.at));
+        match open.progress.checked {
+            Some(checked) => {
+                let at = (checked.at, self.palette.exports_started, self.palette.exports.len(), self.palette.form.is_some());
+                if open.scanned_at != Some(at) {
+                    open.exported = files::exported(&open.project, checked.at);
+                    open.scanned_at = Some(at);
+                }
+            }
+            None => open.exported = [false; 2],
+        }
         if open.progress != before && let Err(error) = files::write(&open.project, &open.progress) {
             self.tutorial_failed("Couldn't save the tutorial progress", &error);
         }
