@@ -32,3 +32,33 @@ Kelvin used the same `turn` binary as the Thor and VME checks, SHA-256 prefix f6
 The benchmark keeps the OpenRX failure. A separate diagnostic disabling the new choice of which through hole to remove gave zero gaps in 204.61 s on c-1. The inferred cause and the production repair are tracked in [the progress log](040-finish.md).
 
 On c-4, `cd ~/finish && python3 judgeSummary.py free/turn-open.jsonl free/records.jsonl` reports the two runs side by side. The raw projects are in `/dev/shm/free040/turn-open`. Each command runs through the box environment with Kelvin's private KiCad wrapper. The core comparison runs on four cores with 1,200 seconds per board.
+
+## Core boards at four cores, 1,200 seconds
+
+Kelvin finished 18 of 21 cleanly with the same `turn` binary. Freerouting finished four cleanly. Kelvin had fewer gaps on 13 boards and tied at zero on eight. Freerouting introduced errors on four of those ties. Across both sets the strict count is 29 wins, 12 ties and zero losses for Kelvin. This is one milestone. It includes the OpenRX regression, the one remaining gap on QA14559 and the three missing coils on QA22475. A gap count of zero on QA22475 does not pass the shape check. See [the later repairs and the coil check](040-finish.md).
+
+| Board | Layers | Initial gaps | Kelvin gaps | Warnings | Seconds | Freerouting gaps | Errors | Groups broken | Warnings | Seconds | Kelvin copper |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| cm5 | 6 | 208 | 0 | 0 | 206 | 0 | 4 | 0 | 13 | 1204 | 9925539fa8 |
+| coldfire | 4 | 478 | 0 | 27 | 102 | 1 | 0 | 0 | 1 | 493 | a8325a769f |
+| connect | 4 | 182 | 0 | 0 | 3 | 0 | 0 | 0 | 0 | 22 | 0831891b75 |
+| mixer | 2 | 173 | 0 | 0 | 3 | 0 | 1 | 0 | 1 | 154 | 69b2d93e04 |
+| onair | 4 | 316 | 0 | 0 | 53 | 11 | 11 | 2 | 33 | 1204 | 48056d6e3f |
+| pic | 2 | 86 | 0 | 0 | 4 | 0 | 0 | 0 | 0 | 8 | 1948740829 |
+| qa11814 | 4 | 244 | 0 | 0 | 10 | 0 | 0 | 0 | 0 | 37 | 90884e80a4 |
+| qa14559 | 4 | 240 | 1 | 0 | 15 | 6 | 22 | 0 | 0 | 1204 | a633a06b7a |
+| qa22475 | 4 | 95 | 0 | 0 | 26 | 6 | 1 | 0 | 1 | 1204 | 74d5b16e67 |
+| qa22826 | 6 | 147 | 0 | 0 | 14 | 27 | 1 | 0 | 4 | 1204 | 2fc0f1d07c |
+| qa25101 | 4 | 89 | 0 | 0 | 1 | 1 | 1 | 0 | 0 | 69 | d71f39a571 |
+| qa5102 | 4 | 132 | 0 | 0 | 9 | 0 | 1 | 0 | 0 | 65 | c39895b607 |
+| qa6039 | 4 | 89 | 0 | 0 | 2 | 1 | 4 | 1 | 0 | 10 | 3585798751 |
+| qa8909 | 4 | 296 | 0 | 0 | 97 | 3 | 13 | 1 | 0 | 344 | f4b052d51f |
+| royalblue | 8 | 146 | 0 | 2 | 47 | 14 | 0 | 1 | 2 | 1206 | 2c63460f56 |
+| sonde | 2 | 48 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 5 | d211098089 |
+| stickhub | 2 | 128 | 0 | 0 | 17 | 0 | 11 | 0 | 0 | 139 | a463dbb64c |
+| thor | 10 | 2946 | 0 | 6 | 699 | 2826 | 0 | 0 | 155 | 1274 | 380348aa66 |
+| tinytapeout | 4 | 352 | 0 | 0 | 164 | 20 | 0 | 1 | 7 | 1205 | 5b13118bf2 |
+| video | 4 | 1345 | 0 | 10 | 146 | 155 | 0 | 2 | 62 | 1206 | 15e875a2b3 |
+| vme | 12 | 4651 | 154 | 7 | 1209 | 2001 | 201 | 3 | 222 | 1249 | 34518c9f7b |
+
+Use `~/finish/free/fr25-core.jsonl` on c-4 and compare to `free/turn-core.jsonl` plus `free/supplement/runs/turn-full-{t/thor,v/vme}/record.json`. Source hashes and settings match on every board. On 20 the prepared hashes match. VME source d0318e2e781e12 produced prepared hashes a3890732d14e9ece on c-1 and 0dcffdd3fe5f2394 on c-4. On c-1 `cd ~/finish && python3 corecanon.py` compared the two actual 43,945,834-byte input boards. There are 106,850 occurrences of 102,498 distinct identifiers. Exactly 32 identifiers changed. The mapping is one-to-one in both directions and all other bytes match. The saved rule files match after trimming a trailing blank line. The project's class minimums differ in the router directories because the existing Freerouting exporter raises subminimum entries to the board minimum before translating. It raised 0.1 mm to 0.125 mm for clearance on VME. The judge uses the original project.
