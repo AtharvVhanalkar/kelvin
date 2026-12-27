@@ -73,7 +73,13 @@ impl Points {
         }
         let mut ways: Vec<(f64, usize, usize)> = (0..ends.len()).flat_map(|a| (0..a).map(move |b| (a, b))).map(|(a, b)| (apart(middle(&ends[a]), middle(&ends[b])), a, b)).collect();
         ways.sort_by(|a, b| a.0.total_cmp(&b.0).then((a.1, a.2).cmp(&(b.1, b.2))));
-        let end = |index: usize| End { half_pad: [ends[index].0.half_pad, ends[index].1.half_pad], at: [ends[index].0.at, ends[index].1.at], lead: [ends[index].0.lead, ends[index].1.lead], layers: ends[index].0.layers & ends[index].1.layers };
+        let pair_only = p.len() == 2 && n.len() == 2;
+        let end = |index: usize| End {
+            half_pad: if pair_only { [ends[index].0.half_pad, ends[index].1.half_pad] } else { [None; 2] },
+            at: [ends[index].0.at, ends[index].1.at],
+            lead: [ends[index].0.lead, ends[index].1.lead],
+            layers: ends[index].0.layers & ends[index].1.layers,
+        };
         let mut links = Vec::new();
         for (length, a, b) in ways {
             if joined[a] != joined[b] {
