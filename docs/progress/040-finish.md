@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-Thor connected all 2,946 gaps in the resumed run, with paired wires together for 95.07% of their length. On a copy of VME, short wires and six holes closed another 11 gaps without a new KiCad error. The stripped VME board also has room under the three chips for all 356 tested pad exits, so we still have room to improve the route.
+Thor now connects every gap and keeps all 144 pairs side by side for 95.07% of their length. Two cores and four cores produced identical copper, with zero new KiCad errors and two narrow connections. The next test moves the wires that block power connections on VME.
 
 ## Starting point
 
@@ -569,6 +569,19 @@ On c-1 the same 150-gap VME input with `TESTSURFACE=1 BIGPOUR=1 SUPPLY=1 CONTACT
 
 The [simultaneous exit check](040-finish-vme-bound.md) in `b9deee6a4b` found exits for 356 of 356 VME pads together on stripped copper. The [clock detour](040-finish-debug-bend.md) in `0906ef71c0` removed the isolated piece of 5VREG on In7. Both wires meet the 5 mm rule and each gained 14.374 mm. The proof uses an edited copy, before the remaining wires. Neither result proves the final route.
 
+## 27 December, 21:22 UTC. Thor meets the routing and pair targets
+
+C-1 used the stock build at `41d8cc9710` (last code commit `7261cc5faa`) for both runs. The ten source checks passed. The command was `KELVIN_ARENA=$HOME/arena ~/finish/bin/judge2 router-arena --set core --board thor --limit 1200 --cores N --jobs 1 --no-pictures --kelvin ~/finish/bin/harbor --out ~/finish/runs/harbor-N-thor` from `~/wt/kelvin`, with 2 and 4 for N. Binary SHA-256 2bd8e571e8914888e5a65a36ab5db575f05829110167125c419950cac9cea679.
+
+| Cores | Gaps before and after by the second count | Pairs | Together | Wall seconds | CPU seconds | Peak MB |
+| ---: | --- | --- | ---: | ---: | ---: | ---: |
+| 4 | 2,946 to 0 | 144 of 144 | 95.069325% | 836.47 | 1,254.95 | 2,319 |
+| 2 | 2,946 to 0 | 144 of 144 | 95.069325% | 939.73 | 1,219.04 | 2,079 |
+
+No timeout, no new error, no broken group, no lost shape or lock. KiCad 10.0.8 issued two width warnings on B.Cu, at U6.1 on VCC_IN (0.0304 mm) and J18.H22 on GPIO.USER_BTN0 (0.0520 mm) against 0.0969 mm required. Both runs and the resumed diagnostic have copper SHA-256 237554bc04f5515027153aa61463d60cb2f13ed10ff8b13af6fb50bbecdc34c8. A compiler ran at the same time, so repeat for an isolated speed comparison.
+
+[The VME supply check](040-finish-supply-sites.md) at `821ac2d090` identified 15 of 27 chip pads that cannot reach a 0.40 mm through via with the bank route fixed. At AF24 four surrounding vias and four foreign pads enclose the contact. DQ8, DQ9 and DM1 are alternate exits to investigate. The new result concerns the placed copper only. It does not establish a whole-board lower bound.
+
 ## Refuted
 
 | Experiment | Measurement |
@@ -666,4 +679,4 @@ The [simultaneous exit check](040-finish-vme-bound.md) in `b9deee6a4b` found exi
 
 ## Next
 
-C-1 has two independent stock Thor runs, a VME control on the same build (`harbor`, SHA-256 2bd8e571e891) and VME trials for the whole boundary of an isolated fill (`edge`) and late supply connections after a checked save (`moor`). Use the log and the second open count for each. C-2 owns the missing clock contact, c-3 the optical pair detours and c-4 the Zynq delay pass. Repeat all public boards on one build before the sealed exam. No push, publish, tag or merge to main.
+C-1 is comparing a VME control on the same build (`harbor`), blaming wires along the entire isolated region (`edge`), late supply connections after a checked save (`moor`) and two versions of the crossing repair (`cove`). Read `record.json`, including the second count. C-2 owns the missing clock contact, c-3 the optical pair detours and c-4 the Zynq delay pass. Check both Thor warnings. Repeat all public boards on one build before the sealed exam. No push, publish, tag or merge to main.
