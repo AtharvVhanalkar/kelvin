@@ -823,3 +823,5 @@ simulator-failed-ground	needs	ngspice
 simulator-split	differs	simulator-power 0.05,0.15,0.7,0.5 5	
 simulator-failed-model	shows	Choose model	
 simulator-failed-ground	shows	Add ground	
+plugin-order-pcbway	extra	matrix	U5 dialog
+plugin-order-jlcpcb	extra	matrix	U5 dialog
