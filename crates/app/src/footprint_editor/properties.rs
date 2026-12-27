@@ -418,10 +418,16 @@ fn copper_row(s: &State, footprint: &Footprint) -> El {
         .child(step("fp-prop-copper-more", "+", "Two copper layers more", count + 2))
 }
 
-fn section(s: &State, index: usize, title: &str, toggle: fn(&mut State)) -> El {
-    let open = s.footprint_editor.sections[index];
+fn toggle_section<const INDEX: usize>(s: &mut State) {
+    if !s.footprint_editor.sections[INDEX] || s.commit_footprint_text() {
+        s.footprint_editor.sections[INDEX] ^= true;
+    }
+}
+
+fn section<const INDEX: usize>(s: &State, title: &str) -> El {
+    let open = s.footprint_editor.sections[INDEX];
     let title = s.tr(title).to_owned();
-    layers_panel::disclosure(s, &format!("fp-section-{index}"), &title, None, open, toggle)
+    layers_panel::disclosure(s, &format!("fp-section-{INDEX}"), &title, None, open, toggle_section::<INDEX>)
         .focusable(true)
         .role("button")
         .label(title.clone())
@@ -480,35 +486,38 @@ pub fn view(s: &State) -> Option<El> {
         .child(col().px(space::ROW_PAD).child(layers_panel::choice(s, "fp-prop-type", &TYPE_LABELS, chosen, pick_type)))
         .child(group_label(c, s.tr("Fabrication Attributes")))
         .children(FLAGS.iter().map(|&(arg, label, flag)| flag_row(s, arg, label, footprint.attributes & flag != 0)))
-        .child(section(s, 0, "Clearances", |s| s.footprint_editor.sections[0] ^= true));
+        .child(section::<0>(s, "Clearances"));
     if open[0] {
         body = body
             .children([TextProperty::Clearance, TextProperty::MaskMargin, TextProperty::PasteMargin, TextProperty::PasteRatio].map(|property| text_row(s, footprint, property, OVERRIDE_HELP)))
             .child(flag_row(s, "allow_solder_mask_bridges", "Allow bridged mask apertures", footprint.allow_solder_mask_bridges))
             .child(flag_row(s, "allow_missing_courtyard", "Exempt from courtyard rule", footprint.allow_missing_courtyard));
     }
-    body = body.child(section(s, 1, "Connection to copper zones", |s| s.footprint_editor.sections[1] ^= true));
+    body = body.child(section::<1>(s, "Connection to copper zones"));
     if open[1] {
         body = body.child(col().px(space::ROW_PAD).pb(crate::theme::step::S1H).child(layers_panel::choice(s, "fp-prop-zone", &ZONE_LABELS, zone, pick_zone)));
     }
-    body = body.child(section(s, 2, "Net ties and jumpers", |s| s.footprint_editor.sections[2] ^= true));
+    body = body.child(section::<2>(s, "Net ties and jumpers"));
     if open[2] {
         body = body
             .child(text_row(s, footprint, TextProperty::NetTies, GROUPS_HELP))
             .child(flag_row(s, "duplicate_pad_numbers_are_jumpers", "Duplicate pad numbers are jumpers", footprint.duplicate_pad_numbers_are_jumpers))
             .child(text_row(s, footprint, TextProperty::Jumpers, GROUPS_HELP));
     }
-    body = body.child(section(s, 3, "Custom stackup", |s| s.footprint_editor.sections[3] ^= true));
+    body = body.child(section::<3>(s, "Custom stackup"));
     if open[3] {
         let custom = footprint.stackup_mode == StackupMode::CustomLayers;
+        let count = copper_count(footprint);
+        let copper = if (2..=32).contains(&count) && count % 2 == 0 { count } else { 2 };
+        let user = layer_names(footprint.stackup_layers.and(Lset::user_defined_layers()));
         body = body.child(switch_row(s, "fp-prop-custom-stackup".into(), s.tr("Use custom stackup").to_owned(), custom, None, move |s: &mut State| {
-            s.set_open_footprint("custom_layers", if custom { Value::Null } else { custom_layers(2, &BTreeSet::new()) });
+            s.set_open_footprint("custom_layers", if custom { Value::Null } else { custom_layers(copper, &user) });
         }));
         if custom {
             body = body.child(copper_row(s, footprint)).child(group_label(c, s.tr("User layers"))).children(layer_rows(s, footprint, false));
         }
     }
-    body = body.child(section(s, 4, "Private layers", |s| s.footprint_editor.sections[4] ^= true));
+    body = body.child(section::<4>(s, "Private layers"));
     if open[4] {
         body = body.children(layer_rows(s, footprint, true));
     }
