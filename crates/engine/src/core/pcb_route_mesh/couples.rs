@@ -48,6 +48,7 @@ pub(super) fn couples(base: &Board, inputs: &RouterInputs, nets: &BTreeSet<i32>,
 
 pub(super) fn complete(plan: &Plan, board: &Board, inputs: &RouterInputs, spec: &RefCell<Spec>, whole: &Whole<'_>, proposals: &mut Vec<Couple>, job: &Job) -> Result<(), CommandError> {
     let mut missing: BTreeSet<_> = proposals.iter().filter(|p| p.nets.iter().all(|n| !plan.windows.contains_key(n))).flat_map(|p| p.nets).collect();
+    let mut branches = branch_candidates(proposals, &missing);
     join_leads(plan, board, inputs, spec, proposals, job)?;
     check_pairs(plan, proposals, board, inputs, spec, job);
     let mut rejected = proposals.clone();
@@ -68,7 +69,6 @@ pub(super) fn complete(plan: &Plan, board: &Board, inputs: &RouterInputs, spec: 
         Ok(())
     };
     restore(proposals, repairs)?;
-    let mut retry = Vec::new();
     for _ in 0..2 {
         missing.retain(|net| !proposals.iter().any(|pair| pair.nets.contains(net)));
         if missing.is_empty() || job.cancelled() {
@@ -79,8 +79,7 @@ pub(super) fn complete(plan: &Plan, board: &Board, inputs: &RouterInputs, spec: 
         if fresh.is_empty() {
             break;
         }
-        retry = fresh.iter().filter(|pair| fresh.iter().filter(|other| other.nets == pair.nets).count() == 2)
-            .cloned().collect();
+        branches.extend(branch_candidates(&fresh, &missing));
         join_leads(plan, &anchored, inputs, spec, &mut fresh, job)?;
         check_pairs(plan, &mut fresh, &anchored, inputs, spec, job);
         screen(&mut fresh, &anchored, &Whole::of(&anchored, inputs, job)?, true)?;
@@ -90,12 +89,10 @@ pub(super) fn complete(plan: &Plan, board: &Board, inputs: &RouterInputs, spec: 
         proposals.extend(fresh);
     }
     restore(proposals, detours)?;
-    while let Some(mut a) = retry.pop() {
+    for [mut a, mut b] in branches.into_iter().rev() {
         if job.cancelled() {
             break;
         }
-        let Some(index) = retry.iter().position(|b| b.nets == a.nets) else { continue };
-        let mut b = retry.remove(index);
         if proposals.iter().any(|pair| pair.nets == a.nets) {
             continue;
         }
@@ -105,6 +102,17 @@ pub(super) fn complete(plan: &Plan, board: &Board, inputs: &RouterInputs, spec: 
         }
     }
     Ok(())
+}
+
+fn branch_candidates(pairs: &[Couple], missing: &BTreeSet<i32>) -> Vec<[Couple; 2]> {
+    let mut sections = BTreeMap::<_, Vec<&Couple>>::new();
+    for pair in pairs.iter().filter(|p| p.nets.iter().all(|n| missing.contains(n))) {
+        sections.entry(pair.nets).or_default().push(pair);
+    }
+    sections.into_values().filter_map(|parts| {
+        let [a, b] = parts.as_slice() else { return None };
+        Some([(*b).clone(), (*a).clone()])
+    }).collect()
 }
 
 fn restore_pair(plan: &Plan, anchored: &Board, inputs: &RouterInputs, spec: &RefCell<Spec>, proposals: &mut Vec<Couple>, mut retry: Vec<Couple>, job: &Job) -> Result<(), CommandError> {
