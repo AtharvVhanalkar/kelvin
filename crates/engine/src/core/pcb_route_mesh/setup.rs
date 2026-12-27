@@ -2,6 +2,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::geom::V2;
+use crate::geom::box2::Box2I;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::board_outline::update_board_outline;
@@ -89,16 +90,21 @@ impl Survey<'_> {
     }
 
     pub(super) fn lattice(&self, styles: &Styles) -> Option<Lattice> {
-        let layers = self.base.enabled_layers.cu_stack();
         let mut area = update_board_outline(self.base).bbox(0);
         for pad in self.base.footprints.iter().flat_map(|footprint| &footprint.pads) {
             area.merge_point(pad.pos);
         }
+        self.lattice_in(styles, area, COARSEST)
+    }
+
+    pub(super) fn lattice_in(&self, styles: &Styles, area: Box2I, max_pitch: i32) -> Option<Lattice> {
+        let layers = self.base.enabled_layers.cu_stack();
         let common = styles.all.iter().zip(&styles.members).filter(|(_, nets)| 20 * nets.len() >= self.starts.len());
         let unit = common.map(|(style, _)| style.unit).min().unwrap_or(COARSEST);
         let pitch_at = |cells: i32| (unit / cells.max((unit + COARSEST - 1) / COARSEST)).max(FINEST);
         let nodes = |pitch: i32| area.width() / i64::from(pitch) * (area.height() / i64::from(pitch)) * layers.len() as i64;
         let pitch = Some(pitch_at(self.recipe.cells)).filter(|&pitch| nodes(pitch) < MOST_NODES).unwrap_or(pitch_at(FEW_CELLS));
+        let pitch = pitch.min(max_pitch);
         let lattice = Lattice::over(&area, pitch, lattice::phase(self.base, pitch, unit), layers);
         let held = styles.all.len() * STYLE_BYTES + SHARED_BYTES + BATCH * SEARCH_BYTES;
         let poured = self.base.zones.iter().filter(|zone| self.starts.contains_key(&zone.net)).flat_map(|zone| zone.fills.values());

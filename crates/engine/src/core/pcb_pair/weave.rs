@@ -114,17 +114,31 @@ impl<'a> Weaver<'a> {
     fn tolls(&self, link: usize, gates: &[Gate], price: Price) -> Vec<u64> {
         let world = &self.worlds[self.style_of[link]];
         let toll = |gate: &Gate| {
-            let layer = usize::from(gate.spot.layer);
-            let legs = gate.legs.iter().zip(self.links[link].nets);
-            let pieces = legs.flat_map(|(leg, net)| leg.windows(2).map(move |pair| Piece { layer: Some(layer), net, a: pair[0], b: pair[1], radius: world.style.widths[layer] / 2, gap: 0 }));
-            price.of(pieces.filter(|piece| self.is_taken(link, piece)).count() as u64 * GATE_TOLL).unwrap_or(BARRED)
+            let nets = self.links[link].nets;
+            let crossed = |layer: usize, lines: &[Vec<V2>; 2]| {
+                let pieces = lines.iter().zip(nets).flat_map(|(leg, net)| leg.windows(2).map(move |pair| Piece { layer: Some(layer), net, a: pair[0], b: pair[1], radius: world.style.widths[layer] / 2, gap: 0 }));
+                pieces.filter(|piece| self.is_taken(link, piece)).count()
+            };
+            let mut occupied = crossed(usize::from(gate.spot.layer), &gate.legs);
+            if let Some((layer, lines)) = &gate.entry {
+                occupied += crossed(*layer, lines);
+                for (leg, net) in lines.iter().zip(nets) {
+                    let at = *leg.last().expect("via at end of lead");
+                    occupied += usize::from(self.is_taken(link, &Piece { layer: None, net, a: at, b: at, radius: world.style.rules.via / 2, gap: world.style.rules.ring_gap() }));
+                }
+            }
+            price.of(occupied as u64 * GATE_TOLL).unwrap_or(BARRED)
         };
         gates.iter().map(toll).collect()
     }
 
     fn short(&self, link: usize) -> Option<Duo> {
         let Link { nets, ends, length } = &self.links[link];
-        let (layer, lines) = (*length < SHORT).then(|| direct(&self.worlds[self.style_of[link]], *nets, ends)).flatten()?;
+        let world = &self.worlds[self.style_of[link]];
+        if *length >= SHORT && (!world.dense || *length > MARGIN) {
+            return None;
+        }
+        let (layer, lines) = direct(world, *nets, ends, *length < SHORT, |piece| !self.is_taken(link, piece))?;
         Some(Duo { strands: lines.map(|line| Strand { lines: vec![(layer, line)] }), coupled: 0.0, loose: [false; 2], uneven: [0.0; 2], route: None })
     }
 

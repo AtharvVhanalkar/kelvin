@@ -69,6 +69,7 @@ pub(super) struct Sizes {
     pub(super) via_diameter: i32,
     pub(super) via_drill: i32,
     pub(super) pair_gap: Option<i32>,
+    pub(super) pair_gap_min: i32,
 }
 
 pub(super) const NOWHERE: V2 = V2 { x: i32::MIN / 2, y: i32::MIN / 2 };
@@ -511,6 +512,7 @@ impl Spec {
             let eval = |ty, item, other| engine.eval_rules(expr, ty, Some(item), other, layer);
             let clearance = eval(Clearance, a, None);
             let width = eval(TrackWidth, a, b);
+            let gap = b.map(|b| eval(DiffPairGap, a, Some(b)));
             let explicit_width = found(engine, &width) && width.parent_rule.is_some_and(|key| !engine.rules[key].is_implicit());
             let single = single && !explicit_width;
             Sizes {
@@ -520,7 +522,8 @@ impl Spec {
                 clearance: if found(engine, &clearance) && clearance.value.has_min() { clearance.value.min() } else { min_clearance },
                 via_diameter: size(engine, &eval(ViaDiameter, via, None), fallback.via_diameter, min_via),
                 via_drill: size(engine, &eval(HoleSize, via, None), fallback.via_drill, min_drill),
-                pair_gap: b.map(|b| size(engine, &eval(DiffPairGap, a, Some(b)), fallback.pair_gap, min_clearance)),
+                pair_gap_min: gap.as_ref().filter(|rule| found(engine, rule) && rule.value.has_min()).map_or(min_clearance, |rule| rule.value.min().max(min_clearance)),
+                pair_gap: gap.map(|rule| size(engine, &rule, fallback.pair_gap, min_clearance)),
             }
         })
     }

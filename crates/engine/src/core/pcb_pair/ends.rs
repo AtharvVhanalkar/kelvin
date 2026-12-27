@@ -11,6 +11,7 @@ use super::chips::Exits;
 use super::gate::{End, Link};
 
 const FARTHEST_APART: f64 = 4_000_000.0;
+const FAN_OUT: f64 = 6_000_000.0;
 const EVEN: f64 = 1.0;
 const TWINS: f64 = 3_000_000.0;
 
@@ -52,9 +53,9 @@ impl Points {
         Points { by_net }
     }
 
-    pub(super) fn links(&self, nets: [i32; 2]) -> Vec<Link> {
+    pub(super) fn links(&self, nets: [i32; 2], dense: bool) -> Vec<Link> {
         let [Some(p), Some(n)] = nets.map(|net| self.by_net.get(&net)) else { return Vec::new() };
-        let ends = matched(p, n);
+        let ends = matched(p, n, if dense { FAN_OUT } else { FARTHEST_APART });
         let middle = |(p, n): &(Point, Point)| V2::new(p.at.x + (n.at.x - p.at.x) / 2, p.at.y + (n.at.y - p.at.y) / 2);
         let twins = |a: usize, b: usize| {
             let [one, other] = [a, b].map(|end| middle(&ends[end]));
@@ -114,9 +115,9 @@ fn tail(board: &Board, net: i32, from: V2, layers: &[PcbLayerId]) -> Option<(V2,
     }
 }
 
-fn matched(p: &[Point], n: &[Point]) -> Vec<(Point, Point)> {
+fn matched(p: &[Point], n: &[Point], limit: f64) -> Vec<(Point, Point)> {
     let mut pairs: Vec<(f64, usize, usize)> = (0..p.len()).flat_map(|a| (0..n.len()).map(move |b| (a, b))).map(|(a, b)| (apart(p[a].at, n[b].at), a, b)).collect();
-    pairs.retain(|&(far, a, b)| (EVEN..=FARTHEST_APART).contains(&far) && p[a].layers & n[b].layers != 0);
+    pairs.retain(|&(far, a, b)| (EVEN..=limit).contains(&far) && p[a].layers & n[b].layers != 0);
     pairs.sort_by(|a, b| a.0.total_cmp(&b.0).then((a.1, a.2).cmp(&(b.1, b.2))));
     let (mut used_p, mut used_n) = (vec![false; p.len()], vec![false; n.len()]);
     let mut found = Vec::new();

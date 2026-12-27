@@ -14,6 +14,9 @@ const LOOSE: f64 = 12_000_000.0;
 const REACH: i32 = 1_500_000;
 const ALONE: f64 = 1.6;
 const UNEVEN: f64 = 2.0;
+const VIA_CHOICES: usize = 4;
+const VIA_REACH: f64 = 2_300_000.0;
+const VIA_SEPARATION: f64 = 220_000.0;
 
 #[derive(Clone, Debug)]
 pub(super) struct End {
@@ -57,6 +60,7 @@ pub(super) struct Gate {
     pub(super) spot: Spot,
     pub(super) cost: f64,
     pub(super) legs: [Vec<V2>; 2],
+    pub(super) entry: Option<(usize, [Vec<V2>; 2])>,
 }
 
 fn length(line: &[V2]) -> f64 {
@@ -93,6 +97,91 @@ impl Maker<'_> {
         Some(Spot { cell: cell as u32, ..spot })
     }
 
+    fn via_lead(&self, layer: usize, side: usize, leg: &[V2], other: V2) -> bool {
+        let style = &self.world.style;
+        let gap = (style.widths[layer] + style.rules.via) / 2 + style.rules.via_gap();
+        leg.len() > 1 && leg.windows(2).all(|pair| {
+            segment_to_segment(pair[0], pair[1], other, other) >= f64::from(gap)
+                && self.world.clear(&self.piece(layer, side, pair[0], pair[1]))
+        })
+    }
+
+    fn through(&self, top: usize, vias: [V2; 2]) -> Option<[Vec<V2>; 2]> {
+        let options = [0, 1].map(|side| one_bend(self.end.at[side], vias[side])
+            .into_iter().filter(|leg| self.via_lead(top, side, leg, vias[1 - side])).collect::<Vec<_>>());
+        let least = f64::from(self.world.style.pitch(top)) - 2.0;
+        options[0].iter().flat_map(|p| options[1].iter().map(move |n| (p, n)))
+            .find(|(p, n)| gap_between(p, n) >= least).map(|(p, n)| [p.clone(), n.clone()])
+    }
+
+    fn emerge(&self, site: Spot, vias: [V2; 2], layer: usize, entry: &[Vec<V2>; 2]) -> Option<Gate> {
+        let world = self.world;
+        let way = usize::from(site.way);
+        let top = usize::from(site.layer);
+        let pitch = world.style.pitch(layer);
+        let steps = (world.style.via_pitch() - pitch) / 2 / world.grid.step + THIN;
+        let cell = world.grid.ahead(site.cell as usize, way, steps).filter(|&cell| world.is_open(layer, cell))?;
+        let spot = Spot { layer: layer as u8, cell: cell as u32, ..site };
+        let tips = spot.sides(world, pitch);
+        let mut legs = [Vec::new(), Vec::new()];
+        for side in 0..2 {
+            let mut bends = one_bend(vias[side], tips[side]);
+            let score = |leg: &[V2]| if joins(leg, way) && leg.len() > 2 { apart(leg[0], leg[1]) } else { f64::INFINITY };
+            if score(&bends[1]) < score(&bends[0]) {
+                bends.swap(0, 1);
+            }
+            legs[side] = bends.into_iter().find(|leg| self.via_lead(layer, side, leg, vias[1 - side]))?;
+        }
+        if gap_between(&legs[0], &legs[1]) < f64::from(pitch) - 2.0 {
+            return None;
+        }
+        let [p, n] = [0, 1].map(|side| length(&entry[side]) + length(&legs[side]));
+        let cost = f64::from(super::seek::DIVE) + ALONE * (p + n) / 2.0 + UNEVEN * (p - n).abs();
+        Some(Gate { spot, legs, entry: Some((top, entry.clone())), cost })
+    }
+
+    fn via_gates(&self, cells: &[usize], middle: V2, gates: &mut Vec<Gate>, pace: &Pace) {
+        let world = self.world;
+        if self.end.layers.count_ones() != 1 || world.layers() < 2 {
+            return;
+        }
+        let top = self.end.layers.trailing_zeros() as usize;
+        let across = self.end.at[0] - self.end.at[1];
+        let mut sites: [Vec<V2>; 16] = std::array::from_fn(|_| Vec::new());
+        for &cell in cells {
+            let at = world.grid.at(cell);
+            let distance = apart(at, middle);
+            if distance > VIA_REACH || pace.is_over() {
+                break;
+            }
+            if distance < f64::from(world.style.rules.via) / 2.0 {
+                continue;
+            }
+            for (way, &(x, y)) in WAYS.iter().enumerate() {
+                let direction = V2::new(x, y);
+                if (at - middle).dot(direction) < 0 {
+                    continue;
+                }
+                let left = direction.cross(across) > 0;
+                let taken = &mut sites[2 * way + usize::from(left)];
+                if taken.len() == VIA_CHOICES || taken.iter().any(|&other| apart(other, at) < VIA_SEPARATION) {
+                    continue;
+                }
+                let site = Spot { cell: cell as u32, way: way as u8, left, layer: top as u8 };
+                let vias = site.sides(world, world.style.via_pitch() + 4);
+                if !(0..2).all(|side| world.holds_via(vias[side], self.nets[side])) {
+                    continue;
+                }
+                let Some(entry) = self.through(top, vias) else { continue };
+                let before = gates.len();
+                gates.extend((0..world.layers()).filter(|&layer| layer != top).filter_map(|layer| self.emerge(site, vias, layer, &entry)));
+                if gates.len() > before {
+                    taken.push(at);
+                }
+            }
+        }
+    }
+
     fn legs(&self, spot: Spot) -> Option<Gate> {
         let layer = usize::from(spot.layer);
         let ends = spot.sides(self.world, self.world.style.pitch(layer));
@@ -110,19 +199,29 @@ impl Maker<'_> {
             let (p, n) = (length(a), length(b));
             let cost = ALONE * (p + n) / 2.0 + UNEVEN * (p - n).abs();
             if best.as_ref().is_none_or(|best| cost < best.cost) {
-                best = Some(Gate { spot: after, cost, legs: [a.clone(), b.clone()] });
+                best = Some(Gate { spot: after, entry: None, cost, legs: [a.clone(), b.clone()] });
             }
         }
         best
     }
 }
 
-pub(super) fn direct(world: &World, nets: [i32; 2], ends: &[End; 2]) -> Option<(usize, [Vec<V2>; 2])> {
+pub(super) fn direct(world: &World, nets: [i32; 2], ends: &[End; 2], short: bool, free: impl Fn(&Piece) -> bool) -> Option<(usize, [Vec<V2>; 2])> {
     let shared = ends[0].layers & ends[1].layers;
     let maker = Maker { world, nets, end: &ends[0] };
     let clear = |layer: usize, side: usize, line: &[V2]| line.windows(2).all(|pair| world.clear(&maker.piece(layer, side, pair[0], pair[1])));
     (0..world.layers()).filter(|layer| shared >> layer & 1 == 1).find_map(|layer| {
         let pitch = world.style.pitch(layer);
+        if world.dense && let Some(lines) = super::direct::shifted(ends, world.style.widths[layer], pitch).into_iter().find(|lines| {
+            gap_between(&lines[0], &lines[1]) >= f64::from(pitch) - 1.0 && lines.iter().enumerate().all(|(side, line)| {
+                clear(layer, side, line) && line.windows(2).all(|pair| free(&maker.piece(layer, side, pair[0], pair[1])))
+            })
+        }) {
+            return Some((layer, lines));
+        }
+        if !short {
+            return None;
+        }
         if let Some(lines) = super::direct::parallel(ends, world.style.widths[layer], pitch)
             && gap_between(&lines[0], &lines[1]) >= f64::from(pitch)
             && lines.iter().enumerate().all(|(side, line)| clear(layer, side, line))
@@ -139,6 +238,14 @@ pub(super) fn gates(world: &World, nets: [i32; 2], end: &End, pace: &Pace) -> Ve
     if pace.is_over() {
         return Vec::new();
     }
+    let inset;
+    let end = if world.dense && end.layers.count_ones() == 1 {
+        let layer = end.layers.trailing_zeros() as usize;
+        inset = end.inset(world.style.widths[layer], world.style.pitch(layer));
+        &inset
+    } else {
+        end
+    };
     let [p, n] = end.at;
     let middle = V2::new(p.x + (n.x - p.x) / 2, p.y + (n.y - p.y) / 2);
     let maker = Maker { world, nets, end };
@@ -161,9 +268,12 @@ pub(super) fn gates(world: &World, nets: [i32; 2], end: &End, pace: &Pace) -> Ve
             found.extend(thinned(world, &open[away..], LOOSE_EACH_WAY, |cell| {
                 let spot = maker.lead(spot(cell))?;
                 let legs = spot.sides(world, world.style.pitch(layer)).map(|tip| vec![tip]);
-                Some(Gate { spot, cost: LOOSE + ALONE * far(cell), legs })
+                Some(Gate { spot, entry: None, cost: LOOSE + ALONE * far(cell), legs })
             }));
         }
+    }
+    if world.dense {
+        maker.via_gates(&cells, middle, &mut found, pace);
     }
     found
 }
@@ -184,13 +294,33 @@ fn thinned(world: &World, cells: &[usize], most: usize, make: impl Fn(usize) -> 
     found
 }
 
+impl End {
+    fn inset(&self, width: i32, pitch: i32) -> End {
+        let distance = apart(self.at[0], self.at[1]);
+        if distance <= f64::from(pitch) {
+            return self.clone();
+        }
+        let at = [0, 1].map(|side| {
+            let from = self.at[side];
+            let Some(half) = self.half_pad[side] else { return from };
+            let room = (half.x.min(half.y) - (width + 1) / 2).max(0);
+            let fraction = f64::from(room).min((distance - f64::from(pitch)) / 2.0) / distance;
+            let toward = self.at[1 - side] - from;
+            let shift = |delta: i32| (f64::from(delta) * fraction).round() as i32;
+            from + V2::new(shift(toward.x), shift(toward.y))
+        });
+        End { at, ..self.clone() }
+    }
+}
+
 impl Gate {
     pub(super) fn is_loose(&self) -> bool {
         self.legs[0].len() == 1
     }
 
     pub(super) fn uneven(&self) -> f64 {
-        (length(&self.legs[0]) - length(&self.legs[1])).abs()
+        let total = |side: usize| length(&self.legs[side]) + self.entry.as_ref().map_or(0.0, |(_, before)| length(&before[side]));
+        (total(0) - total(1)).abs()
     }
 }
 

@@ -31,6 +31,8 @@ impl Piece {
 pub(super) struct World {
     pub(super) grid: Grid,
     pub(super) style: Style,
+    pub(super) dense: bool,
+    pub(super) layer_cost: Vec<u64>,
     walls: Vec<Wall>,
     index: Cells,
     shut: Vec<u32>,
@@ -45,9 +47,14 @@ fn reach(grid: &Grid, far: i32) -> f64 {
 }
 
 impl World {
-    pub(super) fn new(grid: Grid, style: Style, walls: Vec<Wall>, couples: &[[i32; 2]]) -> World {
+    pub(super) fn new(grid: Grid, style: Style, walls: Vec<Wall>, couples: &[[i32; 2]], dense: bool) -> World {
         let layers = style.widths.len();
-        let mut world = World { crowd: vec![vec![0; grid.cells()]; layers + 1], style, walls: Vec::with_capacity(walls.len()), index: Cells::new(CELL), shut: vec![0; grid.cells()], no_via: vec![false; grid.cells()], grid, mates: couples.iter().flat_map(|&[p, n]| [(p, n), (n, p)]).collect() };
+        let narrowest = (0..layers).map(|layer| style.pitch(layer)).min().unwrap_or(1).max(1);
+        let layer_cost = (0..layers).map(|layer| {
+            if !dense { return 0; }
+            super::seek::STRAIGHT * (style.pitch(layer) - narrowest).max(0) as u64 / narrowest as u64
+        }).collect();
+        let mut world = World { dense, layer_cost, crowd: vec![vec![0; grid.cells()]; layers + 1], style, walls: Vec::with_capacity(walls.len()), index: Cells::new(CELL), shut: vec![0; grid.cells()], no_via: vec![false; grid.cells()], grid, mates: couples.iter().flat_map(|&[p, n]| [(p, n), (n, p)]).collect() };
         walls.into_iter().for_each(|wall| world.build(wall));
         world
     }

@@ -397,6 +397,9 @@ impl<'a> Mesh<'a> {
             if 10 * left < 9 * steady.0 {
                 steady = (left, round);
             }
+            if self.coupled && self.nets.len() > super::LARGE && !self.unreachable.is_empty() && round >= 2 && left <= 16 * self.unreachable.len() {
+                break;
+            }
             if left == 0 || self.job.cancelled() || best.as_ref().is_some_and(|&(_, at, _)| round > at + STALE) || self.coupled && round > steady.1 + STALE {
                 break;
             }

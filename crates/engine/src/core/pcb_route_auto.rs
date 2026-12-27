@@ -747,8 +747,7 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
     #[cfg(test)]
     let by_mesh = by_mesh && job.stop_at_checkpoint.is_none();
     if by_mesh {
-        let request = super::pcb_route_mesh::Request { plan, base: base_board, inputs, spec: &rules, job };
-        let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| super::pcb_route_mesh::route(&request, &mut checkpoints)));
+        let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| super::pcb_route_mesh::route(plan, base_board, inputs, &rules, job, &mut checkpoints)));
         match ended {
             Ok(Err(error)) if checkpoints.held_open().is_none() => return Err(error),
             _ => {}

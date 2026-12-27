@@ -193,7 +193,7 @@ impl<'a> Judge<'a> {
         self.blame(mesh, &owner, &found, true)
     }
 
-    pub(super) fn checked(&self, laid: &[Laid], couples: &[&Couple], poured: &Board, mesh: &Mesh<'_>) -> Result<Checked, Verdict> {
+    pub(super) fn checked(&self, laid: &[Laid], couples: &[&Couple], fixed: &[Entry], poured: &Board, mesh: &Mesh<'_>) -> Result<Checked, Verdict> {
         let now = Joins::new(poured);
         let harms = self.guard.as_ref().and_then(|guard| guard.harms_poured(poured, &now, self.job));
         let Some((guard, harms)) = self.guard.as_ref().zip(harms) else { return Err(Verdict { unowned: 1, ..Verdict::default() }) };
@@ -213,14 +213,16 @@ impl<'a> Judge<'a> {
         let connections = &self.plan.connections;
         let meshed: BTreeSet<i32> = mesh.nets.iter().map(|net| net.code).collect();
         let joined: Vec<bool> = connections.iter().map(|connection| now.met(guard.joins(), poured, connection)).collect();
-        let open = (0..joined.len()).filter(|&index| !joined[index] && meshed.contains(&connections[index].net)).count();
+        let open = (0..joined.len()).filter(|&index| !joined[index] && (meshed.contains(&connections[index].net) || self.plan.windows.contains_key(&connections[index].net))).count();
         let mut log = lay::entries(mesh, laid, connections);
         for (entry, laid) in log.iter_mut().zip(laid) {
             entry.narrowed = lay::narrowed(mesh, self.base, laid, entry.of.first().map(|&index| &connections[index]));
         }
         log.extend(couples::entries(couples, connections));
+        log.extend_from_slice(fixed);
         credit(&mut log, &joined, |index| connections[index].net);
-        let tried = mesh.nets.iter().filter(|net| net.tries > 0).map(|net| net.code).collect();
+        let mut tried: BTreeSet<_> = mesh.nets.iter().filter(|net| net.tries > 0).map(|net| net.code).collect();
+        tried.extend(fixed.iter().flat_map(|entry| entry.of.iter().map(|&index| connections[index].net)));
         Ok(Checked { open, pairs: couples.len(), log, tried })
     }
 

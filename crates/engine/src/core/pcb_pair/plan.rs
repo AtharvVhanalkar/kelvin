@@ -117,13 +117,13 @@ fn fit_contacts(link: &Link, style: &mut Style, spec: &mut Spec, layers: &[PcbLa
     Some(())
 }
 
-fn read(board: &Board, spec: &mut Spec, design: &BoardDesignSettings, layers: &[PcbLayerId], couples: &[[i32; 2]], exits: &Exits) -> Planned {
+fn read(board: &Board, spec: &mut Spec, design: &BoardDesignSettings, layers: &[PcbLayerId], couples: &[[i32; 2]], exits: &Exits, dense: bool) -> Planned {
     let points = Points::of(board, &couples.iter().flatten().copied().collect(), layers, exits);
     let mut styles: Vec<(Style, i32)> = Vec::new();
     let (mut links, mut style_of) = (Vec::new(), Vec::new());
     let classes = Classes::of(spec, layers, couples);
     let mut finest = COARSEST;
-    for link in couples.iter().flat_map(|&nets| points.links(nets)) {
+    for link in couples.iter().flat_map(|&nets| points.links(nets, dense)) {
         let class = classes.row(spec, link.nets[0]);
         let mut style = sizes_of(spec, design, layers, link.nets, [link.ends[0].at[0], link.ends[1].at[0]], class);
         if (0..layers.len()).any(|layer| style.half(layer) > WIDEST_HALF) {
@@ -132,6 +132,17 @@ fn read(board: &Board, spec: &mut Spec, design: &BoardDesignSettings, layers: &[
             }
         } else {
             finest = finest.min((style.pitch(0) / CELLS_ACROSS).max(FINEST));
+        }
+        if dense {
+            for (index, &layer) in layers.iter().enumerate() {
+                let mut minimum = style.clearance;
+                for end in &link.ends {
+                    for (net, at) in link.nets.into_iter().zip(end.at) {
+                        minimum = minimum.max(spec.sizes(net, layer, at).pair_gap_min);
+                    }
+                }
+                style.gaps[index] = style.gaps[index].min(minimum);
+            }
         }
         style_of.push(styles.iter().position(|(known, _)| *known == style).unwrap_or(styles.len()));
         if style_of.last() == Some(&styles.len()) {
@@ -147,7 +158,7 @@ fn read(board: &Board, spec: &mut Spec, design: &BoardDesignSettings, layers: &[
         let Some(grid) = grid else { break };
         let gap = |near: Near| clearance_near(spec, layers, net, near);
         let walls = Walls::new(board, design, Frame::whole_board(), area, layers, style.rules).collect(|_, _| false, gap);
-        worlds.push(World::new(grid, style, walls, couples));
+        worlds.push(World::new(grid, style, walls, couples, dense));
     }
     Planned { links, style_of, worlds }
 }
@@ -165,7 +176,7 @@ fn wall_at(bad: &Refused, style: &Style, layers: &[PcbLayerId]) -> Wall {
     Wall { layers: mask, vias: mask == 0, block }
 }
 
-pub(in crate::core) fn plan(board: &Board, inputs: &RouterInputs, wanted: Option<&BTreeSet<i32>>, (job, share): (&Job, u32)) -> Result<Vec<Joined>, CommandError> {
+pub(in crate::core) fn plan(board: &Board, inputs: &RouterInputs, wanted: Option<&BTreeSet<i32>>, dense: bool, (job, share): (&Job, u32)) -> Result<Vec<Joined>, CommandError> {
     let pace = Pace::new(job, share);
     let every: BTreeSet<i32> = (1..board.nets.len() as i32).collect();
     let mut spec = Spec::read(board, inputs.board_file(), inputs.project_file(), inputs.rules(), &every, Some(job));
@@ -176,7 +187,7 @@ pub(in crate::core) fn plan(board: &Board, inputs: &RouterInputs, wanted: Option
     let exits = Exits::plan(board, inputs, &couples, &mut spec, (job, &pace))?;
     let mut board = board.clone();
     board.tracks.extend(exits.copper.values().flatten().cloned());
-    let Planned { links, style_of, mut worlds } = read(&board, &mut spec, &design, &layers, &couples, &exits);
+    let Planned { links, style_of, mut worlds } = read(&board, &mut spec, &design, &layers, &couples, &exits, dense);
     if worlds.is_empty() {
         return Ok(links.iter().map(|link| Joined { nets: link.nets, between: [link.ends[0].at[0], link.ends[1].at[0]], laid: Err("the board is too large for the search of pairs") }).collect());
     }

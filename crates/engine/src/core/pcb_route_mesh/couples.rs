@@ -5,12 +5,14 @@ use crate::geom::seg::Seg;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::board_connected_item::ItemRef;
+use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::layer::PcbLayerId;
 use crate::pcb::track::{BoardTrack, Track};
 use crate::router::pns_kicad_iface::BoardChange;
 
 use super::super::CommandError;
 use super::super::job::Job;
+use super::super::pcb_escape::whole::Whole;
 use super::super::pcb_pair;
 use super::super::pcb_route::RouterInputs;
 use super::super::pcb_route_auto::{Connection, Entry, PAD_ERROR};
@@ -25,9 +27,9 @@ pub(super) struct Couple {
     copper: Vec<BoardTrack>,
 }
 
-pub(super) fn couples(base: &Board, inputs: &RouterInputs, nets: &BTreeSet<i32>, job: &Job) -> Result<Vec<Couple>, CommandError> {
+pub(super) fn couples(base: &Board, inputs: &RouterInputs, nets: &BTreeSet<i32>, dense: bool, job: &Job) -> Result<Vec<Couple>, CommandError> {
     let mut ids = CopperIds::new(base, []);
-    let joined = match pcb_pair::plan(base, inputs, Some(nets), (job, SHARE)) {
+    let joined = match pcb_pair::plan(base, inputs, Some(nets), dense, (job, SHARE)) {
         Err(_) if job.cancelled() => return Ok(Vec::new()),
         joined => joined?,
     };
@@ -36,6 +38,35 @@ pub(super) fn couples(base: &Board, inputs: &RouterInputs, nets: &BTreeSet<i32>,
         copper.iter_mut().for_each(|item| ids.assign(item));
         Some(Couple { nets: joined.nets, copper })
     }).collect())
+}
+
+pub(super) fn screen(couples: &mut Vec<Couple>, board: &Board, whole: &Whole<'_>, complete: bool) -> Result<(), CommandError> {
+    if couples.is_empty() {
+        return Ok(());
+    }
+    let mut trial = with_couples(board, &couples.iter().collect::<Vec<_>>());
+    let graph = ConnectivityData::build(&mut trial);
+    let mut index = board.tracks.len();
+    for couple in couples.iter_mut() {
+        couple.copper.retain(|item| {
+            let at = ItemRef::Track(index as u32);
+            index += 1;
+            !matches!(item, BoardTrack::Via(_)) || graph.test_track_endpoint_dangling(&trial, at, true).is_none()
+        });
+    }
+    if complete {
+        let missed: BTreeSet<_> = graph.unconnected_edges().iter().map(|edge| edge.net).collect();
+        couples.retain(|couple| couple.nets.iter().all(|net| !missed.contains(net)));
+    }
+    drop(graph);
+    drop(trial);
+    let planned: Vec<_> = couples.iter().enumerate().flat_map(|(i, couple)| couple.copper.iter().map(move |track| (i, track))).collect();
+    let bad = whole.harmful(&planned)?;
+    let blocked: BTreeSet<_> = bad.iter().map(|&i| couples[i].nets).collect();
+    *couples = std::mem::take(couples).into_iter().enumerate()
+        .filter(|(i, couple)| !bad.contains(i) && (!complete || !blocked.contains(&couple.nets)))
+        .map(|(_, couple)| couple).collect();
+    Ok(())
 }
 
 pub(super) struct Tip {
@@ -87,7 +118,7 @@ pub(super) fn again(request: &Request<'_>, finished: &Board, couples: &[&Couple]
         index += 1;
         index <= fixed || !nets.contains(&item.net())
     });
-    self::couples(&board, request.inputs, nets, request.job)
+    self::couples(&board, request.inputs, nets, request.plan.connections.len() > super::DENSE, request.job)
 }
 
 pub(super) fn blockers(couples: &[&Couple], mesh: &Mesh<'_>, in_the_way: impl FnOnce(&BTreeSet<i32>) -> Result<BTreeSet<usize>, CommandError>) -> Result<BTreeSet<usize>, CommandError> {
