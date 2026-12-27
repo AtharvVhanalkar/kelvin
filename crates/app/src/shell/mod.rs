@@ -133,7 +133,7 @@ mod props;
 pub(crate) mod chooser;
 pub(crate) mod library_load;
 mod chooser_columns;
-mod chooser_online;
+mod chooser_online; mod parts_panel;
 #[cfg(test)]
 mod chooser_online_tests;
 mod append_board;
@@ -437,7 +437,7 @@ pub struct State {
     Tab pub sheets: Option<Sheets>,
     Tab pub net_navigator: Option<Box<net_navigator::NetNavigator>>,
     Tab pub net_inspector: Option<Box<net_inspector::NetInspector>>,
-    Tab pub search_pane: Option<Box<search_pane::SearchPane>>,
+    Tab pub search_pane: Option<Box<search_pane::SearchPane>>, Tab pub parts_panel: Option<Box<parts_panel::PartsPanel>>,
     Tab pub pcb: Option<Box<Pcb>>,
     Tab pub canvases: Vec<Canvas>,
     Tab pub opening: Opening,
@@ -758,7 +758,7 @@ impl State {
             sheets: None,
             net_navigator: None,
             net_inspector: None,
-            search_pane: None,
+            search_pane: None, parts_panel: None,
             pcb: None,
             canvases: vec![empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas()],
             opening: Opening::Empty,
@@ -1487,7 +1487,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if opened {
         tx.animated();
     }
-    let connected = s.take_rebuilt() | s.take_connected() | s.take_libraries() | s.take_part() | tools::select::take_pick(s, tx) | tools::take_courtyards(s);
+    let connected = s.take_rebuilt() | s.take_connected() | s.take_libraries() | s.take_part() | parts_panel::take(s, now) | tools::select::take_pick(s, tx) | tools::take_courtyards(s);
     s.take_preferences_reveal(tx);
     if let Some(point) = s.pointer_warp.take() {
         tx.warp_pointer(point);

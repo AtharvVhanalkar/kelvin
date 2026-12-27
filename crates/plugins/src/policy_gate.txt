@@ -36,6 +36,11 @@ footprint_library.add | reads - | refused - | alone false | StagesFiles | path:P
 footprint_library.create | reads - | refused - | alone false | StagesFiles | path:Path | project
 graphics.import | reads - | refused - | alone false |  | file:Path | project
 image.add | reads - | refused - | alone false |  | file:Path | project
+lceda.block_search | reads network | refused - | alone false | SearchesParts |  | all
+lceda.device_import | reads - | refused download | alone true | StagesFiles,DownloadsPart |  | all
+lceda.device_search | reads network | refused - | alone false | SearchesParts |  | all
+lceda.footprint_import | reads - | refused download | alone true | StagesFiles,DownloadsPart |  | all
+lceda.footprint_search | reads network | refused - | alone false | SearchesParts |  | all
 lib_graphics.import | reads - | refused - | alone false |  | file:Path | project
 lib_pin.import_table | reads - | refused - | alone false |  | path:Path | project
 lib_pin.parse_table | reads any | refused file | alone false |  | path:Path | project
