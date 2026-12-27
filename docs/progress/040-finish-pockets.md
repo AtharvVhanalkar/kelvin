@@ -1,6 +1,20 @@
 # OpenRX pad escapes
 
-Moving three traces together closed NSS_A on a copy of 45733c98aa. KiCad 10.0.8 refilled the board and found 134/136 joins, zero errors and the original 92 warnings. TXEN24 A and RXEN24 A remain open.
+The router now joins 134/136 on OpenRX. It closes NSS_A and leaves TXEN24 A and RXEN24 A open. A nine-net hand repair reaches 135 and a different routing order reaches 136 by hand.
+
+## Final automatic run
+
+Commit e44fd0942d on c-3. Run the commands in /tmp/pockets/build with a fresh output name. See /tmp/pockets/summary3, /dev/shm/pockets/3 and /tmp/pockets/gates. The box is paused. All 10 source checks passed. No tests added. The scratch target was 1.9 GB.
+
+The router probes pad edges with the existing drill exclusion, identifies new traces crossing a via site and routes their connected segments together. It preserves widths and layers. It accepts a candidate only after the full check, connectivity readback and a refill that joins the target pads and retains prior pad groups.
+
+OpenRX took 257.73 s, copper cc9d4864b6. The new vias are at (108.130, 109.365) and (109.300, 114.050) mm. The actual hole and copper clearances let the first site work by moving four surrounding nets, +3V3, TCXO_Out, DIO1_A and Net-(C25-Pad1). The minimum drill gap was 4.271 µm across 92 drills and 491 pad shapes. The separate KiCad 10.0.8 refill found the same two gaps, zero errors and all 92 baseline warnings with matching descriptions and item UUIDs.
+
+Falera, PIC, sonde and mixer retained their baseline hashes, joins, warnings and drill counts in 79.31, 4.57, 0.64 and 4.40 s respectively. Mixer took 0.93 s longer in this sample. These single runs do not establish a speed change. All five passed full verification, refill and connectivity readback without a prefix check or stop. No lost joins, lost shapes, changed locked copper, new errors, new warnings or drill overlaps.
+
+## First manual repair
+
+Moving three traces together closed NSS_A on a copy of 45733c98aa. KiCad found 134/136 joins, zero errors and the original 92 warnings.
 
 ## Reproduce on kelvin-c-3
 
