@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-The new route finished all 136 connections on OpenRX again. On QA14559 it joined the last two ground areas that Kelvin had missed when it counted only planned wires. The biggest remaining gaps are on Zynq and VME, and Thor still falls short of the target for wires that should run together.
+OpenRX, Ocellus and Falera all finished in the combined build, with no new errors or warnings. A new trial on VME closed 33 of 42 signal pairs and ran their wires together for 73.69% of the total, still below 95%. Four memory connections on Zynq now have working examples that pass the timing checks on a copy.
 
 ## Starting point
 
@@ -481,6 +481,14 @@ All five runs added zero errors and zero warnings. The saved reports show no bro
 
 On VME [52 of 53 ordinary gaps](040-finish-vme-ordinary.md) have a bare chip or component pad. [Unused branches](040-finish-pair-ends.md) on the saved pair copper explain two loose ends. On Zynq [368 of 463 gaps](040-finish-delay-limits.md) have a minimum or maximum arrival time. Of these 230 also need to match other signals. Six independent links have a plausible same-layer delay. A projection of time alone does not prove space for a trace.
 
+## 27 December, 05:00 UTC. Joined pairs and intact coils
+
+On c-1, `keel` includes `9dd4105307` and a trial that trims loose branches after checking the copper. The ten source checks passed. At two cores and 900 seconds the open set controls finished with zero gaps, zero new errors or warnings, no broken joins and no lost locked copper. OpenRX finished 136/136 in 200.09 seconds (217.90 CPU, a67f645f5f8), Ocellus 661/661 in 31.95 (40.64 CPU, 48c2197868b), Falera 235/235 in 72.77 (101.17 CPU, c7d4380cc33). Under `~/finish/runs/keel-core`, QA14559 kept d6713e1fcf4 in 19.69 s, PIC 19487408294 in 4.22 s, StickHub a463dbb64cd in 22.44 s and QA22475 74d5b16e677 in 28.37 s. The coil warning on the stripped input remains.
+
+I removed RX1 or LED2 on two copies of the unstripped QA22475. The save guard refused both on the KiCad 8 input, reporting 128 more clearance errors. In c-1 `/tmp/coil040/upgraded` I first saved each copy with KiCad 10 via `timeout 110 "$KICAD_CLI" pcb drc --save-board --refill-zones --all-track-errors --format json -o upgrade.json issue22475.kicad_pcb`. On both upgraded copies `~/finish/bin/keel pcb autoroute issue22475.kicad_pcb --max-seconds 84 --json` wrote three new items, removed none and restored the one missing connection. `python3 geometry.py after` matched all 266, 601 and 677 items of G2_OUT, A2_OUT and B1_OUT by geometry, layer and UUID. Their hashes start with d1184f3b089af, af9bb5f201136 and 37e2a90b13f4c. An unchanged control added and lost zero items. `python3 compare.py` found no report on a new item. All three had 1,354 errors before and after. Five error categories reached the display cap. Repeating the unchanged input changed 449 listed item sets on the control, 219 on LED2 and 423 on RX1. Equal counts alone cannot rule out a new finding. The original KiCad 8 refusal needs a separate diagnosis.
+
+On c-1 VME `stow-full-v` retried missing pairs against the remaining pairs after refill. Its first retry kept SFP0.TX and PCIE.REFCLK, its second kept nothing. Together with the shorter ends it gave 33/42 pairs and 73.690% together. KiCad and the independent count left 143/4,651 open, 23 on time limits, 16 on other paired signals, 53 on filled nets and 51 on other wires. Zero new errors, nine new width warnings, zero joins broken and no locked copper or shapes lost. Copper 3d4909be29f, 1,208.21 s wall, 1,902.74 s CPU, 4,830 MB, hit the limit. Run the same VME command as tend with `bin/stow` and `LEADS=2 TRYMORE=2` added. [The four working Zynq detours](040-finish-delay-paths.md) remove four timing failures as well as four gaps on a copy. The count drops from 360 to 356 after accounting for the 199-item report cap. The other two direct routes cross solder mask openings.
+
 ## Refuted
 
 | Experiment | Measurement |
@@ -558,7 +566,8 @@ On VME [52 of 53 ordinary gaps](040-finish-vme-ordinary.md) have a bare chip or 
 | Repeat the old inspection schedule | On OpenRX the same eight gaps and identical d3737b26fc3 copper remained. |
 | Finish Thor VCC with only the direct walkaround | The trial connected VCC but left a new gap on net 41 in Kelvin after refill in either direction. The check refused both. |
 | Raise the mesh separation fee to 225 | Thor duty-full-t left 4 gaps, 143 of 144 pairs at 92.256%, seven width warnings at 1,202.32 s, against lead75 at 105. |
+| VME reverse the order of inner layers for re-planning (exchange-full-v) | The pair count before timing rose from 43 to 45. The length check then removed 78 tracks and one join. An unowned BA0 segment blocked every later candidate. The router saved no new copper after 1,192.73 s. |
 
 ## Next
 
-Run keel control boards, verify the saved copper after trimming abandoned pair branches, and compare Thor with and without the penalty for leaving a pair. Check removal of timed nets on VME, then reserve scarce chip exits. Verify real Zynq links on occupied copper. Compare the public core set and hold the sealed set until tuning ends.
+Recheck how BA0 lost one end after length matching, keep only intact timed groups and give rejected pairs another pass against retained tracks. Verify coupled exits and cleanup on both dense boards. Turn the four Zynq examples into checked, reusable paths. Keep the sealed set closed until the public trials are done.
