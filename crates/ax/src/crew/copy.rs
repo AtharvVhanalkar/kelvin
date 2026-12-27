@@ -5,7 +5,8 @@ use std::path::{Component, Path, PathBuf};
 
 use kelvin_engine::core::task_merge::{self, Capture, Prepared, Snapshot};
 use kelvin_engine::core::{Author, DocId, Engine};
-use kelvin_engine::library::{LibraryKind, tables::LibraryScopeName};
+use kelvin_engine::library::TABLE_ROW_TYPE;
+use kelvin_engine::project::library_table::{LibraryTable, LibraryTableType};
 use kelvin_engine::sexpr::{self, List};
 use kelvin_engine::vcs::three_way::{Side, Take};
 use serde::{Deserialize, Serialize};
@@ -18,7 +19,10 @@ use crate::access::Job;
 use crate::ax::{Syntax, create_project};
 
 const NAMED: usize = 8;
-const LIBRARY_TABLES: [&str; 2] = ["sym-lib-table", "fp-lib-table"];
+const LIBRARY_TABLES: [(&str, LibraryTableType); 2] = [
+    ("sym-lib-table", LibraryTableType::Symbol),
+    ("fp-lib-table", LibraryTableType::Footprint),
+];
 
 #[derive(Serialize, Deserialize)]
 struct Basis {
@@ -123,7 +127,7 @@ pub fn create(task: &Path, from_words: &str) -> Result<PathBuf, String> {
     drop(create_project(json!({"path": path}), Syntax::Mcp)?);
     if let Some(stock) = kelvin_engine::project::env_vars::stock_data_dir() {
         let settings = kelvin_engine::project::user_settings_dir();
-        for name in LIBRARY_TABLES {
+        for (name, _) in LIBRARY_TABLES {
             let template = stock.join("template").join(name);
             let target = design.join(name);
             if template.is_file() && !target.exists() && !settings.as_ref().is_some_and(|dir| dir.join(name).is_file()) {
@@ -167,30 +171,40 @@ fn copy_folder(from: &Path, to: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn local_input(root: &Path, path: &Path) -> Result<bool, String> {
+    let Ok(relative) = path.strip_prefix(root) else { return Ok(false) };
+    if !relative.components().all(|part| matches!(part, Component::Normal(_))) { return Ok(false); }
+    match fs::canonicalize(path) {
+        Ok(actual) if actual.starts_with(root) => Ok(true),
+        Ok(_) => Err(format!("{} points outside the project.", path.display())),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(words("find", path, error)),
+    }
+}
+
 fn library_inputs(engine: &Engine, design: &Path) -> Result<(), String> {
     let root = &engine.design().dir;
-    let mut files = BTreeSet::from(LIBRARY_TABLES.map(|name| root.join(name)));
-    for kind in [LibraryKind::Symbol, LibraryKind::Footprint] {
-        for row in engine.libraries().rows(kind) {
-            if row.disabled || row.scope != LibraryScopeName::Project || row.library_type != "KiCad" { continue; }
-            let path = &row.path;
-            let Ok(relative) = path.strip_prefix(root) else { continue };
-            if !relative.components().all(|part| matches!(part, Component::Normal(_))) { continue; }
-            let Some(extension) = path.extension() else { continue };
-            if !matches!((kind, extension.to_str()), (LibraryKind::Symbol, Some("kicad_sym")) | (LibraryKind::Footprint, Some("pretty"))) { continue; }
-            match fs::canonicalize(path) {
-                Ok(actual) if actual.starts_with(root) => {}
-                Ok(_) => return Err(format!("{} points outside the project.", path.display())),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
-                Err(error) => return Err(words("find", path, error)),
+    let mut files = BTreeSet::new();
+    let mut pending = Vec::from(LIBRARY_TABLES.map(|(name, kind)| (root.join(name), kind)));
+    while let Some((table, kind)) = pending.pop() {
+        if !local_input(root, &table)? || !files.insert(table.clone()) { continue; }
+        let rows = LibraryTable::read(&table, kind).map_err(|error| words("read", &table, error))?.rows;
+        for row in rows.into_iter().filter(|row| !row.disabled) {
+            let path = row.resolved_uri(&engine.libraries().environment, table.parent().unwrap_or(root));
+            if row.library_type == TABLE_ROW_TYPE {
+                pending.push((path, kind));
+                continue;
             }
-            if kind == LibraryKind::Symbol {
-                files.insert(path.clone());
-            } else {
-                for entry in fs::read_dir(path).map_err(|error| words("read", path, error))? {
-                    let file = entry.map_err(|error| words("read", path, error))?.path();
-                    if file.extension().is_some_and(|ext| ext == "kicad_mod") { files.insert(file); }
+            if row.library_type != "KiCad" || !local_input(root, &path)? { continue; }
+            match (kind, path.extension().and_then(|extension| extension.to_str())) {
+                (LibraryTableType::Symbol, Some("kicad_sym")) => { files.insert(path); }
+                (LibraryTableType::Footprint, Some("pretty")) => {
+                    for entry in fs::read_dir(&path).map_err(|error| words("read", &path, error))? {
+                        let file = entry.map_err(|error| words("read", &path, error))?.path();
+                        if file.extension().is_some_and(|ext| ext == "kicad_mod") { files.insert(file); }
+                    }
                 }
+                _ => {}
             }
         }
     }
