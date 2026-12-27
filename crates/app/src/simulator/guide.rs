@@ -1,4 +1,4 @@
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use rune::{Cursor, El, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
@@ -10,7 +10,7 @@ use serde_json::Value;
 use super::view::pill;
 use super::{analysis, sim};
 use crate::shell::{State, View, chrome};
-use crate::theme::{Colors, motion, radius, space, text as ty};
+use crate::theme::{Colors, motion, radius, space, step, text as ty};
 
 const TRAN: &str = ".tran 10u 10m";
 const AC: &str = ".ac dec 20 1 1meg";
@@ -41,16 +41,17 @@ impl Guide {
                 }
                 let (send, reading) = channel();
                 let waker = s.waker.clone();
-                std::thread::Builder::new()
+                match std::thread::Builder::new()
                     .name("kelvin-simulator-guide".into())
                     .spawn(move || {
                         let _ = send.send(read());
                         if let Some(waker) = waker {
                             waker();
                         }
-                    })
-                    .expect("the simulator guide thread starts");
-                guide.reading = Some(reading);
+                    }) {
+                    Ok(_) => guide.reading = Some(reading),
+                    Err(error) => guide.error = Some(format!("Could not read the schematic: {error}")),
+                }
             }
             Some(Err(error)) => guide.error = Some(error.to_string()),
             None => {}
@@ -74,6 +75,10 @@ impl Guide {
         }
     }
 
+    fn analysis(&self, command: &str) -> &'static str {
+        analysis::page_of_command(if command.trim().is_empty() { &self.directive } else { command })
+    }
+
     fn voltage_source(&self) -> Option<&str> {
         self.sources.iter().find(|name| name.starts_with('V')).map(String::as_str)
     }
@@ -88,10 +93,11 @@ impl State {
 
     fn simulator_guide_default(&mut self) {
         let simulator = sim(self);
-        let none_given = simulator.guide.as_ref().is_some_and(|guide| guide.reading.is_none() && guide.directive.is_empty());
-        if none_given && simulator.command.text.is_empty() {
+        let Some(guide) = simulator.guide.as_ref().filter(|guide| guide.reading.is_none() && guide.error.is_none()) else { return };
+        if guide.directive.is_empty() && simulator.command.text.is_empty() {
             simulator.command = rune::TextEdit::new(TRAN);
         }
+        align_signals(&mut simulator.chosen, guide.analysis(&simulator.command.text));
     }
 
     pub fn simulator_guide_toggle(&mut self) {
@@ -104,7 +110,11 @@ impl State {
         let stamp = self.engine.as_ref().map(|engine| engine.stamp());
         let Some(guide) = self.simulator.as_mut().and_then(|simulator| simulator.guide.as_mut()) else { return false };
         if let Some(reading) = guide.reading.as_ref() {
-            let Ok(reply) = reading.try_recv() else { return false };
+            let reply = match reading.try_recv() {
+                Ok(reply) => reply,
+                Err(TryRecvError::Empty) => return false,
+                Err(TryRecvError::Disconnected) => Err("The schematic reader stopped unexpectedly.".into()),
+            };
             guide.accept(reply);
             self.simulator_guide_default();
             return true;
@@ -113,13 +123,14 @@ impl State {
             return false;
         }
         let mut next = Guide::unread(self);
-        if let Some(guide) = sim(self).guide.take() {
+        if next.reading.is_some() && let Some(guide) = sim(self).guide.take() {
             next.sources = guide.sources;
             next.ground = guide.ground;
             next.nets = guide.nets;
             next.directive = guide.directive;
         }
         sim(self).guide = Some(Box::new(next));
+        self.simulator_guide_default();
         true
     }
 
@@ -130,7 +141,10 @@ impl State {
     }
 
     fn simulator_guide_analysis(&mut self, command: String) {
-        sim(self).command = rune::TextEdit::new(command);
+        let simulator = sim(self);
+        let Some(guide) = simulator.guide.as_ref() else { return };
+        align_signals(&mut simulator.chosen, guide.analysis(&command));
+        simulator.command = rune::TextEdit::new(command);
     }
 
     fn simulator_guide_signal(&mut self, signal: String) {
@@ -179,12 +193,12 @@ fn step(c: &Colors, number: usize, title: &str, done: bool, body: El) -> El {
         .child(text(if done { "\u{2713}".to_owned() } else { number.to_string() }).font(ty::LABEL_STRONG).color(c.ink));
     row()
         .key(format!("sim-guide-step-{number}"))
-        .gap(12.0)
+        .gap(step::S3)
         .items_start()
         .role("group")
         .label(format!("Step {number}: {title}{}", if done { ", done" } else { "" }))
         .child(mark)
-        .child(col().grow(1.0).min_w(0.0).gap(8.0).child(text(title.to_owned()).font(ty::BODY_STRONG).color(c.ink)).child(body))
+        .child(col().grow(1.0).min_w(0.0).gap(step::S2).child(text(title.to_owned()).font(ty::BODY_STRONG).color(c.ink)).child(body))
 }
 
 fn note(c: &Colors, words: impl Into<String>) -> El {
@@ -195,7 +209,7 @@ fn choice(c: &Colors, key: &str, name: &str, hint: &str, on: bool, command: Stri
     let line = col()
         .key(format!("sim-guide-{key}"))
         .px(space::ROW_PAD)
-        .py(4.0)
+        .py(step::S1)
         .radius(radius::ROW)
         .cursor(Cursor::Pointer)
         .press(c.pressed)
@@ -212,7 +226,7 @@ fn choice(c: &Colors, key: &str, name: &str, hint: &str, on: bool, command: Stri
 
 fn analysis_step(c: &Colors, guide: &Guide, command: &str) -> El {
     let page = analysis::page_of_command(command);
-    let mut rows = col().gap(4.0).role("radiogroup").label("Analysis");
+    let mut rows = col().gap(step::S1).role("radiogroup").label("Analysis");
     if !guide.directive.is_empty() {
         let first = guide.directive.lines().next().unwrap_or_default();
         rows = rows.child(choice(c, "directive", "As the schematic says", first, command.is_empty(), String::new()));
@@ -227,24 +241,46 @@ fn analysis_step(c: &Colors, guide: &Guide, command: &str) -> El {
     if command.is_empty() {
         return rows;
     }
-    rows.child(row().pl(space::ROW_PAD).gap(8.0).items_center().child(text("SPICE command").font(ty::LABEL).color(c.ink_muted)).child(text(command.to_owned()).font(ty::MONO).color(c.ink)))
+    rows.child(row().pl(space::ROW_PAD).gap(step::S2).items_center().child(text("SPICE command").font(ty::LABEL).color(c.ink_muted)).child(text(command.to_owned()).font(ty::MONO).color(c.ink)))
+}
+
+fn trace_suffixes(page: &str) -> &'static [&'static str] {
+    match page {
+        "ac" => &[" (gain)", " (phase)"],
+        "sp" => &[" (amplitude)", " (phase)"],
+        _ => &[""],
+    }
+}
+
+fn align_signals(chosen: &mut Vec<String>, page: &str) {
+    let suffixes = trace_suffixes(page);
+    let mut seen = std::collections::BTreeSet::new();
+    chosen.retain_mut(|signal| {
+        if signal.starts_with("V(") || signal.starts_with("I(") {
+            let base = [" (gain)", " (phase)", " (amplitude)"].into_iter().find_map(|suffix| signal.strip_suffix(suffix)).unwrap_or(signal);
+            let suffix = suffixes.iter().copied().find(|suffix| signal.ends_with(*suffix)).unwrap_or(suffixes[0]);
+            *signal = format!("{base}{suffix}");
+        }
+        seen.insert(signal.clone())
+    });
 }
 
 fn signal_step(c: &Colors, guide: &Guide, command: &str, chosen: &[String]) -> El {
-    if analysis::page_of_command(command) == "op" {
-        return note(c, "Steady values show every net; there is nothing to pick.");
+    let page = guide.analysis(command);
+    if page == "op" {
+        return note(c, "Steady values show every net. There is nothing to pick.");
     }
     if guide.nets.is_empty() {
         return note(c, "Connect parts with wires to get signals to plot.");
     }
-    let chips = row().gap(4.0).flex_wrap().children(guide.nets.iter().map(|net| {
-        let signal = format!("V({net})");
+    let signals = guide.nets.iter().flat_map(|net| trace_suffixes(page).iter().map(move |suffix| format!("V({net}){suffix}")));
+    let chips = row().gap(step::S1).flex_wrap().children(signals.map(|signal| {
         let on = chosen.contains(&signal);
         let pressed = signal.clone();
-        pill(c, &format!("guide-signal-{net}"), &signal, on, move |s: &mut State| s.simulator_guide_signal(pressed.clone())).checked(on).border(0.5, c.edge)
+        pill(c, &format!("guide-signal-{signal}"), &signal, on, move |s: &mut State| s.simulator_guide_signal(pressed.clone())).checked(on).border(0.5, c.edge)
     }));
-    let hint = if chosen.is_empty() { "Nothing picked: the first two voltages are plotted." } else { "You can add or remove signals after the run." };
-    col().gap(4.0).child(chips).child(note(c, hint))
+    let hint = if chosen.is_empty() { "Leave this blank to plot the default signals." } else { "You can add or remove signals after the run." };
+    col().gap(step::S1).child(chips).child(note(c, hint))
 }
 
 pub(super) fn panel(s: &State, c: &Colors, w: f32, h: f32) -> El {
@@ -254,7 +290,7 @@ pub(super) fn panel(s: &State, c: &Colors, w: f32, h: f32) -> El {
     let command = simulator.command.text.trim();
 
     let example = row()
-        .gap(12.0)
+        .gap(step::S3)
         .items_center()
         .flex_wrap()
         .child(text("New to SPICE? Try a filter that is ready to run.").font(ty::LABEL).color(c.ink_muted))
@@ -264,12 +300,12 @@ pub(super) fn panel(s: &State, c: &Colors, w: f32, h: f32) -> El {
         let extra = if guide.sources.len() > 1 { format!(" and {} more", guide.sources.len() - 1) } else { String::new() };
         note(c, format!("{name}{extra} drives the circuit."))
     } else {
-        col().gap(4.0).child(note(c, "Place a voltage source, then wire it into the circuit.")).child(row().child(Button::new("Add voltage source").control_size(ControlSize::Regular).on_press(|s: &mut State| s.simulator_guide_place(SOURCE_SYMBOL)).build(k).key("sim-guide-source")))
+        col().gap(step::S1).child(note(c, "Place a voltage source, then wire it into the circuit.")).child(row().child(Button::new("Add voltage source").control_size(ControlSize::Regular).on_press(|s: &mut State| s.simulator_guide_place(SOURCE_SYMBOL)).build(k).key("sim-guide-source")))
     };
     let ground = if guide.ground {
         note(c, "A ground symbol is connected. Voltages are measured against it.")
     } else {
-        col().gap(4.0).child(note(c, "Every circuit needs a ground (GND) to measure voltages against.")).child(row().child(Button::new("Add ground").control_size(ControlSize::Regular).on_press(|s: &mut State| s.simulator_guide_place(GROUND_SYMBOL)).build(k).key("sim-guide-ground")))
+        col().gap(step::S1).child(note(c, "Every circuit needs a ground (GND) to measure voltages against.")).child(row().child(Button::new("Add ground").control_size(ControlSize::Regular).on_press(|s: &mut State| s.simulator_guide_place(GROUND_SYMBOL)).build(k).key("sim-guide-ground")))
     };
 
     let run = row()
@@ -283,9 +319,10 @@ pub(super) fn panel(s: &State, c: &Colors, w: f32, h: f32) -> El {
         .key("sim-guide")
         .w(w)
         .px(space::DIALOG_PAD)
-        .py(16.0)
-        .gap(16.0)
-        .child(col().gap(4.0).child(text("Set up a simulation").font(ty::BODY_STRONG).color(c.ink)).child(example))
+        .py(step::S4)
+        .gap(step::S4)
+        .child(col().gap(step::S1).child(text("Set up a simulation").font(ty::BODY_STRONG).color(c.ink)).child(example))
+        .children(simulator.error.as_ref().map(|error| text(format!("Last run failed: {error}")).font(ty::LABEL).color(c.error).wrap()))
         .children(guide.error.as_ref().map(|error| text(error.clone()).font(ty::LABEL).color(c.error).wrap()))
         .child(step(c, 1, "A source", !guide.sources.is_empty(), source))
         .child(step(c, 2, "Ground", guide.ground, ground))
