@@ -436,7 +436,8 @@ fn jlc(board_parts: &[Part], smd_only: bool) -> Result<Assembly, String> {
         }
         if part.rotation_needs_a_look() {
             let list = if rotations::matched(&part.footprint, &part.library) { &mut report.rotation_by_name } else { &mut report.rotation_unchecked };
-            list.push(format!("{designator} ({})", part.footprint));
+            let kept = if part.library == crate::parts::LIBRARY_NICKNAME && correction.rotation != 0.0 { format!(", {} keeps its turn", correction.rotation) } else { String::new() };
+            list.push(format!("{designator} ({}{kept})", part.footprint));
         }
         report.cpl.push_str(&super::csv_row(&[designator, &number(placement.x), &number(placement.y), if placement.bottom { "Bottom" } else { "Top" }, &number(placement.rotation)]));
         let found = part.jlc_number();
@@ -679,11 +680,13 @@ mod tests {
         let mut chip = part("U4", 0.0, false, "BGA-144_10x10mm");
         chip.library = "Package_BGA".into();
         let capacitor = part("C1", 0.0, false, "CP_Elec_10x10.5");
+        let mut imported = part("U5", 0.0, false, "SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL");
+        imported.library = crate::parts::LIBRARY_NICKNAME.into();
         let resistor = part("R1", 0.0, false, "R_0402_1005Metric");
-        let mut parts = [chip, capacitor, resistor];
+        let mut parts = [chip, capacitor, imported, resistor];
         let assembly = jlc(&parts, false).unwrap();
         assert_eq!(assembly.rotation_unchecked, ["U4 (BGA-144_10x10mm)"]);
-        assert_eq!(assembly.rotation_by_name, ["C1 (CP_Elec_10x10.5)"]);
+        assert_eq!(assembly.rotation_by_name, ["C1 (CP_Elec_10x10.5)", "U5 (SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL, 180 keeps its turn)"]);
         for part in &mut parts {
             part.fields.insert(normalized("ft_rotation_offset"), "0".into());
         }
