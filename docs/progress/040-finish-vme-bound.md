@@ -49,3 +49,95 @@ Keep the two command paths distinct at IC13. Check each completed path against i
 ## Reproduction
 
 On c-1, run `cd ~/finish/vme-bound && (ulimit -v 165000 && python3 verify.py)`. This runs survey.py, checks all 46 pad UUIDs against the stripped input, prints coordinates and distances, and streams the judged board with zstdcat. The base and decompressed storm inputs matched by SHA-256 (a3890732d14e), as did the project (202dbdc998da) and rules (90f428d65948). No router or DRC ran for this analysis.
+
+## Fixed geometry at d0feb808d2
+
+**The whole-board lower bound remains zero.** Every one of the 356 pads on IC14, IC13 and IC5 belonging to nets left open by tide-full-v can reach a through via at the same time. KiCad 10.0.8 found no new error after refill. This rules out a shortage of exits at those pads as a proof of unavoidable gaps. It leaves the paths between exits, including their lengths and interaction with other nets, unresolved.
+
+I used the stripped input above, with the same three hashes. The 150 gaps in both record.json and the judged report span 82 nets. The classmore.py split is 56 on nets with pours, 55 other, 16 paired and 23 timed. Of the 111 distinct chip pads named directly in these gaps, 70 are on IC14, 23 on IC13 and 18 on IC5. The larger set includes every pad on those chips on the same 82 nets, including pads omitted from the gap descriptions. It covers 67 nets and splits 253, 52 and 51.
+
+### What defeats the cut
+
+I tried four diagonal offsets of 0.4 mm in each axis. I filtered out sites within 0.325 mm of a nearby back or through pad's bounding box, then matched pads to distinct sites. Of the 111 named pads, 76 had four choices, 12 had three, 20 had two and three had one. Even the single choices at IC13.T9 and IC5.T9 (P1V2) and IC14.AA14 (P3V3) fit together. All 25 chip pads on the nine timed nets fit too. These are DDR4-PS.CK_P, CK_N, BG0, CASN, BA1, A6, A0, DQ11 and DQ1.
+
+The matching covers 348 of 356. Seven pads have no candidate in that model. One more 0.8 mm straight section reaches a site for each of IC14.B17, N14 and P11 (GND), B22 (MGT_0V85), H20 (P3V3), P4 (MGT_1V2) and IC5.L9 (P1V2). Move M4's site 0.8 mm left for P4. The eighth pad, IC14.R2, can share adjacent R1's ground via. R2's two candidate sites were occupied by SFP0.RX_N and SFP0.RX_P. This preserves both signals.
+
+That layout split an isolated PSADC_AGND fill on L5 into two. Adding exits at IC14.T12 and W20 connected the fill. The final 357 through vias and 365 front tracks reduced isolated copper errors from 28 to 18. The same seven padstack errors remained. Comparing multisets of error type and ordered item UUIDs gave zero additions. Both unconnected reports hit 499. No completion count follows from that cap. The run excluded warnings and did not test pair coupling or the arena guard.
+
+### Other possible cuts
+
+The indexed named pads on the 82 nets showed no different-net centre coincidence within 0.001 mm on a common face, unlike Zynq. The index keeps one pad per reference and number, so it cannot exclude every overlap. Six judged mask bridges involve FTG1 through FTG6, all without a net. Of five keepouts, only the rectangle at x 201–222.5, y 310.5–312.5 forbids both tracks and vias. The rules impose no via count. The [94 path distances](040-finish-bound.md) and layer budgets above leave at least one length-compatible unobstructed construction per path before tuning. Neither establishes simultaneous routes.
+
+Of the 15 nets outside this construction, 11 have only front pads in the index. USB_D_P, VMEPX.IACK_N and P12V have through pads. The remaining net, /io_drivers_fp/bank1/EN5, has four front pads and one back pad. It needs a layer change, with no proof that every site is blocked. No search failure with retained trial tracks enters the bound.
+
+### Replay
+
+On kelvin-c-1 use a fresh private directory with one core. Set `v=~/finish/runs/tide-full-v/vme` and copy `"$v"/router/board.kicad_*` there. Run the command below before and after running the Python block once in that directory, changing the output name. The script edits the private copy. Its board SHA-256 starts with `a423ffd4c0767834` on both the initial and replay runs.
+
+```sh
+timeout 150 "$KICAD_CLI" pcb drc --refill-zones --format json --severity-error -o test.json board.kicad_pcb
+```
+
+```python
+import re,math,collections,json,os
+b=open('board.kicad_pcb').read()
+P={}
+S={}
+for f in b.split('\n\t(footprint ')[1:]:
+ f=f.split('\n\t)')[0]
+ def at(t):
+  x,y,a,*_=list(map(float,re.search(r'\(at ([^)]+)',t)[1].split()))+[0]
+  return complex(x,y),a
+ z,a=at(f); r=re.search(r'property "Reference" "([^"]+)',f)[1]
+ for p in f.split('\n\t\t(pad ')[1:]:
+  p=p.split('\n\t\t)')[0]; n=re.search(r'\(net "([^"]+)',p)
+  if not n:continue
+  w,d=at(p); t=z+w*complex(0,-1)**(a/90)
+  h,j=map(float,re.search(r"\(size ([^)]+)",p)[1].split());S[r+"."+p.split(chr(34))[1]]=(h/2,j/2) if d%180==0 else (j/2,h/2)
+  P[r+'.'+p.split('"')[1]]=n[1],t,re.search(r'layers "([^"]+)',p)[1]
+v=os.path.expanduser('~/finish/runs/tide-full-v/vme/')
+O=json.load(open(v+'record.json'))['open']
+N={re.search(r'\[(.*?)\]',i['items'][0]['what'])[1] for i in O}
+T={x['net'] for x in json.load(open(v+'router/said.json'))['spec']['nets'] if 'length' in x}&N
+a=[]
+def xy(z):return '%.6f %.6f'%(z.real,z.imag)
+def via(n,t):a.append(f'(via (at {xy(t)}) (size 0.4) (drill 0.2) (layers "F.Cu" "B.Cu") (net "{n}"))')
+def line(n,t,u,l='F.Cu'):
+ w=.115 if l=='F.Cu' and any(x in n for x in ('.CK_', '.RX_', 'WR_CLK.', 'BCLK_B2_')) else .1
+ a.append(f'(segment (start {xy(t)}) (end {xy(u)}) (width {w}) (layer "{l}") (net "{n}"))')
+def save():
+ print(len(a));open('board.kicad_pcb','w').write(b[:b.rfind(')')]+'\n'.join(a)+')\n')
+A={k for k,(n,t,l) in P.items() if n in N and k.split('.')[0] in ('IC14','IC5','IC13')}
+D=set()
+for i in O:
+ for j in i['items']:
+  m=re.search(r'Pad (\S+) .* of (IC\d+) on',j['what'])
+  if m:D.add(m[2]+'.'+m[1])
+def clear(u,k):
+ n,t,l=P[k];h,j=S[k]
+ return math.hypot(max(0,abs((u-t).real)-h),max(0,abs((u-t).imag)-j))
+B=[k for k in P if P[k][2]!='F.Cu']
+M={}
+for k in sorted(A):
+ n,t,l=P[k]
+ M[k]=[complex(round(u.real,6),round(u.imag,6)) for d in [.4+.4j,.4-.4j,-.4+.4j,-.4-.4j] for u in [t+d] if min((clear(u,j) for j in B if abs(t-P[j][1])<4),default=9)>.325]
+U={}
+def aug(k,seen):
+ for u in M[k]:
+  if u in seen:continue
+  seen.add(u)
+  if u not in U or aug(U[u],seen):U[u]=k;return True
+ return False
+for k in sorted(A,key=lambda k:(k not in D,len(M[k]),k)):aug(k,set())
+for G in (A,A&D,{k for k in A if P[k][0] in T}):
+ print(len(G),collections.Counter(len(M[k]) for k in G),len(G-set(U.values())),sorted(G-set(U.values()))[:30])
+U[148.72782+226.274395j]=U.pop(149.52782+226.274395j)
+for u,k in U.items():
+ n,t,l=P[k];via(n,u);line(n,t,u)
+for k,d,e in [('B17',1+1j,1),('B22',1-1j,-1j),('H20',1+1j,1j),('N14',1+1j,1),('P11',1+1j,1),('P4',-1-1j,-1),('L9',1+1j,1j)]:
+ n,t,l=P[('IC5.' if k=='L9' else 'IC14.')+k];w=t+.4*d;u=w+.8*e;line(n,t,w);line(n,w,u);via(n,u)
+line('GND',P['IC14.R2'][1],P['IC14.R1'][1])
+for k,u in [("IC14.T12",152.72782+219.874395j),("IC14.W20",155.12782+214.274395j)]:
+ n,t,l=P[k];line(n,t,u);via(n,u)
+save()
+```
