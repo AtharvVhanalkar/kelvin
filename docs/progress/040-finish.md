@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-Work paused at the owner’s request at 07:29 UTC on 27 December. The four router machines are suspended and the three workers have been stopped. The last code commit is `7261cc5faa`, with the clock and timing evidence at `ea8221182e`.
+The first resumed run on Thor connected all 2,946 gaps and kept paired wires side by side for 95.07% of their length. KiCad found no new errors and two width warnings. I’m repeating the run with the stock router and checking what still blocks VME and Zynq.
 
 ## Starting point
 
@@ -559,6 +559,10 @@ The independent KiCad 10.0.8 check copied each `m0-58-{true,false}.kicad_pcb` to
 
 `f7d516bfc3` contains the [Zynq timing results](040-finish-delay-joined.md). From 1,243 opens, two cores saved 451 and four saved 434, all 17 new routes inside their time limits, including four with a change of layer. The normal judge still flags 16 additional length errors. The second list beyond KiCad's display limit found all 16 on the original board. The combined total changed from 360 to 343 with no new or changed failure. Fix the two-core delay and keep the original gate visible.
 
+## 27 December, 20:59 UTC. Resumed from d0feb808d2
+
+The 07:29 pause preserved three live routing processes and a build on c-1. The restored four-core Thor run `ferry-full-t` with `NOSWAP=1 TURN=0` used the whole automatic path, including the final replacement of 26 pieces with 33. The core judge at 1,200 seconds recorded 144 of 144 pairs, 95.069325% together, no opens by either count, no new errors, two width warnings, no split groups and no missing locks or shapes. The input’s first count stops at 2,347, the second counts 2,946. Copper SHA-256 starts with `237554bc04f5`. The elapsed 916.75 seconds and 1,345.73 CPU seconds span a suspension. Exclude those times from comparisons.
+
 ## Refuted
 
 | Experiment | Measurement |
@@ -653,4 +657,4 @@ The independent KiCad 10.0.8 check copied each `m0-58-{true,false}.kicad_pcb` to
 
 ## Next
 
-Stay paused until the owner asks to resume. C-1 was in the middle of `ferry-full-t` and `ferry-last-t` on Thor, `barge-full-v` on VME and the `bank` build for a supply replay. Their SSH sessions ended with the suspend. Check processes and logs with `--peek` before restarting anything. Rerun interrupted timed trials from scratch for comparable wall times. On c-1 `~/finish/bin/ferry` used `NOSWAP=1 TURN=0` and the alternate also used `REVERSE=1`. `bin/barge` used `PROTECT=1 HOLE_FIRST=1 DEFER=2 JOIN=1 TURN=00 CONTACTS=1 SUPPLY=1 BIGPOUR=1` under the four-core 1,200 s core judge. These are diagnostic builds. The `bank` replay on `tide-full-v` adds `TARGETS=1 STAMP=1` to the supply replay above. Preserve and inspect the three worker checkouts `t3/kelvin-missing-third-clock-terminal` (c-2), `t3/vme-receiver-tracks-around-supply` (c-3) and `t3/kelvin-zynq-at-two-cores` (c-4) before assigning work. The stock build still needs end-to-end tests, repeatability checks and the final public run before the sealed exam. Nothing was released or pushed.
+Check the remaining diagnostic runs on c-1 (`ferry-last-t`, `barge-full-v` and `bank` on a copy of `tide-full-v`). The VME trial used `PROTECT=1 HOLE_FIRST=1 DEFER=2 JOIN=1 TURN=00 CONTACTS=1 SUPPLY=1 BIGPOUR=1`. Repeat from scratch on stock builds. C-2 owns the missing clock contact, c-3 the optical pairs and c-4 the Zynq delay pass. Check all public boards with a single production build before the sealed exam. Do not push, publish, tag or merge to main.
