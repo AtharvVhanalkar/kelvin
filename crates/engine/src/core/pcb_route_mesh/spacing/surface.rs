@@ -64,6 +64,9 @@ impl Desk<'_> {
                     blocked.insert((start, end));
                 }
             }
+            if plan.connections.len() > super::super::DENSE && !pads.is_empty() {
+                changed |= trial.supply(self, &before, net, layer, &pads);
+            }
         }
         if !changed {
             return None;
