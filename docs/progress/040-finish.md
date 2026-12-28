@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-The MacBook now closes 450 more VME connections than main, leaving 171 open. Windows saved a checked route with 192 open and seven new width warnings. On Zynq, 44 memory signals passed timing together on an otherwise unrouted board.
+The mini left 386 connections open on Zynq, down from 549 on main. KiCad found 92 fewer length and timing failures after I counted every rule. Windows confirmed the MacBook’s 171-gap Wren route, and a separate repair trial reached 160.
 
 ## Starting point
 
@@ -863,6 +863,18 @@ On the saved 171 board `mb-pass31-wide` joined the two P1V2 sections and moved t
 
 On Zynq, `mini-outer31` selected all four memory groups together in 113.70 s. KiCad's split check `memory31outer` on the isolated 44 routes found 318 length errors instead of 362, and 52 timing differences instead of 85. The other 95 errors and all 333 warnings are unchanged. `mini-rev31` selected 33 signals including a fifth group, PS2, which conflicted with PS3. Its independent check removed 60 rule failures. The four together have yet to hold beside the whole board.
 
+## Rechecking Wren and counting every Zynq rule, 28 December 20:49
+
+KiCad 10.0.8 on the PC independently refilled the MacBook routes in `wcheck-landing-v` (171), `wcheck-links-v` (175) and the partial trial `wcheck-pass31` (168). All three had 42 of 42 pairs at 95.011%, zero new errors or warnings and no broken joins. The Windows route at 192 with seven width warnings differs because of the route it reached before the deadline. Both versions of KiCad agree on the saved Mac copper.
+
+On the MacBook, `mb-anchor33` restarted from the 168-gap board `mb-r12-wide31`. A short link to an existing track removed one gap. The router then tried using nearby through vias already attached to each end, or looking for a free site aligned with the main grid. It connected seven more of 11 proposals on inner layers. Both counts found 160 open, 42/42 at 95.011%, zero new errors or warnings and no broken joins. Copper `bf6247a3401d`, 172.11 s wall, 439.23 s CPU, 3,878 MB. This is a follow-up trial. Two independent constructions on the 168-gap board showed ten more power and ground connections with no new holes (`pours32/outside.add`) and three on the A5 memory signal by moving six A2/A3 items (`wren-mem32/center`). The private KiCad refill retained the same 263 findings in each case. These counts overlap and cannot be added together.
+
+The mini routed Zynq from the stripped input in `mini-memory32-full`. The solver retained three groups of 11 signals each. It took 810.80 s wall, 2,109.23 s CPU, 1,571 MB and reached its internal stop. `judge-mini-memory32-full` confirmed 386 of 1,243 open by both counts, down from 424 in the previous experiment and 549 on the same mini with main. It closed 15 of 109 pairs, 11.18% together. No joins lost or new warnings. Copper `6af8b5137a53`. The raw judge reports 63 length and 16 skew errors as new. KiCad stops after 199 length reports and changes which items it lists when connected tracks replace empty pads. The four disjoint checks in `zynq040/memory32-auto` counted every rule against the same refill. Length errors fell from 362 to 293, skew errors from 85 to 62. The same 95 courtyard errors remained. Comparing by net and rule found zero additions. Warnings fell from 333 to 321, zero additions by item.
+
+A front-layer route for PL DQS1 passed both timing windows on two copied boards in `z-fast32`, with 255 ps per side and at least 0.2879 mm between them. In `mini-surf34` the same path blocked every exit for DQ12. Only the isolated pair is proven.
+
+The timing replay on the mini kept the same 49 connections. Filtering the tracks before copying them and avoiding a copper sliver calculation when its check is disabled took 105.26 s wall and 168.21 s CPU against 110.03 s and 181.76 s. Start board and route list were byte identical, hashes `0df009c29693` and `a19b129bdb10`.
+
 ## For the orchestrator
 
 At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` returned 10.0.8. The following `sh C:/kelvin-build/user-files-check` reported a November baseline mismatch. Its two user timestamps were 20 November 01:23:13 and 28 December 08:37:26. Both predate this session. The private settings file at `C:/kelvin-build/kicad-config/10.0/kicad_common.json` changed at 15:04:05. A repeat read at 15:04:12 showed the same user timestamps. Keep the owner's files and baseline untouched.
@@ -984,7 +996,8 @@ At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` return
 | Round diagonal escape ties toward the horizontal axis, or trim loose ends on lost nets | The four-core Windows trial `pc-axis24-4-v` reached its first harvest at 736 s, ran 15 repair passes and returned no new copper by the deadline. The fixed direction also changed a stub in the Mac replay. Selective trimming left 178 gaps against 174 in `judge-mini-r12-trim27`. |
 | Force the short routes onto a previous VME draft without its final width check | `mb-pass29-trade` got to 170 but left an extra warning on DDR4-PS.A3. Keeping the contact check restored the warning count on the next replay. |
 | Choose all 22 memory connections from adjacent groups at once with 850 paths per unit | With the limit of 16,384 paths the 20 units need fewer than 820 each. At 780 the separate `mini-ps31` and `mb-joint31` runs found no complete assignment. Reversing the order and checking one group at a time kept up to 44 signals. |
+| Search longer over the same paired Zynq memory groups | An exhaustive check of the combined choices from two seeds in `bwire/joint32` ruled out all three group pairs even with the smaller local spacing. A new assignment for 341 passed between tracks but hit 29 pads on eight back-layer routes. |
 
 ## Next
 
-Measure the combined route after moving the vias and connecting the newly made track ends. Compare the saved Mac route in Windows KiCad. Try existing vias as destinations, and allow small via shifts before a short connection. On Zynq preserve the fourth group when other pairs use its clearances. PL1 needs a surface clock route.
+Run the transfer and group repairs from the stripped Wren input. Check the final route on the PC. Try joining power groups on the layers their vias already reach. Keep every memory pad reachable when the clock pair stays on the front of Zynq.

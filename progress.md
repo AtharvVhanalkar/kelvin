@@ -1,6 +1,6 @@
 # Progress
 
-[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · VME has 171 gaps on the MacBook against 621 on main, and 192 on the PC with seven width warnings. Four isolated Zynq groups passed together, clearing 77 timing errors.
+[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · The mini trial leaves 386 Zynq gaps, down from 549 on main. A Wren follow-up trial leaves 160. KiCad 10.0.8 on Windows confirmed the 171-gap MacBook route.
 
 [Studio rendering, model coverage, frame times and three failed blind trials](docs/progress/024-studio.md)
 
