@@ -616,6 +616,7 @@ impl State {
                     edit.error = Some(message);
                     edit.armed = false;
                 }
+                self.show_refused_symbol_text(&name, item.as_ref());
                 false
             }
         }

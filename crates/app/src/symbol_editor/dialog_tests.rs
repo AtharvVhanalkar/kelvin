@@ -172,6 +172,11 @@ fn the_panel_writes_one_property_of_the_selected_item(s: &mut State, id: kelvin_
     assert_eq!(s.symbol_editor.field_text.text, "abc", "and is kept until it is corrected");
     s.symbol_editor.field_text = rune::TextEdit::new("2");
     assert!(s.commit_symbol_field());
+    s.begin_symbol_field_edit("Reference", &mut rune::Tx::default());
+    s.symbol_editor.field_text = rune::TextEdit::new("123");
+    s.set_selection([id].into_iter().collect());
+    assert!(!s.commit_symbol_field() && s.shown_selection().is_empty(), "refused text of a field brings the fields back into view");
+    s.symbol_editor.edit = None;
     s.panel_pick(PanelPick::Item(id, ItemChoice::PinType, "output"));
     let after = pin(s);
     assert_eq!((after.name_text_size, kelvin_engine::sch::pin_type_token(after.kind), after.alternates.len()), (20_000, "output", 1), "a choice keeps the alternates");

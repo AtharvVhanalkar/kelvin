@@ -337,19 +337,22 @@ impl State {
 
     pub(super) fn write_symbol_item(&mut self, edit: &ItemEdit, raw: &str) -> Result<(), String> {
         let Some(item) = self.symbol_item(edit.id).filter(|_| raw != edit.initial) else { return Ok(()) };
-        let written = edit.property.args(&item, edit.units, raw).and_then(|args| {
-            match self.symbol_args(item.command(), item.target(edit.id, args)) {
-                Some(args) => self.apply_symbol_call(item.command(), args),
-                None => Ok(()),
-            }
-        });
-        if written.is_err() && self.ui.view == crate::shell::View::Symbol {
-            self.symbol_editor.pins_shown = false;
-            if self.shown_selection().as_slice() != [edit.id] {
-                self.set_selection([edit.id].into_iter().collect());
-            }
+        let args = edit.property.args(&item, edit.units, raw)?;
+        match self.symbol_args(item.command(), item.target(edit.id, args)) {
+            Some(args) => self.apply_symbol_call(item.command(), args),
+            None => Ok(()),
         }
-        written
+    }
+
+    pub(super) fn show_refused_symbol_text(&mut self, name: &str, item: Option<&ItemEdit>) {
+        if self.ui.view != crate::shell::View::Symbol {
+            return;
+        }
+        self.symbol_editor.pins_shown = false;
+        let id = item.map_or_else(|| super::parts::field_id(name), |edit| edit.id);
+        if self.shown_selection().as_slice() != [id] {
+            self.set_selection(item.map(|edit| edit.id).into_iter().collect());
+        }
     }
 }
 
