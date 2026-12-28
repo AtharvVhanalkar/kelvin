@@ -83,6 +83,7 @@ fn board_plate(board: &Board) -> Option<Solid> {
     }
     poly.boolean_subtract(&drilled);
     poly.cache_triangulation(false, false);
+    let poly = &poly;
     let half = f64::from(board.design.board_thickness) / 2e6 - SEATED;
     let place = |p: V2| [f64::from(p.x) / 1e6, -f64::from(p.y) / 1e6];
     let mut tris = Vec::new();
