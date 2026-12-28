@@ -30,6 +30,7 @@ t unpack-check bash -c '"$1" -y "-o$2" > "$2.log" || { tail -5 "$2.log"; exit 1;
 t package-check bash -c 'cd "$1" && cargo run -q --release --locked --bin xtask -- package-check "$2"' _ "$repo" "$scratch/checked/Kelvin"
 mkdir "$scratch/shots"
 t unpack-shots /c/Windows/System32/tar.exe -xf "$zip" -C "$scratch/shots"
+t package-check-zip bash -c 'cd "$1" && cargo run -q --release --locked --bin xtask -- package-check "$2"' _ "$repo" "$scratch/shots/Kelvin"
 unit=$(echo "$scratch"/shots/Kelvin/app-*)
 
 ack_run() { env APPDATA="$own" LOCALAPPDATA="$own" USERPROFILE="$own" HOME="$own" KELVIN_CACHE_DIR="$own/cache" KELVIN_UPDATE_LAUNCH="$version" "$unit/bin/kelvin-app.exe" > "$scratch/ack.log" 2>&1 & }
