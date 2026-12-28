@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-The router finished 18 of 20 public boards, up from 12 on main. VME has 192 missing connections instead of 621, with seven new width warnings and no new errors. All 42 pairs connect and stay together for 95.01% of their length.
+The latest full run finished 18 public boards, up from 12 on main. VME has 192 gaps and all 42 pairs stay together for 95.01% of their length. A new Zynq trial left 410 gaps, 23 fewer than the previous build, with no new errors in the complete KiCad count.
 
 ## Starting point
 
@@ -797,6 +797,14 @@ Starting from the original stripped VME input, the MacBook build of `5e47ebea8d`
 
 The integrated `5e47ebea8d` memory bus check in `target/bench040/bus-recheck` matched 8 of 8 signals independently at 43.739692 to 43.739701 mm. The target was 43.7397 mm with a 0.1 mm tolerance. The shortest signal began at 35 mm and reached 43.739692 mm. Locking both neighbours limited it to 40.670414 mm. All 13 locks survived. Undo restored all 24 original segments and their IDs and redo restored the 612 tuned segments. The four KiCad 10.0.7 runs found no errors or open connections and ten identical library warnings. See `run.sh`, `measure.log` and `drc.log`. This repeat did not use KiCad 11.
 
+## VME search speed and Zynq timing, 28 December 18:34
+
+The via index in `63ed0ca503` checks holes already used by this net. On the MacBook I loaded the same paired and length-controlled copper from `vme5` in both diagnostics. `cmp` passed on every `via14/rN.json` and `via15/rN.json` for N from 0 through 12. The old code reached round 12 in 345.946 s and the index in 301.171 s, with 2,288,946,503 search steps, 214 conflicts and 20 pending connections on both. Both reached the same first checked offer with 224 actual gaps, at 415.24 and 361.73 s. The runs had different background load. I stopped each after that measurement, so neither is a final arena result. The standalone check compared 587,246 via positions.
+
+The `mb-r12-inner` replay on the MacBook allowed inner signal layers that carry small copper areas. It found nine routes and kept seven, giving 185 gaps by both counts, 42/42 pairs at 95.011%, seven new width warnings, no new errors or split connections. Copper `737fda14ad63`, 421.62 s after restoring round 12. This still needs a fresh run. A separate KiCad replay in `areapaths` lowered the earlier 192 to 182 using five new vias and five links to existing copper. No net gained gaps. It did not check the full pad partition.
+
+Zynq on the mini used a separate diagnostic build, `lab15` with `EARLY_GROUPS=01 JOIN_EARLY=1 PITCH_LEADS=1 APEX=1 HARD_LEADS=1`. It routed pairs with strict timing early and used pointed bends where a flat cap would separate them too far. The saved run `mini-pitch15` took 808.33 s wall, 2,227.89 CPU and 1,289 MB peak under the 900 s limit. `judge-mini-pitch15` confirmed 410 of 1,243 open instead of 433 on the previous candidate and 549 on main on this machine. Copper `45cd0e269ab4`. Eleven of 109 pairs were complete. The raw arena still lists 142 new length and 32 new skew findings. In `zynq040/mini-pitch15-complete`, KiCad 10.0.7 checked the 246 length rules in four disjoint groups below the 199 finding limit, with the same other errors in all four. Input 542 errors, output 504, 38 length errors removed, none added. The saved `input.txt`, `output.txt` and `added.txt` have the counts and identities. This change is not yet in the branch.
+
 ## For the orchestrator
 
 At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` returned 10.0.8. The following `sh C:/kelvin-build/user-files-check` reported a November baseline mismatch. Its two user timestamps were 20 November 01:23:13 and 28 December 08:37:26. Both predate this session. The private settings file at `C:/kelvin-build/kicad-config/10.0/kicad_common.json` changed at 15:04:05. A repeat read at 15:04:12 showed the same user timestamps. Keep the owner's files and baseline untouched.
@@ -910,7 +918,9 @@ At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` return
 | Use the two separate clock passages on the mini's 141-gap result | In `clock141` the copy had 139 gaps but three new coupling warnings, including 13.1581 mm apart. |
 | Trim just the loose segments before removing the paths that own them | On the same round 12, `mb-r12-trim` removed 41 then 71 segments but left 201 open instead of 192, same seven width warnings. |
 | Exclude every layer with a copper area from a long connection | `mb-r12-long` had 26 proposals with reachable vias at both ends but all twelve layers had at least one area, even signal layers. No gain in 117 extra seconds. |
+| Test timed memory signals one at a time | `mb-trip17` drew 18 of 72 individually within range but cut ground connections. The survivors failed the common arrival time limit on each eleven-signal group. None remained. |
+| Route address and data signals as a single early batch | `mb-tripac17` found 66 individual paths. After eight checks it still had eight group timing violations. The whole batch was rejected. |
 
 ## Next
 
-Check two and four CPU runs of the same PC build. Repeat the Mini after freeing space for the board. Test earlier handling of Zynq memory delays, repair of the VME exits, and searching all signal layers including those with small copper areas. Compare the via index against the old path search. Re-run the public boards once those changes hold.
+Try the checked links to copper areas, preserve timed widths, and verify two and four CPU runs on the PC. Test the Zynq pair approach separately from the memory byte and address-line groups. Repeat the public boards after integration.

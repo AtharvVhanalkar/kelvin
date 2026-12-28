@@ -1,6 +1,6 @@
 # Progress
 
-[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · 18 of 20 public boards complete, up from 12. VME connects all 42 pairs and keeps them together for 95.01% of their length. The full run left 192 gaps with no new errors and seven new width warnings. Eight memory signals met the length target in a separate check.
+[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · The production VME run left 192 gaps with all 42 pairs together for 95.01% of their length. Separate trials reached 185 VME gaps and 410 on Zynq. The new via index kept all thirteen intermediate routes identical.
 
 [Studio rendering, model coverage, frame times and three failed blind trials](docs/progress/024-studio.md)
 
