@@ -681,3 +681,11 @@ Open: one run for each task is a small sample. Claude was measured by prompt siz
 
 - Automatic grouping: when a build names no sections, `sch_tidy/titles.rs` groups parts by job and titles each frame from the library part and the rail it makes. Proof: 3,256 tests in 45 programs passed on this change; six sheets drew with 0 ERC errors.
 
+## Whole boards from a brief, 28 December
+
+- `kelvin.help("hardware")` (`crates/ax/src/hardware.md`): rules for protection, supplies, decoupling, crystals, heat, placement and drawing, read before a design starts.
+- Auto layout makes the draft of a schematic. The bot looks at it (`look: "sch:U1"`) and moves only what is wrong: `sections: {"Title": {at, wires}}` in `kelvin.build` and `kelvin.tidy_schematic` seats named parts or draws a whole section (`layout/given.rs`, `sketch.rs`).
+- A net name lies on its own wire where it fits (`riding_mark`), names between sections are boxed global labels, and a net on two facing pins of one part is not looped around it (`passed_through`).
+- Finish: pairs and crystal nets are routed first in front, tracks grow to their class width, each capacitor ground pad gets a via within 1.2 mm, ground vias are stitched every 6 mm. The same build on a board whose copper was removed does all of this again.
+
+**Proof.** `tidy-gate built` 20 of 20 with no overlapping text, `crew` 13 of 13, `cargo checks` 0 of 10 failed.
