@@ -1,7 +1,7 @@
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use super::super::{Checkpoints, Inspection, lattice::{DX, DY, Lattice}, walls::OPEN};
-use super::{B_CU, BoardTrack, CopperIds, Desk, Draft, F_CU, ItemRef, Joins, Mesh, PcbLayerId, RouterTool, STEP, V2, fine, segment};
+use super::{B_CU, Board, BoardTrack, Kiid, Seg, CopperIds, Desk, Draft, F_CU, ItemRef, Joins, Mesh, PcbLayerId, RouterTool, STEP, V2, fine, segment};
 use crate::geom::box2::Box2I;
 use crate::pcb::connectivity::{ConnectivityData, UnconnectedEdge};
 
@@ -154,15 +154,16 @@ impl Desk<'_> {
 
     fn accept_links(&self, mesh: &Mesh<'_>, pass: &mut Inspection, checkpoints: &mut Checkpoints, proposals: &[Vec<BoardTrack>]) {
         let mut joins = Joins::new(&pass.board);
-        let mut queue = VecDeque::from([proposals]);
+        let mut queue = VecDeque::from([(0..proposals.len()).collect::<Vec<_>>()]);
         for _ in 0..ATTEMPTS {
-            let Some(batch) = queue.pop_front() else { break };
+            let Some(indices) = queue.pop_front() else { break };
             if mesh.job.cancelled() {
                 return;
             }
+            let mut batch = Batch { proposals, indices, suspect: BTreeSet::new() };
             let base = self.judge.with_copper(&pass.laid);
             let mut trial = Draft { mesh, laid: Vec::new(), ids: CopperIds::new(&base, []), board: base };
-            for item in batch.iter().flatten() {
+            for item in batch.indices.iter().flat_map(|&i| &proposals[i]) {
                 if trial.add(item.clone()).is_none() {
                     return;
                 }
@@ -170,15 +171,78 @@ impl Desk<'_> {
             let mut laid = pass.laid.clone();
             laid.append(&mut trial.laid);
             trial.laid = laid;
-            if let Some((result, after)) = trial.review(self, &pass.checked, &joins, true) {
+            if let Some((result, after)) = trial.review(self, &pass.checked, &joins, Some(&mut batch)) {
                 if !self.offer(result.checked.clone(), checkpoints) {
                     return;
                 }
                 joins = after;
                 *pass = result;
-            } else if batch.len() > 1 {
-                let (left, right) = batch.split_at(batch.len() / 2);
-                queue.extend([left, right]);
+            } else {
+                batch.retry(&mut queue);
+            }
+        }
+    }
+}
+
+pub(super) struct Batch<'a> {
+    proposals: &'a [Vec<BoardTrack>],
+    indices: Vec<usize>,
+    suspect: BTreeSet<usize>,
+}
+
+impl Batch<'_> {
+    fn retry(mut self, queue: &mut VecDeque<Vec<usize>>) {
+        if self.indices.len() <= 1 {
+            return;
+        }
+        if self.suspect.is_empty() || self.suspect.len() == self.indices.len() {
+            let right = self.indices.split_off(self.indices.len() / 2);
+            queue.extend([self.indices, right]);
+        } else {
+            let (hold, rest) = self.indices.into_iter().partition(|id| self.suspect.contains(id));
+            queue.push_front(rest);
+            queue.push_back(hold);
+        }
+    }
+
+    fn closest(&mut self, net: i32, layer: Option<PcbLayerId>, points: &[V2]) {
+        let nearest = self.indices.iter().filter_map(|&i| {
+            let distance = self.proposals[i].iter().filter(|item| item.net() != net).filter_map(|item| match item {
+                BoardTrack::Via(v) => points.iter().map(|&p| (v.pos - p).euclidean_norm() - v.width(layer.unwrap_or(F_CU)) / 2).min(),
+                BoardTrack::Track(t) if layer.is_none_or(|l| t.layer == l) => {
+                    let edge = Seg::new(t.start, t.end);
+                    points.iter().map(|&p| edge.distance(p) - t.width / 2).min()
+                }
+                _ => None,
+            }).min()?;
+            Some((distance, i))
+        }).min();
+        if let Some((distance, i)) = nearest && distance <= super::areas::REACH {
+            self.suspect.insert(i);
+        }
+    }
+
+    pub(super) fn isolate(&mut self, before: &Joins, after: &Joins, board: &Board, islands: &[(Kiid, PcbLayerId, V2)]) {
+        if self.indices.len() <= 1 {
+            return;
+        }
+        for pad in before.split_off(after) {
+            let Some(own) = after.group_of(pad) else { continue };
+            let net = board.item_net(pad);
+            let mut fills = after.fills(net).filter(|&(id, _, _)| id == own).peekable();
+            if fills.peek().is_none() && let ItemRef::Pad { footprint, pad } = pad {
+                self.closest(net, None, &[board.footprints[footprint as usize].pads[pad as usize].pos]);
+            }
+            for (_, layer, fill) in fills {
+                self.closest(net, Some(layer), fill.outline().cpoints());
+            }
+        }
+        for &(id, layer, at) in islands {
+            if let Some(zone) = board.zones.iter().find(|z| z.uuid == id)
+                && let Some(fill) = zone.fills.get(&layer)
+                && let Some(edge) = fill.outlines.iter().find(|e| e.points.first() == Some(&at))
+            {
+                self.closest(zone.net, Some(layer), &edge.points);
             }
         }
     }

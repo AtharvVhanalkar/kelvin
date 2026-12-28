@@ -6,7 +6,7 @@ use crate::geom::box2::Box2I;
 use crate::pcb::connectivity::ConnectivityData;
 use std::collections::{BTreeMap, BTreeSet};
 
-const REACH: i32 = 4_000_000;
+pub(super) const REACH: i32 = 4_000_000;
 
 impl Draft<'_> {
     fn tap(

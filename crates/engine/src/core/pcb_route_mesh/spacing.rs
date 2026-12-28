@@ -233,20 +233,26 @@ impl Draft<'_> {
         Some([style.width[layer], style.neck[layer]])
     }
 
-    fn review(self, desk: &Desk<'_>, before: &Checked, joins: &Joins, bridge: bool) -> Option<(Inspection, Joins)> {
+    fn review(self, desk: &Desk<'_>, before: &Checked, joins: &Joins, batch: Option<&mut nearby::Batch<'_>>) -> Option<(Inspection, Joins)> {
         if desk.judge.placed(self.mesh, &self.laid).faults() > 0 {
             return None;
         }
         let board = desk.judge.pour(&self.laid)?;
         let mut islands = Vec::new();
-        if desk.judge.screen(self.mesh, &self.laid, &board, bridge.then_some(&mut islands)).faults() > 0 {
+        if desk.judge.screen(self.mesh, &self.laid, &board, batch.is_some().then_some(&mut islands)).faults() > 0 {
             return None;
         }
-        let checked = islands.is_empty().then(|| desk.judge.checked(&self.laid, desk.couples, desk.request.fixed, &board, self.mesh).ok()).flatten();
-        let result = match checked {
-            Some(checked) => Inspection { checked, board, laid: self.laid },
-            None if bridge => desk.reconnect(self.mesh, &self.laid, &board, &islands)?,
-            None => return None,
+        let result = if islands.is_empty()
+            && let Ok(checked) = desk.judge.checked(&self.laid, desk.couples, desk.request.fixed, &board, self.mesh)
+        {
+            Inspection { checked, board, laid: self.laid }
+        } else if batch.is_some() && let Some(pass) = desk.reconnect(self.mesh, &self.laid, &board, &islands) {
+            pass
+        } else {
+            if let Some(batch) = batch {
+                batch.isolate(joins, &Joins::new(&board), &board, &islands);
+            }
+            return None;
         };
         let checked = &result.checked;
         if checked.open >= before.open || checked.board_open >= before.board_open {
@@ -257,7 +263,13 @@ impl Draft<'_> {
             return None;
         }
         let next = Joins::new(&result.board);
-        joins.lost_pad(&next).is_none().then_some((result, next))
+        if joins.lost_pad(&next).is_some() {
+            if let Some(batch) = batch {
+                batch.isolate(joins, &next, &result.board, &[]);
+            }
+            return None;
+        }
+        Some((result, next))
     }
 
     fn try_site(&mut self, desk: &Desk<'_>, exit: &Exit, at: V2, size: (i32, i32), hits: &BTreeSet<Kiid>) -> Option<()> {
@@ -385,7 +397,7 @@ impl Desk<'_> {
             if draft.try_site(self, exit, at, size, &hits).is_none() {
                 continue;
             }
-            if let Some((Inspection { checked, laid, .. }, next)) = draft.review(self, before, joins, false)
+            if let Some((Inspection { checked, laid, .. }, next)) = draft.review(self, before, joins, None)
                 && checked.log.iter().any(|entry| entry.of.contains(&index))
             {
                 *joins = next;
