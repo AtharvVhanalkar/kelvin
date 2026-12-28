@@ -6,6 +6,7 @@ use crate::shell::feedback::Kind;
 mod edit;
 mod import;
 pub mod item;
+mod units;
 mod parts;
 mod side;
 pub(crate) mod strip;
@@ -480,25 +481,8 @@ impl State {
     }
 
     pub fn step_symbol_unit(&mut self, step: i32) {
-        if !self.commit_symbol_field() {
-            return;
-        }
-        let editor = &mut self.symbol_editor;
-        if editor.units > 1 {
-            editor.unit = (editor.unit - 1 + step).rem_euclid(editor.units) + 1;
-            self.rebuild_symbol(false);
-        }
-    }
-
-    pub fn step_symbol_body_style(&mut self, step: i32) {
-        if !self.commit_symbol_field() {
-            return;
-        }
-        let editor = &mut self.symbol_editor;
-        if editor.body_styles > 1 {
-            editor.body_style = (editor.body_style - 1 + step).rem_euclid(editor.body_styles) + 1;
-            self.rebuild_symbol(false);
-        }
+        let editor = &self.symbol_editor;
+        self.show_symbol_unit((editor.unit - 1 + step).rem_euclid(editor.units.max(1)) + 1);
     }
 
     fn symbol_row(&self) -> usize {

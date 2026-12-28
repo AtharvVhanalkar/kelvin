@@ -17,6 +17,7 @@ use crate::dialogs::sch::pin_properties::{ORIENTATION_LABELS, ORIENTATIONS, SHAP
 use crate::shell::State;
 use crate::shell::chrome::{Cut, FieldState, Weight, button, field_state};
 use crate::shell::inspector::switch;
+use crate::shell::feedback::Kind;
 use crate::shell::keymap::Action;
 use crate::shell::model::{Units, field_length, length_nm};
 use crate::shell::palette::menu::{Pick, Row};
@@ -61,6 +62,20 @@ pub enum ItemChoice {
     TextUpright,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PanelPick {
+    Item(Kiid, ItemChoice, &'static str),
+    ItemUnit(Kiid, i32),
+    ItemBodyStyle(Kiid, i32),
+    Unit(i32),
+    BodyStyle(i32),
+}
+
+fn pick_rows(s: &mut State, key: &'static str, options: &[(String, PanelPick, bool)]) {
+    let rows = options.iter().map(|(label, pick, on)| Row::Item { label: s.tr(label).to_owned(), keys: Vec::new(), pick: Pick::SymbolPanel(*pick), disabled: None, checked: Some(*on) }).collect();
+    crate::shell::palette::menu::toggle_rows(s, key, rows);
+}
+
 enum Shown {
     Pin(Box<Pin>),
     Shape(Box<Shape>),
@@ -82,6 +97,14 @@ impl Shown {
             _ => args["id"] = json!(id.to_string()),
         }
         args
+    }
+
+    fn place(&self) -> (i32, i32) {
+        match self {
+            Shown::Pin(pin) => (pin.unit, pin.body_style),
+            Shown::Shape(shape) => (shape.unit, shape.body_style),
+            Shown::Field(_) => (0, 0),
+        }
     }
 
     fn texts(&self) -> Vec<ItemText> {
@@ -226,16 +249,50 @@ impl State {
         })
     }
 
-    fn set_symbol_item(&mut self, id: Kiid, args: Value) {
+    fn set_symbol_item(&mut self, id: Kiid, args: Value) -> bool {
         if !self.commit_symbol_field() {
-            return;
+            return false;
         }
-        let Some(item) = self.symbol_item(id) else { return };
-        self.symbol_call(item.command(), item.target(id, args));
+        let Some(item) = self.symbol_item(id) else { return false };
+        self.symbol_call(item.command(), item.target(id, args))
     }
 
-    pub(crate) fn choose_symbol_item(&mut self, id: Kiid, choice: ItemChoice, token: &'static str) {
-        self.set_symbol_item(id, json!({ choice.parts().0: token }));
+    fn symbol_pin_count(&self) -> usize {
+        let view = self.symbol_editor.open.as_deref().and_then(|lib_id| lib_id.split_once(':')).and_then(|(library, symbol)| self.symbol_view(library, symbol).ok());
+        view.map_or(0, |view| view.items.iter().filter(|item| matches!(item, LibItem::Pin(_))).count())
+    }
+
+    fn move_symbol_item(&mut self, id: Kiid, args: Value) -> bool {
+        let before = self.symbol_pin_count();
+        let done = self.set_symbol_item(id, args);
+        let gone = before.saturating_sub(self.symbol_pin_count());
+        if gone > 0 {
+            let noun = if gone == 1 { "pin" } else { "pins" };
+            self.say(Kind::HiddenEdit { undo: true }, "The pin is common now", format!("It took the place of {gone} matching {noun}."));
+        }
+        done
+    }
+
+    pub(crate) fn panel_pick(&mut self, pick: PanelPick) {
+        match pick {
+            PanelPick::Item(id, choice, token) => {
+                self.set_symbol_item(id, json!({ choice.parts().0: token }));
+            }
+            PanelPick::ItemUnit(id, unit) => {
+                if self.move_symbol_item(id, json!({ "unit": unit })) && unit > 0 {
+                    self.show_symbol_unit(unit);
+                    self.select_symbol_part(id);
+                }
+            }
+            PanelPick::ItemBodyStyle(id, body_style) => {
+                if self.move_symbol_item(id, json!({ "body_style": body_style })) && body_style > 0 {
+                    self.show_symbol_body_style(body_style);
+                    self.select_symbol_part(id);
+                }
+            }
+            PanelPick::Unit(unit) => self.show_symbol_unit(unit),
+            PanelPick::BodyStyle(body_style) => self.show_symbol_body_style(body_style),
+        }
     }
 
     fn open_parent_symbol(&mut self) {
@@ -330,25 +387,45 @@ fn text_line(s: &State, id: Kiid, item: &Shown, property: ItemText) -> El {
     col().child(line(s, label, cell)).children(message)
 }
 
-fn choice_line(s: &State, id: Kiid, item: &Shown, choice: ItemChoice) -> El {
+pub(super) fn pick_cell(s: &State, key: &'static str, label: &'static str, note: Option<String>, options: Vec<(String, PanelPick, bool)>) -> El {
     let c = &s.theme.c;
-    let (_, label, key) = choice.parts();
-    let (tokens, labels) = choice.options();
-    let chosen = choice.chosen(item);
-    let shown = tokens.iter().position(|token| *token == chosen).map_or("", |at| labels[at]);
-    let cell = field_state(row().key(key).h(space::FIELD_H).px(space::ROW_PAD).gap(step::S1).items_center().radius(radius::ROW), c, FieldState::Editable)
+    let shown = options.iter().find(|(_, _, on)| *on).map(|(name, ..)| name.clone()).unwrap_or_default();
+    field_state(row().key(key).h(space::FIELD_H).px(space::ROW_PAD).gap(step::S1).items_center().radius(radius::ROW), c, FieldState::Editable)
         .cursor(Cursor::Pointer)
         .press(c.pressed)
         .focusable(true)
         .role("button")
         .label(format!("{label}: {shown}"))
-        .on_press(move |s: &mut State| {
-            let rows = tokens.iter().zip(labels).map(|(&token, &name)| Row::Item { label: s.tr(name).to_owned(), keys: Vec::new(), pick: Pick::SymbolItem(id, choice, token), disabled: None, checked: Some(token == chosen) }).collect();
-            crate::shell::palette::menu::toggle_rows(s, key, rows);
-        })
-        .child(el().grow(1.0).min_w(0.0).child(Cut::Tail.text(s.tr(shown).to_owned()).font(ty::LABEL).color(c.ink)))
-        .child(icon(&glyphs::CHEVRON_DOWN, 12.0).color(c.ink_muted));
-    line(s, label, cell)
+        .on_press(move |s: &mut State| pick_rows(s, key, &options))
+        .child(el().grow(1.0).min_w(0.0).child(Cut::Tail.text(s.tr(&shown).to_owned()).font(ty::LABEL).color(c.ink)))
+        .children(note.map(|note| text(note).font(ty::FIGURE).color(c.ink_muted)))
+        .child(icon(&glyphs::CHEVRON_DOWN, 12.0).color(c.ink_muted))
+}
+
+fn pick_line(s: &State, key: &'static str, label: &'static str, options: Vec<(String, PanelPick, bool)>) -> El {
+    line(s, label, pick_cell(s, key, label, None, options))
+}
+
+fn choice_line(s: &State, id: Kiid, item: &Shown, choice: ItemChoice) -> El {
+    let (_, label, key) = choice.parts();
+    let (tokens, labels) = choice.options();
+    let chosen = choice.chosen(item);
+    pick_line(s, key, label, tokens.iter().zip(labels).map(|(&token, &name)| (name.to_owned(), PanelPick::Item(id, choice, token), token == chosen)).collect())
+}
+
+fn place_lines(s: &State, id: Kiid, item: &Shown) -> Vec<El> {
+    let editor = &s.symbol_editor;
+    let (unit, body_style) = item.place();
+    let mut lines = Vec::new();
+    if editor.units > 1 {
+        let all = std::iter::once(("All units".to_owned(), PanelPick::ItemUnit(id, 0), unit == 0));
+        lines.push(pick_line(s, "sym-item-unit", "Unit", all.chain((1..=editor.units).map(|at| (super::units::unit_name(s, at), PanelPick::ItemUnit(id, at), unit == at))).collect()));
+    }
+    if editor.body_styles > 1 {
+        let all = std::iter::once(("All styles".to_owned(), PanelPick::ItemBodyStyle(id, 0), body_style == 0));
+        lines.push(pick_line(s, "sym-item-body-style", "Style", all.chain((1..=editor.body_styles).map(|at| (editor.view.body_style_description(at), PanelPick::ItemBodyStyle(id, at), body_style == at))).collect()));
+    }
+    lines
 }
 
 fn flag_line(s: &State, id: Kiid, arg: &'static str, label: &'static str, on: bool) -> El {
@@ -364,7 +441,9 @@ fn flag_line(s: &State, id: Kiid, arg: &'static str, label: &'static str, on: bo
         .role("switch")
         .checked(on)
         .label(label)
-        .on_press(move |s: &mut State| s.set_symbol_item(id, json!({ arg: !on })))
+        .on_press(move |s: &mut State| {
+            s.set_symbol_item(id, json!({ arg: !on }));
+        })
         .child(text(s.tr(label).to_owned()).font(ty::LABEL).color(c.ink_muted).grow(1.0))
         .child(switch(Some(on), c))
 }
@@ -403,6 +482,7 @@ pub(super) fn view(s: &State, id: Kiid) -> El {
                 .child(flag_line(s, id, "italic", "Italic", field.text.italic));
         }
     };
+    let rows = col().children(place_lines(s, id, &item)).child(rows);
     if let Some(reason) = s.symbol_drawing_locked() {
         let open = button(&s.theme.kit, "sym-open-parent", &format!("Open {}", s.symbol_editor.parent), Weight::Secondary).w_full().h(space::ROW_H).on_press(State::open_parent_symbol);
         let note = col().px(space::EDGE).pt(step::S1H).gap(step::S2).child(text(reason).font(ty::LABEL).color(s.theme.c.ink_muted).wrap()).child(open);

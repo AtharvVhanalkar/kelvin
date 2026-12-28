@@ -145,7 +145,7 @@ fn pin_properties_adds_alternate_functions_refuses_one_without_a_name_and_writes
 }
 
 fn the_panel_writes_one_property_of_the_selected_item(s: &mut State, id: kelvin_engine::kiid::Kiid) {
-    use super::item::{ItemChoice, ItemText};
+    use super::item::{ItemChoice, ItemText, PanelPick};
     use crate::shell::model::Units;
     use kelvin_engine::sch::lib_symbol::{LibItem, Pin};
     let items = |s: &State| s.symbol_view("pic_programmer", "24C16").unwrap().items;
@@ -172,13 +172,13 @@ fn the_panel_writes_one_property_of_the_selected_item(s: &mut State, id: kelvin_
     assert_eq!(s.symbol_editor.field_text.text, "abc", "and is kept until it is corrected");
     s.symbol_editor.field_text = rune::TextEdit::new("2");
     assert!(s.commit_symbol_field());
-    s.choose_symbol_item(id, ItemChoice::PinType, "output");
+    s.panel_pick(PanelPick::Item(id, ItemChoice::PinType, "output"));
     let after = pin(s);
     assert_eq!((after.name_text_size, kelvin_engine::sch::pin_type_token(after.kind), after.alternates.len()), (20_000, "output", 1), "a choice keeps the alternates");
 
     begin(s, drawn.uuid, ItemText::LineWidth, "0.5");
     assert!(s.commit_symbol_field());
-    s.choose_symbol_item(drawn.uuid, ItemChoice::LineStyle, "dash");
+    s.panel_pick(PanelPick::Item(drawn.uuid, ItemChoice::LineStyle, "dash"));
     let after = shape(s);
     assert_eq!((after.stroke.width, after.stroke.style.token(), after.fill == drawn.fill), (5_000, "dash", true));
 
@@ -193,7 +193,25 @@ fn the_panel_writes_one_property_of_the_selected_item(s: &mut State, id: kelvin_
     let before = held(s);
     begin(s, field, ItemText::TextX, "5.08");
     assert!(s.commit_symbol_field());
-    s.choose_symbol_item(field, ItemChoice::TextOrientation, "vertical");
+    s.panel_pick(PanelPick::Item(field, ItemChoice::TextOrientation, "vertical"));
     let after = held(s);
     assert_eq!((after.text.pos, after.text.angle, &after.text.text, after.text.size), (kelvin_engine::geom::V2::new(50_800, before.text.pos.y), 90.0, &before.text.text, before.text.size), "a derived symbol has fields of its own, and each change leaves the rest");
+
+    let target = |name: &str| serde_json::json!({ "library": "pic_programmer", "symbol": name });
+    s.apply_symbol_call("lib_symbol.create", serde_json::json!({ "library": "pic_programmer", "name": "DUAL" })).unwrap();
+    let mut args = target("DUAL");
+    args["unit_count"] = 2.into();
+    s.apply_symbol_call("lib_symbol.set_properties", args).unwrap();
+    s.open_library_symbol("pic_programmer:DUAL".into(), true);
+    assert!(s.symbol_call("lib_pin.add", serde_json::json!({ "number": "1", "at": [0, 0], "unit": 1 })));
+    let pins = |s: &State| s.symbol_view("pic_programmer", "DUAL").unwrap().items.iter().filter(|item| matches!(item, LibItem::Pin(_))).count();
+    let moved = s.symbol_editor.pin_rows[0].id;
+    assert_eq!(pins(s), 2, "the other unit has a matching pin");
+    s.panel_pick(PanelPick::ItemUnit(moved, 0));
+    assert!(pins(s) == 1 && s.ui.toasts.iter().any(|toast| toast.detail.contains("1 matching pin")), "a pin made common takes the place of the matching one, and the panel says so");
+    s.panel_pick(PanelPick::ItemUnit(moved, 2));
+    assert_eq!((s.symbol_editor.unit, s.shown_selection()), (2, vec![moved]), "an item that is moved to another unit stays in view");
+    begin(s, moved, ItemText::PinLength, "abc");
+    s.panel_pick(PanelPick::Unit(1));
+    assert_eq!(s.symbol_editor.unit, 2, "refused text keeps its unit in view");
 }
