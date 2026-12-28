@@ -138,6 +138,9 @@ fn a_changed_schematic_copy_is_titled_from_schematic_and_closing_the_editor_asks
     s.run(Action::QuitEditor);
     assert!(s.manager.shown && !s.confirm.is_open(), "an unchanged copy closes at once");
     s.manager.shown = false;
+    let (count, item) = (s.symbol_editor.parts.len(), s.symbol_editor.parts.iter().find(|part| part.field.is_none()).unwrap().id);
+    assert!(s.symbol_edit_parts("lib_item.delete", &[item], json!({})));
+    assert_eq!(s.symbol_editor.parts.len(), count - 1, "one item of a symbol from the schematic is deleted alone");
     assert!(s.symbol_call("lib_field.set", json!({ "field": "Value", "text": "EDITED" })));
     assert!(s.symbol_editor.edited);
     s.run(Action::QuitEditor);
