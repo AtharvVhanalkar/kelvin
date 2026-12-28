@@ -1,6 +1,7 @@
 use super::*;
 use kelvin_engine::jobs::PcbRender;
 use kelvin_engine::pcb::export::BoardFile;
+use kelvin_engine::pcb::footprint::Model3d;
 use kelvin_engine::pcb::layer::{B_CU, EDGE_CUTS, IN1_CU, IN30_CU};
 use kelvin_engine::settings::layer_ids::{LAYER_ANCHOR, LAYER_PAGE_LIMITS};
 use kelvin_render::model3d::encode_png;
@@ -44,10 +45,10 @@ fn counted(ax: &kelvin_engine::ax::Ax, board: &Board) -> (usize, [f64; 2]) {
 }
 
 pub fn reply_view(project: &Path, models: Option<&Path>, view: &str, focus: Option<&str>, dark: bool) -> Result<ReplyView, String> {
-    if !matches!(view, "schematic" | "board" | "3d") {
-        return Err("Choose schematic, board or 3d.".into());
+    if !matches!(view, "schematic" | "board" | "3d" | "case") {
+        return Err("Choose schematic, board, 3d or case.".into());
     }
-    if view == "3d" && focus.is_some() {
+    if matches!(view, "3d" | "case") && focus.is_some() {
         return Err("A 3D view shows the whole board.".into());
     }
     let wanted: Vec<&str> = focus.unwrap_or_default().split_whitespace().collect();
@@ -89,7 +90,11 @@ pub fn reply_view(project: &Path, models: Option<&Path>, view: &str, focus: Opti
         let places = wanted.iter().map(|name| names.part(name).map(|part| names.part_boxes(board)[part as usize]).map_err(|error| error.to_string())).collect::<Result<Vec<_>, _>>()?;
         let mut frame = around(places.into_iter()).or_else(|| ax.outline()).or_else(|| content_box(board, names)).ok_or("The board is empty.")?;
         if view == "3d" {
-            let png = angled(path, models, board, frame.height() > frame.width(), 0.76)?;
+            let png = angled(path, models, board, &[], (frame.height() > frame.width(), 0.76), EDGE)?.0;
+            return Ok(ReplyView { png, frame, parts: Vec::new(), board: facts });
+        }
+        if view == "case" {
+            let png = with_case(path, models, board, frame.height() > frame.width(), EDGE)?.0;
             return Ok(ReplyView { png, frame, parts: Vec::new(), board: facts });
         }
         let inputs = kelvin_plugins::board_inputs(&engine, board);
@@ -119,9 +124,18 @@ fn pad(frame: &mut Box2I, focus: Option<&str>, scale: f64, span: f64) {
     }
 }
 
-fn angled(path: &Path, models: Option<&Path>, board: &Board, portrait: bool, zoom: f64) -> Result<Vec<u8>, String> {
-    let job = PcbRender { zoom, rotation_x: -35.0, rotation_z: if portrait { 105.0 } else { 15.0 }, width: EDGE as i32, height: EDGE as i32, ..PcbRender::default() };
-    let picture = crate::cli::pcb_render::trace_reply(&job, board.clone(), &BoardFile::new(path), models).ok_or("Could not render the board in 3D.")?;
+pub(super) fn with_case(path: &Path, models: Option<&Path>, board: &Board, portrait: bool, edge: u32) -> Result<(Vec<u8>, (u32, u32)), String> {
+    let case = crate::enclosure::opened(path.parent().unwrap_or(Path::new(""))).ok_or("This project has no case yet.")?;
+    let around: Vec<_> = case.into_iter().map(|(file, lift)| Model3d {
+        filename: file.to_string_lossy().into_owned(), offset: [0.0, 0.0, lift], scale: [1.0; 3], rotation: [0.0; 3], opacity: 1.0, show: true,
+    }).collect();
+    angled(path, models, board, &around, (portrait, 0.6), edge)
+}
+
+fn angled(path: &Path, models: Option<&Path>, board: &Board, around: &[Model3d], (portrait, zoom): (bool, f64), edge: u32) -> Result<(Vec<u8>, (u32, u32)), String> {
+    let middle = around.iter().map(|model| model.offset[2]).fold(0.0, f64::max) / 20.0;
+    let job = PcbRender { zoom, pivot_z: middle, rotation_x: if around.is_empty() { -35.0 } else { -58.0 }, rotation_z: if portrait { 105.0 } else { 15.0 }, width: edge as i32, height: edge as i32, ..PcbRender::default() };
+    let picture = crate::cli::pcb_render::trace_reply(&job, board.clone(), &BoardFile::new(path), models, around).ok_or("Could not render the board in 3D.")?;
     let [w, h] = picture.size;
     let rgba = picture.top_down_rgba();
     let (mut left, mut top, mut right, mut bottom) = (w, h, 0, 0);
@@ -136,7 +150,7 @@ fn angled(path: &Path, models: Option<&Path>, board: &Board, portrait: bool, zoo
         return Err("The board has no visible 3D geometry.".into());
     }
     if zoom > 0.25 && (left == 0 || top == 0 || right + 1 == w || bottom + 1 == h) {
-        return angled(path, models, board, portrait, zoom * 0.75);
+        return angled(path, models, board, around, (portrait, zoom * 0.75), edge);
     }
     let (x, y) = (left.saturating_sub(32), top.saturating_sub(32));
     let (width, height) = ((right + 33).min(w) - x, (bottom + 33).min(h) - y);
@@ -145,5 +159,5 @@ fn angled(path: &Path, models: Option<&Path>, board: &Board, portrait: bool, zoo
         let start = ((row * w + x) * 4) as usize;
         cropped.extend_from_slice(&rgba[start..start + width as usize * 4]);
     }
-    Ok(encode_png(&cropped, (width, height)))
+    Ok((encode_png(&cropped, (width, height)), (width, height)))
 }

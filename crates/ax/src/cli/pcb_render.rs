@@ -10,6 +10,7 @@ use kelvin_engine::kicad11::{Output, refused};
 use kelvin_engine::jobs::{Job, PcbRender, RenderBackground, RenderFormat, RenderQuality, RenderSide};
 use kelvin_engine::pcb::export::jobs::{ensure_path_exists, full_output_path, get_board, get_board_in, JobOutcome, ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, ERR_UNKNOWN, OK};
 use kelvin_engine::pcb::export::vrml::loaded_board_owned;
+use kelvin_engine::pcb::footprint::{Footprint, Model3d};
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::connectivity::ConnectivityData;
 use kelvin_engine::pcb::export::{BoardFile, Reporter, Severity};
@@ -201,18 +202,18 @@ fn prepare_adapter(job: &PcbRender, board: Arc<Board>, connectivity: Arc<Connect
 enum RenderTarget<'a> {
     Raytrace,
     OpenGL,
-    Reply(Option<&'a Path>),
+    Reply(Option<&'a Path>, &'a [Model3d]),
 }
 
 fn prepared_with_models(job: &PcbRender, board: Board, board_file: &BoardFile, reporter: &mut Reporter, target: RenderTarget<'_>) -> Option<(BoardAdapter, ModelCache)> {
     let project = Project::open(&board_file.path.with_extension("kicad_pro")).ok();
     let board_dir = board_file.path.parent().unwrap_or(Path::new(""));
     let models = match target {
-        RenderTarget::Reply(Some(folder)) => folder,
+        RenderTarget::Reply(Some(folder), _) => folder,
         _ => board_dir,
     };
     let mut cache = ModelCache::new(project.as_ref(), models).substituting_missing_wrl();
-    if matches!(target, RenderTarget::Reply(_)) {
+    if matches!(target, RenderTarget::Reply(..)) {
         cache = cache.memory_only().with_installed_libraries();
     }
     let (board, connectivity) = loaded_board_owned(board, project.as_ref().map(|project| &project.file));
@@ -251,12 +252,18 @@ pub fn trace_picture_owned(job: &PcbRender, board: Board, board_file: &BoardFile
     trace(job, board, board_file, reporter, RenderTarget::Raytrace)
 }
 
-pub(crate) fn trace_reply(job: &PcbRender, board: Board, board_file: &BoardFile, models: Option<&Path>) -> Option<TracedPicture> {
-    trace(job, board, board_file, &mut Reporter::default(), RenderTarget::Reply(models))
+pub(crate) fn trace_reply(job: &PcbRender, board: Board, board_file: &BoardFile, models: Option<&Path>, around: &[Model3d]) -> Option<TracedPicture> {
+    trace(job, board, board_file, &mut Reporter::default(), RenderTarget::Reply(models, around))
 }
 
 fn trace(job: &PcbRender, board: Board, board_file: &BoardFile, reporter: &mut Reporter, target: RenderTarget<'_>) -> Option<TracedPicture> {
-    let (adapter, mut cache) = prepared_with_models(job, board, board_file, reporter, target)?;
+    let around = match target { RenderTarget::Reply(_, around) => around.to_vec(), _ => Vec::new() };
+    let (mut adapter, mut cache) = prepared_with_models(job, board, board_file, reporter, target)?;
+    if !around.is_empty() {
+        let z = -f64::from(adapter.footprint_z_pos(false)) / (adapter.biu_to_3d_units * 1e6);
+        let models = around.into_iter().map(|mut model| { model.offset[2] += z; model }).collect();
+        Arc::make_mut(&mut adapter.board).footprints.push(Footprint { models, ..Footprint::default() }.into());
+    }
     let reload_started = Instant::now();
     let mut camera = new_camera(job);
     reporter.report("Loading 3D models…", Severity::Info);

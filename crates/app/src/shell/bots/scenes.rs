@@ -344,7 +344,7 @@ fn putting(s: &mut State, clashes: &[&str]) {
     let item = |kind: &str, count: usize| (0..count).map(|index| format!("({kind} (width 0.4) (uuid \"{kind}-{index}\"))")).collect::<String>();
     let original = format!("(kicad_pcb {}{}{})", item("footprint", 12), item("segment", 30), item("via", 4));
     let proposed = original.replace("0.4", "0.6");
-    let changes = kelvin_ax::crew::Changes { original: [(path.clone(), original)].into(), proposed: [(path, proposed)].into() };
+    let changes = kelvin_ax::crew::Changes { original: [(path.clone(), original)].into(), proposed: [(path, proposed)].into(), files: Vec::new() };
     super::accept::stage(s, "now", changes, clashes);
 }
 

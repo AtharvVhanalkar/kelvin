@@ -115,6 +115,7 @@ pub struct Viewer3d {
     navigation: navigation::Navigation,
     pub scale: f32,
     case_models: Vec<PathBuf>,
+    case_made: Vec<PathBuf>,
     model_cache: Option<((PathBuf, bool), Arc<Mutex<ModelCache>>)>,
     pub cfg: Eda3dViewerSettings,
     pub gizmo: SpheresGizmo,
@@ -179,6 +180,7 @@ impl Default for Viewer3d {
             navigation: navigation::Navigation::default(),
             scale: 1.0,
             case_models: Vec::new(),
+            case_made: Vec::new(),
             model_cache: None,
             cfg: viewer_settings(),
             gizmo: SpheresGizmo::default(),
@@ -566,6 +568,7 @@ impl State {
         let Some(engine) = &self.engine else { return };
         let Some((path, board)) = engine.design().board.as_ref() else { return };
         let board_dir = path.parent().unwrap_or(Path::new("")).to_path_buf();
+        viewer.case_made = kelvin_ax::enclosure::models(&board_dir);
         let parts = viewer.shown_parts();
         let key = (board_dir, parts.fill_missing);
         if viewer.model_cache.as_ref().is_none_or(|(known, _)| *known != key) {
