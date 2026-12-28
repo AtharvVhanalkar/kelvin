@@ -88,6 +88,7 @@ fn properties(s: &State, height: f32) -> El {
     }
     match s.doc.selection.as_ref() {
         Some(selection) => inspector::details(s, selection, height),
+        None if s.ui.view == View::Board => inspector::board(s),
         None => inspector::empty(s),
     }
 }

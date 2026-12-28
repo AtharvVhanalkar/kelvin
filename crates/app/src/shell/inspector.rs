@@ -1,3 +1,4 @@
+mod board;
 mod choose;
 pub mod color;
 mod edit;
@@ -17,6 +18,7 @@ use kelvin_engine::properties::Display;
 use kelvin_engine::properties::units::{get_text, message_text_from_value};
 use rune::{Align, Color, Cursor, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Side, Tx, col, el, icon, row, spacer, text, text_input};
 
+pub use board::board;
 pub use edit::Draft;
 pub use held::Held;
 pub use navigator::{details, navigator, navigator_room};
@@ -33,6 +35,7 @@ use crate::theme::{Colors, motion, radius, space, text as ty};
 
 pub const WIDTH: f32 = 272.0;
 const NAME_WIDTH: f32 = 76.0;
+const HEAD_H: f32 = 52.0;
 const SWATCH: f32 = 12.0;
 const SWITCH_W: f32 = 26.0;
 pub(crate) const FIELD: &str = "inspector-field";

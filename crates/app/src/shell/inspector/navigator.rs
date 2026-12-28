@@ -7,10 +7,9 @@ use super::super::props::Edit;
 use super::super::tools::filter;
 use super::super::dock;
 use super::super::{State, vertex_pane};
-use super::{ACTION_BUTTONS, ACTIONS_PER_ROW, PropValue, Selection, actions_block, editing_banner, entries, group_section, list_scroll, members, selected_group, stand_in_row};
+use super::{ACTION_BUTTONS, ACTIONS_PER_ROW, HEAD_H, PropValue, Selection, actions_block, editing_banner, entries, group_section, list_scroll, members, selected_group, stand_in_row};
 use crate::theme::{Colors, radius, space, text as ty};
 
-const HEAD_H: f32 = 52.0;
 const GROUP_H: f32 = 100.0;
 const STAND_IN_H: f32 = 3.0 * space::ROW_H + 8.0;
 const GROUP_SECTION_H: f32 = 6.0 * space::ROW_H + 16.0;
