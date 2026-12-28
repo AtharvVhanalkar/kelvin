@@ -1,6 +1,6 @@
 # Progress
 
-[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · The first 12 rounds replay to 173 gaps on VME. Windows four-core hit its limit before the first general route was checked, leaving 4,449 gaps.
+[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · From 621 VME gaps on main to 175 on the MacBook with 42 of 42 pairs connected, 95.011% together and no added KiCad errors or warnings. The mini and PC repeats are pending.
 
 [Studio rendering, model coverage, frame times and three failed blind trials](docs/progress/024-studio.md)
 

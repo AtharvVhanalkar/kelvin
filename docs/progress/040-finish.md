@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-The faster VME replay leaves 173 gaps, with every pair connected and 95.011% of pair length together. The four-core PC run saved only the initial timed routes before the limit, leaving 4,449 gaps. Both Macs are now testing the integrated code from the original input.
+The new router left 175 VME connections open, down from 621 on main. All 42 pairs connected and ran together for 95.011% of their length. KiCad found no new errors or warnings on the MacBook, and the other two machines are checking the result.
 
 ## Starting point
 
@@ -829,6 +829,12 @@ The four-core Windows run of `5e47ebea8d` returned the initial checked timed rou
 
 `c6a5bc4c51` and `d591c94ba8` implement the longer links, pad-to-fill routes and width edits. All ten source checks passed. Run the originals with `mb-links-v` and `mini-links-v`. The preliminary checks on Zynq found legal places to drill for both previously obstructed PS1 pads when using the actual 0.25/0.15 mm minimum via. The two short tracks still need to reach their destinations.
 
+## Full VME with contact repairs, 28 December 19:29
+
+Starting with the stripped board, the MacBook run `mb-links-v` of `d591c94ba8` closed 4,476 of 4,651 connections. Both counts found 175 open, down from 192 on the previous full run and 621 on main. All 42 pairs were connected and 95.011% of their length ran together. KiCad 10.0.7 found no new errors or warnings and no previously connected pads separated. Copper `b16c3f8793e2`, 1,203.64 seconds wall, 2,257.48 seconds CPU, 6,762 MB peak, 1,200 second limit. The run reached the limit. The mini repeat and Windows checks are pending.
+
+The separate round 12 replay `mb-r12-sort23` tested the grouping in `ed878b92a0`. After a failed check it separates the proposed routes closest to the new gap and checks the rest together. The number of full checks fell from 36 to 21. Both counts gave 174 open, 42 pairs at 95.011%, no new errors or warnings, no lost connections, copper `06b0b938f3ee`, 286.41 seconds without the first 12 rounds. The 45 paths removed for loose ends span 22 nets. Of those, 16 still account for 47 open connections. This is a place to investigate, not 47 guaranteed fixes. Scripts and counts are in `target/bench040/trim174`.
+
 ## For the orchestrator
 
 At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` returned 10.0.8. The following `sh C:/kelvin-build/user-files-check` reported a November baseline mismatch. Its two user timestamps were 20 November 01:23:13 and 28 December 08:37:26. Both predate this session. The private settings file at `C:/kelvin-build/kicad-config/10.0/kicad_common.json` changed at 15:04:05. A repeat read at 15:04:12 showed the same user timestamps. Keep the owner's files and baseline untouched.
@@ -950,4 +956,4 @@ At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` return
 
 ## Next
 
-Measure which of the common lost-pad failures can be isolated together. Verify the new automatic VME result, check how early Windows can save a useful board, and run the memory solver and KiCad on Zynq.
+Compare the mini and Windows runs and the full route with the new grouping. Measure what blocks the other 174 connections. Resolve the rejected differential pairs in Zynq's eight groups, then check each group's timing in KiCad.
