@@ -194,7 +194,7 @@ fn items_of(expr: &ExprBoard, net: i32) -> Vec<ItemId> {
 
 fn of_net(board: &Board, net: i32) -> Board {
     let mut own = board.clone();
-    own.tracks.retain(|track| track.net() == net);
+    own.tracks = board.tracks.iter().filter(|track| track.net() == net).cloned().collect::<Vec<_>>().into();
     for zone in &mut own.zones {
         if zone.net != net && !zone.is_rule_area {
             zone.un_fill();
