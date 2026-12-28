@@ -85,10 +85,27 @@ impl Draft<'_> {
         let (a, b) = (edge.source_pos, edge.target_pos);
         let face = |item| [F_CU, B_CU].into_iter().find(|&layer| self.board.item_layer_set(item).contains(layer));
         let (from, to) = (face(edge.source)?, face(edge.target)?);
-        let area = Box2I::by_corners(a, b).inflated_by(MARGIN);
-        let pitch = if area.size_max() > 70_000_000 { 100_000 } else { 50_000 };
-        let left = self.via_exits(desk, tool, net, from, a, b, pitch)?;
-        let right = self.via_exits(desk, tool, net, to, b, a, pitch)?;
+        self.span(desk, tool, net, (a, Some(from)), (b, to))
+    }
+
+    pub(super) fn span(
+        &self,
+        desk: &Desk<'_>,
+        tool: &mut RouterTool,
+        net: i32,
+        (a, from): (V2, Option<PcbLayerId>),
+        (b, to): (V2, PcbLayerId),
+    ) -> Option<Vec<BoardTrack>> {
+        let fixed = from.is_none();
+        let area = Box2I::by_corners(a, b).inflated_by(if fixed { 25_000_000 } else { MARGIN });
+        let pitch = if !fixed && area.size_max() > 70_000_000 { 100_000 } else { 50_000 };
+        let left = match from {
+            Some(layer) => self.via_exits(desk, tool, net, layer, a, b, pitch)?,
+            None => vec![Exit { at: a, copper: Vec::new() }],
+        };
+        let right = self.via_exits(desk, tool, net, to, b, a, if fixed { STEP } else { pitch })?;
+        let limit = if fixed { 4_700_000 } else { 3_000_000 };
+        let length = i64::from((a - b).euclidean_norm()) * if fixed { 3 } else { 2 };
 
         for &layer in &self.mesh.lattice.layers {
             if desk.request.job.cancelled() {
@@ -99,7 +116,7 @@ impl Draft<'_> {
             }
             let Some(width) = self.trace_width(desk, tool, net, layer, a, b) else { continue };
             let grid = Lattice::over(&area, pitch, V2::new(0, 0), vec![layer]);
-            if grid.flat > 3_000_000 {
+            if grid.flat > limit {
                 continue;
             }
             let node = |e: &Exit| {
@@ -110,7 +127,7 @@ impl Draft<'_> {
             let goals: Vec<_> = right.iter().map(node).collect();
             let Some(path) = fine::find(desk, tool, &grid, net, layer, width, &sources, &goals) else { continue };
             if path.len() < 2
-                || path.windows(2).map(|p| i64::from((p[0] - p[1]).euclidean_norm())).sum::<i64>() > i64::from((a - b).euclidean_norm()) * 2
+                || path.windows(2).map(|p| i64::from((p[0] - p[1]).euclidean_norm())).sum::<i64>() > length
             {
                 continue;
             }
@@ -118,8 +135,8 @@ impl Draft<'_> {
             if !path.iter().all(|&at| spec.permits_track(net, layer, at, width)) {
                 continue;
             }
-            let source = left.iter().find(|e| e.at == path[0])?;
-            let dest = right.iter().find(|e| e.at == path[path.len() - 1])?;
+            let source = left.iter().find(|e| grid.at(node(e)) == path[0])?;
+            let dest = right.iter().find(|e| grid.at(node(e)) == path[path.len() - 1])?;
             if (source.at - dest.at).euclidean_norm() < 1_000_000 {
                 continue;
             }

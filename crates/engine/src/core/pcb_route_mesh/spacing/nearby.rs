@@ -147,8 +147,16 @@ impl Desk<'_> {
                 self.accept_links(mesh, pass, checkpoints, &links);
             }
         }
-        if !mesh.job.cancelled() && pass.checked.board_open > 0 && let Some(links) = self.taps(mesh, pass).filter(|items| !items.is_empty()) {
-            self.accept_links(mesh, pass, checkpoints, &links);
+        for from_tracks in [false, true] {
+            if mesh.job.cancelled() || pass.checked.board_open == 0 {
+                return;
+            }
+            if let Some(links) = self.area_links(mesh, pass, from_tracks).filter(|items| !items.is_empty()) {
+                self.accept_links(mesh, pass, checkpoints, &links);
+            }
+        }
+        if !mesh.job.cancelled() && pass.checked.board_open > 0 {
+            self.free_exits(mesh, pass, checkpoints);
         }
     }
 

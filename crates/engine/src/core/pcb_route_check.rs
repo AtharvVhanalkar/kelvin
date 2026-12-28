@@ -6,7 +6,7 @@ use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::board_connected_item::ItemRef;
-use crate::pcb::connectivity::ConnectivityData;
+use crate::pcb::connectivity::{ConnectivityData, UnconnectedEdge};
 use crate::pcb::connectivity::items::ZoneLayer;
 use crate::pcb::drc::code::DrcCode;
 use crate::pcb::layer::PcbLayerId;
@@ -110,8 +110,12 @@ impl Joins {
         items.filter_map(|(item, &group)| Some((group, item.board_layer(), item.zone.as_deref()?)))
     }
 
+    pub(super) fn unconnected_edges(&self) -> Vec<UnconnectedEdge> {
+        self.data.unconnected_edges()
+    }
+
     pub(super) fn unconnected_nets(&self) -> impl Iterator<Item = i32> {
-        self.data.unconnected_edges().into_iter().map(|edge| edge.net)
+        self.unconnected_edges().into_iter().map(|edge| edge.net)
     }
 }
 

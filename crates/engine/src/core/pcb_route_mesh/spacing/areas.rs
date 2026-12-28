@@ -1,14 +1,70 @@
 use super::super::{Inspection, lattice::Lattice};
 use super::{
-    B_CU, BoardTrack, CopperIds, Desk, Draft, F_CU, ItemRef, Joins, Mesh, PadAttrib, PcbLayerId, RouterTool, V2, fine, nearby::reachable, segment,
+    B_CU, Board, BoardTrack, CopperIds, Desk, Draft, F_CU, ItemRef, Joins, Mesh, PadAttrib, PcbLayerId, RouterTool, V2, fine, nearby::reachable, segment,
 };
 use crate::geom::box2::Box2I;
-use crate::pcb::connectivity::ConnectivityData;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) const REACH: i32 = 4_000_000;
 
 impl Draft<'_> {
+    fn spurs(
+        &mut self,
+        desk: &Desk<'_>,
+        tool: &mut RouterTool,
+        board: &Board,
+        joins: &Joins,
+        net: i32,
+        proposals: &mut Vec<Vec<BoardTrack>>,
+    ) -> Option<()> {
+        const REACH: i32 = 1_000_000;
+        let mut contacts = BTreeSet::new();
+        for (index, item) in board.tracks.iter().enumerate().filter(|(_, t)| t.net() == net) {
+            let Some(group) = joins.group_of(ItemRef::Track(index as u32)).filter(|&g| g != 0) else { continue };
+            let points = match item {
+                BoardTrack::Track(t) => [(t.layer, t.start), (t.layer, t.end)],
+                BoardTrack::Via(v) => [(v.layer_pair().0, v.pos), (v.layer_pair().1, v.pos)],
+            };
+            for (layer, p) in points {
+                if desk.request.plan.allows(net, layer) {
+                    contacts.insert((layer, p.x, p.y, group));
+                }
+            }
+        }
+        let mut choices = BTreeMap::<_, BTreeSet<_>>::new();
+        for &(layer, x, y, group) in &contacts {
+            let a = V2::new(x, y);
+            let last = (layer, x.saturating_add(REACH), i32::MAX, usize::MAX);
+            for &(_, u, v, other) in contacts.range((layer, x, y, group)..=last) {
+                if group == other || v.abs_diff(y) > REACH as u32 {
+                    continue;
+                }
+                let b = V2::new(u, v);
+                let distance = (a - b).euclidean_norm();
+                if distance <= REACH {
+                    let nearby = choices.entry((group.min(other), group.max(other))).or_default();
+                    nearby.insert((distance, layer, a, b));
+                    if nearby.len() > 12 {
+                        nearby.pop_last();
+                    }
+                }
+            }
+        }
+        for nearby in choices.into_values() {
+            for (_, layer, a, b) in nearby {
+                if desk.request.job.cancelled() {
+                    return None;
+                }
+                let Some(width) = self.trace_width(desk, tool, net, layer, a, b) else { continue };
+                let Some(items) = self.links(desk, tool, &segment(net, layer, width, a, b), 300_000) else { continue };
+                self.attach(desk, items.clone(), tool)?;
+                proposals.push(items);
+                break;
+            }
+        }
+        Some(())
+    }
+
     fn tap(
         &self,
         desk: &Desk<'_>,
@@ -99,14 +155,12 @@ impl Draft<'_> {
     }
 }
 impl Desk<'_> {
-    pub(super) fn taps(&self, mesh: &Mesh<'_>, pass: &Inspection) -> Option<Vec<Vec<BoardTrack>>> {
+    pub(super) fn area_links(&self, mesh: &Mesh<'_>, pass: &Inspection, from_tracks: bool) -> Option<Vec<Vec<BoardTrack>>> {
         let board = &pass.board;
         let mut draft = Draft { mesh, board: board.clone(), laid: vec![], ids: CopperIds::new(board, []) };
         let joins = Joins::new(board);
-        let edges = ConnectivityData::build(&mut draft.board).unconnected_edges();
-        let wanted: BTreeSet<_> = edges
-            .iter()
-            .map(|e| e.net)
+        let wanted: BTreeSet<_> = joins
+            .unconnected_nets()
             .filter(|net| self.can_add(*net) && mesh.nets.iter().any(|n| n.code == *net) && joins.fills(*net).next().is_some())
             .collect();
         let mut tool = self.request.inputs.build(board).ok()?;
@@ -115,6 +169,10 @@ impl Desk<'_> {
         for net in wanted {
             if self.request.job.cancelled() {
                 return None;
+            }
+            if from_tracks {
+                draft.spurs(self, &mut tool, board, &joins, net, &mut proposed)?;
+                continue;
             }
             let fills: BTreeSet<_> = joins.fills(net).map(|(g, _, _)| g).collect();
             let mut pads = BTreeMap::<usize, Vec<_>>::new();
