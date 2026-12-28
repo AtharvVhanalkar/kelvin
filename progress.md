@@ -1,6 +1,6 @@
 # Progress
 
-[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · Main left 621 VME connections open. The earlier branch result of 135 depended on the machine. The latest pair change left 248 on both Macs. Thor, OpenRX, Ocellus and Neo-81 finished. Work continues on early saves, pair routing and narrow copper.
+[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · On 19 public boards, main left 61 connections open and the candidate left one. Zynq is running. VME left 248 gaps against 621 on main. Thor connected all 2,946. The work on VME’s first verified result and on matching pairs continues.
 
 [Studio rendering, model coverage, frame times and three failed blind trials](docs/progress/024-studio.md)
 

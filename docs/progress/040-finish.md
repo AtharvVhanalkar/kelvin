@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-Both Macs now leave 248 of 4,651 VME connections open against 621 on main, a 60% reduction. The previous build left 135 but could finish with an empty board on a slower PC, so that result is not reliable across machines. Thor still closes all 2,946 connections with paired traces together for 95.07% of their length.
+The first 19 public boards left one connection open, down from 61 on main. VME reached 95.01% paired length in a diagnostic run, but that run left 260 connections open and took longer. The next test checks whether the router can save the first verified VME traces before time runs out.
 
 ## Starting point
 
@@ -726,6 +726,16 @@ The first contact repair in `mb-center1` kept Sisu at 395/396, six pairs intact,
 
 The shipping command at `0faca95dd0` passed the direct, shorthand and JavaScript fence cases. The STM32C011 pin swap moved TIM3_CH2 from A2 to B3 in KiCad exports. Undo restored both assignments. Six copies under `target/bench040/pin040` had no DRC errors or gaps, with 12 pre-existing ERC reports. The app interaction remains to be checked.
 
+## 28 December, 16:55 UTC. The first 19 public boards
+
+Remote main was still `eb6940f7a5` at 16:55. On the MacBook the 19 public boards other than Zynq had 7,476 connections, with 61 gaps on main and one on the candidate. Complete boards rose from 12 to 18. Of the 12 boards main finished, every one also finished here, each in less wall time in this run. The machines were shared. The observed times do not establish a speedup. Apple IIe, Koppar, Radian, Ocellus, OpenRX and Neo-81 all finished. Both counts agreed. No new errors or split groups. The 900 s runs used `mb-public-stock` and `mb-open-main-2` against `mb-open-seed` and `mb-center2`. The latter two used the same `branch-seed` binary before the SW17 change, including experimental early save and distance skew eligibility. Zynq is still running. It accounted for 455 of main's 516 public gaps.
+
+Sisu retained 395 of 396 and six pairs on copper `ae60f176aee2` in 474.49 s wall and 845.55 s CPU. The contact repair removed all 12 off-centre warnings and two of four width warnings. The custom pad at SW17 still had a thin connection. At `f45cf28465` the router also recognises a via that the width check identifies on a custom pad even when the approximate hit test misses it. Replaying the last repair from the original 16-warning copper left one width warning in `contact-replay/c6-id`. A manual 0.15 mm diagonal across the remaining +3.3V neck cleared the last warning after refill. Neither result counts as a fresh automatic run. All 10 source checks passed. No tests added.
+
+With 560 seconds requested on the mini, `judge-mini-mid-pre-v` and `judge-mini-mid-seed-v` confirmed 375 and 296 VME gaps with no new errors and 9 and 7 width warnings. The programs stopped after 451.37 and 453.26 s. The unfiltered early save never published, so attribute none of the 79 connections to that change. The isolated copper check compared the first vertex, which moves when a via cuts the edge of the same disconnected region. `mb-pilot7` removed pairs five times and still could not save. On exactly the unpruned first placement, refilled KiCad 10.0.7 counted the same 28 isolated copper errors by zone as on the stripped input, no new error and one new width warning. Check geometric containment one island at a time and retain the whole-board guard.
+
+The 1,800 s diagnostic `mb-frames-v` closed 42/42 pairs at 95.0108% together, left 260 gaps with nine width warnings and no new errors, and took 1,798.77 s wall, 2,617.76 CPU and 5,343 MB, copper `cb3da2ec150d`. It used a stored negotiation experiment. The 1,200 s result remains 248 open at 90.639%. A replay after 19 rounds that first removed ordinary tracks along a cut kept all 42 at 95.0108% but left 308 open. The 19-round replay excludes the initial routing time.
+
 ## For the orchestrator
 
 At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` returned 10.0.8. The following `sh C:/kelvin-build/user-files-check` reported a November baseline mismatch. Its two user timestamps were 20 November 01:23:13 and 28 December 08:37:26. Both predate this session. The private settings file at `C:/kelvin-build/kicad-config/10.0/kicad_common.json` changed at 15:04:05. A repeat read at 15:04:12 showed the same user timestamps. Keep the owner's files and baseline untouched.
@@ -829,6 +839,8 @@ At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` return
 | Wait for the final fifth of the time allowance to try both ordinary exits and nearby power links on the old search | C-1 `moor-full-v` with the new supply method still gave 174 gaps, 36 of 42 pairs, three narrow spots, no new errors or losses and identical copper `73f0fab9437e`. Wall 1,207.28 s, CPU 2,028.41 s. |
 | Stop resolving crossings at 16 times the unreachable count and wait for a second check before salvage | `cove-long-v` (precision 16 and book 2) reached 214 open, 37 connected pairs, 81.661% together and 11 width warnings. No new errors, splits or losses. Copper d4953f9e6eaa, 1,205.40 s wall, 2,072.59 CPU and 5,042 MB peak. |
 | Charge every potential power exit when routing memory signals | C-1 `pilot-feed-v` saved nine length-constrained connections but left 68 power gaps, 165 total, 38 of 42 pairs, seven width warnings, no new errors or losses. |
+| Delay the first VME result until 26 rounds and repair every conflict first | `mb-stable0` needed 1,043 s to offer 314 open. It kept 40/42 pairs. The final record had the same 314 gaps, nine width warnings, no new errors or lost joins, copper fc1c09b26198. Wall 1,800.87 s and CPU 2,952.63 s. |
+| Remove pairs implicated by the first vertex of each isolated region before a provisional save | Five iterations in `mb-pilot7` still identified both P0V85 regions after ten groups were dropped. Each was already disconnected on the input. |
 
 ## Next
 
