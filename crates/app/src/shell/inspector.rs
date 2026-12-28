@@ -1,6 +1,6 @@
 mod choose;
 pub mod color;
-mod document;
+pub(super) mod document;
 mod edit;
 mod held;
 #[cfg(test)]
@@ -18,7 +18,7 @@ use kelvin_engine::properties::Display;
 use kelvin_engine::properties::units::{get_text, message_text_from_value};
 use rune::{Align, Color, Cursor, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Side, Tx, col, el, icon, row, spacer, text, text_input};
 
-pub use document::document;
+pub use document::{PaperPick, TitleDraft, document};
 pub use edit::Draft;
 pub use held::Held;
 pub use navigator::{details, navigator, navigator_room};

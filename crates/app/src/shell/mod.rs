@@ -428,7 +428,7 @@ pub struct State {
     Handed pub ui: Ui,
     Window pub keymap: Keymap,
     Tab pub doc: Document,
-    Tab doc_board: Option<std::sync::Arc<kelvin_engine::pcb::board::Board>>, Tab board_facts: Option<(pcb::Facts, usize)>,
+    Tab doc_board: Option<std::sync::Arc<kelvin_engine::pcb::board::Board>>, Tab title_draft: Option<Box<inspector::TitleDraft>>, Tab board_facts: Option<(pcb::Facts, usize)>,
     Tab net_classes: Option<model::NetClassCache>,
     Tab pub engine: Option<Engine>,
     Tab pub engine_nonce: u64,
@@ -749,7 +749,7 @@ impl State {
                 habits: habits::Habits::load(None),
             },
             doc: Document::default(),
-            doc_board: None, board_facts: None,
+            doc_board: None, title_draft: None, board_facts: None,
             net_classes: None,
             engine: None,
             engine_nonce: 0,
@@ -1516,7 +1516,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         }
         _ => false,
     };
-    s.note_board_facts(); let inspected = !palette::menu::text_menu::field_keeps_focus(s) && (s.commit_blurred(tx) | s.simulator_commit_blurred());
+    s.note_board_facts(); let inspected = !palette::menu::text_menu::field_keeps_focus(s) && (s.commit_blurred(tx) | s.follow_title_text(tx) | s.simulator_commit_blurred());
     chooser::reveal(s, tx);
     s.reveal_footprint(tx);
     s.reveal_symbol(tx);

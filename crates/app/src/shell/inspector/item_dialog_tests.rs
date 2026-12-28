@@ -46,4 +46,15 @@ fn a_draft_waits_for_its_item_when_the_selection_moves_and_checks_covering_it_wr
     s.ui.inspect.field.focused = false;
     s.commit_blurred(&mut tx);
     assert!(s.ui.inspect.error.is_some() && s.ui.inspect.field.text == "-1", "refused text stays behind Checks");
+
+    s.set_view(View::Schematic);
+    s.set_selection(Default::default());
+    let revision = |s: &crate::shell::State, sheet: usize| s.sheets.as_ref().unwrap().facts[sheet].title_block.revision.clone();
+    let root = revision(&s, 0);
+    s.go_to_sheet(1);
+    s.begin_title_text(super::document::TitleText::Revision, &mut tx);
+    s.title_draft.as_mut().unwrap().text = rune::TextEdit::new("Z9");
+    s.go_to_sheet(0);
+    assert!(s.commit_title_text());
+    assert_eq!((revision(&s, 0), revision(&s, 1).as_str()), (root, "Z9"), "text of a title block goes to the sheet it was typed for");
 }

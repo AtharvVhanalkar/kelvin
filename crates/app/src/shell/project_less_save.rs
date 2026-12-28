@@ -5,7 +5,15 @@ use super::confirm::{self, Dialog, Icon, Reply};
 
 pub(super) fn save(s: &mut State) {
     super::dock::properties::reveal_refused(s);
-    s.request_save(editor(s));
+    if !s.commit_title_text_to_leave() {
+        return;
+    }
+    let editor = editor(s);
+    s.once_back(move |s| {
+        if s.title_draft.is_none() || s.commit_title_text_to_leave() {
+            s.request_save(editor);
+        }
+    });
 }
 
 pub(super) fn editor(s: &State) -> Editor {

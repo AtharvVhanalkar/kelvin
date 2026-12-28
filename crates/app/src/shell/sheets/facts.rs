@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use kelvin_engine::drawing_sheet::PageInfo;
 use kelvin_engine::drawing_sheet::TitleBlock;
 use kelvin_engine::sch::field::FieldId;
@@ -7,7 +9,7 @@ use kelvin_engine::sch::screen::SchItem;
 
 #[derive(Clone)]
 pub struct SheetFacts {
-    pub file: String,
+    pub file: PathBuf,
     pub page: PageInfo,
     pub title_block: TitleBlock,
     pub symbols: usize,
@@ -23,7 +25,7 @@ impl SheetFacts {
         let loaded = &schematic.screens[schematic.hierarchy[index].screen];
         let count = |counts: fn(&SchItem) -> bool| loaded.screen.items.iter().filter(|item| counts(item)).count();
         SheetFacts {
-            file: loaded.file.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
+            file: loaded.file.clone(),
             page: loaded.screen.page.clone(),
             title_block: loaded.screen.title_block.clone(),
             symbols: count(|item| matches!(item, SchItem::Symbol(symbol) if !symbol.fields.iter().any(|field| field.id == FieldId::Reference && field.text.text.starts_with('#')))),

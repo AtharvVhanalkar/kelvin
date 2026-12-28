@@ -386,7 +386,7 @@ pub enum Pick {
     PlaceUnit(kelvin_engine::kiid::Kiid, i32),
     SymbolBodyStyle(kelvin_engine::kiid::Kiid, i32),
     PinAlt(kelvin_engine::kiid::Kiid, String, String),
-    PinHelper(&'static str), SymbolPanel(crate::shell::symbol_editor::item::PanelPick),
+    PinHelper(&'static str), Paper(crate::shell::inspector::PaperPick), SymbolPanel(crate::shell::symbol_editor::item::PanelPick),
     OpenRecent(std::path::PathBuf),
     Branch,
     EditHistory,
@@ -942,7 +942,7 @@ pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
         Pick::CancelTool => tools::cancel(s),
         Pick::RoutePad(pad) => tools::route_from_pad(s, *pad),
         Pick::View(action) => view_menus::choose(s, tx, *action),
-        Pick::Layer(choice) => crate::shell::layers_panel::layer_menu::pick(s, *choice), Pick::SymbolPanel(pick) => s.panel_pick(*pick),
+        Pick::Layer(choice) => crate::shell::layers_panel::layer_menu::pick(s, *choice), Pick::SymbolPanel(pick) => s.panel_pick(*pick), Pick::Paper(pick) => s.pick_paper(*pick),
         Pick::Net(choice) => crate::shell::layers_panel::nets::pick(s, *choice),
         Pick::ZoomPreset(index) => s.zoom_preset(*index),
         Pick::ZonePriority(direction) => {

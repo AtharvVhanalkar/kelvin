@@ -18,7 +18,7 @@ use super::keymap::Action;
 use super::model::{LayerId, LayerRow};
 use super::{List, State, View, icons};
 use crate::theme::{Colors, motion, radius, space, text as ty};
-use appearance::Tab;
+pub(super) use appearance::Tab;
 use objects::{SPACER_H, object_row, shown_settings};
 
 pub use appearance::{Appearance, local_settings, sync_visible_items};
