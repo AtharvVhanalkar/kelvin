@@ -1,6 +1,6 @@
 # Progress
 
-[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · Wren left 161 connections open in a full run, 141 on continued copper. Earlier builds matched across the MacBook, mini and PC. The 386-gap Zynq experiment still leads.
+[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · Wren has 150 opens in a full run, down from 621 on main. All 42 signal pairs connected, 95.01% side by side. The 141-gap trial split a ground plane and was rejected. Zynq’s best full trial left 386.
 
 [Studio rendering, model coverage, frame times and three failed blind trials](docs/progress/024-studio.md)
 
