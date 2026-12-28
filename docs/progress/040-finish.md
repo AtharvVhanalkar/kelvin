@@ -708,6 +708,12 @@ On the mini, `judge-mini-main-neo` confirmed main left three links on Neo-81. Si
 
 The local stdio MCP check `target/bench040/place040/check.py` used a shuffled set of D1 through D24 and the optimized `branch-1ec80c` binary. All 72 expected positions and all 46 endpoints in each layout matched. Each undo restored every byte of the saved input and each redo restored the placed file. Independent KiCad 10.0.7 checks of all 12 copies in `place040/oracle` found zero errors, warnings or opens.
 
+## 28 December, 16:04 UTC. Trace fences through the agent shorthand
+
+The `do` tool on `1ec80c5a41` rejected `follow=` even though direct `board.stitch_vias` worked. With the new parser, `stitch GND along=trace trace=UUID offset=1 spacing=2 follow=true` runs the same command. On the scratch build `lab4b`, the direct call, JavaScript and shorthand all placed 12 vias with the same association, pitch and offset. One undo removed all 12. Both trace commands refused the single-layer case. The earlier `stitch GND spacing=2` retained its separate copper-area check. Run `target/bench040/fencedsl/check.py` with the absolute binary path. No permanent test added.
+
+The mini's matched 900 s Zynq runs left 549 of 1,243 open on main (`7b0759ab3e97`) and 433 on `ab658bd8a1` (`1a7526453a4d`). The main run hit its internal limit before 900 s. The raw KiCad reports on the branch flagged 29 additional length and 32 skew errors. The length list stopped at 199. On copies with the rules partitioned into four disjoint net sets, KiCad 10.0.7 showed 362 length errors before and 342 after, 85 skew and 95 footprint overlap errors in both. No new error by net and measurement. The original records keep their raw counts. Check the partition on KiCad 10.0.8 as well.
+
 ## For the orchestrator
 
 At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` returned 10.0.8. The following `sh C:/kelvin-build/user-files-check` reported a November baseline mismatch. Its two user timestamps were 20 November 01:23:13 and 28 December 08:37:26. Both predate this session. The private settings file at `C:/kelvin-build/kicad-config/10.0/kicad_common.json` changed at 15:04:05. A repeat read at 15:04:12 showed the same user timestamps. Keep the owner's files and baseline untouched.
@@ -813,4 +819,4 @@ At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` return
 
 ## Next
 
-Verify the local drill check through the full routing run, restore one conflicting path at a time, and measure where the saved layouts diverge on two versus four cores. Recheck the Mac copper under KiCad 10.0.8. Reproduce the complete Zynq timing list on the current boards. Centre the new Sisu connections and test the trace-fence shorthand through MCP. Verify the public boards before the sealed exam. Do not use Instabox, push, publish, tag or merge to main.
+Verify the local drill check through the full routing run, restore one conflicting path at a time, and measure where the saved layouts diverge on two versus four cores. Recheck the Mac copper under KiCad 10.0.8. Reproduce the complete Zynq timing list on the current boards. Centre the new Sisu connections and repeat the trace-fence checks on the production binary. Verify the public boards before the sealed exam. Do not use Instabox, push, publish, tag or merge to main.
