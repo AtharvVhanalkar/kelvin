@@ -181,4 +181,10 @@ fn the_panel_writes_one_property_of_the_selected_item(s: &mut State, id: kelvin_
     s.choose_symbol_item(drawn.uuid, ItemChoice::LineStyle, "dash");
     let after = shape(s);
     assert_eq!((after.stroke.width, after.stroke.style.token(), after.fill == drawn.fill), (5_000, "dash", true));
+
+    s.apply_symbol_call("lib_symbol.create", serde_json::json!({ "library": "pic_programmer", "name": "DERIVED", "parent": "24C16" })).unwrap();
+    s.open_library_symbol("pic_programmer:DERIVED".into(), true);
+    let inherited = s.symbol_editor.pin_rows[0].id;
+    s.begin_symbol_item_edit(inherited, ItemText::PinName, &mut rune::Tx::default());
+    assert!(s.symbol_editor.edit.is_none(), "the drawing of a derived symbol is its parent's, so the panel takes no text for it");
 }

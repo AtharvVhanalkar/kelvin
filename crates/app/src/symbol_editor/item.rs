@@ -192,8 +192,15 @@ impl State {
         self.set_symbol_item(id, json!({ choice.parts().0: token }));
     }
 
+    fn open_parent_symbol(&mut self) {
+        let library = self.symbol_editor.open.as_deref().and_then(|lib_id| lib_id.split_once(':')).map(|(library, _)| library.to_owned());
+        if let Some(library) = library {
+            self.open_library_symbol(format!("{library}:{}", self.symbol_editor.parent), true);
+        }
+    }
+
     pub(super) fn begin_symbol_item_edit(&mut self, id: Kiid, property: ItemText, tx: &mut Tx) {
-        if !self.commit_symbol_field() {
+        if !self.commit_symbol_field() || !self.symbol_editor.parent.is_empty() {
             return;
         }
         let units = self.doc.cursor.units;
@@ -339,6 +346,11 @@ pub(super) fn view(s: &State, id: Kiid) -> El {
             .children(texts(if shape.fill.kind == FillType::Color { &[ItemText::FillColor] } else { &[] }))
             .child(flag_line(s, id, "private", "Private to Symbol Editor", shape.private)),
     };
+    if let Some(reason) = s.symbol_drawing_locked() {
+        let open = button(&s.theme.kit, "sym-open-parent", &format!("Open {}", s.symbol_editor.parent), Weight::Secondary).w_full().h(space::ROW_H).on_press(State::open_parent_symbol);
+        let note = col().px(space::EDGE).pt(step::S1H).gap(step::S2).child(text(reason).font(ty::LABEL).color(s.theme.c.ink_muted).wrap()).child(open);
+        return col().key("sym-item").pt(step::S1).gap(step::HALF).child(note).child(rows.inert().opacity(crate::theme::motion::DISABLED_OPACITY));
+    }
     let more = button(&s.theme.kit, "sym-item-more", if matches!(item, Shown::Pin(_)) { "All pin properties\u{2026}" } else { "All shape properties\u{2026}" }, Weight::Secondary).w_full().h(space::ROW_H).on_press(|s: &mut State| {
         if s.commit_symbol_field() {
             s.run(Action::Properties);
