@@ -382,7 +382,7 @@
         const at = [...call("find", { kind: "sheet", fields: ["sheet"], limit: 1000 }).sheets].findIndex((row) => row.sheet.toLowerCase() === want);
         document = call("summary").sheets[at]?.document ?? String(sheet);
       }
-      const titled = sections && typeof sections === "object" && !Array.isArray(sections) ? Object.entries(sections).map(([title, held]) => ({ title, refs: held })) : sections;
+      const titled = sections && typeof sections === "object" && !Array.isArray(sections) ? Object.entries(sections).map(([title, held]) => (Array.isArray(held) ? { title, refs: held } : { title, ...held })) : sections;
       const given = Object.entries({ document, refs, sections: titled, notes }).filter(([, value]) => value !== undefined);
       return k.apply("schematic.tidy", Object.fromEntries(given)).output.at(-1);
     };

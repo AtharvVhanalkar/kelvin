@@ -65,7 +65,7 @@ impl Island<'_> {
         rung
     }
 
-    fn clear(&self, net: usize, path: &[Pt]) -> bool {
+    pub(super) fn clear(&self, net: usize, path: &[Pt]) -> bool {
         let cells = cells_of(path);
         cells.windows(2).all(|pair| {
             let (at, next) = (pair[0], pair[1]);
@@ -328,7 +328,7 @@ impl Island<'_> {
         false
     }
 
-    fn flag(&mut self, part: usize) -> bool {
+    pub(super) fn flag(&mut self, part: usize) -> bool {
         let Some(net) = self.parts[part].nets[0] else { return false };
         let Some(shape) = facing(&self.parts[part], net, DOWN) else { return false };
         let natural = if self.nets[net].kind == NetKind::Supply { UP } else { DOWN };
@@ -446,7 +446,7 @@ fn wanted_rows(parts: &[Part], nets: &[Net], members: &[usize], placed: &Placed)
         .collect()
 }
 
-fn bench<'a>(parts: &'a [Part], nets: &'a [Net], members: &[usize], rows: &BTreeMap<usize, Rows>) -> Island<'a> {
+pub(super) fn bench<'a>(parts: &'a [Part], nets: &'a [Net], members: &[usize], rows: &BTreeMap<usize, Rows>) -> Island<'a> {
     let pins = |part: usize| parts[part].nets.len();
     let anchor = members.iter().copied().filter(|&part| parts[part].role != Role::Small).max_by_key(|&part| {
         let chip = parts[part].role == Role::Chip;
@@ -495,6 +495,7 @@ fn bench<'a>(parts: &'a [Part], nets: &'a [Net], members: &[usize], rows: &BTree
             }
         }
         drawn.join_twins();
+        drawn.join_loops();
         drawn.spell_wires();
         drawn.name_groups();
         tries += 1;

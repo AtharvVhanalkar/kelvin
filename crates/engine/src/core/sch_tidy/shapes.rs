@@ -127,9 +127,10 @@ impl Turner<'_> {
             let held = rect_of(body);
             solids.push(Rect { x0: held.x0 - 1, y0: held.y0 - 1, x1: held.x1 + 1, y1: held.y1 + 1 });
         }
+        let texts = solids.len();
         solids.extend(self.fields(&turned, reference));
         let open = Vec::new();
-        Some(Turned { symbol: turned, shape: Shape { pins, solids, penalty }, open })
+        Some(Turned { symbol: turned, shape: Shape { pins, solids, texts, penalty }, open })
     }
 
     pub(super) fn label(&self, kind: LabelKind, text: &str, shape: LabelShape, spin: usize, at: V2) -> Label {

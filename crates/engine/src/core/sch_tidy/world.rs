@@ -166,6 +166,28 @@ impl World {
         }
     }
 
+    pub(super) fn cut_path(&mut self, net: usize, path: &[Pt]) {
+        for pair in path.windows(2) {
+            let (at, next) = (pair[0], pair[1]);
+            self.edges.remove(&(at.min(next), at.max(next)));
+            for (cell, toward) in [(at, sub(next, at)), (next, sub(at, next))] {
+                if let Some(list) = self.wires.get_mut(&cell) {
+                    for (_, mask) in list.iter_mut().filter(|(held, _)| *held == net) {
+                        *mask &= !(1u8 << dir_index(toward));
+                    }
+                    list.retain(|(_, mask)| *mask != 0);
+                    if list.is_empty() {
+                        self.wires.remove(&cell);
+                    }
+                }
+            }
+        }
+    }
+
+    pub(super) fn nets_at(&self, at: Pt) -> Vec<usize> {
+        self.wires.get(&at).into_iter().flatten().map(|(net, _)| *net).collect()
+    }
+
     pub(super) fn wire_cells(&self, net: usize) -> Vec<Pt> {
         let mut cells: Vec<Pt> = self.wires.iter().filter(|(_, list)| list.iter().any(|(held, _)| *held == net)).map(|(at, _)| *at).collect();
         cells.sort_unstable();

@@ -1,9 +1,10 @@
 use std::collections::BTreeMap;
 
-use super::{Extra, Island, NetKind, Part, REACH, Role, Rows};
-use crate::core::sch_tidy::world::{LEFT, Pt, RIGHT, Rect, UP, distance};
+use super::{Extra, Island, Marked, NetKind, Part, Pin, REACH, Role, Rows};
+use crate::core::sch_tidy::world::{LEFT, Pt, RIGHT, Rect, UP, add, dir_index, distance, times};
 
 const TWIN_REACH: i32 = 4;
+const LOOP_REACH: i32 = 14;
 
 pub(super) type Flanks = BTreeMap<(usize, bool), Vec<usize>>;
 
@@ -19,6 +20,44 @@ impl Island<'_> {
                 if let Some((path, _)) = self.world.route(net, at, outward, &goals, &Extra::default(), REACH) {
                     self.world.add_path(net, &path);
                     self.join(group, held);
+                }
+            }
+        }
+    }
+
+    pub(super) fn tight_mark(&self, net: usize, at: Pt, outward: Pt) -> Marked {
+        let outward = dir_index(outward);
+        Marked { net, at, outward, mark: self.nets[net].marks[outward].iter().position(|mark| mark.path.is_empty()).unwrap_or(0) }
+    }
+
+    pub(super) fn loop_path(&self, net: usize, one: &Pin, other: &Pin) -> Option<(i32, Vec<Pt>)> {
+        if one.outward.1 != 0 || other.outward.1 != 0 {
+            return None;
+        }
+        let (top, bottom) = (one.at.1.min(other.at.1), one.at.1.max(other.at.1));
+        let levels = (2..=LOOP_REACH).flat_map(|away| [top - away, bottom + away]);
+        levels
+            .flat_map(|level| [2, 1, 3].map(|out| (level, out)))
+            .filter_map(|(level, out)| {
+                let (a, b) = (add(one.at, times(one.outward, out)), add(other.at, times(other.outward, out)));
+                let path = vec![one.at, a, (a.0, level), (b.0, level), b, other.at];
+                self.clear(net, &path).then(|| (path.windows(2).map(|ends| distance(ends[0], ends[1])).sum(), path))
+            })
+            .min()
+    }
+
+    pub(super) fn join_loops(&mut self) {
+        let nets: Vec<usize> = self.pins.keys().copied().filter(|&net| !self.nets[net].tagged).collect();
+        for net in nets {
+            let pins = self.pins[&net].clone();
+            for (index, one) in pins.iter().enumerate() {
+                for other in pins[index + 1..].iter().filter(|other| other.part == one.part) {
+                    if self.root(one.group) != self.root(other.group)
+                        && let Some((_, path)) = self.loop_path(net, one, other)
+                    {
+                        self.world.add_path(net, &path);
+                        self.join(one.group, other.group);
+                    }
                 }
             }
         }

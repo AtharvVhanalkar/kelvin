@@ -7,6 +7,7 @@ mod layout;
 mod nets;
 mod sections;
 mod shapes;
+mod sketch;
 mod titles;
 mod world;
 
@@ -53,7 +54,7 @@ pub(super) const SCHEMATIC_TIDY: CommandDef = CommandDef {
         ArgDef::new("document", ArgKind::Text, "The schematic document, as summary names it; leave it out when the design has one."),
         ArgDef::new("refs", ArgKind::Json, "References of the symbols to arrange, such as [\"U1\", \"C3\"]. Left out: every symbol of the sheet."),
         ArgDef::new("added", ArgKind::Ids, "Ids of items the caller has just added for these symbols. Such labels on other pins may be drawn anew, and such symbols hide their footprint, datasheet and description fields."),
-        ArgDef::new("sections", ArgKind::Json, "For a whole or new sheet: \"auto\", or titled groups in reading order such as [{\"title\": \"3.3 V supply\", \"refs\": [\"U2\", \"C1\"]}]. Each group is drawn in its own titled frame."),
+        ArgDef::new("sections", ArgKind::Json, "For a whole or new sheet: \"auto\", or titled groups in reading order such as [{\"title\": \"3.3 V supply\", \"refs\": [\"U2\", \"C1\"]}]. Each group is drawn in its own titled frame. A group may carry its own drawing in place of refs: at, such as {\"U2\": [0, 0], \"C1\": [-14, 4], \"R1\": [8, 0, 90]}, gives symbol origins in 1.27 mm steps with y down, then degrees counter-clockwise and a mirror axis; wires, such as [[\"C1.1\", [-14, -2], \"U2.3\"]], gives paths. What it leaves out is drawn for it, and look says what to correct. When the sheet already has a group of that title, at names only the parts to move and every other part and wire stays; the at of the answer has the present places."),
         ArgDef::new("notes", ArgKind::Json, "Up to a few short design notes to print as a numbered list beside the sections."),
     ],
     kicad_actions: &[],
@@ -167,7 +168,7 @@ fn tidy(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 
 fn draw_sections(commit: &mut Commit, doc: DocId, wanted: &Wanted, added: &BTreeSet<Kiid>, new_sheet: bool) -> Result<Value, CommandError> {
     sections::clear(commit, doc, wanted)?;
-    let sheet = Sheetwork::read(commit, doc, None, added)?;
+    let sheet = Sheetwork::read(commit, doc, None, added, &wanted.turns())?;
     let plan = sections::plan(&sheet, wanted).ok_or_else(|| CommandError::Refused("the parts do not divide into sections".to_owned()))?;
     set_paper(commit, doc, plan.paper)?;
     if new_sheet {
@@ -175,7 +176,11 @@ fn draw_sections(commit: &mut Commit, doc: DocId, wanted: &Wanted, added: &BTree
     }
     let mut report = apply(commit, doc, &sheet, &plan.drawings, added, true)?;
     sections::frame(commit, doc, &plan)?;
+    report["at"] = sections::seats(commit.design(), doc);
     report["sections"] = json!(plan.titles);
+    if !plan.look.is_empty() {
+        report["look"] = json!(plan.look);
+    }
     Ok(report)
 }
 
@@ -213,7 +218,7 @@ fn draw(commit: &mut Commit, doc: DocId, refs: Option<&BTreeSet<String>>, added:
         clean_up(commit, doc)?;
         return Ok(json!({ "arranged": 0 }));
     }
-    let sheet = Sheetwork::read(commit, doc, refs, added)?;
+    let sheet = Sheetwork::read(commit, doc, refs, added, &nets::Turns::new())?;
     if sheet.parts.is_empty() {
         return Ok(json!({ "arranged": 0, "left": sheet.left }));
     }

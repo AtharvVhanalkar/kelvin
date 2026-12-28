@@ -4,10 +4,12 @@ mod around;
 mod bench;
 mod feeder;
 mod flank;
+mod given;
 
 pub(super) use self::around::beside;
 pub(super) use self::bench::draw_neat;
 pub(super) use self::feeder::is_feeder;
+pub(super) use self::given::{Given, Stop, draw_given};
 use self::feeder::feeder;
 use self::flank::flanks;
 use super::world::{DIRS, DOWN, Extra, LEFT, Pt, RIGHT, Rect, UP, World, add, back, dir_index, distance, sub, times};
@@ -40,6 +42,7 @@ pub(super) struct Net {
 pub(super) struct Shape {
     pub pins: Vec<(Pt, Pt)>,
     pub solids: Vec<Rect>,
+    pub texts: usize,
     pub penalty: i32,
 }
 
@@ -749,7 +752,7 @@ impl<'a> Island<'a> {
                     None => {
                         let (at, outward) = pins.iter().copied().find(|(_, outward)| outward.1 == 0).unwrap_or(pins[0]);
                         let outward = if outward.1 == 0 { outward } else { LEFT };
-                        self.marks.push(Marked { net, at, outward: dir_index(outward), mark: 0 });
+                        self.marks.push(self.tight_mark(net, at, outward));
                         let crowded: Vec<(usize, usize)> = self.pins[&net].iter().filter(|pin| self.root(pin.group) == *root).map(|pin| (pin.part, pin.index)).collect();
                         self.crowded.extend(crowded);
                     }

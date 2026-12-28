@@ -690,16 +690,21 @@
     }
     const ignoreResolved = new Set();
     const sectionOf = new Map();
+    const partOf = (name) => partsByRef.has(name) ? name : String(name).replace(/(\d)[A-Z]$/, "$1");
+    const sections = [];
     if (spec.sections !== undefined && spec.sections !== null) {
-      const fix = 'write sections: {"3.3 V supply": ["U2", "C1", "C2"], "Indicators": ["R7", "D1"]}';
+      const fix = 'write sections: {"3.3 V supply": ["U2", "C1", "C2"], "Indicators": {at: {R7: [0, 0, 90], D1: [8, 0, 180]}}}';
       if (!isObject(spec.sections)) problem({ part: "spec", field: "sections", why: `sections is ${shown(spec.sections)}`, fix });
-      else for (const [title, refs] of Object.entries(spec.sections)) {
-        if (!title.trim() || !Array.isArray(refs)) {
-          problem({ part: "spec", field: "sections", why: `section ${shown(title)} is ${shown(refs)}`, fix });
+      else for (const [title, held] of Object.entries(spec.sections)) {
+        const drawn = isObject(held) && isObject(held.at) && Object.keys(held).every((key) => key === "at" || key === "wires");
+        if (!title.trim() || !Array.isArray(held) && !drawn) {
+          problem({ part: "spec", field: "sections", why: `section ${shown(title)} is ${shown(held)}`, fix });
           continue;
         }
+        const refs = drawn ? Object.keys(held.at) : held;
+        sections.push({ title, refs, ...(drawn ? held : {}) });
         for (const ref of refs) {
-          if (!partsByRef.has(ref)) problem({ part: "spec", field: "sections", why: `${shown(ref)} in section ${shown(title)} is not one of the parts`, fix: "list references of this spec" });
+          if (!partsByRef.has(partOf(ref))) problem({ part: "spec", field: "sections", why: `${shown(ref)} in section ${shown(title)} is not one of the parts`, fix: "list references of this spec" });
           else if (sectionOf.has(ref)) problem({ part: "spec", field: "sections", why: `${ref} is in the sections ${shown(sectionOf.get(ref))} and ${shown(title)}`, fix: `keep ${ref} in one section` });
           else sectionOf.set(ref, title);
         }
@@ -1251,7 +1256,8 @@
       let powerSymbols = 0;
       for (const net of nets) {
         const target = targetNet(net);
-        const powerId = net.rail ? powerOf(net.name) : null;
+        const named = net.rail ? powerOf(net.name) : null;
+        const powerId = named ?? (net.rail ? powerOf(/GND|VSS/i.test(net.name) ? "GND" : /^-|VEE/i.test(net.name) ? "VEE" : "VCC") : null);
         const powered = new Set();
         const unflagged = supplied(net) && !net.held && !drivers.has(target) && !net.pins.some((pin) => pin.kind === "power_out" || pin.kind === "output" || rowFor(rows, pin)?.net === target);
         const first = net.rail ? flagPin(net) : unflagged && net.pins.filter((pin) => !partsByRef.get(pin.ref).kept).find((pin, _, own) => pin === flagPin({ pins: own }));
@@ -1271,7 +1277,7 @@
           const card = partsByRef.get(pin.ref).card;
           const side = card.pins?.find((one) => one.n === pin.number && (!one.unit || one.unit === pin.unit))?.side;
           if (powerId) {
-            connect.push({ command: "symbol.place", args: { document, lib_id: powerId, at: point, angle: powerAngle(net.name, side) ?? 0 } });
+            connect.push({ command: "symbol.place", args: { document, lib_id: powerId, ...(named ? {} : { value: net.name }), at: point, angle: powerAngle(net.name, side) ?? 0 } });
             powerSymbols += 1;
           }
           if (unflagged && !powered.size) {
@@ -1337,9 +1343,11 @@
         if (twins.length) repeats[ref] = twins;
       }
       const undrawn = [];
+      const drawingFaults = [];
+      const seatedAt = {};
       const drawing = (refs, plain) => {
         if (plain || refs.size < SECTION_PARTS && !spec.sections) return {};
-        const titled = Object.entries(spec.sections || {}).map(([title, held]) => ({ title, refs: held.filter((ref) => refs.has(ref)) })).filter((one) => one.refs.length);
+        const titled = sections.map((one) => ({ ...one, refs: one.refs.filter((ref) => refs.has(partOf(ref))) })).filter((one) => one.refs.length);
         return { sections: titled.length ? titled : "auto", ...(spec.notes?.length ? { notes: spec.notes } : {}) };
       };
       const fromBuild = [...drawnIds()].filter((id) => !had.has(id));
@@ -1355,6 +1363,8 @@
           k.apply("item.autoplace_fields", { ids: rows.map((row) => row.id) });
           k.attempt(() => k.apply("schematic.tidy", { document, refs: [], added: fromBuild }));
         } else if (spec.sections && tidied.value?.output.at(-1).no_sections) undrawn.push(`${sheet} has no titled sections: ${tidied.value.output.at(-1).no_sections}`);
+        drawingFaults.push(...(tidied.value?.output.at(-1).look ?? []));
+        Object.assign(seatedAt, tidied.value?.output.at(-1).at);
       }
       const holeIds = addedRows.filter((row) => holeSymbols.has(row.ref)).map((row) => row.id);
       if (holeIds.length) k.apply("item.set_attribute", { ids: holeIds, attribute: "exclude_from_pos_files", value: true });
@@ -1642,7 +1652,7 @@
               const wide = Math.max(0, ...(pins.length ? pins : boardLabels.filter((row) => row.near === ref)).map(words));
               return `${ref}:${wide.toFixed(2)}x${((pins.length ? 1.4 : 0) + (name ? 1.4 : 0)).toFixed(2)}`;
             });
-            const arranged = k.apply("board.arrange", { refs: arriving.map(({ ref }) => ref), ...(rooms.length ? { rooms } : {}), ...(spec.sections ? { groups: Object.values(spec.sections).map((refs) => refs.join(",")) } : {}), poured: finishing?.pour ? [finishing.pour.net] : [] }).output[0];
+            const arranged = k.apply("board.arrange", { refs: arriving.map(({ ref }) => ref), ...(rooms.length ? { rooms } : {}), ...(sections.length ? { groups: sections.map(({ refs }) => [...new Set(refs.map(partOf))].join(",")) } : {}), poured: finishing?.pour ? [finishing.pour.net] : [] }).output[0];
             outside.push(...(arranged.no_room ?? []));
           }
           boardReport.outside_outline = outside;
@@ -1688,6 +1698,8 @@
         kept: parts.filter((part) => part.kept).length,
         labels,
         power_symbols: powerSymbols,
+        ...(Object.keys(seatedAt).length ? { schematic_at: seatedAt } : {}),
+        ...(drawingFaults.length ? { drawing: drawingFaults } : {}),
         no_connects: noConnects,
         nets: nets.length,
         rails: nets.filter((net) => net.rail).map((net) => net.name),

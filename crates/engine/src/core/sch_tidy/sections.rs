@@ -12,9 +12,10 @@ use crate::sch::shape::{Shape as Graphic, ShapeKind};
 use crate::sch::text::Text;
 use crate::font::text::pen_size_for_bold;
 
-use super::layout::{self, Drawing, NetKind, Role};
-use super::nets::Sheetwork;
+use super::layout::{self, Drawing, Given, NetKind, Role, Stop};
+use super::nets::{Sheetwork, Turns};
 use super::hues::{Hue, color};
+use super::sketch;
 use super::titles::job;
 use super::world::{Pt, Rect};
 use super::{GRID, PAPERS, cells_of_mm, point};
@@ -46,20 +47,109 @@ const MOUNTING: &str = "Mounting";
 const HUES: [(u8, u8, u8); 6] = [(178, 92, 24), (164, 62, 56), (38, 98, 146), (26, 122, 112), (104, 72, 148), (72, 118, 50)];
 const SLATE: (u8, u8, u8) = (88, 100, 112);
 
+#[derive(Debug, Clone)]
+pub(super) struct Seat {
+    pub name: String,
+    pub at: Pt,
+    pub angle: i64,
+    pub mirror: String,
+}
+
+#[derive(Debug, Clone)]
+pub(super) enum Step {
+    Pin(String),
+    At(Pt),
+}
+
+#[derive(Debug, Clone, Default)]
+pub(super) struct Asked {
+    pub title: String,
+    pub refs: Vec<String>,
+    pub seats: Vec<Seat>,
+    pub wires: Vec<Vec<Step>>,
+    pub kept: Vec<Vec<Step>>,
+    pub moved: Option<Vec<String>>,
+}
+
+impl Asked {
+    fn parse(value: &Value) -> Result<Asked, String> {
+        let title = value["title"].as_str().map(str::trim).filter(|title| !title.is_empty()).ok_or("a section has no title")?.to_owned();
+        let Some(at) = value.get("at") else {
+            let refs = strings(&value["refs"]).ok_or_else(|| format!("{title} has neither refs nor at"))?;
+            return Ok(Asked { title, refs, ..Asked::default() });
+        };
+        let seat = |(name, spot): (&String, &Value)| {
+            let bad = || format!("{title}: {name} is {spot}; give [x, y] in whole 1.27 mm steps, then degrees (0, 90, 180, 270) and a mirror axis (\"x\" or \"y\") when needed");
+            let list = spot.as_array().filter(|list| (2..=4).contains(&list.len())).ok_or_else(bad)?;
+            let at = cell(&list[..2]).ok_or_else(bad)?;
+            let angle = list.get(2).map_or(Some(0), Value::as_i64).map(|angle| angle.rem_euclid(360)).filter(|angle| angle % 90 == 0).ok_or_else(bad)?;
+            let mirror = list.get(3).map_or(Some(""), Value::as_str).filter(|axis| ["", "x", "y"].contains(axis)).ok_or_else(bad)?.to_owned();
+            Ok::<Seat, String>(Seat { name: name.clone(), at, angle, mirror })
+        };
+        let seats = at.as_object().ok_or_else(|| format!("{title}: at is not an object such as {{\"U1\": [0, 0]}}"))?.iter().map(seat).collect::<Result<Vec<Seat>, String>>()?;
+        let step = |value: &Value| value.as_str().map(|pin| Step::Pin(pin.to_owned())).or_else(|| value.as_array().filter(|list| list.len() == 2).and_then(|list| cell(list)).map(Step::At));
+        let wires = match value.get("wires") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(wires) => wires
+                .as_array()
+                .ok_or_else(|| format!("{title}: wires is not a list"))?
+                .iter()
+                .map(|wire| wire.as_array().and_then(|path| path.iter().map(step).collect::<Option<Vec<Step>>>()).filter(|path| path.len() > 1).ok_or_else(|| format!("{title}: the wire {wire} is not a path of two or more \"REF.PIN\" or [x, y]")))
+                .collect::<Result<_, _>>()?,
+        };
+        Ok(Asked { title, refs: seats.iter().map(|seat| seat.name.clone()).collect(), seats, wires, kept: Vec::new(), moved: None })
+    }
+
+    fn given(&self, sheet: &Sheetwork, held: &[usize]) -> Given {
+        let mut given = Given::default();
+        for seat in &self.seats {
+            match (0..sheet.parts.len()).find(|&part| sheet.answers(part, &seat.name)) {
+                Some(part) if held.contains(&part) => given.seats.push((part, seat.at)),
+                Some(_) => given.faults.push(format!("{} was drawn in another section, beside a net without a name", seat.name)),
+                None => given.faults.push(format!("{} is not on the sheet", seat.name)),
+            }
+        }
+        given.kept = self.kept.iter().map(|wire| wire.iter().filter_map(|step| if let Step::At(at) = step { Some(Stop::At(*at)) } else { None }).collect()).collect();
+        given.moved = self.moved.as_ref().map(|names| {
+            let parts = (0..sheet.parts.len()).filter(|&part| names.iter().any(|name| sheet.answers(part, name)));
+            parts.flat_map(|part| sheet.parts[part].nets.iter().flatten().copied()).collect()
+        });
+        for wire in &self.wires {
+            let stops: Result<Vec<Stop>, &str> = wire.iter().map(|step| match step {
+                Step::At(at) => Ok(Stop::At(*at)),
+                Step::Pin(name) => sheet.find_pin(name).map(|(part, pin)| Stop::Pin(part, pin)).ok_or(name.as_str()),
+            }).collect();
+            match stops {
+                Ok(stops) => given.wires.push(stops),
+                Err(name) => given.faults.push(format!("a wire was left out: no pin {name}")),
+            }
+        }
+        given
+    }
+}
+
+fn cell(list: &[Value]) -> Option<Pt> {
+    let whole = |value: &Value| value.as_f64().filter(|number| number.fract() == 0.0 && number.abs() < 1000.0).map(|number| number as i32);
+    Some((whole(&list[0])?, whole(&list[1])?))
+}
+
+fn strings(value: &Value) -> Option<Vec<String>> {
+    value.as_array().and_then(|list| list.iter().map(|one| one.as_str().map(str::to_owned)).collect())
+}
+
 #[derive(Debug, Clone, Default)]
 pub(super) struct Wanted {
-    pub sections: Vec<(String, Vec<String>)>,
+    sections: Vec<Asked>,
     pub notes: Vec<String>,
     old: Vec<Kiid>,
 }
 
 impl Wanted {
     pub(super) fn parse(sections: Option<&Value>, notes: Option<&Value>) -> Result<Option<Wanted>, CommandError> {
-        let bad = || CommandError::argument("sections", "give \"auto\" or a list such as [{\"title\": \"3.3 V supply\", \"refs\": [\"U2\", \"C1\"]}]".to_owned());
-        let texts = |value: &Value| value.as_array().and_then(|list| list.iter().map(|one| one.as_str().map(str::to_owned)).collect::<Option<Vec<_>>>());
+        let bad = |why: String| CommandError::argument("sections", why);
         let notes = match notes {
             None | Some(Value::Null) => Vec::new(),
-            Some(value) => texts(value).ok_or_else(|| CommandError::argument("notes", "give a list of short texts".to_owned()))?,
+            Some(value) => strings(value).ok_or_else(|| CommandError::argument("notes", "give a list of short texts".to_owned()))?,
         };
         let sections = match sections {
             None | Some(Value::Null) if notes.is_empty() => return Ok(None),
@@ -67,17 +157,30 @@ impl Wanted {
             Some(value) if value == "auto" => Vec::new(),
             Some(value) => value
                 .as_array()
-                .and_then(|list| list.iter().map(|one| Some((one["title"].as_str().filter(|title| !title.trim().is_empty())?.trim().to_owned(), texts(&one["refs"])?))).collect::<Option<Vec<_>>>())
-                .ok_or_else(bad)?,
+                .ok_or_else(|| bad("give \"auto\" or a list such as [{\"title\": \"3.3 V supply\", \"refs\": [\"U2\", \"C1\"]}]".to_owned()))?
+                .iter()
+                .map(Asked::parse)
+                .collect::<Result<_, _>>()
+                .map_err(bad)?,
         };
         Ok(Some(Wanted { sections, notes, old: Vec::new() }))
+    }
+
+    pub(super) fn turns(&self) -> Turns {
+        self.sections.iter().flat_map(|section| &section.seats).map(|seat| (seat.name.clone(), (seat.angle, seat.mirror.clone()))).collect()
     }
 
     pub(super) fn with_drawn(mut self, design: &Design, doc: DocId) -> Wanted {
         let (frames, notes) = drawn(design, doc);
         self.old = frames.iter().flat_map(|frame| [frame.shape, frame.text]).chain(notes.iter().map(|(id, _)| *id)).chain(key(design, doc)).collect();
+        let given = std::mem::take(&mut self.sections);
+        if given.iter().any(|one| !one.seats.is_empty() && frames.iter().any(|frame| frame.title == one.title)) {
+            self.sections = sketch::adjusted(design, doc, &frames, given);
+        } else {
+            self.sections = given;
+        }
         if self.sections.is_empty() {
-            self.sections = frames.into_iter().map(|frame| (frame.title, frame.refs)).collect();
+            self.sections = frames.into_iter().map(|frame| Asked { title: frame.title, refs: frame.refs, ..Asked::default() }).collect();
         }
         if self.notes.is_empty() {
             self.notes = notes.into_iter().flat_map(|(_, held)| held).collect();
@@ -90,10 +193,12 @@ impl Wanted {
     }
 }
 
-struct Frame {
+pub(super) struct Frame {
     shape: Kiid,
     text: Kiid,
-    title: String,
+    pub low: V2,
+    pub high: V2,
+    pub title: String,
     refs: Vec<String>,
 }
 
@@ -117,7 +222,7 @@ fn drawn(design: &Design, doc: DocId) -> (Vec<Frame>, Vec<(Kiid, Vec<String>)>) 
                 })
                 .filter(|reference| !reference.starts_with('#'))
                 .collect();
-            Some(Frame { shape: shape.uuid, text: text.uuid, title: text.text.text.clone(), refs })
+            Some(Frame { shape: shape.uuid, text: text.uuid, low, high, title: text.text.text.clone(), refs })
         })
         .collect();
     let mut notes = Vec::new();
@@ -164,13 +269,18 @@ fn key(design: &Design, doc: DocId) -> Vec<Kiid> {
 struct Section {
     title: String,
     parts: Vec<usize>,
+    asked: Option<usize>,
 }
 
 fn sorted(sheet: &Sheetwork, wanted: &Wanted) -> Option<Vec<Section>> {
     let (parts, nets) = (&sheet.parts, &sheet.nets);
-    let mut sections: Vec<Section> = wanted.sections.iter().map(|(title, _)| Section { title: title.clone(), parts: Vec::new() }).collect();
+    let mut sections: Vec<Section> = wanted.sections.iter().enumerate().map(|(index, asked)| Section { title: asked.title.clone(), parts: Vec::new(), asked: Some(index) }).collect();
     let mut home: Vec<Option<usize>> = (0..parts.len())
-        .map(|part| sheet.reference(part).and_then(|reference| wanted.sections.iter().position(|(_, refs)| refs.iter().any(|one| one == reference))))
+        .map(|part| {
+            let within = |want: &dyn Fn(&str) -> bool| wanted.sections.iter().position(|section| section.refs.iter().any(|one| want(one)));
+            let reference = sheet.reference(part)?;
+            within(&|one| one == sheet.unit_name(part)).or_else(|| within(&|one| one == reference))
+        })
         .collect();
     let flags: Vec<usize> = (0..parts.len()).filter(|&part| sheet.reference(part).is_none()).collect();
     if wanted.sections.is_empty() {
@@ -179,7 +289,7 @@ fn sorted(sheet: &Sheetwork, wanted: &Wanted) -> Option<Vec<Section>> {
             if starts.is_empty() {
                 continue;
             }
-            sections.push(Section { title: words.to_owned(), parts: Vec::new() });
+            sections.push(Section { title: words.to_owned(), parts: Vec::new(), asked: None });
             let index = sections.len() - 1;
             for part in starts {
                 home[part] = Some(index);
@@ -199,7 +309,7 @@ fn sorted(sheet: &Sheetwork, wanted: &Wanted) -> Option<Vec<Section>> {
         }
         let reference = sheet.reference(part).unwrap_or_default().to_owned();
         let index = *named.entry(reference).or_insert_with(|| {
-            sections.push(Section { title: job(sheet, part), parts: Vec::new() });
+            sections.push(Section { title: job(sheet, part), parts: Vec::new(), asked: None });
             sections.len() - 1
         });
         home[part] = Some(index);
@@ -251,7 +361,7 @@ fn sorted(sheet: &Sheetwork, wanted: &Wanted) -> Option<Vec<Section>> {
         if home[part].is_none() {
             let title = if parts[part].nets.iter().all(Option::is_none) { MOUNTING } else { OTHER };
             home[part] = Some(sections.iter().position(|section| section.title == title).unwrap_or_else(|| {
-                sections.push(Section { title: title.to_owned(), parts: Vec::new() });
+                sections.push(Section { title: title.to_owned(), parts: Vec::new(), asked: None });
                 sections.len() - 1
             }));
         }
@@ -473,6 +583,7 @@ pub(super) struct Plan {
     pub paper: usize,
     pub drawings: Vec<Drawing>,
     pub titles: Vec<String>,
+    pub look: Vec<String>,
     frames: Vec<(Rect, String, Color)>,
     panels: Vec<(Pt, Panel)>,
 }
@@ -589,13 +700,23 @@ pub(super) fn plan(sheet: &Sheetwork, wanted: &Wanted) -> Option<Plan> {
         net.crosses |= homes.len() > 1;
         net.named |= net.crosses;
     }
+    let mut look = Vec::new();
     let mut blocks: Vec<Block> = sections
         .iter()
         .enumerate()
         .map(|(index, section)| {
             let plain = section.parts.iter().all(|&part| sheet.parts[part].nets.iter().all(Option::is_none));
             let hue = color(if plain { SLATE } else { HUES[index % HUES.len()] });
-            let (drawings, inner) = compact(layout::draw_neat(&sheet.parts, &nets, &section.parts));
+            let drawn = section.asked.map(|asked| &wanted.sections[asked]).filter(|asked| !asked.seats.is_empty());
+            let drawings = match drawn {
+                Some(asked) => {
+                    let (drawings, faults) = layout::draw_given(sheet, &nets, &section.parts, &asked.given(sheet, &section.parts));
+                    look.extend(faults.into_iter().map(|fault| format!("{}: {fault}", section.title)));
+                    drawings
+                }
+                None => layout::draw_neat(&sheet.parts, &nets, &section.parts),
+            };
+            let (drawings, inner) = compact(drawings);
             let (head, _) = text_cells(&title(V2::ZERO, &section.title, hue));
             Block { title: Some((section.title.clone(), hue)), drawings, inner, outer: ((inner.0 + 2 * SIDE).max(head + 6), inner.1 + HEAD + FOOT) }
         })
@@ -610,7 +731,7 @@ pub(super) fn plan(sheet: &Sheetwork, wanted: &Wanted) -> Option<Plan> {
     let page = page(&blocks)?;
     let across = cells_of_mm(PAPERS[page.paper].1) - 2 * MARGIN;
     let count = page.rows.len();
-    let mut found = Plan { paper: page.paper, drawings: Vec::new(), titles: sections.into_iter().map(|section| section.title).collect(), frames: Vec::new(), panels: Vec::new() };
+    let mut found = Plan { paper: page.paper, drawings: Vec::new(), titles: sections.into_iter().map(|section| section.title).collect(), look, frames: Vec::new(), panels: Vec::new() };
     let mut y = MARGIN;
     for (index, row) in page.rows.iter().enumerate() {
         let room = if index + 1 == count { page.last } else { across };
@@ -645,6 +766,20 @@ pub(super) fn plan(sheet: &Sheetwork, wanted: &Wanted) -> Option<Plan> {
         y += height + GAP;
     }
     Some(found)
+}
+
+pub(super) fn seats(design: &Design, doc: DocId) -> Value {
+    let (frames, _) = drawn(design, doc);
+    let told = frames.iter().map(|frame| {
+        let seats = sketch::read(design, doc, frame, &BTreeSet::new()).seats;
+        let words: Vec<String> = seats.iter().map(|seat| match (seat.angle, seat.mirror.as_str()) {
+            (0, "") => format!("{} {},{}", seat.name, seat.at.0, seat.at.1),
+            (angle, "") => format!("{} {},{},{angle}", seat.name, seat.at.0, seat.at.1),
+            (angle, mirror) => format!("{} {},{},{angle},{mirror}", seat.name, seat.at.0, seat.at.1),
+        }).collect();
+        (frame.title.clone(), Value::String(words.join(" ")))
+    });
+    Value::Object(told.collect())
 }
 
 pub(super) fn clear(commit: &mut Commit, doc: DocId, wanted: &Wanted) -> Result<(), CommandError> {
