@@ -661,6 +661,14 @@ The owner resumed work on the MacBook, mini and Windows PC and excluded Instabox
 
 The project, rules and board files for both VME and Thor match byte for byte across the MacBook and PC. Use the same optimized Cargo profile and the same judge for each comparison. Mac KiCad is 10.0.7 and Windows KiCad is 10.0.8. Keep their results separate and check the Mac outputs again in Windows. Use `target/bench040` on the MacBook, `~/Honey/kelvin-wt/040-finish-bench` on the mini, `C:/kelvin-build/040-finish-28` for the PC source snapshots and `D:/kelvin/bench-runs/040-finish-28` for PC evidence. Every KiCad run uses a private settings and cache folder and a scratch project. The MacBook built the branch and judge in 298 s.
 
+## 28 December, 15:25 UTC. Comparing the same router on three machines
+
+On the MacBook the old coordinator failed to start because macOS has no `taskset`. The Windows runner refused to measure any trial, and the standard parallelism call reported 32 CPUs even in a process restricted to four. Use the native judge on both systems. The Windows judge measures its process with the existing sampler and counts the CPUs in its inherited affinity mask. The Mac uses `wait4`. The coordinator rejects an unavailable core count. Linux still reserves CPU numbers with `taskset`.
+
+After the change the Mac coordinator and a four-CPU Windows trial both routed Sonde, all 48 connections, with copper `d2110980893a` and no new findings. On Windows run the judge under the required affinity mask. KiCad 10.0.8 recorded 1.70 s elapsed and 1.56 CPU seconds for the router. All ten source checks passed. No added tests.
+
+Both builds on both Macs connected all 643 control links in PIC, StickHub, Sonde, Mixer and CM5. Every board had identical copper across all four runs and no new error, warning or lost connection, footprint shape or locked track. For this single pass the MacBook used 339.91 CPU seconds on main and 319.15 on `ab658bd8a1`. The mini used 326.51 and 304.77. Overlapping jobs affect elapsed time. The 20 records are under `target/bench040/arena/runs`, in `mb-stock`, `mb-control`, `judge-mini-stock`, `judge-mini-ab`, `judge-mini-ab2` and `judge-mini-cm5`.
+
 ## For the orchestrator
 
 At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` returned 10.0.8. The following `sh C:/kelvin-build/user-files-check` reported a November baseline mismatch. Its two user timestamps were 20 November 01:23:13 and 28 December 08:37:26. Both predate this session. The private settings file at `C:/kelvin-build/kicad-config/10.0/kicad_common.json` changed at 15:04:05. A repeat read at 15:04:12 showed the same user timestamps. Keep the owner's files and baseline untouched.
