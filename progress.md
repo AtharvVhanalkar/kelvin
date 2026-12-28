@@ -1,6 +1,6 @@
 # Progress
 
-[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · Wren closes 4,490/4,651 on a full 20-minute run, up 460 from main. All 42 pairs, 95.01% together, zero new errors and warnings. A separate trial reached 149 remaining on saved copper.
+[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · Wren left 161 connections open in a full run, 141 on continued copper. Earlier builds matched across the MacBook, mini and PC. The 386-gap Zynq experiment still leads.
 
 [Studio rendering, model coverage, frame times and three failed blind trials](docs/progress/024-studio.md)
 
