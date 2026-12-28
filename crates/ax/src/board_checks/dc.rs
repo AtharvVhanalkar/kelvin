@@ -78,7 +78,7 @@ impl LoadBank {
             netlist.push_str(&format!("R{} feed 0 {ohms}\n", setup.loads.len() / 2 + 1));
             for (pin, amps) in [(positive, amps), (ground, -amps)] {
                 setup.loads.push(Load {
-                    pin, amps, guessed: None,
+                    pin, amps, peak_amps: None, guessed: None,
                     source: format!("{} at {VOLTS} V, {ohms} Ω minus 1%, 100 mW at 70 °C", part.mpn),
                 });
             }
@@ -161,7 +161,7 @@ impl LoadBank {
             netlist.push_str(&format!("R{0} feed bus{0} 4700\nV{1} bus{0} 0 DC 0\n", index + 1, index + 2));
             for (pad, amps) in [(rail_pad, worst), (signal_pad, -worst)] {
                 setup.loads.push(Load {
-                    pin: PinRef::new(&part.reference, pad), amps, guessed: None,
+                    pin: PinRef::new(&part.reference, pad), amps, peak_amps: None, guessed: None,
                     source: format!("{} at {SENSOR_VOLTS} V, 4700 Ω minus 1%, 100 mW at 70 °C", part.mpn),
                 });
             }
@@ -174,7 +174,7 @@ impl LoadBank {
         netlist.push_str(&format!("I1 feed 0 DC {SENSOR_AMPS}\n.op\n.end\n"));
         for (pad, amps) in [("3", SENSOR_AMPS), ("4", -SENSOR_AMPS)] {
             setup.loads.push(Load {
-                pin: PinRef::new(&sensor.reference, pad), amps, guessed: None,
+                pin: PinRef::new(&sensor.reference, pad), amps, peak_amps: None, guessed: None,
                 source: "SHT40-AD1B-R2 measuring, heater off, at most 500 µA (datasheet page 9)".into(),
             });
         }

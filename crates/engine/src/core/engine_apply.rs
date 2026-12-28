@@ -80,10 +80,7 @@ impl Engine {
     }
 
     pub fn stale_pours(&self) -> impl Iterator<Item = Kiid> + '_ {
-        self.design.board.iter()
-            .flat_map(|(_, board)| board.zones.iter())
-            .filter(|zone| holds_pour(zone) && self.dirty_zones.contains(&zone.uuid))
-            .map(|zone| zone.uuid)
+        draft::stale_pours(&self.design, &self.dirty_zones)
     }
 
     pub(super) fn apply_with(&mut self, mut tx: Transaction, typed: typed_items::Typed, append_undo: bool) -> Result<Applied, BatchError> {
@@ -146,6 +143,10 @@ impl Engine {
         }
         self.redo.clear();
         Ok(Applied { revision: self.revision, description: tx.label, diff, output })
+    }
+
+    pub fn write_parts(&mut self, writes: Vec<crate::parts::FileWrite>) -> Result<(), String> {
+        self.write_files(&[crate::design_block::FileOp::Parts(writes)])
     }
 
     pub(super) fn write_files(&mut self, files: &[crate::design_block::FileOp]) -> Result<(), String> {

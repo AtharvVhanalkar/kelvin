@@ -328,6 +328,9 @@ impl State {
                         self.say(Kind::HiddenEdit { undo: true }, "Proposal accepted", format!("{label}. Undo takes it back."));
                     }
                 }
+                if reply.is_some() {
+                    self.agent_touched(session, &applied.diff);
+                }
                 self.refresh_after(&applied.diff);
             }
             Err(cause) => {

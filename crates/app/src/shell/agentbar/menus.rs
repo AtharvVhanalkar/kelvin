@@ -137,6 +137,11 @@ pub(super) fn provider(s: &State, width: f32) -> El {
     }))
 }
 
+fn open_outside_review(s: &mut State) {
+    s.agent_bar.menu = None;
+    s.run(Action::ConnectAgentOutside);
+}
+
 pub(super) fn mode(s: &State, width: f32) -> El {
     let c = &s.theme.c;
     let level = s.agent_bar.level;
@@ -160,6 +165,8 @@ pub(super) fn mode(s: &State, width: f32) -> El {
     menu.child(item(c, "agent-mode-review", lead(), mode_name(AgentMode::Review), Some("Accept or reject each proposal before it applies."), current == AgentMode::Review).on_press(pick(AgentMode::Review)))
         .child(item(c, "agent-mode-auto", lead(), mode_name(AgentMode::ApplyThenReview), Some("Apply edits immediately. Keep or undo the whole run at the end."), current == AgentMode::ApplyThenReview).on_press(pick(AgentMode::ApplyThenReview)))
         .child(item(c, "agent-mode-trusted", lead(), mode_name(AgentMode::TrustedLive), Some("Apply edits and save inside the project without asking. Undo the run any time."), current == AgentMode::TrustedLive).on_press(pick(AgentMode::TrustedLive)))
+        .child(rule(c))
+        .child(item(c, "agent-mode-outside", lead(), "Agents outside Kelvin\u{2026}", Some(&format!("Set separately: {}", mode_name(s.ui.outside_review))), false).on_press(open_outside_review))
         .child(rule(c))
         .child(access)
 }

@@ -178,6 +178,7 @@ fn main() {
         println!("{}", env!("CARGO_PKG_VERSION"));
         return;
     }
+    rune::set_app_id("dev.kelvin.Kelvin");
     let smoke = smoke::start();
     #[cfg(feature = "mem-probe")]
     kprobe::start();
@@ -221,6 +222,7 @@ fn main() {
         setup: Some(shell::setup),
         poll: Some(shell::poll),
         on_key: Some(shell::on_key),
+        on_text_menu: Some(shell::on_text_menu),
         hold: Some(shell::holds),
         hold_input: Some(shell::holds_input),
         ..AppSpec::new("Kelvin", (1440.0, 900.0), shell::init, shell::view)
@@ -239,6 +241,7 @@ fn main() {
     let app = if cfg!(target_os = "macos") { app.titlebar(shell::titlebar::mac_titlebar()) } else { app };
     #[cfg(windows)]
     {
+        rune::set_app_icon_resource(1);
         let handle = app.handle();
         remote_panel::host::connect(std::rc::Rc::new(move || handle.wake()));
     }

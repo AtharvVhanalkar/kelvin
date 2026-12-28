@@ -132,6 +132,14 @@ Use the mode button on the right of the bar to choose how edits apply:
 - **Auto-apply** ("Apply edits immediately. Keep or undo the whole run at the end."): Edits apply as the agent works, and the run ends with **Keep** (`Ctrl+Shift+Enter`) or **Undo run** (`Ctrl+Shift+Backspace`). **Undo run** reverts every edit made during the run.
 - **Trusted** ("Apply edits and save inside the project without asking. Undo the run any time."): Choose it when you trust the session. Edits apply as in **Auto-apply**, and the agent can also save the project, render with a save, scaffold a plugin, and let a script write files, all inside the project, without a proposal for each step. Writes outside the project folder are refused as in every mode. Version control actions and project-file writes by an attached agent, and runs of Python plugins, still wait for you. The run keeps its **Undo run** button. The mode menu is unavailable while a proposal is waiting for you, while a run is in progress, with AI off, with no agent set up, or with no project open.
 
+### Agents outside Kelvin
+
+An agent that joins an open project with `kelvin mcp --attach` has its own review setting. It does not follow the mode button in the bar. Open **Preferences > Common > Agents outside Kelvin** and choose **Review** (the default), **Auto-apply** or **Trusted**. The choice applies to every project on this computer after you save the preferences. If an agent waits for your approval and you want it to work on its own, change it here. The access level still limits what the agent may do.
+
+### Follow an agent
+
+When an agent changes the design, a cursor with its name appears on the board or sheet it edited, and the changed items are outlined for a moment. Click **Follow** beside the name to keep the agent's latest change in view. Following stops when you move the canvas or change the view. The command palette has the same command: **Follow or stop following the agent**.
+
 ### Access
 
 The access level limits what an agent can do regardless of the review mode. In the mode menu, this appears as **Session access**:

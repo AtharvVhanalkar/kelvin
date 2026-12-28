@@ -235,6 +235,10 @@ fn field_rows(c: &Colors, ghost: &Ghost, at: usize, count: usize) -> Vec<El> {
     out
 }
 
+fn outside(s: &State) -> bool {
+    s.agents.pending.as_ref().is_some_and(|pending| pending.reply.is_some() && s.outside_agent(pending.session))
+}
+
 pub(super) fn details(s: &State, width: f32, room: f32) -> Option<El> {
     let c = &s.theme.c;
     let proposal = s.doc.agent.proposal.as_ref()?;
@@ -295,6 +299,7 @@ pub(super) fn details(s: &State, width: f32, room: f32) -> Option<El> {
             .child(body)
             .children(nothing.then(|| text("No preview for this change. The list is what will be written.").font(ty::LABEL).color(c.ink_muted).wrap().px(8.0)))
             .child(text(note(s, count)).font(ty::LABEL).color(c.ink_muted).wrap().px(8.0).py(crate::theme::step::HALF))
+            .children(outside(s).then(|| row().px(8.0).pb(4.0).child(action_button(s, "agent-outside-review", "Review settings for outside agents\u{2026}", Action::ConnectAgentOutside, false, false))))
             .children(stopping.then(|| row().px(8.0).pb(4.0).child(spacer()).child(action_button(s, "agent-stop-run", "Stop agent", Action::StopAgent, false, false)))),
     )
 }

@@ -10,7 +10,7 @@ The owner asked for a check before ordering, with the person making every decisi
 - One button sends the ticked changes. With nothing ticked it makes the order files in `<project>/order`: Gerbers, parts list, part positions, an optional panel, and what to enter at JLCPCB. A board that fails the fab checks is shown as "Not ready to order".
 - The chat opens at the start of the answer, not at the end of the sheet.
 
-Code: engine `fab/{order,ready}.rs`, plugins `order.rs`, ax `crew/{copy,prompt}.rs`, app `thread/order.rs` and `thread/order/`. Scenes: `desk-order`, `-clean`, `-ask`, `-files`, `-new`.
+Code: engine `fab/{parts_order,ready}.rs`, plugins `order.rs`, ax `crew/{copy,prompt}.rs`, app `thread/order.rs` and `thread/order/`. Scenes: `desk-order`, `-clean`, `-ask`, `-files`, `-new`.
 
 Evidence is in `~/kelvin-build/041/ui27/` (`po`, `p2` to `p6`), headless snapshots of the native Windows build. On the RoyalBlue54L Feather demo the order files took 6.5 s and a panel of 3 took 20 s; the fab checks rightly refuse that board. In `p6` a press of "Make the order files" made the real files of the PIC programmer demo. One public LCSC reply was read by hand and has the fields that the parser reads. `cargo check --workspace --all-targets` and 10 of 10 source checks pass, as do the kelvin-ax, kelvin-plugins and kelvin-app library tests.
 

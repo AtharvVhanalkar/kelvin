@@ -190,6 +190,7 @@ shell/palette/form_export.rs	whole design	2
 shell/palette/form_import.rs	file	1
 shell/palette/hotkeys.rs	file	1
 shell/palette/report/gh.rs	process	1
+shell/parts_panel.rs	wait	1
 shell/pcb/jobs.rs	wait	1
 shell/pcb/tables.rs	wait	4
 shell/plot.rs	file	4
@@ -255,7 +256,9 @@ shell/tools/unconnected.rs	whole design	1
 shell/tour/entry.rs	wait	1
 shell/tour/facts.rs	whole design	2
 shell/tour/lamp.rs	file	4
+shell/tutorial/files.rs	file	5
 shell/vertex_pane.rs	whole design	2
+shell/work.rs	wait	1
 shell/workspace/bom.rs	file	2
 shell/workspace/bom.rs	whole design	1
 shell/workspace/circuit.rs	whole design	2

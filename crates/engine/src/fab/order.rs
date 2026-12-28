@@ -1,260 +1,205 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
 
-use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
-use crate::core::Engine;
-use crate::parts::jlc::{PartData, part_data};
-use crate::parts::{Fetcher, PartNumber};
+use crate::http_lib::transport::{post_bytes, resolve_location};
 
-use super::assembly::parts;
+use super::bundle::{digest, revision};
+use super::house::House;
+use super::FabError;
 
-pub const EXTENDED_FEE: f64 = 3.0;
-pub const MOST_BOARDS: u32 = 10_000;
-const FILE: [&str; 2] = [".kelvin", "order.json"];
-const AT_ONCE: usize = 8;
+// Forced by PCBWay: the address and field names of its own KiCad plugin (pcbway/PCBWay-Plug-in-for-KiCad, plugins/thread.py). PCBWay documents them for no other program.
+const PCBWAY_UPLOAD: &str = "https://www.pcbway.com/Common/KiCadUpFile/";
+pub const JLCPCB_QUOTE: &str = "https://cart.jlcpcb.com/quote";
+const ZIP_LIMIT: u64 = 128 * 1024 * 1024;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Supply {
-    pub number: String,
-    pub mpn: String,
-    pub maker: String,
-    pub package: String,
-    pub stock: u64,
-    pub basic: bool,
-    pub prices: Vec<(u64, f64)>,
+pub struct Staged {
+    pub house: House,
+    pub zip: PathBuf,
+    bytes: Vec<u8>,
+    pub report_digest: String,
+    pub files: usize,
+    pub width_mm: f64,
+    pub height_mm: f64,
+    pub copper_layers: u64,
+    pub failed_checks: u64,
+    pub sheet: Vec<(String, String)>,
+    pub bom: String,
+    pub placements: String,
 }
 
-impl From<PartData> for Supply {
-    fn from(data: PartData) -> Supply {
-        Supply { number: data.number, mpn: data.mpn, maker: data.manufacturer, package: data.package, stock: data.stock, basic: data.basic, prices: data.prices }
-    }
-}
-
-impl Supply {
-    pub fn each(&self, count: u64) -> Option<f64> {
-        self.prices.iter().rev().find(|(from, _)| *from <= count).or(self.prices.first()).map(|(_, price)| *price)
+impl Staged {
+    pub fn zip_name(&self) -> String {
+        self.zip.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned())
     }
 
-    fn cost(&self, count: u64) -> f64 {
-        self.each(count).unwrap_or_default() * count as f64 + if self.basic { 0.0 } else { EXTENDED_FEE }
+    pub fn zip_bytes(&self) -> usize {
+        self.bytes.len()
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Line {
-    pub parts: Vec<String>,
-    pub value: String,
-    pub number: String,
-    pub supply: Option<Supply>,
+fn read(path: &Path) -> Result<Vec<u8>, FabError> {
+    let mut bytes = Vec::new();
+    fs::File::open(path).and_then(|file| file.take(ZIP_LIMIT + 1).read_to_end(&mut bytes)).map_err(|error| FabError::Io(path.to_owned(), error))?;
+    if bytes.len() as u64 > ZIP_LIMIT {
+        return Err(FabError::Invalid(format!("{} is larger than 128 MiB", path.display())));
+    }
+    Ok(bytes)
 }
 
-impl Line {
-    pub fn name(&self) -> &str {
-        self.supply.as_ref().map(|supply| supply.mpn.as_str()).filter(|name| !name.is_empty()).unwrap_or(&self.value)
-    }
+pub fn report_digest(report: &Path) -> Result<String, FabError> {
+    Ok(digest(&read(report)?))
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Swap {
-    pub parts: Vec<String>,
-    pub from: String,
-    pub to: Supply,
-    pub why: String,
-    pub same_package: bool,
+pub fn stage(report: &Path, board: &Path) -> Result<Staged, FabError> {
+    let unreadable = || FabError::Invalid("the Fab Bundle report cannot be read; run Fab Bundle again".into());
+    let report_bytes = read(report)?;
+    let summary: Value = serde_json::from_slice(&report_bytes).map_err(|_| unreadable())?;
+    let house = summary["house"].as_str().and_then(House::from_id).filter(|house| *house != House::Oshpark).ok_or_else(unreadable)?;
+    let folder = report.parent().ok_or_else(unreadable)?;
+    let named = |key: &str| {
+        summary[key].as_str().filter(|name| Path::new(name).file_name().is_some_and(|file| file == *name)).map(str::to_owned).ok_or_else(unreadable)
+    };
+    if summary["board"].as_str() != board.file_name().and_then(|name| name.to_str()) || revision(board)? != summary["revision_blake3"] {
+        return Err(FabError::Invalid("the board or its settings changed since this export; run Fab Bundle again".into()));
+    }
+    let zip = folder.join(named("zip")?);
+    let bytes = read(&zip)?;
+    if summary["zip_blake3"].as_str() != Some(digest(&bytes).as_str()) {
+        return Err(FabError::Invalid("the Gerber ZIP changed since this export; run Fab Bundle again".into()));
+    }
+    let order = folder.join(named("order")?);
+    let sheet = String::from_utf8_lossy(&read(&order)?).lines().filter_map(|line| line.split_once(": ")).map(|(label, value)| (label.to_owned(), value.to_owned())).collect();
+    let size = |at: usize| summary["size_mm"][at].as_f64().filter(|size| *size > 0.0).ok_or_else(|| FabError::Invalid("the board has no closed outline, so it has no size to order".into()));
+    Ok(Staged {
+        house,
+        files: summary["zip_contents"].as_array().ok_or_else(unreadable)?.len(),
+        width_mm: size(0)?,
+        height_mm: size(1)?,
+        copper_layers: summary["copper_layers"].as_u64().ok_or_else(unreadable)?,
+        failed_checks: summary["counts"]["fail"].as_u64().ok_or_else(unreadable)?,
+        sheet,
+        bom: named("bom")?,
+        placements: named("placements")?,
+        zip,
+        bytes,
+        report_digest: digest(&report_bytes),
+    })
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct Order {
-    pub at: u64,
-    pub boards: u32,
-    pub allowed: bool,
-    pub lines: Vec<Line>,
-    pub swaps: Vec<Swap>,
-    pub unnumbered: Vec<String>,
+fn pcbway_page(upload: &str, redirect: &str) -> Result<String, FabError> {
+    let refused = || FabError::Export("PCBWay answered with an address outside pcbway.com, so Kelvin did not open it".into());
+    let absolute = if redirect.starts_with('/') && !redirect.starts_with("//") { resolve_location(upload, redirect).map_err(|_| refused())? } else { redirect.to_owned() };
+    let rest = absolute.strip_prefix("https://").or_else(|| absolute.strip_prefix("http://")).ok_or_else(refused)?;
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default().to_ascii_lowercase();
+    let plain = absolute.chars().all(|c| c.is_ascii_graphic() && c != '\\');
+    if !plain || !(host == "pcbway.com" || host.strip_suffix(".pcbway.com").is_some_and(|sub| !sub.is_empty() && sub.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.'))) {
+        return Err(refused());
+    }
+    Ok(format!("https://{rest}"))
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct Short {
-    pub line: usize,
-    pub need: u64,
-    pub stock: u64,
+fn upload(address: &str, staged: &Staged) -> Result<String, FabError> {
+    let boundary = format!("kelvin-{}", digest(&staged.bytes));
+    let name = staged.zip_name().replace(['"', '\r', '\n'], "-");
+    let mut body = Vec::with_capacity(staged.bytes.len() + 1024);
+    for (field, value) in [("boardWidth", staged.width_mm.to_string()), ("boardHeight", staged.height_mm.to_string()), ("boardLayer", staged.copper_layers.to_string())] {
+        body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{field}\"\r\n\r\n{value}\r\n").as_bytes());
+    }
+    body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"upload[file]\"; filename=\"{name}\"\r\nContent-Type: application/zip\r\n\r\n").as_bytes());
+    body.extend_from_slice(&staged.bytes);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    let headers = [("Content-Type".to_owned(), format!("multipart/form-data; boundary={boundary}"))];
+    let (status, reply) = post_bytes(address, &headers, &body).map_err(|error| FabError::Export(error.message().to_owned()))?;
+    if !(200..300).contains(&status) {
+        return Err(FabError::Export(format!("PCBWay answered with HTTP status {status}")));
+    }
+    let reply: Value = serde_json::from_slice(&reply).map_err(|_| FabError::Export("PCBWay's answer was not the expected one".into()))?;
+    pcbway_page(address, reply["redirect"].as_str().ok_or_else(|| FabError::Export("PCBWay's answer named no page to open".into()))?)
 }
 
-type Basket<'a> = BTreeMap<&'a str, (u64, Option<&'a Supply>)>;
-
-impl Order {
-    pub fn of(engine: &Engine, boards: u32) -> Result<Order, String> {
-        if boards == 0 || boards > MOST_BOARDS {
-            return Err(format!("boards is a whole number from 1 to {MOST_BOARDS}"));
-        }
-        let (path, board) = engine.design().board.as_ref().ok_or("The project has no board to order.")?;
-        let mut lines: Vec<Line> = Vec::new();
-        let mut unnumbered = Vec::new();
-        for part in parts(board, path).into_iter().filter(|part| !part.dnp && !part.excluded_from_bom && part.has_pads) {
-            let Some(number) = [&part.lcsc, &part.mpn].into_iter().find_map(|text| PartNumber::parse(text).ok()) else {
-                unnumbered.push(part.reference);
-                continue;
-            };
-            match lines.iter_mut().find(|line| line.number == number.as_str() && line.value == part.value) {
-                Some(line) => line.parts.push(part.reference),
-                None => lines.push(Line { parts: vec![part.reference], value: part.value, number: number.as_str().to_owned(), supply: None }),
-            }
-        }
-        let known = load(&engine.design().dir)?.map(|order| order.swaps).unwrap_or_default();
-        let mut order = Order { at: now(), boards, allowed: false, lines, swaps: Vec::new(), unnumbered };
-        order.swaps = known.into_iter().filter(|swap| swap.parts.iter().all(|part| order.line_of(part).is_some_and(|line| line.number == swap.from))).collect();
-        Ok(order)
+pub fn send_to_pcbway(staged: &Staged) -> Result<String, FabError> {
+    if staged.house != House::Pcbway {
+        return Err(FabError::Invalid("this export is not for PCBWay".into()));
     }
-
-    pub fn look_up(mut self, fetcher: &Fetcher, stop: &AtomicBool) -> Result<Order, String> {
-        let numbers: Vec<String> = self.lines.iter().map(|line| line.number.clone()).chain(self.swaps.iter().map(|swap| swap.to.number.clone())).collect::<BTreeSet<_>>().into_iter().collect();
-        let next = AtomicUsize::new(0);
-        let looked = |found: &mut Vec<Result<(usize, Option<Supply>), String>>| {
-            while !stop.load(Ordering::Relaxed)
-                && let index = next.fetch_add(1, Ordering::Relaxed)
-                && let Some(number) = numbers.get(index)
-            {
-                found.push(supply(fetcher, number).map(|supply| (index, supply)));
-            }
-        };
-        let found: Vec<_> = std::thread::scope(|scope| {
-            let workers: Vec<_> = (0..AT_ONCE.min(numbers.len())).map(|_| scope.spawn(|| {
-                let mut found = Vec::new();
-                looked(&mut found);
-                found
-            })).collect();
-            workers.into_iter().flat_map(|worker| worker.join().expect("a part lookup does not panic")).collect()
-        });
-        if stop.load(Ordering::Relaxed) {
-            return Err("The part lookup was stopped.".to_owned());
-        }
-        let known: BTreeMap<&str, Supply> = found.into_iter().collect::<Result<Vec<_>, _>>()?.into_iter().filter_map(|(index, supply)| Some((numbers[index].as_str(), supply?))).collect();
-        for line in &mut self.lines {
-            line.supply = known.get(line.number.as_str()).cloned();
-        }
-        self.swaps.retain_mut(|swap| known.get(swap.to.number.as_str()).map(|supply| swap.to = supply.clone()).is_some());
-        self.allowed = true;
-        Ok(self)
-    }
-
-    pub fn line_of(&self, part: &str) -> Option<&Line> {
-        self.lines.iter().find(|line| line.parts.iter().any(|known| known == part))
-    }
-
-    fn basket<'a>(&'a self, boards: u32, taken: &dyn Fn(usize) -> bool) -> Basket<'a> {
-        let mut basket = Basket::new();
-        for line in &self.lines {
-            for part in &line.parts {
-                let swap = self.swaps.iter().enumerate().find(|(index, swap)| swap.parts.contains(part) && taken(*index)).map(|(_, swap)| swap);
-                let (number, supply) = swap.map_or((line.number.as_str(), line.supply.as_ref()), |swap| (swap.to.number.as_str(), Some(&swap.to)));
-                basket.entry(number).or_insert((0, supply)).0 += u64::from(boards);
-            }
-        }
-        basket
-    }
-
-    pub fn cost(&self, boards: u32, taken: &dyn Fn(usize) -> bool) -> f64 {
-        self.basket(boards, taken).values().filter_map(|(count, supply)| Some(supply.as_ref()?.cost(*count))).sum()
-    }
-
-    pub fn saving(&self, swap: usize, boards: u32) -> f64 {
-        self.cost(boards, &|_| false) - self.cost(boards, &|index| index == swap)
-    }
-
-    pub fn short(&self, boards: u32, taken: &dyn Fn(usize) -> bool) -> Vec<Short> {
-        let basket = self.basket(boards, taken);
-        self.lines.iter().enumerate().filter_map(|(line, known)| {
-            let (need, supply) = basket.get(known.number.as_str())?;
-            let stock = supply.as_ref()?.stock;
-            (stock < *need).then_some(Short { line, need: *need, stock })
-        }).collect()
-    }
-
-    pub fn need(&self, number: &str, boards: u32, taken: &dyn Fn(usize) -> bool) -> u64 {
-        self.basket(boards, taken).get(number).map_or(0, |(need, _)| *need)
-    }
-
-    pub fn offer(&mut self, mut named: Vec<String>, to: Supply, why: String) -> Result<usize, String> {
-        named.sort();
-        named.dedup();
-        let first = named.first().ok_or("Name at least one part in `parts`.")?;
-        let line = self.line_of(first).ok_or_else(|| format!("{first} is not a part with an LCSC number in this order."))?;
-        if let Some(other) = named.iter().find(|part| !line.parts.contains(part)) {
-            return Err(format!("{other} is not the same part as {first}. Offer each part on its own."));
-        }
-        if to.number == line.number {
-            return Err(format!("{first} already is {}.", to.number));
-        }
-        let package = |text: &str| text.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_ascii_uppercase();
-        let swap = Swap { same_package: line.supply.as_ref().is_some_and(|supply| package(&supply.package) == package(&to.package)), from: line.number.clone(), parts: named, to, why };
-        self.swaps.retain(|known| !known.parts.iter().any(|part| swap.parts.contains(part)));
-        self.swaps.push(swap);
-        let index = self.swaps.len() - 1;
-        let to = &self.swaps[index].to;
-        let need = self.need(&to.number, self.boards, &|other| other == index);
-        if to.stock < need {
-            return Err(format!("LCSC has {} of {} and {} boards need {need}. Find another part.", to.stock, to.number, self.boards));
-        }
-        Ok(index)
-    }
-
-    pub fn save(&self, project: &Path) -> Result<(), String> {
-        let path = file(project);
-        let folder = path.parent().expect("the file has a folder");
-        let refused = |error: std::io::Error| format!("{}: {error}", path.display());
-        if folder.is_symlink() || path.is_symlink() {
-            return Err(format!("{} is a link to another place, so Kelvin leaves it alone.", path.display()));
-        }
-        std::fs::create_dir_all(folder).map_err(refused)?;
-        crate::atomic_file::write(&path, &serde_json::to_vec_pretty(self).expect("an order serializes")).map_err(refused)
-    }
-}
-
-pub fn dollars(usd: f64) -> String {
-    format!("${usd:.2}")
-}
-
-fn now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs())
-}
-
-fn file(project: &Path) -> PathBuf {
-    project.join(FILE[0]).join(FILE[1])
-}
-
-pub fn load(project: &Path) -> Result<Option<Order>, String> {
-    let path = file(project);
-    match std::fs::read(&path) {
-        Ok(bytes) => serde_json::from_slice(&bytes).map(Some).map_err(|error| format!("{}: {error}", path.display())),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(format!("{}: {error}", path.display())),
-    }
-}
-
-pub fn supply(fetcher: &Fetcher, number: &str) -> Result<Option<Supply>, String> {
-    let number = PartNumber::parse(number).map_err(|error| error.to_string())?;
-    Ok(part_data(fetcher, &number).map_err(|error| error.to_string())?.map(|(data, _, _)| Supply::from(data)))
+    upload(PCBWAY_UPLOAD, staged)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+
     use super::*;
+    use crate::fab::bundle::{build, Options};
+
+    fn exported(name: &str) -> (PathBuf, PathBuf) {
+        let (_, board) = crate::fab::house_rules::tests::board(name, None, &[]);
+        let directory = crate::test_ref::scratch(name);
+        let file = directory.join("r.kicad_pcb");
+        fs::write(&file, crate::pcb::write_board(&board)).unwrap();
+        let built = build(&Options { house: House::Pcbway, board: file.clone(), out: directory.join("out"), check_zones: false, smd_only: false, drc: false }).unwrap();
+        (built.report, file)
+    }
+
+    fn server(reply: &'static str) -> (String, std::thread::JoinHandle<Vec<u8>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}/Common/KiCadUpFile/", listener.local_addr().unwrap());
+        let served = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream);
+            let mut length = 0;
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap() > 2 {
+                if let Some(value) = line.strip_prefix("Content-Length: ") {
+                    length = value.trim().parse().unwrap();
+                }
+                line.clear();
+            }
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            write!(reader.get_mut(), "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{reply}", reply.len()).unwrap();
+            body
+        });
+        (address, served)
+    }
 
     #[test]
-    fn savings_and_shortages_count_a_shared_part_number_once() {
-        let supply = |number: &str, stock, basic, prices: &[(u64, f64)]| Supply { number: number.into(), mpn: number.into(), maker: String::new(), package: "0603".into(), stock, basic, prices: prices.to_vec() };
-        let line = |part: &str, supply: &Supply| Line { parts: vec![part.into()], value: part.into(), number: supply.number.clone(), supply: Some(supply.clone()) };
-        let (dear, cheap) = (supply("C1", 15, false, &[(1, 0.5), (20, 0.4)]), supply("C2", 1000, true, &[(1, 0.1)]));
-        let mut order = Order { boards: 10, lines: vec![line("R1", &dear), line("R2", &dear)], ..Order::default() };
-        for part in ["R1", "R2"] {
-            order.offer(vec![part.into()], cheap.clone(), "cheaper".into()).unwrap();
+    fn pcbway_receives_the_staged_zip_with_the_board_size_and_layers() {
+        let (report, board) = exported("order-upload");
+        let staged = stage(&report, &board).unwrap();
+        let (address, served) = server(r#"{"redirect":"http://www.pcbway.com/orderonline.aspx?id=7"}"#);
+        assert_eq!(upload(&address, &staged).unwrap(), "https://www.pcbway.com/orderonline.aspx?id=7");
+        let body = served.join().unwrap();
+        let text = String::from_utf8_lossy(&body);
+        for (field, value) in [("boardWidth", "40"), ("boardHeight", "30"), ("boardLayer", "2")] {
+            assert!(text.contains(&format!("name=\"{field}\"\r\n\r\n{value}\r\n")), "{field}: {text}");
         }
-        let cost = |taken: &dyn Fn(usize) -> bool| (order.cost(10, taken) * 100.0).round();
-        assert_eq!([cost(&|_| false), cost(&|index| index == 0), cost(&|_| true)], [1100.0, 900.0, 200.0]);
-        assert_eq!(order.short(10, &|_| false).iter().map(|short| (short.need, short.stock)).collect::<Vec<_>>(), [(20, 15), (20, 15)]);
-        assert!(order.short(10, &|index| index == 0).is_empty());
+        assert!(text.contains("name=\"upload[file]\"; filename=\"r-pcbway-gerbers.zip\""), "{text}");
+        let zip = fs::read(&staged.zip).unwrap();
+        assert!(body.windows(zip.len()).any(|part| part == zip), "the body does not hold the ZIP");
+    }
+
+    #[test]
+    fn a_page_outside_pcbway_is_not_opened() {
+        for redirect in ["https://pcbway.com.evil.test/", "https://evilpcbway.com/", "https://www.pcbway.com@evil.test/", "https://evil.test\\@www.pcbway.com/", "//evil.test/", "file:///etc/passwd"] {
+            assert!(pcbway_page(PCBWAY_UPLOAD, redirect).is_err(), "{redirect}");
+        }
+        assert_eq!(pcbway_page(PCBWAY_UPLOAD, "/quote?id=1").unwrap(), "https://www.pcbway.com/quote?id=1");
+    }
+
+    #[test]
+    fn an_export_whose_board_or_zip_changed_is_not_staged() {
+        let (report, board) = exported("order-stale");
+        let staged = stage(&report, &board).unwrap();
+        let zip = fs::read(&staged.zip).unwrap();
+        fs::write(&staged.zip, b"other").unwrap();
+        assert!(stage(&report, &board).is_err());
+        fs::write(&staged.zip, zip).unwrap();
+        let text = fs::read_to_string(&board).unwrap();
+        fs::write(&board, format!("{text}\n")).unwrap();
+        assert!(stage(&report, &board).is_err());
     }
 }

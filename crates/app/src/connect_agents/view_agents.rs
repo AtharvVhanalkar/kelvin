@@ -1,6 +1,6 @@
 use kelvin_ax::ax::{Link, Preview};
 use kelvin_ax::talk::Talk;
-use rune::{El, col, icon, row, spacer, text};
+use rune::{Cursor, El, col, el, icon, row, spacer, text};
 use rune_kit::glyphs;
 
 use super::agents::{Progress, Row};
@@ -10,8 +10,9 @@ use crate::ai_switch::Use;
 use crate::shell::State;
 use crate::shell::chrome::caps;
 use crate::shell::keymap::Action;
+use crate::shell::model::AgentMode;
 use crate::shell::palette::form::chip;
-use crate::theme::{Colors, step, stroke, text as ty};
+use crate::theme::{Colors, radius, step, stroke, text as ty};
 
 fn status(open: &ConnectAgents, c: &Colors, entry: &Row) -> El {
     let client = entry.seen.client;
@@ -107,12 +108,36 @@ fn in_kelvin(s: &State) -> El {
         .children(talk)
 }
 
+const OUTSIDE_MODES: [(AgentMode, &str, &str); 3] = [
+    (AgentMode::Review, "Review", "Accept or reject each change before it applies. The agent waits for you."),
+    (AgentMode::ApplyThenReview, "Auto-apply", "Changes apply at once. Keep or undo the run afterwards. Saving and file operations still ask."),
+    (AgentMode::TrustedLive, "Trusted", "Changes apply and save inside the project without asking. Undo the run any time."),
+];
+
+fn review_choice(s: &State, c: &Colors) -> El {
+    let choices = OUTSIDE_MODES.map(|(mode, title, detail)| {
+        let on = s.preferences.as_ref().is_some_and(|p| p.outside_review == mode);
+        row().key(format!("outside-review-{title}")).gap(step::S3).items_center().px(step::S2).py(step::S1H).radius(radius::ROW)
+            .fill(if on { c.selected_wash } else { c.panel.alpha(0.0) })
+            .hover(c.hover).press(c.pressed).cursor(Cursor::Pointer).focusable(true)
+            .role("radio").label(format!("{title}. {detail}")).checked(on)
+            .child(col().gap(step::HALF).grow(1.0).min_w(0.0).child(text(title).font(ty::BODY_STRONG).color(c.ink)).child(note(c, detail)))
+            .child(el().w(step::S4).children(on.then(|| icon(&glyphs::CHECK, step::S3H).color(c.ink))))
+            .on_press(move |s: &mut State| s.set_outside_review(mode))
+    });
+    col().gap(step::S1).role("radiogroup").label("Review for agents outside Kelvin")
+        .child(text("When an outside agent changes a design").font(ty::BODY_STRONG).color(c.ink))
+        .children(choices)
+        .child(note(c, "Save preferences to apply this choice to every project on this computer. Access permissions stay the same."))
+}
+
 pub fn view(s: &State) -> El {
     let c = &s.theme.c;
     let page = col().px(step::S4).gap(step::S2).child(in_kelvin(s));
     if !s.ui.ai {
         return page;
     }
+    let page = page.child(review_choice(s, c));
     let Some(open) = s.connect_agents.as_deref() else { return page.child(note(c, "No agents found.")) };
     let keys = s.keymap.caps(Action::AgentBar);
     let copy = button(c, "copy-attach", "Copy", Weight::Quiet, true).on_press_tx(|_: &mut State, tx| tx.copy("kelvin mcp --attach"));

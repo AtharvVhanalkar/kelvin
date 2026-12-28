@@ -107,7 +107,7 @@ impl Form {
                                 .iter()
                                 .map(|value| {
                                     let layer = kelvin_engine::pcb::layer::PcbLayerId::name_to_layer(value).map(|layer| super::super::LayerId(layer.0 as u8));
-                                    let label = layer.and_then(|id| s.doc.layers.iter().find(|row| row.id == id)).map_or_else(|| value.clone(), |row| row.name.clone());
+                                    let label = layer.and_then(|id| s.shown_layers().iter().find(|row| row.id == id)).map_or_else(|| value.clone(), |row| row.name.clone());
                                     Pick { value: value.clone(), label, color: layer.map(|id| s.layer_color(id)) }
                                 })
                                 .collect();
@@ -774,7 +774,7 @@ pub fn output_field(form: &Form, c: &Colors) -> Option<El> {
         .grow(1.0)
         .min_w(0.0)
         .placeholder(export.spec.job.map_or("Path of the file to write", |job| job.placeholder), c.ink_muted)
-        .caret(c.accent, c.accent_wash)
+        .caret(c.accent, c.text_selection)
         .on_edit(edit_access(export_path))
         .on_input_change(|s: &mut State, _| {
             s.fill_form(|form| {

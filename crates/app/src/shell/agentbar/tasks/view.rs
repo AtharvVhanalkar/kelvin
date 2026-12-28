@@ -201,4 +201,5 @@ pub(in crate::shell) fn root(s: &State, cx: &Cx<State>, frame: &Frame) -> El {
         .children(preview.map(|x| drawing(s, frame, x, cx.env().scale)))
         .child(col().pin(None, None, Some(space::EDGE), Some(90.0)).child(toasts::view(s)))
         .children(confirm::view(s, [width, height]))
+        .children(crate::shell::palette::menu::text_menu::layer(s, [width, height]))
 }

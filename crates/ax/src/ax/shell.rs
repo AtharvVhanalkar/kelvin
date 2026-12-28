@@ -703,6 +703,17 @@ kelvin.apply("board_stackup.set", {copper_layers: 4,
 kelvin.apply("predefined_sizes.set", {via_dimensions: [{diameter_mm: 1.1, drill_mm: 0.55}]});
 ```
 
+## Reuse before drawing
+
+Search LCSC and import before drawing; `kelvin.lib.create` is for a part that is not sold. Both commands need access level `all`; when they are refused, ask the user to raise the level or to import the part.
+
+```
+kelvin parts search "raspberry pi pico" --limit 5 --json
+kelvin parts import C7203002 C783414 --project . --json
+```
+
+The part number decides the pin numbering: read `kelvin.find({kind:"pin",ref:"U1"})` before wiring (C7203002 is the Pico module, its pin 21 is GP16), and measure `kelvin.find({kind:"pad",ref:"U1"})` before placing a module footprint that may be longer than expected. For a passive keep `Device:R` or `Device:C` and put the LCSC number in a field the BOM reads (`LCSC Part #`, `LCSC Part`, `LCSC`).
+
 ## New library part
 
 For a new project, use the package dimensions in mm. This call generates, checks and registers a linked pair in `kelvin-parts`. It writes the library and tables immediately. Add `picture:true` to include an image. Use `preview:true` on the enclosing `do` to see the pair without writing. For an existing library replace `register:true, brief:true` with `library:"Local"` and use the normal checked save.
@@ -731,7 +742,7 @@ return kelvin.lib.create({
 
 To check existing files without writing, run `kelvin parts check libs/Local.kicad_sym libs/Local.pretty/Header3.kicad_mod --symbol Header3 --json`. This runs editor checks and compares pin and pad numbers. It cannot verify the datasheet.
 
-For manual pads, add `pin1_mark_mm:[-1.3,0]` to put a 0.3 mm dot beside pad 1 on the front silk. Keep its centre more than 0.25 mm from mask openings. A generated package supplies its own mark. For front SMD pads omit the drill. Use `footprint_name` for a different footprint name. Separate library nicknames require existing libraries and no registration. Add `picture:true` to see the first symbol unit and footprint together before saving. Read open pads in mm with `kelvin.find({kind:"pad",document:"Local:Header3"})`. Move an unambiguous pad with `kelvin.apply("footprint.edit_pads",{document:"Local:Header3",rows:[{number:"2",x:mm(1)}]})`.
+For manual pads, add `pin1_mark_mm:[-1.3,0]` to put a 0.3 mm dot beside pad 1 on the front silk. Keep its centre more than 0.25 mm from mask openings. A generated package supplies its own mark. For front SMD pads omit the drill. For a slot give `drill_mm:[width,height]`. Use `footprint_name` for a different footprint name. Separate library nicknames require existing libraries and no registration. Add `picture:true` to see the first symbol unit and footprint together before saving. Read open pads in mm with `kelvin.find({kind:"pad",document:"Local:Header3"})`. Move an unambiguous pad with `kelvin.apply("footprint.edit_pads",{document:"Local:Header3",rows:[{number:"2",x:mm(1)}]})`.
 
 For specified copper dimensions, use an existing project library with numbered pin objects. Omit `register`, `pin_type` and `package`. With a separate `pads` list, put coordinates and sizes there only. For symbol pins use `side`, `group` and `unit`. Give `pads` directly, e.g. `pads:[{number:1,at_mm:[-1,0],size_mm:[0.8,0.3]}, {number:2,at_mm:[1,0],size_mm:[0.8,0.3]}]`. Match pin numbers. The `package` option calculates a land pattern from component dimensions and tolerances.
 

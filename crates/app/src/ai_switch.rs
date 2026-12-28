@@ -92,7 +92,7 @@ pub fn visible(s: &State, action: Action) -> bool {
         Action::AcceptProposal | Action::RejectProposal if s.reviewing_sample() => true,
         Action::TurnAiOn => !on(s) && s.tour.is_none(),
         Action::AgentWorkspace => agent_mode(s),
-        Action::TurnAiOff | Action::AgentBar | Action::AgentMode | Action::StopAgent | Action::ConnectAgentOutside | Action::AcceptProposal | Action::RejectProposal => on(s),
+        Action::TurnAiOff | Action::AgentBar | Action::AgentMode | Action::StopAgent | Action::FollowAgent | Action::ConnectAgentOutside | Action::AcceptProposal | Action::RejectProposal => on(s),
         _ => true,
     }
 }

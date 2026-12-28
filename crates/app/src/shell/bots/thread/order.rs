@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use kelvin_ax::crew::{self, Entry, Party, Phase};
 use kelvin_engine::core::Engine;
 use kelvin_engine::datasheet_check::{self, Listed, Unchecked, sheets};
-use kelvin_engine::fab::order::{self, Order, Short, dollars};
+use kelvin_engine::fab::parts_order::{self as order, Order, Short, dollars};
 use rune::{Cursor, El, TextEdit, Tx, col, el, icon, row, spacer, text};
 use rune_kit::{RollingText, glyphs};
 

@@ -42,6 +42,7 @@ pub enum Via {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BottomTab {
     Autoroute,
+    Parts,
     Search,
     NetInspector,
     Console,
@@ -51,6 +52,7 @@ impl BottomTab {
     pub fn label(self) -> &'static str {
         match self {
             BottomTab::Autoroute => "Autoroute",
+            BottomTab::Parts => "Parts",
             BottomTab::Search => "Search",
             BottomTab::NetInspector => "Net inspector",
             BottomTab::Console => "Console",
@@ -60,6 +62,7 @@ impl BottomTab {
     fn id(self) -> &'static str {
         match self {
             BottomTab::Autoroute => "autoroute",
+            BottomTab::Parts => "parts",
             BottomTab::Search => "search",
             BottomTab::NetInspector => "net-inspector",
             BottomTab::Console => "console",
@@ -69,6 +72,7 @@ impl BottomTab {
     fn from_id(id: &str) -> Option<BottomTab> {
         match id {
             "autoroute" => Some(BottomTab::Autoroute),
+            "parts" => Some(BottomTab::Parts),
             "search" => Some(BottomTab::Search),
             "net-inspector" => Some(BottomTab::NetInspector),
             "console" => Some(BottomTab::Console),
@@ -77,7 +81,7 @@ impl BottomTab {
     }
 
     fn on_demand(self) -> bool {
-        matches!(self, BottomTab::Search | BottomTab::NetInspector | BottomTab::Console)
+        matches!(self, BottomTab::Parts | BottomTab::Search | BottomTab::NetInspector | BottomTab::Console)
     }
 }
 
@@ -146,6 +150,9 @@ impl Layout {
         layout.checks = object.get("checks").and_then(Value::as_bool).unwrap_or(tab == Some("checks") && layout.bottom && kind < 2);
         if let Some(tab) = tab.and_then(BottomTab::from_id) {
             layout.tab = tab;
+            if tab == BottomTab::Parts {
+                layout.bottom = false;
+            }
         } else {
             layout.bottom = false;
         }
@@ -184,7 +191,7 @@ fn kind_name(kind: usize) -> &'static str {
 }
 
 const BOARD_TABS: [BottomTab; 4] = [BottomTab::Autoroute, BottomTab::Search, BottomTab::NetInspector, BottomTab::Console];
-const SCHEMATIC_TABS: [BottomTab; 2] = [BottomTab::Search, BottomTab::Console];
+const SCHEMATIC_TABS: [BottomTab; 3] = [BottomTab::Search, BottomTab::Console, BottomTab::Parts];
 const LIBRARY_TABS: [BottomTab; 2] = [BottomTab::Search, BottomTab::Console];
 const NO_TABS: [BottomTab; 0] = [];
 
@@ -295,7 +302,13 @@ fn min_canvas_w(s: &State) -> f32 {
 }
 
 pub fn resolved(s: &State, window: [f32; 2], rail: f32) -> Resolved {
-    chat::reserve(s, window[0], resolve(layout_of(s), window, rail, want_of(s), content_of(s, s.ui.view), !s.ui.panels, min_canvas_w(s)))
+    let mut layout = *layout_of(s);
+    if s.ui.view == View::Footprint && layout.sidebar && layout.inspector && window[0] < NARROW_WINDOW {
+        let room = window[0] - MIN_CANVAS_W;
+        layout.inspector_w = layout.inspector_w.min(room - layout.sidebar_w);
+        layout.sidebar_w = layout.sidebar_w.min(room - INSPECTOR_MIN);
+    }
+    chat::reserve(s, window[0], resolve(&layout, window, rail, want_of(s), content_of(s, s.ui.view), !s.ui.panels, min_canvas_w(s)))
 }
 
 pub(crate) fn free_with_checks(s: &State, window: [f32; 2], checks: bool) -> [f32; 2] {
@@ -743,6 +756,8 @@ pub fn left(s: &State, frame: &Frame) -> Option<El> {
     let c = &s.theme.c;
     let content_h = frame.free()[3] + frame.dock;
     let width = frame.sidebar;
+    let route = super::tools::route::inspector(s);
+    let route_h = route.as_ref().map_or(0.0, |(_, height)| *height);
     let body = if let Some(vcs) = crate::vcs::view(s, content_h) {
         col().key("sidebar-vcs").grow(1.0).min_h(96.0).min_w(0.0).child(vcs)
     } else {
@@ -753,7 +768,7 @@ pub fn left(s: &State, frame: &Frame) -> Option<El> {
                         .child(header_row(s, "Layers", Action::ToggleDesignBlocks))
                         .child(col().grow(1.0).min_h(96.0).min_w(0.0).child(blocks))
                 } else {
-                    let (room, foot) = layers_panel::split(s, inspector::navigator_room(s, content_h));
+                    let (room, foot) = layers_panel::split(s, inspector::navigator_room(s, content_h) - route_h);
                     col().grow(1.0).min_h(0.0).min_w(0.0)
                         .child(col().grow(1.0).min_h(96.0).min_w(0.0).child(layers_panel::view(s, room)))
                         .child(layers_panel::foot(s, foot))
@@ -768,12 +783,12 @@ pub fn left(s: &State, frame: &Frame) -> Option<El> {
                     col().child(header_row(s, "Appearance", Action::V3dShowLayersManager))
                 }
             }
-            View::Footprint => col().grow(1.0).min_h(96.0).min_w(0.0).child(footprint_editor::panel(s, content_h)),
+            View::Footprint => col().grow(1.0).min_h(96.0).min_w(0.0).child(footprint_editor::layers::sidebar(s, content_h)),
             View::Symbol => col().grow(1.0).min_h(96.0).min_w(0.0).child(symbol_editor::panel(s, content_h)),
         }
     };
     let body = if matches!(s.ui.view, View::Board | View::Schematic) && !s.vcs.open {
-        let upper = if let Some(route) = super::tools::route::inspector(s) {
+        let upper = if let Some((route, _)) = route {
             col().grow(1.0).min_h(0.0).child(body).child(route)
         } else {
             body
@@ -807,6 +822,7 @@ pub fn right(s: &State, frame: &Frame) -> Option<El> {
         _ if checks_open(s) => checks::right_panel(s, frame.inspector, content_h),
         View::Gerber => gerbview::right(s, content_h),
         View::Symbol => symbol_editor::side(s, content_h),
+        View::Footprint => footprint_editor::properties::tabbed(s, inspector_body(s)),
         View::Schematic if s.simulator.as_ref().is_some_and(|simulator| !simulator.expanded) => crate::simulator::dock(s, frame.inspector, content_h - space::ROW_H).unwrap_or_else(|| inspector_body(s)),
         _ => {
             if let Some(plugin) = super::plugins::panel(s).filter(|_| matches!(s.opening, Opening::Ready) && matches!(s.ui.view, View::Board | View::Schematic)) {
@@ -836,8 +852,8 @@ pub fn right(s: &State, frame: &Frame) -> Option<El> {
 
 fn inspector_body(s: &State) -> El {
     match s.doc.selection.as_ref() {
-        Some(selection) => inspector::view(s, selection),
-        None => inspector::empty(s),
+        Some(selection) if !s.footprint_text_refused() => inspector::view(s, selection),
+        _ => footprint_editor::properties::view(s).unwrap_or_else(|| inspector::empty(s)),
     }
 }
 
@@ -850,6 +866,7 @@ fn header_of(s: &State, tab: BottomTab) -> Option<El> {
         return super::tools::autoroute_dock_header(s);
     }
     let count = match tab {
+        BottomTab::Parts => s.parts_panel.as_ref().map(|panel| format!("{} parts", panel.total)),
         BottomTab::Search => s.search_pane.as_ref().map(|pane| format!("{} results", pane.rows.len())),
         BottomTab::NetInspector => s.net_inspector.as_ref().map(|inspector| format!("{} nets", inspector.rows.len())),
         BottomTab::Autoroute | BottomTab::Console => None,
@@ -861,6 +878,7 @@ fn body_of(s: &State, tab: BottomTab) -> El {
     let c = &s.theme.c;
     let body = match tab {
         BottomTab::Autoroute => super::tools::autoroute_dock_body(s).unwrap_or_else(|| note("No autoroute run yet. Choose Autoroute to route the board.", c)),
+        BottomTab::Parts => super::parts_panel::view(s).unwrap_or_else(|| note("Open the parts panel to search LCEDA devices.", c)),
         BottomTab::Search => search_pane::view(s).unwrap_or_else(|| note("Nothing is being searched.", c)),
         BottomTab::NetInspector => net_inspector::view(s).unwrap_or_else(|| note("No net inspector is open.", c)),
         BottomTab::Console => console_body(s, c),
@@ -880,6 +898,7 @@ pub fn bottom(s: &State, frame: &Frame) -> Option<El> {
     if tabs.is_empty() {
         return None;
     }
+    let tabs: Vec<BottomTab> = tabs.iter().copied().filter(|tab| *tab != BottomTab::Parts || s.parts_panel.is_some()).collect();
     let c = &s.theme.c;
     let layout = layout_of(s);
     let active = if tabs.contains(&layout.tab) { layout.tab } else { tabs[0] };

@@ -1,19 +1,19 @@
 use super::*;
 
-pub(super) fn over(root: El, s: &State, cx: &mut Cx<State>, window_h: f32, simulator_over: bool) -> El {
+pub(super) fn over(root: El, s: &State, cx: &mut Cx<State>, [window_w, window_h]: [f32; 2], simulator_over: bool) -> El {
+    let text_menu = palette::menu::text_menu::is_open(s);
     root
         .children(s.calculator.as_ref().map(|calculator| crate::calculator::view(s, calculator, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.ui.palette_open.then(|| palette::view(s, window_h))).children(tour::leave_over(s))
         .children(chooser::view(s, window_h))
         .children(sheet_pin::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h])))
         .children(sheet_sync::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h])))
-        .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h]), s.palette.menu.as_ref().and_then(|menu| menu.anchor).and_then(|key| cx.layout(key))).filter(|_| !simulator_over))
+        .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h]), s.palette.menu.as_ref().and_then(|menu| menu.anchor).and_then(|key| cx.layout(key))).filter(|_| !simulator_over && !text_menu))
         .children(inspector::overlay(s))
         .children(checks::overlay(s))
         .children(layers_panel::colors::overlay(s))
         .children(viewer3d::appearance::overlay(s))
         .children(background_jobs::overlay(s))
-        .children(crate::update_notice::card(s))
         .children(s.setup.as_ref().filter(|_| !s.confirm.is_open()).map(|d| crate::setup::view(s, d, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(crate::project_manager::prompt(s))
         .children(s.rule_editor.as_ref().map(|e| crate::setup::rule_editor::view(s, e, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
@@ -26,7 +26,7 @@ pub(super) fn over(root: El, s: &State, cx: &mut Cx<State>, window_h: f32, simul
         .children(s.lib_links.as_ref().map(|t| crate::lib_links::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.lib_fields.as_ref().map(|t| crate::lib_fields::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.simulator.as_ref().filter(|simulator| simulator.expanded).map(|_| crate::simulator::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h]), s.palette.menu.as_ref().and_then(|menu| menu.anchor).and_then(|key| cx.layout(key))).filter(|_| simulator_over))
+        .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h]), s.palette.menu.as_ref().and_then(|menu| menu.anchor).and_then(|key| cx.layout(key))).filter(|_| simulator_over && !text_menu))
         .children(s.embedded_files.as_ref().map(|p| crate::embedded_files::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.generators_dialog.as_ref().map(|p| crate::generators_dialog::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.database_settings.as_ref().map(|p| crate::database_settings::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
@@ -55,6 +55,7 @@ pub(super) fn over(root: El, s: &State, cx: &mut Cx<State>, window_h: f32, simul
         .children(s.sim_model_dialog.as_ref().map(|d| crate::sim_model_dialog::view(s, d, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(confirm::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
         .children(crate::report_dialog::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
+        .children(palette::menu::text_menu::layer(s, [window_w, window_h]))
         .children(s.ui.control_states.then(|| states_scene::view(s)))
         .children(crate::intro::view(s, cx.is_reduced_motion()))
 }

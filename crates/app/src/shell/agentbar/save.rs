@@ -132,7 +132,7 @@ pub(super) fn view(s: &State, k: usize, turn: &Turn) -> Option<El> {
             .label("Command name")
             .autofocus()
             .placeholder("Name this command", c.ink_muted)
-            .caret(c.accent, c.accent_wash)
+            .caret(c.accent, c.text_selection)
             .on_edit(edit_access(|s: &mut State| &mut s.agent_bar.save.name))
             .on_input_key(on_key);
         let line = row().gap(8.0).items_center().child(row().grow(1.0).min_w(0.0).h(28.0).px(8.0).items_center().radius(radius::ROW).fill(c.well).child(field.grow(1.0).min_w(0.0)))

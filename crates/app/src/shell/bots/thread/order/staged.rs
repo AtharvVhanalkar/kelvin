@@ -1,6 +1,6 @@
 use kelvin_engine::datasheet_check::{Finding, Listed, Unchecked};
 use kelvin_engine::fab::ready::Made;
-use kelvin_engine::fab::order::{Line, Order, Supply, Swap};
+use kelvin_engine::fab::parts_order::{Line, Order, Supply, Swap};
 
 use super::super::super::State;
 use super::Found;

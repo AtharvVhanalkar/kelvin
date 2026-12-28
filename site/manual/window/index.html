@@ -15,7 +15,10 @@
 <h1>The window</h1>
 <p class="doc-lead">This page explains how Kelvin&#39;s single window is arranged so you can open projects, switch editors, split the workspace, find commands, and move around the canvas.</p>
 <p>Kelvin puts all of its editors in one window. The title bar holds the project name and the view switch, the canvas fills the center, editing tools sit in a strip at the bottom of the canvas, and <strong>Checks</strong> opens on the right.</p>
-<figure class="shot"><div class="shot-frame"><img src="/manual/images/window-board.png" alt="The Board view of a demo project: the appearance panel at the left, the Board, Schematic, and 3D switch in the title bar, the tool strip at the bottom of the canvas, and the Checks button at the top right." width="1440" height="900" loading="lazy" /></div><figcaption>The Board view of a demo project: the appearance panel at the left, the Board, Schematic, and 3D switch in the title bar, the tool strip at the bottom of the canvas, and the Checks button at the top right.</figcaption></figure>
+<figure class="shot"><div class="shot-frame"><img src="/manual/images/window-board.png" alt="The Board view of a demo project: the appearance panel at the left, the Schematic, Board, and 3D switch in the title bar, the tool strip at the bottom of the canvas, and the Checks button at the top right." width="1440" height="900" loading="lazy" /></div><figcaption>The Board view of a demo project: the appearance panel at the left, the Schematic, Board, and 3D switch in the title bar, the tool strip at the bottom of the canvas, and the Checks button at the top right.</figcaption></figure>
+<h2 id="build-your-first-board">Build your first board</h2>
+<p>Choose <strong>Build your first board</strong> on the welcome screen or in the Help menu. Kelvin opens a small LED project of its own and guides you through nine steps, from placing three parts to exporting Gerber and drill files. A step completes when your design shows that the work is done.</p>
+<p>Choose <strong>Pause</strong> to save and hide the guide. Choose <strong>Build your first board</strong> again to continue where you left off, even after closing Kelvin. <strong>Start the first board tutorial again</strong> in the Help menu makes a new copy and keeps your earlier one.</p>
 <h2 id="projects-and-tabs">Projects and tabs</h2>
 <p>When you start Kelvin, the start screen lists <strong>Recent projects</strong>, or <strong>Demo projects</strong> if you have none. Choose <strong>New project</strong> or <strong>Open Project</strong> to create or open a <code>.kicad_pro</code> file.</p>
 <p>Each project opens in its own tab. Click the project name in the title bar to open the project menu, where you can switch between open projects or use <strong>Open Recent</strong>, <strong>Open Project...</strong>, <strong>New Project...</strong>, <strong>Editors</strong>, <strong>Show in Finder</strong> (<strong>Show in File Manager</strong> on Windows and Linux), and <strong>Close Project</strong>. If the project is under version control, the menu also shows <strong>Edit history</strong> and the current git <strong>Branch</strong>.</p>
@@ -32,14 +35,14 @@
 <h2 id="views">Views</h2>
 <p>Use the view switch in the title bar to pick one of six editors for the open project:</p>
 <div class="table-wrap"><table class="dt dt--wide"><thead><tr><th scope="col">View</th><th scope="col">What it edits</th></tr></thead><tbody>
-<tr><th scope="row"><strong>Board</strong></th><td>The PCB (<code>.kicad_pcb</code>)</td></tr>
 <tr><th scope="row"><strong>Schematic</strong></th><td>The schematic sheets (<code>.kicad_sch</code>)</td></tr>
+<tr><th scope="row"><strong>Board</strong></th><td>The PCB (<code>.kicad_pcb</code>)</td></tr>
 <tr><th scope="row"><strong>3D</strong></th><td>The board in 3D</td></tr>
 <tr><th scope="row"><strong>Gerber</strong></th><td>Gerber and drill files, for inspecting fabrication output</td></tr>
 <tr><th scope="row"><strong>Footprint</strong></th><td>Library footprints</td></tr>
 <tr><th scope="row"><strong>Symbol</strong></th><td>Library symbols</td></tr>
 </tbody></table></div>
-<p>Press <code>Ctrl+1</code> to switch from the schematic to the board, and <code>Ctrl+2</code> to switch from the board to the schematic. Press <code>Alt+3</code> to open the <strong>3D</strong> view and <code>Ctrl+3</code> to open the <strong>Gerber</strong> viewer. To open the <strong>Footprint</strong> or <strong>Symbol</strong> view, run <strong>Footprint Editor</strong> or <strong>Symbol Editor</strong> from the command palette. In a narrow window, the view switch collapses into a <strong>Views</strong> menu.</p>
+<p>Press <code>Ctrl+1</code> for <strong>Schematic</strong> or <code>Ctrl+2</code> for <strong>Board</strong>. On a Mac, use <code>⌘1</code> and <code>⌘2</code>. These shortcuts switched places in 0.2.7 to match the tabs. Press <code>Alt+3</code> to open the <strong>3D</strong> view and <code>Ctrl+3</code> to open the <strong>Gerber</strong> viewer. To open the <strong>Footprint</strong> or <strong>Symbol</strong> view, run <strong>Footprint Editor</strong> or <strong>Symbol Editor</strong> from the command palette. In a narrow window, the view switch collapses into a <strong>Views</strong> menu.</p>
 <h2 id="split-view">Split view</h2>
 <p>Split view places two editors side by side, each with its own camera. Click the split icon in the title bar, or press <code>Ctrl+Shift+\</code>, to turn it on or off.</p>
 <p>Click the chevron beside the split icon to open the split menu:</p>
@@ -117,7 +120,7 @@
 <p>Kelvin never sends file names, folder names, designs, prompts, error messages or anything you type. The numbers go to <code>trykelvin.app</code>, which passes them without your network address to PostHog, the service that adds them up. Without a network Kelvin keeps the numbers and sends them later. What it has kept is in <code>kelvin-usage.json</code> in Kelvin&#39;s settings folder.</p>
 <h3 id="whats-new">What&#39;s new</h3>
 <p>After an update, choose <strong>See what&#39;s new</strong> above the canvas. The notice appears once and goes away when you start working. You can reopen it from <strong>Help &gt; What&#39;s new</strong> or <a href="#search-and-the-command-palette">Search</a>.</p>
-<p>The buttons take you to each new feature. Which ones are available depends on your editor and selection: in 0.2.6, for example, <strong>Edit selection</strong> needs a selected item on a board. Press <code>Esc</code> or click the close button to dismiss the panel.</p>
+<p>The buttons take you to each new feature. Which ones are available depends on your editor and selection: in 0.2.7, for example, <strong>Open parts panel</strong> needs an open schematic. Press <code>Esc</code> or click the close button to dismiss the panel.</p>
 <h2 id="view-controls">View controls</h2>
 <div class="table-wrap"><table class="dt dt--wide"><thead><tr><th scope="col">Action</th><th scope="col">Input</th></tr></thead><tbody>
 <tr><th scope="row">Zoom to fit the board or sheet</th><td><code>Ctrl+0</code> or <code>Shift+1</code></td></tr>

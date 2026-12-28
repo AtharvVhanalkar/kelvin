@@ -4,7 +4,7 @@ use std::sync::atomic::AtomicBool;
 
 use kelvin_engine::core::Engine;
 use kelvin_engine::datasheet_check::sheets;
-use kelvin_engine::fab::order::{self, Order, Supply};
+use kelvin_engine::fab::parts_order::{self as order, Order, Supply};
 use kelvin_engine::parts::Fetcher;
 use serde::Deserialize;
 use serde_json::{Value, json};

@@ -279,6 +279,7 @@ impl State {
         ledger::record(ledger::Event::Session);
         let onboarding = ledger::read();
         self.ui.ai = onboarding.ai.unwrap_or(true);
+        self.ui.outside_review = onboarding.outside_review.unwrap_or_default();
         self.ui.hints_on = onboarding.hints_on.unwrap_or(true);
         self.ui.agent_mode = onboarding.agent_mode.unwrap_or(true);
         self.ui.talk = onboarding.talk.unwrap_or_default();
@@ -591,6 +592,18 @@ impl State {
             self.close_first_run();
         } else {
             self.first_run_start_fresh();
+        }
+    }
+
+    pub(crate) fn first_run_working(&self) -> bool {
+        self.first_run.as_ref().is_some_and(|open| open.busy() || open.scanning.is_some())
+    }
+
+    pub(crate) fn first_run_take_project(&mut self, project: PathBuf) {
+        match self.first_run.as_ref().map(|open| open.blocked.as_ref()) {
+            Some(Some(Blocked::NoKicad | Blocked::TooNew)) => self.finish_gate(),
+            Some(None) => self.first_run_add_project(project),
+            _ => {}
         }
     }
 
