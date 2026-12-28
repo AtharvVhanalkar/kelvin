@@ -736,7 +736,7 @@ pub(super) fn warnings(plan: &Plan, base_board: &Board, inputs: &RouterInputs, l
     let check_before = || check(fills.timing.refill(file, base_board.clone(), &zones, inputs, job).1);
     let (prior, mut current) = rayon::join(check_before, || check(after));
     let mut repair = None;
-    if let Some((trial, checked, connected)) = super::pcb_route_auto::contact_width::repair(plan, base_board, inputs, log, spec, &current, &zones, job, joins.as_ref())
+    if let Some((trial, checked, connected)) = super::pcb_route_auto::contact_width::repair(plan, base_board, inputs, log, spec, &prior, &current, &zones, job, joins.as_ref())
         && is_clean(plan, base_board, inputs, &trial, fills, job) && job.stop() == Stop::Run
     {
         repair = Some(trial);
