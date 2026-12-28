@@ -15,10 +15,13 @@ enum Span {
     Pads,
     Lifted,
     Aligned,
+    Existing(Option<PcbLayerId>),
 }
 impl Span {
     fn pitch(self, area: &Box2I, d: i64) -> i32 {
         match self {
+            Self::Existing(_) if d < 12_000_000 => STEP,
+            Self::Existing(_) if d >= 40_000_000 => 100_000,
             Self::Aligned if d <= 9_000_000 => fine::PITCH,
             Self::Aligned if area.size_max() <= 43_000_000 => STEP,
             Self::Aligned if area.size_max() >= 110_000_000 => 100_000,
@@ -180,6 +183,18 @@ impl Draft<'_> {
         self.trunk(desk, tool, net, [a, b], &left, &right, if fixed { Span::Lifted } else { Span::Pads })
     }
 
+    pub(super) fn existing_link(
+        &self,
+        desk: &Desk<'_>,
+        tool: &mut RouterTool,
+        net: i32,
+        ends: [V2; 2],
+        face: Option<PcbLayerId>,
+    ) -> Option<Vec<BoardTrack>> {
+        let [left, right] = ends.map(|at| [Exit { at, copper: Vec::new() }]);
+        self.trunk(desk, tool, net, ends, &left, &right, Span::Existing(face))
+    }
+
     fn trunk(
         &self,
         desk: &Desk<'_>,
@@ -193,18 +208,27 @@ impl Draft<'_> {
         let d = i64::from((a - b).euclidean_norm());
         let (margin, limit, length) = match mode {
             Span::Lifted => (25_000_000, 4_700_000, 3 * d),
+            Span::Existing(_) => (if d < 12_000_000 { 3_000_000 } else { 7_000_000 }, 2_600_000, (3 * d).max(MAX_LINK)),
             Span::Pads => (MARGIN, 3_000_000, 2 * d),
             Span::Aligned => (if d <= 9_000_000 { 7_000_000 } else { 11_000_000 }, 5_300_000, (2 * d).max(MAX_LINK)),
         };
         let area = Box2I::by_corners(a, b).inflated_by(margin);
         let pitch = mode.pitch(&area, d);
-        let phase = if mode == Span::Aligned { self.mesh.lattice.origin } else { V2::new(0, 0) };
-        let separation = if mode == Span::Aligned { 500_000 } else { 1_000_000 };
-        for &layer in &self.mesh.lattice.layers {
+        let mut layers = self.mesh.lattice.layers.clone();
+        let (phase, separation) = match mode {
+            Span::Existing(face) => {
+                layers.retain(|&l| face.is_none_or(|side| side == l));
+                layers.sort_by_key(|&l| l == F_CU || l == B_CU);
+                (a, 0)
+            }
+            Span::Aligned => (self.mesh.lattice.origin, 500_000),
+            _ => (V2::new(0, 0), 1_000_000),
+        };
+        for layer in layers {
             if desk.request.job.cancelled() {
                 return None;
             }
-            if layer == F_CU || layer == B_CU || desk.request.plan.planes().contains(&layer) {
+            if !matches!(mode, Span::Existing(_)) && (layer == F_CU || layer == B_CU) || desk.request.plan.planes().contains(&layer) {
                 continue;
             }
             let Some(width) = self.trace_width(desk, tool, net, layer, a, b) else { continue };
