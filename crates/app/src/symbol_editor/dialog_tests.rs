@@ -187,4 +187,13 @@ fn the_panel_writes_one_property_of_the_selected_item(s: &mut State, id: kelvin_
     let inherited = s.symbol_editor.pin_rows[0].id;
     s.begin_symbol_item_edit(inherited, ItemText::PinName, &mut rune::Tx::default());
     assert!(s.symbol_editor.edit.is_none(), "the drawing of a derived symbol is its parent's, so the panel takes no text for it");
+
+    let field = super::parts::field_id("Value");
+    let held = |s: &State| s.symbol_view("pic_programmer", "DERIVED").unwrap().ordered_fields()[1].clone();
+    let before = held(s);
+    begin(s, field, ItemText::TextX, "5.08");
+    assert!(s.commit_symbol_field());
+    s.choose_symbol_item(field, ItemChoice::TextOrientation, "vertical");
+    let after = held(s);
+    assert_eq!((after.text.pos, after.text.angle, &after.text.text, after.text.size), (kelvin_engine::geom::V2::new(50_800, before.text.pos.y), 90.0, &before.text.text, before.text.size), "a derived symbol has fields of its own, and each change leaves the rest");
 }

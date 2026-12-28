@@ -264,7 +264,7 @@ fn page(s: &State) -> El {
     let body = match shown.as_slice() {
         [] => col().child(fields(s)).child(properties(s)),
         [id] => match part(*id).and_then(|part| part.field.as_deref()) {
-            Some(name) => col().key("sym-fields").pt(crate::theme::step::S1).children(s.symbol_editor.fields.iter().find(|field| field.name == name).map(|field| field_row(s, field))),
+            Some(name) => col().key("sym-fields").pt(crate::theme::step::S1).children(s.symbol_editor.fields.iter().find(|field| field.name == name).map(|field| field_row(s, field))).child(super::item::view(s, *id)),
             None => super::item::view(s, *id),
         },
         _ => col(),

@@ -1,6 +1,7 @@
 use kelvin_engine::core::symbol_edit::orientation_name;
 use kelvin_engine::kiid::Kiid;
-use kelvin_engine::sch::common::FillType;
+use kelvin_engine::sch::common::{FillType, HAlign, VAlign};
+use kelvin_engine::sch::field::Field;
 use kelvin_engine::sch::lib_symbol::{LibItem, Pin};
 use kelvin_engine::sch::shape::Shape;
 use kelvin_engine::sch::{pin_shape_token, pin_type_token};
@@ -35,6 +36,9 @@ pub enum ItemText {
     LineWidth,
     LineColor,
     FillColor,
+    TextX,
+    TextY,
+    TextSize,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -52,11 +56,15 @@ pub enum ItemChoice {
     PinOrientation,
     LineStyle,
     Fill,
+    TextOrientation,
+    TextAcross,
+    TextUpright,
 }
 
 enum Shown {
     Pin(Box<Pin>),
     Shape(Box<Shape>),
+    Field(Box<Field>),
 }
 
 impl Shown {
@@ -64,11 +72,21 @@ impl Shown {
         match self {
             Shown::Pin(_) => "lib_pin.set",
             Shown::Shape(_) => "lib_shape.set",
+            Shown::Field(_) => "lib_field.set",
         }
+    }
+
+    fn target(&self, id: Kiid, mut args: Value) -> Value {
+        match self {
+            Shown::Field(field) => args["field"] = json!(field.display_name()),
+            _ => args["id"] = json!(id.to_string()),
+        }
+        args
     }
 
     fn texts(&self) -> Vec<ItemText> {
         match self {
+            Shown::Field(_) => vec![ItemText::TextX, ItemText::TextY, ItemText::TextSize],
             Shown::Pin(_) => vec![ItemText::PinName, ItemText::PinNumber, ItemText::PinX, ItemText::PinY, ItemText::PinLength, ItemText::PinNameSize, ItemText::PinNumberSize],
             Shown::Shape(shape) if shape.fill.kind == FillType::Color => vec![ItemText::LineWidth, ItemText::LineColor, ItemText::FillColor],
             Shown::Shape(_) => vec![ItemText::LineWidth, ItemText::LineColor],
@@ -89,6 +107,9 @@ impl ItemText {
             ItemText::LineWidth => ("stroke_width", "Line width"),
             ItemText::LineColor => ("line_color", "Line color"),
             ItemText::FillColor => ("fill_color", "Fill color"),
+            ItemText::TextX => ("x", "X position"),
+            ItemText::TextY => ("y", "Y position"),
+            ItemText::TextSize => ("size", "Text size"),
         }
     }
 
@@ -113,6 +134,9 @@ impl ItemText {
             (ItemText::LineWidth, Shown::Shape(shape)) if shape.stroke.width > 0 => length(shape.stroke.width),
             (ItemText::LineColor, Shown::Shape(shape)) => color_text(shape.stroke.color),
             (ItemText::FillColor, Shown::Shape(shape)) => color_text(shape.fill.color),
+            (ItemText::TextX, Shown::Field(field)) => length(field.text.pos.x),
+            (ItemText::TextY, Shown::Field(field)) => length(field.text.pos.y),
+            (ItemText::TextSize, Shown::Field(field)) => length(field.text.size.y),
             _ => String::new(),
         }
     }
@@ -131,6 +155,8 @@ impl ItemText {
         Ok(match (self, item) {
             (ItemText::PinX, Shown::Pin(pin)) => json!({ "at": [nm, i64::from(pin.position.y) * NM_PER_IU] }),
             (ItemText::PinY, Shown::Pin(pin)) => json!({ "at": [i64::from(pin.position.x) * NM_PER_IU, nm] }),
+            (ItemText::TextX, Shown::Field(field)) => json!({ "at": [nm, i64::from(field.text.pos.y) * NM_PER_IU] }),
+            (ItemText::TextY, Shown::Field(field)) => json!({ "at": [i64::from(field.text.pos.x) * NM_PER_IU, nm] }),
             _ => json!({ self.parts().0: nm }),
         })
     }
@@ -144,6 +170,9 @@ impl ItemChoice {
             ItemChoice::PinOrientation => ("orientation", "Orientation", "sym-item-orientation"),
             ItemChoice::LineStyle => ("line_style", "Line style", "sym-item-line-style"),
             ItemChoice::Fill => ("fill", "Fill", "sym-item-fill"),
+            ItemChoice::TextOrientation => ("orientation", "Orientation", "sym-item-text-orientation"),
+            ItemChoice::TextAcross => ("h_align", "H align", "sym-item-h-align"),
+            ItemChoice::TextUpright => ("v_align", "V align", "sym-item-v-align"),
         }
     }
 
@@ -154,6 +183,9 @@ impl ItemChoice {
             ItemChoice::PinOrientation => (&ORIENTATIONS, &ORIENTATION_LABELS),
             ItemChoice::LineStyle => (&STYLES, &STYLE_LABELS),
             ItemChoice::Fill => (&FILLS, &FILL_LABELS),
+            ItemChoice::TextOrientation => (&["horizontal", "vertical"], &["Horizontal", "Vertical"]),
+            ItemChoice::TextAcross => (&["left", "center", "right"], &["Left", "Center", "Right"]),
+            ItemChoice::TextUpright => (&["top", "center", "bottom"], &["Top", "Center", "Bottom"]),
         }
     }
 
@@ -164,6 +196,17 @@ impl ItemChoice {
             (ItemChoice::PinOrientation, Shown::Pin(pin)) => orientation_name(pin.orientation),
             (ItemChoice::LineStyle, Shown::Shape(shape)) => shape.stroke.style.token(),
             (ItemChoice::Fill, Shown::Shape(shape)) => fill_token(shape.fill.kind),
+            (ItemChoice::TextOrientation, Shown::Field(field)) => if field.text.angle.rem_euclid(180.0) == 90.0 { "vertical" } else { "horizontal" },
+            (ItemChoice::TextAcross, Shown::Field(field)) => match field.text.h_align {
+                HAlign::Left => "left",
+                HAlign::Center => "center",
+                HAlign::Right => "right",
+            },
+            (ItemChoice::TextUpright, Shown::Field(field)) => match field.text.v_align {
+                VAlign::Top => "top",
+                VAlign::Center => "center",
+                VAlign::Bottom => "bottom",
+            },
             _ => "",
         }
     }
@@ -172,20 +215,23 @@ impl ItemChoice {
 impl State {
     fn symbol_item(&self, id: Kiid) -> Option<Shown> {
         let (library, symbol) = self.symbol_editor.open.as_deref()?.split_once(':')?;
-        self.symbol_view(library, symbol).ok()?.items.into_iter().find_map(|item| match item {
+        let view = self.symbol_view(library, symbol).ok()?;
+        if let Some(field) = view.fields.iter().find(|field| super::parts::field_id(&field.display_name()) == id) {
+            return Some(Shown::Field(Box::new(field.clone())));
+        }
+        view.items.into_iter().find_map(|item| match item {
             LibItem::Pin(pin) if pin.uuid == id => Some(Shown::Pin(Box::new(pin))),
             LibItem::Shape(shape) if shape.uuid == id => Some(Shown::Shape(Box::new(shape))),
             _ => None,
         })
     }
 
-    fn set_symbol_item(&mut self, id: Kiid, mut args: Value) {
+    fn set_symbol_item(&mut self, id: Kiid, args: Value) {
         if !self.commit_symbol_field() {
             return;
         }
-        let Some(command) = self.symbol_item(id).map(|item| item.command()) else { return };
-        args["id"] = json!(id.to_string());
-        self.symbol_call(command, args);
+        let Some(item) = self.symbol_item(id) else { return };
+        self.symbol_call(item.command(), item.target(id, args));
     }
 
     pub(crate) fn choose_symbol_item(&mut self, id: Kiid, choice: ItemChoice, token: &'static str) {
@@ -200,11 +246,12 @@ impl State {
     }
 
     pub(super) fn begin_symbol_item_edit(&mut self, id: Kiid, property: ItemText, tx: &mut Tx) {
-        if !self.commit_symbol_field() || !self.symbol_editor.parent.is_empty() {
+        if !self.commit_symbol_field() {
             return;
         }
         let units = self.doc.cursor.units;
-        let Some(initial) = self.symbol_item(id).map(|item| property.shown(&item, units)) else { return };
+        let Some(item) = self.symbol_item(id).filter(|item| matches!(item, Shown::Field(_)) || self.symbol_editor.parent.is_empty()) else { return };
+        let initial = property.shown(&item, units);
         let name = property.edit_name();
         self.symbol_editor.field_text = TextEdit::new(initial.clone());
         tx.focus_when_shown(field_key(&name), true);
@@ -233,9 +280,8 @@ impl State {
 
     pub(super) fn write_symbol_item(&mut self, edit: &ItemEdit, raw: &str) -> Result<(), String> {
         let Some(item) = self.symbol_item(edit.id).filter(|_| raw != edit.initial) else { return Ok(()) };
-        let written = edit.property.args(&item, edit.units, raw).and_then(|mut args| {
-            args["id"] = json!(edit.id.to_string());
-            match self.symbol_args(item.command(), args) {
+        let written = edit.property.args(&item, edit.units, raw).and_then(|args| {
+            match self.symbol_args(item.command(), item.target(edit.id, args)) {
                 Some(args) => self.apply_symbol_call(item.command(), args),
                 None => Ok(()),
             }
@@ -345,6 +391,17 @@ pub(super) fn view(s: &State, id: Kiid) -> El {
             .child(choice(ItemChoice::Fill))
             .children(texts(if shape.fill.kind == FillType::Color { &[ItemText::FillColor] } else { &[] }))
             .child(flag_line(s, id, "private", "Private to Symbol Editor", shape.private)),
+        Shown::Field(field) => {
+            return col().key("sym-item").gap(step::HALF)
+                .children(texts(&[ItemText::TextX, ItemText::TextY, ItemText::TextSize]))
+                .child(choice(ItemChoice::TextOrientation))
+                .child(choice(ItemChoice::TextAcross))
+                .child(choice(ItemChoice::TextUpright))
+                .child(flag_line(s, id, "visible", "Visible", field.text.visible))
+                .child(flag_line(s, id, "show_name", "Show field name", field.show_name))
+                .child(flag_line(s, id, "bold", "Bold", field.text.bold))
+                .child(flag_line(s, id, "italic", "Italic", field.text.italic));
+        }
     };
     if let Some(reason) = s.symbol_drawing_locked() {
         let open = button(&s.theme.kit, "sym-open-parent", &format!("Open {}", s.symbol_editor.parent), Weight::Secondary).w_full().h(space::ROW_H).on_press(State::open_parent_symbol);
