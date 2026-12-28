@@ -354,7 +354,12 @@ impl Desk<'_> {
                 None => return,
                 Some(Ok(pass)) => {
                     if pass.checked.open > 0 && dense_timed(self.request.plan) {
+                        let before = checkpoints.held_open();
                         exits::recover(self, mesh, pass, checkpoints);
+                        let Request { plan, original, inputs, job, spec, .. } = *self.request;
+                        if plan.full_check && before != checkpoints.held_open() && !job.cancelled() {
+                            checkpoints.reinforce(plan, original, inputs, job, &mut spec.borrow_mut());
+                        }
                     } else {
                         self.submit(mesh, pass.checked, checkpoints);
                     }

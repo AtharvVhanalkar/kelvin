@@ -118,6 +118,60 @@ fn reinforce(
     None
 }
 
+fn reverse_bend(
+    plan: &Plan, board: &Board, rules: &mut Spec, added: &HashSet<Kiid>, replacements: &mut BTreeMap<Kiid, BoardTrack>,
+    pad: &Pad, layer: PcbLayerId, start: V2,
+) -> Option<()> {
+    let adjacent = |at: V2, skip: Kiid| {
+        let mut legs = board.tracks.iter().filter_map(|item| {
+            let BoardTrack::Track(t) = item else { return None };
+            if t.net != pad.net || t.layer != layer || t.uuid == skip { return None; }
+            let other = if t.start == at { t.end } else if t.end == at { t.start } else { return None };
+            Some((t, other))
+        });
+        let leg = legs.next()?;
+        legs.next().is_none().then_some(leg)
+    };
+    let (a, bend) = adjacent(start, Kiid::NIL)?;
+    let (b, end) = adjacent(bend, a.uuid)?;
+    if a.width != b.width || !pad.hit_test_on_layer(end, 0, layer, board.design.max_error)
+        || [a, b].iter().any(|t| t.mid.is_some() || t.locked || !added.contains(&t.uuid) || replacements.contains_key(&t.uuid))
+    {
+        return None;
+    }
+    let swap = |x: i32, y: i32, old: i32| i32::try_from(i64::from(x) + i64::from(y) - i64::from(old)).ok();
+    let corner = V2::new(swap(start.x, end.x, bend.x)?, swap(start.y, end.y, bend.y)?);
+    if corner == bend || !rules.permits_track(pad.net, layer, corner, a.width) {
+        return None;
+    }
+    let move_end = |t: &Track| {
+        let mut moved = t.clone();
+        if t.start == bend { moved.start = corner; } else { moved.end = corner; }
+        let item = BoardTrack::Track(moved);
+        (!plan.protect.kept(board, &BoardTrack::Track(t.clone())) && !plan.protect.kept(board, &item)).then_some((t.uuid, item))
+    };
+    replacements.extend([move_end(a)?, move_end(b)?]);
+    Some(())
+}
+
+fn pad_contact(pad: &Pad, layer: PcbLayerId, start: V2, radius: i32, width: i32, at: V2) -> Option<V2> {
+    if pad.shape(layer) != PadShape::Custom {
+        let pos = pad.shape_pos(layer);
+        let size = pad.size(layer);
+        let short = size.x.min(size.y);
+        let mut axis = V2::new((size.x - short) / 2, (size.y - short) / 2);
+        crate::geom::trigo::rotate_point(&mut axis, crate::pcb::shape_geom::geom_angle(pad.padstack.orientation));
+        let nearest = crate::geom::seg::Seg::new(pos - axis, pos + axis).nearest_point(start);
+        if nearest != start && apart(nearest, start) <= f64::from(radius) + f64::from(width) + f64::from(short / 2) {
+            return Some(nearest);
+        }
+    }
+    let direction = crate::geom::direction45::Direction45::from_vector(at - start, false);
+    let reach = if pad.shape(layer) == PadShape::Custom { radius.checked_mul(2)? } else { radius };
+    let delta = direction.to_vector().resize(reach.checked_add(width)?);
+    Some(V2::new(start.x.checked_add(delta.x)?, start.y.checked_add(delta.y)?))
+}
+
 pub(in crate::core) fn repair(
     plan: &Plan, base: &Board, inputs: &RouterInputs, log: &[Entry],
     rules: &mut Spec, prior: &[Violation], current: &[Violation], zones: &[u32], job: &Job, before: Option<&Joins>,
@@ -135,6 +189,7 @@ pub(in crate::core) fn repair(
     let centered = junctions(plan, &board, rules, &added, current, &mut ids, &mut replacements, &mut changes);
     let mut links = BTreeMap::new();
     let mut bridges = Vec::new();
+    let mut bends = Vec::new();
     let mut tool = None;
     for issue in current.iter().filter(|v| v.code == DrcCode::ConnectionWidth && !v.excluded) {
         let MarkerLayer::Board(layer) = issue.layer else { continue };
@@ -156,12 +211,13 @@ pub(in crate::core) fn repair(
         let Some(pad) = base.footprints.iter().flat_map(|fp| &fp.pads)
             .find(|pad| issue.items.contains(&pad.uuid) && pad.is_on_layer(layer)) else { continue };
         let net = pad.net;
-        if net <= 0 || !plan.allows(net, layer) || plan.windows.contains_key(&net)
+        if net <= 0 || !plan.allows(net, layer)
             || plan.net_intent(net).is_some_and(|i| i.skip || i.protect || i.pair_mate.is_some())
-            || rules.net(net).is_none_or(|n| n.skew.is_some() || !n.length.is_empty() || n.partner.is_some())
+            || rules.net(net).is_none_or(|n| n.partner.is_some())
         {
             continue;
         }
+        let timed = plan.windows.contains_key(&net) || rules.net(net).is_some_and(|n| n.skew.is_some() || !n.length.is_empty());
         for item in &board.tracks {
             let BoardTrack::Via(via) = item else { continue };
             if via.net != net || !added.contains(&via.uuid) || !via_layer_set(&board, via).contains(layer)
@@ -175,10 +231,14 @@ pub(in crate::core) fn repair(
             {
                 continue;
             }
-            let direction = crate::geom::direction45::Direction45::from_vector(issue.position - start, false);
-            let reach = if pad.shape(layer) == PadShape::Custom { radius.checked_mul(2)? } else { radius };
-            let delta = direction.to_vector().resize(reach.checked_add(width)?);
-            let end = V2::new(start.x.checked_add(delta.x)?, start.y.checked_add(delta.y)?);
+            if timed {
+                if reverse_bend(plan, &board, rules, &added, &mut replacements, pad, layer, start).is_some() {
+                    bends.push(issue);
+                    break;
+                }
+                continue;
+            }
+            let Some(end) = pad_contact(pad, layer, start, radius, width, issue.position) else { continue };
             if !pad.hit_test_on_layer(end, 0, layer, board.design.max_error)
                 || !rules.permits_track(net, layer, start, width) || !rules.permits_track(net, layer, end, width)
             {
@@ -196,6 +256,10 @@ pub(in crate::core) fn repair(
         let MarkerLayer::Board(layer) = v.layer else { return true };
         v.code != DrcCode::TrackNotCenteredOnVia || v.excluded || v.items.get(1).is_none_or(|id| !centered.contains(&(*id, layer)))
     }).collect();
+    for issue in bends {
+        let index = remaining.iter().position(|&old| old == issue)?;
+        remaining.swap_remove(index);
+    }
     for (mut item, issue) in links.into_values() {
         let index = remaining.iter().position(|&old| old == issue)?;
         remaining.swap_remove(index);
@@ -233,7 +297,8 @@ pub(in crate::core) fn repair(
     let checked = violations(&plan.file, inputs.project_file(), inputs.rules(), board, None, zones, job);
     if job.stop() != Stop::Run || checked.len() != remaining.len() { return None; }
     for issue in &checked {
-        let index = remaining.iter().position(|&old| old == issue)?;
+        let index = remaining.iter().position(|&old| old == issue
+            || before.is_some() && old.code == DrcCode::UnconnectedItems && issue.code == old.code && old.excluded == issue.excluded)?;
         remaining.swap_remove(index);
     }
     Some((trial, checked, joins))

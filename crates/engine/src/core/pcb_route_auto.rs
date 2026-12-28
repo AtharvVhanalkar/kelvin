@@ -842,7 +842,10 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
     if plan.full_check && verified == Stop::Run {
         let read = bridged.is_some() || plan.whole && (!failed.is_empty() || !plan.skipped.is_empty());
         let repair;
-        (warnings_found, final_joins, repair) = warnings(plan, base_board, inputs, &log, &mut fills, job, read, &mut rules.borrow_mut());
+        (warnings_found, final_joins, repair) = warnings(
+            plan, base_board, inputs, &log, &mut fills, job, read, &mut rules.borrow_mut(),
+            |trial, fills| super::pcb_route_verify::is_clean(plan, base_board, inputs, trial, fills, job),
+        );
         if let Some(updated) = repair {
             log = updated;
             tool = None;

@@ -721,7 +721,10 @@ pub(super) struct Warning {
     items: Vec<String>,
 }
 
-pub(super) fn warnings(plan: &Plan, base_board: &Board, inputs: &RouterInputs, log: &[Entry], fills: &mut BaseFills, job: &Job, read_back: bool, spec: &mut super::pcb_route_spec::Spec) -> (Vec<Warning>, Option<Joins>, Option<Vec<Entry>>) {
+pub(super) fn warnings(
+    plan: &Plan, base_board: &Board, inputs: &RouterInputs, log: &[Entry], fills: &mut BaseFills, job: &Job, read_back: bool,
+    spec: &mut super::pcb_route_spec::Spec, approve: impl FnOnce(&[Entry], &mut BaseFills) -> bool,
+) -> (Vec<Warning>, Option<Joins>, Option<Vec<Entry>>) {
     if new_items(log).is_empty() {
         return (Vec::new(), None, None);
     }
@@ -737,7 +740,7 @@ pub(super) fn warnings(plan: &Plan, base_board: &Board, inputs: &RouterInputs, l
     let (prior, mut current) = rayon::join(check_before, || check(after));
     let mut repair = None;
     if let Some((trial, checked, connected)) = super::pcb_route_auto::contact_width::repair(plan, base_board, inputs, log, spec, &prior, &current, &zones, job, joins.as_ref())
-        && is_clean(plan, base_board, inputs, &trial, fills, job) && job.stop() == Stop::Run
+        && approve(&trial, fills) && job.stop() == Stop::Run
     {
         repair = Some(trial);
         current = checked;

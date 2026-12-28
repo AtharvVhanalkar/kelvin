@@ -83,6 +83,20 @@ impl Checkpoints {
         true
     }
 
+    pub(in crate::core) fn reinforce(&mut self, plan: &Plan, board: &Board, inputs: &RouterInputs, job: &Job, spec: &mut super::Spec) {
+        if job.stop() != Stop::Run || self.clean.is_empty() {
+            return;
+        }
+        let Some(guard) = self.guard(plan, board, inputs, job) else { return };
+        let (_, _, trial) = super::warnings(
+            plan, board, inputs, &self.clean, &mut self.fills, job, true, spec,
+            |trial, _| guard.passes(&board_with(board, trial), job),
+        );
+        if let Some(log) = trial {
+            self.save(plan, board, inputs, log, job);
+        }
+    }
+
     pub(in crate::core) fn recouple(&mut self, plan: &Plan, original: &Board, inputs: &RouterInputs, job: &Job) -> Result<(), super::CommandError> {
         if !matches!(self.held, Some((0, 0, Reverse(1..), ..))) || job.stop() != Stop::Run {
             return Ok(());
