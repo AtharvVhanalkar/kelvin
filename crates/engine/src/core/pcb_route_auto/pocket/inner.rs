@@ -115,7 +115,7 @@ fn route(pass: &Pass, board: &Board, track: &Track, outer: bool, ids: &mut Coppe
     sizes.via_diameter = diameter;
     sizes.via_drill = drill;
     let layers: Vec<_> = plan
-        .searched_layers()
+        .searched
         .iter()
         .copied()
         .filter(|&l| {

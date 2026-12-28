@@ -210,7 +210,7 @@ pub(super) fn recover(pass: &mut Pass, board: &Board, log: &mut Vec<Entry>, fail
             continue;
         };
 
-        for &layer in plan.searched_layers().iter().rev() {
+        for &layer in plan.searched.iter().rev() {
             if [F_CU, B_CU].contains(&layer)
                 || nets
                     .iter()

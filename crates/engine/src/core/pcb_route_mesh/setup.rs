@@ -132,8 +132,8 @@ impl Survey<'_> {
         let nets = crew.each(codes.len(), |tool, at| {
             let code = codes[at];
             let style = styles.of[&code];
-            let stubs = surveyor.stubs(tool, code, &styles.all[style], &walls[style]);
             let allowed = allowed[at];
+            let stubs = surveyor.stubs(tool, (code, allowed), &styles.all[style], &walls[style]);
             Net::unset(code, style, allowed, poured.contains(&code), stubs)
         });
         let via_costs = [recipe.first_via_length, recipe.via_length].map(|length| (length / lattice.pitch) as u32 * search::STEP);
