@@ -204,6 +204,7 @@ fn prepare_in(release: &Release, context: &Context) -> Result<Ready, Failure> {
         side::failpoint("archive-verified");
     }
     if !staged {
+        heard(1, 1);
         unpack_download(&folder, &file, &expected, release, work)?;
     }
     let ready = Ready { version: release.version.clone(), root: install.root.clone() };
