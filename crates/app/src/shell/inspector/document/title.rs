@@ -134,6 +134,10 @@ impl State {
         self.begin_title_text(TitleText::ALL[at.rem_euclid(TitleText::ALL.len() as isize) as usize], tx);
     }
 
+    pub(in crate::shell) fn title_text_waits(&self) -> bool {
+        self.title_draft.as_ref().is_some_and(|draft| draft.text.text != draft.initial)
+    }
+
     pub(in crate::shell) fn commit_title_text(&mut self) -> bool {
         let Some(draft) = self.title_draft.take() else { return true };
         if draft.text.text == draft.initial || draft.project != self.engine_nonce {
