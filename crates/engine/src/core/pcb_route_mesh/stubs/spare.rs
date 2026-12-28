@@ -1,7 +1,7 @@
 use super::{BEYOND, FRAC_PI_4, FieldProbe, ItemRef, LONGER, OPEN, Ray, RouterTool, SHUT, Stub, Style, Surveyor, V2, Walls, net_handle};
 
 fn angle(delta: V2) -> f64 {
-    f64::from(delta.y).atan2(f64::from(delta.x))
+    libm::atan2(f64::from(delta.y), f64::from(delta.x))
 }
 
 impl Surveyor<'_> {
@@ -24,13 +24,13 @@ impl Surveyor<'_> {
         for first in std::iter::once(None).chain(nearby.map(Some)) {
             let pivot = first.map_or(ray.from, |pad| pad.pos);
             let launch = angle(pivot - ray.from);
-            let start = Ray { toward: (launch.cos(), launch.sin()), ..*ray };
+            let start = Ray { toward: (libm::cos(launch), libm::sin(launch)), ..*ray };
             for last in spares.clone().filter(|pad| adjacent(pivot, pad.pos)) {
                 let ahead = angle(last.pos - pivot);
-                let leg = Ray { from: pivot, toward: (ahead.cos(), ahead.sin()), ..*ray };
+                let leg = Ray { from: pivot, toward: (libm::cos(ahead), libm::sin(ahead)), ..*ray };
                 let mut candidates = Vec::new();
                 for turn in [0, 1, -1, 2, -2, 3, -3] {
-                    let (sin, cos) = (ahead + f64::from(turn) * FRAC_PI_4).sin_cos();
+                    let (sin, cos) = libm::sincos(ahead + f64::from(turn) * FRAC_PI_4);
                     let exit = Ray { from: last.pos, toward: (cos, sin), ..*ray };
                     let before = candidates.len();
                     for step in 1..=2 * pitch / lattice.pitch {

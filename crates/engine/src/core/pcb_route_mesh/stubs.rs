@@ -86,7 +86,7 @@ impl Surveyor<'_> {
             for (index, pad) in part.pads.iter().enumerate().filter(|(_, pad)| pad.net == net && pad.hit_test(pad.pos, 0, PAD_ERROR)) {
                 let item = ItemRef::Pad { footprint: footprint as u32, pad: index as u32 };
                 let turn = pad.padstack.orientation.as_radians();
-                let (sin, cos) = turn.sin_cos();
+                let (sin, cos) = libm::sincos(turn);
                 let length = pad.bounding_radius(PAD_ERROR) + BEYOND;
                 for layer in layers_of(board, item).into_iter().filter_map(|layer| self.lattice.layer_index(layer)) {
                     if self.job.cancelled() {
@@ -99,7 +99,7 @@ impl Surveyor<'_> {
                         self.slots(tool, &rays, length, style, walls, &mut stubs);
                     }
                     if !self.spares[footprint].is_empty() {
-                        let (sin, cos) = (turn + FRAC_PI_4).sin_cos();
+                        let (sin, cos) = libm::sincos(turn + FRAC_PI_4);
                         let diagonal = [(cos, -sin), (-cos, sin), (sin, cos), (-sin, -cos)].map(|toward| Ray { toward, ..rays[0] });
                         self.fan(tool, &diagonal, length, style, walls, &mut stubs);
                         self.through_spares(tool, &rays[0], style, walls, &mut stubs);
@@ -109,9 +109,9 @@ impl Surveyor<'_> {
         }
         for tip in self.tips.get(&net).into_iter().flatten() {
             let Some(layer) = self.lattice.layer_index(tip.layer) else { continue };
-            let ahead = f64::from(tip.at.y - tip.back.y).atan2(f64::from(tip.at.x - tip.back.x));
+            let ahead = libm::atan2(f64::from(tip.at.y - tip.back.y), f64::from(tip.at.x - tip.back.x));
             let rays = TIP_TURNS.map(|turn| {
-                let (sin, cos) = (ahead + turn).sin_cos();
+                let (sin, cos) = libm::sincos(ahead + turn);
                 Ray { net, from: tip.at, item: tip.item, layer, toward: (cos, sin) }
             });
             self.fan(tool, &rays, TIP_REACH, style, walls, &mut stubs);
