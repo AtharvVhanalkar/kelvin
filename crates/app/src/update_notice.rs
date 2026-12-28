@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, mpsc};
 
 use kelvin_engine::update::{self, Failure, Ready};
@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use crate::shell::State;
 use crate::shell::feedback::Kind;
+use crate::shell::progress::progress_row;
 use crate::shell::chrome::{Weight, button, icon_button, surface};
 use crate::theme::{motion, radius, size, space, step, text as ty};
 
@@ -22,11 +23,13 @@ struct Work {
     receive: mpsc::Receiver<Result<Ready, Failure>>,
     by_user: bool,
     stop: Arc<AtomicBool>,
+    percent: Arc<AtomicU8>,
+    drawn: u8,
 }
 
 impl Work {
     fn new(receive: mpsc::Receiver<Result<Ready, Failure>>, by_user: bool) -> Work {
-        Work { receive, by_user, stop: Arc::new(AtomicBool::new(false)) }
+        Work { receive, by_user, stop: Arc::new(AtomicBool::new(false)), percent: Arc::default(), drawn: 0 }
     }
 }
 
@@ -206,13 +209,19 @@ fn begin_download(updates: &mut Updates, release: Release, by_user: bool) {
         work.by_user |= by_user;
         return;
     }
+    updates.manual = None;
     updates.stopped = None;
     let (send, receive) = mpsc::channel();
     let waker = updates.waker.clone();
     let work = Work::new(receive, by_user);
-    let stop = work.stop.clone();
+    let (stop, percent) = (work.stop.clone(), work.percent.clone());
     let started = std::thread::Builder::new().name("kelvin-update-download".into()).spawn(move || {
-        let result = update::prepare(&release, &stop);
+        let result = update::prepare(&release, &stop, &|have, total| {
+            percent.store((have * 100 / total.max(1)) as u8, Ordering::Relaxed);
+            if let Some(waker) = &waker {
+                waker();
+            }
+        });
         if send.send(result).is_ok()
             && let Some(waker) = waker
         {
@@ -233,6 +242,7 @@ pub fn stop_automatic_download(updates: &mut Updates) {
 
 pub fn remember_choices(updates: &mut Updates, enabled: bool, installs: bool) {
     updates.choices = Some((enabled, installs));
+    updates.offer = !installs;
 }
 
 fn wanted(choices: Option<(bool, bool)>, dir: &Path) -> (bool, bool) {
@@ -297,10 +307,13 @@ fn poll_check(updates: &mut Updates) -> bool {
 }
 
 fn poll_work(updates: &mut Updates, agreed: impl Fn() -> bool) -> bool {
-    let Some(work) = &updates.work else { return false };
+    let Some(work) = &mut updates.work else { return false };
     let result = match work.receive.try_recv() {
         Ok(result) => result,
-        Err(mpsc::TryRecvError::Empty) => return false,
+        Err(mpsc::TryRecvError::Empty) => {
+            let percent = work.percent.load(Ordering::Relaxed);
+            return std::mem::replace(&mut work.drawn, percent) != percent;
+        }
         Err(mpsc::TryRecvError::Disconnected) => Err(Failure::Interrupted("the download thread ended".to_owned())),
     };
     let (by_user, cancelled) = (work.by_user, work.stop.load(Ordering::SeqCst));
@@ -321,6 +334,7 @@ fn poll_work(updates: &mut Updates, agreed: impl Fn() -> bool) -> bool {
         Err(Failure::Interrupted(reason)) => {
             eprintln!("kelvin: the update download stopped: {reason}");
             updates.stopped = (!cancelled).then_some(reason);
+            updates.card |= by_user;
         }
     }
     true
@@ -339,6 +353,13 @@ pub fn ready_scene(s: &mut State) {
 pub fn welcome_scene(s: &mut State) {
     crate::project_manager::welcome::scene(s);
     ready_scene(s);
+}
+
+pub fn downloading_scene(s: &mut State) {
+    welcome_scene(s);
+    s.updates.ready = None;
+    let (_, receive) = mpsc::channel();
+    s.updates.work = Some(Work { drawn: 45, percent: Arc::new(AtomicU8::new(45)), ..Work::new(receive, false) });
 }
 
 pub fn stopped_scene(s: &mut State) {
@@ -505,7 +526,7 @@ pub fn card(s: &State) -> Option<El> {
     };
     let (title, line) = match &mode {
         Mode::Ready => (format!("Kelvin {} is ready", release.version), if cfg!(target_os = "macos") { "Restart to finish the update. Unsaved changes get the usual save prompt first. Kelvin keeps this version in ~/Library/Application Support/Kelvin/previous until the next update, in case the new one does not open.".to_owned() } else { "Restart to finish the update. Unsaved changes get the usual save prompt first.".to_owned() }),
-        Mode::Downloading => (format!("Downloading Kelvin {}", release.version), "Kelvin installs it when you restart.".to_owned()),
+        Mode::Downloading => (format!("Kelvin {} is available", release.version), "Keep working. Kelvin installs it when you restart.".to_owned()),
         Mode::Manual(reason) => (format!("Kelvin {} is available", release.version), format!("Kelvin cannot update this copy by itself: {reason}. This copy is version {RUNNING}.")),
         Mode::Offer => {
             let line = s.updates.stopped.as_ref().map_or_else(|| format!("This copy is version {RUNNING}. Kelvin downloads the update in the background and installs it when you restart."), |reason| format!("The download did not finish: {reason}. This copy is version {RUNNING}."));
@@ -531,6 +552,10 @@ pub fn card(s: &State) -> Option<El> {
             .child(row().gap(step::S2).items_center().child(text(title).font(ty::BODY_STRONG).color(c.ink)).child(spacer()).child(close))
             .children(notes)
             .child(text(line).font(ty::LABEL).color(c.ink).wrap())
+            .children(s.updates.work.as_ref().map(|work| match work.drawn {
+                100 => progress_row(c, "Unpacking", None, None, None, None),
+                percent => progress_row(c, &format!("Downloading \u{b7} {percent}%"), None, Some(f32::from(percent) / 100.0), None, None),
+            }))
             .child(buttons),
     )
 }

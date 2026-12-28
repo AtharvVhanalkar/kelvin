@@ -181,6 +181,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("update-notice", crate::update_notice::ready_scene),
     ("update-available", crate::update_notice::manual_scene),
     ("update-welcome", crate::update_notice::welcome_scene),
+    ("update-downloading", crate::update_notice::downloading_scene),
     ("update-stopped", crate::update_notice::stopped_scene),
     ("update-notice-dark", |s| stage::dark(s, crate::update_notice::ready_scene)),
     ("update-available-dark", |s| stage::dark(s, crate::update_notice::manual_scene)),
