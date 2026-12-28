@@ -15,7 +15,7 @@ const MAX_DEPTH: usize = 64;
 #[cfg(target_os = "macos")]
 pub(super) const ASSET: Option<&str> = if cfg!(target_arch = "aarch64") { Some("Kelvin-macos-arm64.dmg") } else { None };
 #[cfg(target_os = "windows")]
-pub(super) const ASSET: Option<&str> = if cfg!(target_arch = "x86_64") { Some("Kelvin-windows-x64.exe") } else { None };
+pub(super) const ASSET: Option<&str> = if cfg!(target_arch = "x86_64") { Some("Kelvin-windows-x64.zip") } else { None };
 #[cfg(target_os = "linux")]
 pub(super) const ASSET: Option<&str> = if cfg!(target_arch = "x86_64") { Some("Kelvin-linux-x86_64.tar.xz") } else { None };
 
