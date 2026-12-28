@@ -32,12 +32,15 @@ pub(super) fn set_peak(setup: &mut Setup, route: &Route, amps: f64, source: &str
     }
 }
 
-pub(super) fn set_part(setup: &mut Setup, part: &str, change: impl FnOnce(&mut PartThermal)) {
+pub(super) fn set_part(setup: &mut Setup, part: &str, source: &str, change: impl FnOnce(&mut PartThermal)) {
     if setup.parts.iter().all(|thermal| thermal.part != part) {
         setup.parts.push(PartThermal { part: part.to_string(), ..PartThermal::default() });
     }
     if let Some(thermal) = setup.parts.iter_mut().find(|thermal| thermal.part == part) {
         change(thermal);
+        if !source.is_empty() && !thermal.source.contains(source) {
+            thermal.source = if thermal.source.is_empty() { source.to_string() } else { format!("{}; {source}", thermal.source) };
+        }
     }
 }
 

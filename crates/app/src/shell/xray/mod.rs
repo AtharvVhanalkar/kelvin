@@ -33,7 +33,7 @@ use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::item_bbox::footprint_bbox;
 use kelvin_engine::pcb::layer::PcbLayerId;
 use kelvin_engine::pcb::track::BoardTrack;
-use kelvin_engine::xray::{Emc, Path as Route, PinRole, Schematic, Stop, return_paths};
+use kelvin_engine::xray::{Cooling, Emc, Path as Route, PinRole, Schematic, Stop, return_paths};
 use kelvin_render::Handle;
 use rune::TextEdit;
 
@@ -694,30 +694,38 @@ impl State {
         });
     }
 
+    fn source_typed(&self, key: &str) -> String {
+        self.xray.fields.get(key).map(|field| field.text.trim().to_owned()).unwrap_or_default()
+    }
+
     pub(super) fn answer_airflow(&mut self) {
         let Some(speed) = self.xray.fields.get("airflow").and_then(|field| answers::zero_or_more(&field.text)) else {
             return self.refuse("Type the air speed in m/s. 0 is still air.");
         };
-        self.answer(|setup, _| setup.cooling.airflow_m_per_s = speed);
+        let source = self.source_typed("airflow-source");
+        self.answer(|setup, _| setup.cooling = Cooling { airflow_m_per_s: speed, source });
     }
 
     pub(super) fn answer_part_watts(&mut self, part: &str) {
         let Some(watts) = self.xray.fields.get(&format!("watts-{part}")).and_then(|field| answers::zero_or_more(&field.text)) else {
             return self.refuse("Type the heat in watts, 0 or more.");
         };
-        self.answer(|setup, _| answers::set_part(setup, part, |thermal| thermal.watts = Some(watts)));
+        let source = self.source_typed(&format!("watts-source-{part}"));
+        self.answer(|setup, _| answers::set_part(setup, part, &source, |thermal| thermal.watts = Some(watts)));
     }
 
     pub(super) fn answer_heatsink(&mut self, part: &str) {
         let Some(resistance) = self.xray.fields.get(&format!("sink-{part}")).and_then(|field| answers::number(&field.text)) else {
             return self.refuse("Type the thermal resistance in K/W, above zero.");
         };
-        self.answer(|setup, _| answers::set_part(setup, part, |thermal| thermal.heatsink_k_per_w = Some(resistance)));
+        let source = self.source_typed(&format!("sink-source-{part}"));
+        self.answer(|setup, _| answers::set_part(setup, part, &source, |thermal| thermal.heatsink_k_per_w = Some(resistance)));
     }
 
     pub(super) fn clear_part(&mut self, part: &str) {
-        self.xray.fields.remove(&format!("watts-{part}"));
-        self.xray.fields.remove(&format!("sink-{part}"));
+        for field in ["watts", "watts-source", "sink", "sink-source"] {
+            self.xray.fields.remove(&format!("{field}-{part}"));
+        }
         self.answer(|setup, _| setup.parts.retain(|thermal| thermal.part != part));
     }
 
