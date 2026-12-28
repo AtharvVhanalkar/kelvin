@@ -28,6 +28,20 @@ pub(super) fn rect_of(bbox: Box2I) -> Rect {
     halves(V2::new(origin.x.min(end.x), origin.y.min(end.y)), V2::new(origin.x.max(end.x), origin.y.max(end.y)))
 }
 
+fn open_before(rect: Rect, pin: Pt, outward: Pt) -> Vec<Rect> {
+    let (x, y) = times(pin, 2);
+    if !rect.holds((x, y)) {
+        return vec![rect];
+    }
+    let (inner, left, right) = match outward {
+        LEFT => (Rect { x0: x + 1, ..rect }, Rect { x1: x + 1, y1: y, ..rect }, Rect { x1: x + 1, y0: y, ..rect }),
+        RIGHT => (Rect { x1: x - 1, ..rect }, Rect { x0: x - 1, y1: y, ..rect }, Rect { x0: x - 1, y0: y, ..rect }),
+        UP => (Rect { y0: y + 1, ..rect }, Rect { y1: y + 1, x1: x, ..rect }, Rect { y1: y + 1, x0: x, ..rect }),
+        _ => (Rect { y1: y - 1, ..rect }, Rect { y0: y - 1, x1: x, ..rect }, Rect { y0: y - 1, x0: x, ..rect }),
+    };
+    [inner, left, right].into_iter().filter(|rect| rect.x0 < rect.x1 && rect.y0 < rect.y1).collect()
+}
+
 fn cell(at: V2) -> Option<Pt> {
     (at.x % GRID == 0 && at.y % GRID == 0).then_some((at.x / GRID, at.y / GRID))
 }
@@ -125,7 +139,8 @@ impl Turner<'_> {
         let body = self.body(&turned, lib);
         if body.width() > 0 && body.height() > 0 {
             let held = rect_of(body);
-            solids.push(Rect { x0: held.x0 - 1, y0: held.y0 - 1, x1: held.x1 + 1, y1: held.y1 + 1 });
+            let whole = Rect { x0: held.x0 - 1, y0: held.y0 - 1, x1: held.x1 + 1, y1: held.y1 + 1 };
+            solids.extend(pins.iter().fold(vec![whole], |rects, &(at, outward)| rects.into_iter().flat_map(|rect| open_before(rect, at, outward)).collect()));
         }
         let texts = solids.len();
         solids.extend(self.fields(&turned, reference));

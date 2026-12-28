@@ -61,7 +61,7 @@ enum Owner {
     Note(Kiid),
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Scene {
     texts: Vec<(Owner, String, Area)>,
     shapes: Vec<(String, Area)>,
@@ -177,7 +177,7 @@ fn around(centre: V2) -> Vec<V2> {
     moves
 }
 
-fn field_moved(symbol: &Symbol, field: &Field, text: &str, by: V2) -> Option<Field> {
+fn field_moved(symbol: &Symbol, field: &Field, text: &str, by: V2) -> Field {
     let corner = |field: &Field| symbol_field_bbox(symbol, field, text).origin();
     let start = corner(field);
     let probe = |step: V2| {
@@ -189,26 +189,35 @@ fn field_moved(symbol: &Symbol, field: &Field, text: &str, by: V2) -> Option<Fie
     let along = |axis: V2| ((i64::from(by.x) * i64::from(axis.x) + i64::from(by.y) * i64::from(axis.y)) / i64::from(GRID)) as i32;
     let mut next = field.clone();
     next.text.pos += V2::new(along(right), along(down));
-    Some(next)
+    next
 }
 
 fn move_field(commit: &mut Commit, doc: DocId, scene: &Scene, id: Kiid, index: usize) -> Result<bool, CommandError> {
     let design = commit.design();
     let Some(symbol) = design.screen(doc).items.iter().find_map(|item| match item { SchItem::Symbol(symbol) if symbol.uuid == id => Some(symbol), _ => None }) else { return Ok(false) };
     let reference = shown_reference(design, doc, symbol);
-    let field = &symbol.fields[index];
-    let text = shown(field, &reference);
-    let now = Area::boxed(symbol_field_bbox(symbol, field, text));
-    let centre = V2::new((now.0 + now.2) / 2 - symbol.position.x, (now.1 + now.3) / 2 - symbol.position.y);
-    let found = around(centre).into_iter().find_map(|target| {
-        let by = target - centre;
-        let next = field_moved(symbol, field, text, by)?;
-        scene.clear(Owner::Field(id, index), Area::boxed(symbol_field_bbox(symbol, &next, text))).then_some(next)
-    });
-    let Some(next) = found else { return Ok(false) };
+    let area = |field: &Field| Area::boxed(symbol_field_bbox(symbol, field, shown(field, &reference)));
+    let visible: Vec<usize> = scene.texts.iter().filter_map(|(owner, ..)| match owner { Owner::Field(held, index) if *held == id => Some(*index), _ => None }).collect();
+    let others = Scene { texts: scene.texts.iter().filter(|(owner, ..)| !matches!(owner, Owner::Field(held, _) if *held == id)).cloned().collect(), ..scene.clone() };
+    let apart = visible.iter().enumerate().all(|(at, &one)| visible[at + 1..].iter().all(|&other| !area(&symbol.fields[one]).spaced().meets(area(&symbol.fields[other]).spaced())));
+    let moved = |scene: &Scene, indices: &[usize]| {
+        let boxes = indices.iter().map(|&index| area(&symbol.fields[index])).reduce(|a, b| Area(a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)))?;
+        let centre = V2::new((boxes.0 + boxes.2) / 2 - symbol.position.x, (boxes.1 + boxes.3) / 2 - symbol.position.y);
+        around(centre).into_iter().find_map(|target| {
+            indices.iter().map(|&index| {
+                let field = &symbol.fields[index];
+                let next = field_moved(symbol, field, shown(field, &reference), target - centre);
+                scene.clear(Owner::Field(id, index), area(&next)).then_some((index, next))
+            }).collect::<Option<Vec<(usize, Field)>>>()
+        })
+    };
+    let together = if apart && visible.len() > 1 { moved(&others, &visible) } else { None };
+    let Some(found) = together.or_else(|| moved(scene, &[index])) else { return Ok(false) };
     commit.modify(doc, id, |item| {
         if let Item::Sch(SchItem::Symbol(symbol)) = item {
-            symbol.fields[index] = next;
+            for (index, next) in found {
+                symbol.fields[index] = next;
+            }
         }
     })?;
     Ok(true)

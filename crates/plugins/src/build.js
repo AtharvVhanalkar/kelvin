@@ -985,6 +985,12 @@
     }
 
     const homeOf = (net) => partsByRef.get(net.pins[0]?.ref)?.home ?? top;
+    const drawnIn = (pin) => sectionOf.get(`${pin.ref}${String.fromCharCode(64 + Number(pin.unit))}`) ?? sectionOf.get(pin.ref);
+    for (const net of nets) {
+      if (net.rail || net.held || ports.some((one) => one.name === net.name)) continue;
+      const seen = new Set(net.pins.map(drawnIn));
+      if (seen.size > 1 && net.pins.every((pin) => !partsByRef.get(pin.ref).kept && partsByRef.get(pin.ref).home.document === top.document)) net.wide = true;
+    }
     const targetNet = (net) => net.wide ? net.name : net.held ?? (net.rail ? net.name : `${homeOf(net).sheet}${net.name}`);
     let finishing = null;
     if (spec.finish !== undefined && spec.finish !== null && spec.finish !== false) {
@@ -1981,8 +1987,9 @@
       const fitted = added.length ? k.apply("constraints.set", { fit_parts: true }).output[0] : [];
       if (fitted.length) done.rules_fitted = fitted.map((row) => `${row.rule} ${row.from_mm} to ${row.to_mm} mm for ${row.for_parts.join(", ")}`);
       const blank = noCopper();
+      const laidOut = new Set(blank ? onBoard : added);
       if (spec.dry_run !== true && finishing.pour && finishing.pour.layers.length > 1) {
-        const made = heatVias(finishing.pour.net, new Set(added));
+        const made = heatVias(finishing.pour.net, laidOut);
         if (made) done.heat_vias = made;
       }
       const classed = k.query("setup", { page: "net_classes" }).patterns;
@@ -2071,7 +2078,7 @@
           if (layouts().reroute({ ...(settled.length ? { nets: loose } : { all: true }), max_seconds: left }, { copperState }).rolled_back) return false;
           const { net, layers } = finishing.pour ?? {};
           if (net) {
-            if (layers.length > 1) heatVias(net, new Set(added));
+            if (layers.length > 1) heatVias(net, laidOut);
             leaveToPour(net, mine(copperRows(true)).filter((row) => row.net === net && row.x1 !== undefined));
             layouts().join_plane(net);
           }
@@ -2121,11 +2128,11 @@
         if (made) done.widened = made;
       }
       if (poured && spec.dry_run !== true && finishing.pour.layers.includes("F.Cu")) {
-        const made = heatPours(finishing.pour.net, new Set(added));
+        const made = heatPours(finishing.pour.net, laidOut);
         if (made) done.heat_pours = made;
       }
-      if (blank && poured && spec.dry_run !== true && finishing.pour.layers.length > 1) {
-        const near = groundCaps(finishing.pour.net, new Set(added), seconds);
+      if (blank && spec.dry_run !== true && finishing.pour?.layers.length > 1) {
+        const near = groundCaps(finishing.pour.net, laidOut, seconds);
         if (near) done.capacitor_vias = near;
         const made = stitch(finishing.pour.net);
         if (made) done.stitched = made;

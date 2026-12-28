@@ -715,6 +715,13 @@ impl<'a> Island<'a> {
                 if !self.wants_name(net, *root, pins) {
                     continue;
                 }
+                let starts: Vec<Pt> = pins.iter().map(|(at, _)| *at).collect();
+                let cells = self.connected(net, &starts);
+                if let Some(mark) = self.riding_mark(net, &cells) {
+                    self.world.add_solid(self.nets[net].marks[mark.outward][mark.mark].solids[0].shift(mark.at));
+                    self.marks.push(mark);
+                    continue;
+                }
                 let room = self.spoken.iter().find(|(group, _)| self.root(**group) == *root).map(|(_, held)| held.clone());
                 if let Some((mark, room)) = room {
                     for (net, path) in &room.wires {
@@ -723,8 +730,6 @@ impl<'a> Island<'a> {
                     self.marks.push(mark);
                     continue;
                 }
-                let starts: Vec<Pt> = pins.iter().map(|(at, _)| *at).collect();
-                let cells = self.connected(net, &starts);
                 let wire_points = cells.iter().filter(|cell| !starts.contains(cell)).flat_map(|&cell| {
                     let mask = self.world.mask(cell, net);
                     let out: Vec<Pt> = match mask {

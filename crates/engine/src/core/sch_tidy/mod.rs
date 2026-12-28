@@ -204,8 +204,10 @@ fn date(commit: &mut Commit, doc: DocId) -> Result<(), CommandError> {
         if block.title.is_empty() {
             block.title = title;
         }
-        if block.date.is_empty() && block.revision.is_empty() {
+        if block.date.is_empty() {
             block.date = Clock::now().date;
+        }
+        if block.revision.is_empty() {
             block.revision = "A".to_owned();
         }
         Ok(())

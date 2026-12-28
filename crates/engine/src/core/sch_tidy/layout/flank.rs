@@ -1,7 +1,7 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::{Extra, Island, Marked, NetKind, Part, Pin, REACH, Role, Rows};
-use crate::core::sch_tidy::world::{LEFT, Pt, RIGHT, Rect, UP, add, dir_index, distance, times};
+use crate::core::sch_tidy::world::{LEFT, Pt, RIGHT, Rect, UP, add, back, dir_index, distance, times};
 
 const TWIN_REACH: i32 = 4;
 const LOOP_REACH: i32 = 14;
@@ -30,6 +30,28 @@ impl Island<'_> {
         Marked { net, at, outward, mark: self.nets[net].marks[outward].iter().position(|mark| mark.path.is_empty()).unwrap_or(0) }
     }
 
+    pub(super) fn passed_through(one: &Pin, other: &Pin) -> bool {
+        one.part == other.part && one.at.1 == other.at.1 && one.outward.1 == 0 && one.outward == back(other.outward)
+    }
+
+    pub(super) fn riding_mark(&self, net: usize, cells: &BTreeSet<Pt>) -> Option<Marked> {
+        let outward = dir_index(RIGHT);
+        let mark = self.nets[net].marks[outward].iter().position(|mark| mark.path.is_empty())?;
+        let text = *self.nets[net].marks[outward][mark].solids.first().filter(|text| text.y1 <= 1)?;
+        let reach = (text.x1 + 1).div_euclid(2);
+        let (rightward, leftward, upward) = (1u8 << outward, 1u8 << dir_index(LEFT), 1u8 << dir_index(UP));
+        let run = |from: Pt, step: Pt, way: u8| (0..).take_while(|&count| self.world.mask(add(from, times(step, count)), net) & way != 0).count() as i32;
+        cells
+            .iter()
+            .filter(|&&at| (0..=reach).all(|count| {
+                let mask = self.world.mask((at.0 + count, at.1), net);
+                (count == reach || mask & rightward != 0) && (count == 0 || mask & upward == 0)
+            }))
+            .filter(|&&at| self.world.text_fits(text.shift(at), net))
+            .max_by_key(|&&at| (run(at, LEFT, leftward).min(run(at, RIGHT, rightward) - reach), -at.1, -at.0))
+            .map(|&at| Marked { net, at, outward, mark })
+    }
+
     pub(super) fn loop_path(&self, net: usize, one: &Pin, other: &Pin) -> Option<(i32, Vec<Pt>)> {
         if one.outward.1 != 0 || other.outward.1 != 0 {
             return None;
@@ -51,7 +73,7 @@ impl Island<'_> {
         for net in nets {
             let pins = self.pins[&net].clone();
             for (index, one) in pins.iter().enumerate() {
-                for other in pins[index + 1..].iter().filter(|other| other.part == one.part) {
+                for other in pins[index + 1..].iter().filter(|other| other.part == one.part && !Self::passed_through(one, other)) {
                     if self.root(one.group) != self.root(other.group)
                         && let Some((_, path)) = self.loop_path(net, one, other)
                     {

@@ -28,7 +28,8 @@ Circuit: right at the worst corner, survives its user
 Schematic: a stranger understands it in a minute
 - sections:{"3.3 V supply":["U2","C1"]}, one for each path a reader follows: a whole supply from connector to output, a whole channel, a chip with everything on its pins. Sections also group the parts on the board.
 - Signal runs left to right in one straight line, rails on top, ground at the bottom. Each part stands at the pin it serves: feedback level beside its amplifier, divider at the pin that reads it, capacitors of one rail in a row at the chip.
-- Wires inside a section, labels only for nets that leave it. Connectors face inward from the edge. Copies of a circuit look identical.
+- Wires inside a section. A net that leaves it gets a boxed label by itself. Connectors face inward from the edge, and their value says what plugs in. A line that passes through a part, as USB through its ESD array, enters on the left pin and leaves on the right pin of the same net, never around the part. Copies of a circuit share one section, one under the other at the same offsets, up to four in a column.
+- The title block says what the board is and its rating: kelvin.setup({title_block:{title:"Motor driver, 12 V 3 A"}}).
 - Seats are symbol origins in 1.27 mm, y down, rotation counter-clockwise. R and C stand up, pin 1 at [0,-3], pin 2 at [0,3]; at 90 pin 1 is left. LED and diode lie flat, K at [-3,0], A at [3,0]. Another pin is at [x_mm/1.27,-y_mm/1.27] of kelvin.lib.symbol. Line up pins that join. Names need room: standing parts 10 apart, lying parts one above the other 7 apart, and between two pins a straight wire longer than the net name, so the name lies on it and needs no stub.
 - Auto layout is good at chips with many pins, connectors and capacitor rows. It scatters a chain: draw a supply, an amplifier channel, a filter or a driver yourself, in the build, from input to output on one line. A repeated one is one function called for each copy. Non-inverting stage:
   {at:{C7:[18,3,90],R4:[24,6],U1A:[34,5],R5:[34,13,270],R6:[28,20]},wires:[["C7.2","R4.1","U1.3"],["U1.2",[28,13],"R5.2"],[[28,13],"R6.1"],["U1.1",[40,13],"R5.1"]]}
@@ -53,7 +54,7 @@ Copper: every current has a short way back
 - Two layers: parts and signals in front, the back one unbroken ground. Pour GND on F.Cu and B.Cu. Back tracks are short hops, never a slot across the return of a fast or quiet signal. Do not split analog and digital ground: separate them by placement. From four layers on, layer 2 is whole ground.
 - USB and other pairs: both lines on one layer, side by side, over unbroken ground, under 25 mm to the chip. A signal that changes layers has a ground via beside it.
 - A crossing that equal pins, channels or gates can undo: swap them in the circuit, not with vias. Leave no copper island without a ground via.
-- kelvin.build adds vias under exposed pads and a pour on a regulator's output tab. Check finish.heat_vias and finish.heat_pours.
+- kelvin.build adds vias under exposed pads and a pour on a regulator's output tab. Check finish.heat_vias and finish.heat_pours, and finish.capacitor_vias. An autoroute adds none of these: to route again after moving parts, delete the tracks and vias, then run the same build again.
 
 Finish: ready to order and to use
 - board.title is the name and revision. board.labels names every connector and each of its pins, with voltage and polarity, and LEDs and buttons by what they do. Text is 1 mm, readable with the parts mounted, reference texts stay shown.

@@ -222,20 +222,35 @@ impl Desk<'_> {
             .collect()
     }
 
+    fn stub(&self, net: usize, end: Pt, outward: Pt) -> Vec<Pt> {
+        let mut path = vec![end];
+        let (mut at, mut from) = (end, outward);
+        loop {
+            let mask = self.island.world.mask(at, net) & !(1u8 << dir_index(from));
+            if at != end && (self.island.world.pins.contains_key(&at) || mask.count_ones() != 1) {
+                return path;
+            }
+            let step = DIRS[mask.trailing_zeros() as usize];
+            at = add(at, step);
+            from = back(step);
+            path.push(at);
+        }
+    }
+
+    fn drop_old_stubs(&mut self, net: usize, kept: &BTreeSet<Pt>) {
+        for (end, outward) in self.free_ends(net).into_iter().filter(|(end, _)| kept.contains(end)) {
+            let path = self.stub(net, end, outward);
+            self.island.world.cut_path(net, &path);
+            let left = self.island.connected(net, &path[path.len() - 1..]);
+            if self.island.riding_mark(net, &left).is_none() {
+                self.island.world.add_path(net, &path);
+            }
+        }
+    }
+
     fn trim(&mut self, net: usize) {
         for (end, outward) in self.free_ends(net) {
-            let mut path = vec![end];
-            let (mut at, mut from) = (end, outward);
-            loop {
-                let mask = self.island.world.mask(at, net) & !(1u8 << dir_index(from));
-                if at != end && (self.island.world.pins.contains_key(&at) || mask.count_ones() != 1) {
-                    break;
-                }
-                let step = DIRS[mask.trailing_zeros() as usize];
-                at = add(at, step);
-                from = back(step);
-                path.push(at);
-            }
+            let path = self.stub(net, end, outward);
             self.island.world.cut_path(net, &path);
             self.faults.push(format!("a wire of {} ended in the air at {} and was cut back", self.sheet.net_name(net), spot(end)));
         }
@@ -277,7 +292,9 @@ impl Desk<'_> {
                 let held: Vec<&Pin> = pins.iter().filter(|pin| self.island.root(pin.group) == root).collect();
                 let own = self.island.connected(net, &held.iter().map(|pin| pin.at).collect::<Vec<Pt>>());
                 let mut goals = all.clone();
-                goals.retain(|cell, _| !own.contains(cell));
+                let beyond: Vec<Pt> = pins.iter().filter(|pin| held.iter().any(|own| Island::passed_through(own, pin))).map(|pin| pin.at).collect();
+                let beyond = if beyond.is_empty() { BTreeSet::new() } else { self.island.connected(net, &beyond) };
+                goals.retain(|cell, _| !own.contains(cell) && !beyond.contains(cell));
                 held.into_iter().filter_map(|pin| world.route(net, pin.at, pin.outward, &goals, &Extra::default(), WIRE_REACH)).map(|(path, price)| (price, path)).min()
             })
             .min()
@@ -392,7 +409,8 @@ impl Desk<'_> {
     fn tell_labels(&mut self, active: &[usize]) {
         for (&net, pins) in self.island.pins.iter().filter(|(net, _)| active.contains(net)) {
             let mut roots: BTreeMap<usize, &Pin> = BTreeMap::new();
-            for pin in pins {
+            let entered: BTreeSet<usize> = pins.iter().filter(|pin| pins.iter().any(|other| other.outward == RIGHT && Island::passed_through(other, pin))).map(|pin| self.island.root(pin.group)).collect();
+            for pin in pins.iter().filter(|pin| !entered.contains(&self.island.root(pin.group))) {
                 roots.entry(self.island.root(pin.group)).or_insert(pin);
             }
             if self.island.nets[net].tagged || roots.len() < 2 {
@@ -455,6 +473,10 @@ pub(in crate::core::sch_tidy) fn draw_given(sheet: &Sheetwork, nets: &[Net], wit
         desk.regroup(net);
     }
     desk.tell_labels(&active);
+    let old_ends: BTreeSet<Pt> = given.kept.iter().flatten().filter_map(|stop| match stop { Stop::At(at) => Some(*at), Stop::Pin(..) => None }).collect();
+    for &net in held.iter().filter(|&&net| !nets[net].tagged) {
+        desk.drop_old_stubs(net, &old_ends);
+    }
     for &net in &held {
         desk.name_ends(net);
     }
