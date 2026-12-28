@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-Both Macs reached 175 VME gaps with identical copper and 95.011% pair coupling. A replay reached 171. Windows still needs a reliable checked result within the deadline. Two Zynq memory groups passed timing in isolation.
+On VME the two Macs agree at 175 gaps, and a follow-up trial reached 169. On the mini the new Zynq route left 424 gaps and cleared 59 timing errors. Four memory groups work in separate tests so far.
 
 ## Starting point
 
@@ -843,6 +843,16 @@ A replay from the same twelfth round of VME allowed a short trace to end inside 
 
 In `mini-pair26`, a joint search connected two complete 11-signal groups on the stripped Zynq board. KiCad 10.0.7 on the MacBook counted 340 length errors instead of 362 and 69 skew errors instead of 85. The same 95 courtyard errors and 333 warnings remained. These counts come from the four partitions of `memory26-both` to avoid the report cap. The complete router has yet to reproduce them. A third group split the ground pour. The trace alone reproduced the extra gap in `splitps0`. Removing that trace and its via restored the original ground connections.
 
+## VME endpoints and the first full memory-board trial, 28 December 20:15
+
+In `d6b4b81f88`, both platforms now use the same sine, cosine and tangent calculations when choosing a diagonal pad exit. On all 16,929 projections in `diagonal27/bits.rs` the old direction checksums differed. Both hosts now give `42e3436927b56fa5` for direction and `db6cd703c1bcc7ba` for coordinates. At the start of the four-core Windows run `pc-clock28-4-v`, the first four conflict counts now agree with the Mac. The deadline still matters.
+
+`7ea185811f` accepts an endpoint inside the copper on the right layer. After the 171-gap replay, `mb-pass30-trade` made one short join between two sections of P1V2, then moved a via on a different signal to free an exit. Both counts found 169 missing out of 4,651, all 42 pairs at 95.011%, no new warnings, errors or splits, copper `87d3baa88607`. This started from the previous board. It cannot stand in for a fresh run. The trial changes after 171 are still separate.
+
+On the mini `mini-memory28-full` took 797.11 s on Zynq and left 424 of 1,243 open (main on this machine left 549). Only three of 109 pairs finished. `memory28-auto` checked four portions of the rule file to get around KiCad's reporting cap. Length errors fell from 362 to 319 and differences in travel time from 85 to 69. The 95 existing courtyard errors remained. The 333 warnings fell to 321. Shortening a connection changed the measured length on 158 existing findings. No additional rule failed by signal.
+
+Isolated checks `memory30ps` and `memory30pl` kept respectively one and two groups of 11 on clean input. The first removed 11 length and 7 timing errors. The second removed 22 and 20. All other error and warning counts held. Counting the earlier result, four different groups now work across separate runs. In `dqs30` rerouting one data line by hand gave both parts of a blocked clock 255.71 and 255.50 ps, inside 254 to 256 ps. This makes simultaneous selection worth testing.
+
 ## For the orchestrator
 
 At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` returned 10.0.8. The following `sh C:/kelvin-build/user-files-check` reported a November baseline mismatch. Its two user timestamps were 20 November 01:23:13 and 28 December 08:37:26. Both predate this session. The private settings file at `C:/kelvin-build/kicad-config/10.0/kicad_common.json` changed at 15:04:05. A repeat read at 15:04:12 showed the same user timestamps. Keep the owner's files and baseline untouched.
@@ -962,7 +972,8 @@ At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` return
 | Route extra address lines before the main Zynq search | `mini-leads19` left 419 gaps in 791.68 s against 410 with `mini-pitch15`. Twenty of 44 early proposals survived. |
 | Keep the supply routes first when the mesh looks better before refill | The 115-open mesh ended with 189 open and seven width warnings in 426.48 s, copper `3bbee8e11a86`. The 132-open mesh reached 173. |
 | Round diagonal escape ties toward the horizontal axis, or trim loose ends on lost nets | The four-core Windows trial `pc-axis24-4-v` reached its first harvest at 736 s, ran 15 repair passes and returned no new copper by the deadline. The fixed direction also changed a stub in the Mac replay. Selective trimming left 178 gaps against 174 in `judge-mini-r12-trim27`. |
+| Force the short routes onto a previous VME draft without its final width check | `mb-pass29-trade` got to 170 but left an extra warning on DDR4-PS.A3. Keeping the contact check restored the warning count on the next replay. |
 
 ## Next
 
-Compare identical exit directions on Windows and the Macs. Get a checked route on Windows before the deadline. Repeat the landing improvement from a fresh VME job. Check the remaining six Zynq memory groups for blocked escapes, splits in the ground pour and timing, then run the whole board.
+Check the full VME run after the landing change on the MacBook and the timed four-core run on Windows. Compare a second freed pad with two checked supply sections. Test the Zynq memory groups together, starting with neighbours that block each other. Keep the full automatic score separate from the isolated timing checks.

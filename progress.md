@@ -1,6 +1,6 @@
 # Progress
 
-[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · Both Macs reproduced 175 open VME connections, down from 621 on main. All 42 pairs connected, 95.011% together, with no added KiCad errors or warnings. A replay reached 171. Windows still misses its deadline.
+[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · VME has 175 open from scratch on both Macs and 169 on a follow-up trial. Zynq has 424 open on the mini with 59 fewer timing errors. The Windows run and simultaneous memory checks are in progress.
 
 [Studio rendering, model coverage, frame times and three failed blind trials](docs/progress/024-studio.md)
 
