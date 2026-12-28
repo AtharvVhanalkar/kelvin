@@ -696,6 +696,18 @@ By net function the VME counts on main and the branch respectively were 313 and 
 
 On the mini with a 900 s allowance per board, both versions produced the same main OpenRX and Ocellus copper as the MacBook main runs. The mini closed 129 and 136 links on OpenRX in 278.13 and 190.30 s respectively. It closed 658 and 661 on Ocellus in 93.99 and 35.05 s. Neither branch result added any finding. Neo-81 reached 400 of 400 on the mini compared with 397 on the MacBook main run.
 
+## 28 December, 15:55 UTC. The VME clock and repeatability
+
+On the MacBook, `mb-branch-v` at `1ec80c5a41` matched `mb-initial-v` exactly, copper `7dedfdb2395f`, 135 gaps, 41/42 pairs and 92.750% together. It used 1,205.47 s wall, 1,604.94 s CPU and 5,602 MB. Both counts agreed, with eight new width warnings, no new errors and no losses. Searching the next via column did not solve the clock by itself.
+
+The first two positions where both wires could change layer lay beyond the area with a 0.2 mm minimum hole. The project requires 0.3 mm there. Checking the actual diameter and drill limits at the proposed position skips both. The third choice at y = 214.274395 mm is valid for one of the three approaches. The diagnostic `clocks1` tried 12 positions per approach. Its paired copper and the first choice with the new check (`mb-pairs3.kicad_pcb`) matched byte for byte. On the saved partial board `diag-clocks1`, KiCad 10.0.7 after refill and the arena measured 42/42 pairs and 95.010808% together, 94.955912% on WR_CLK.MAIN, zero new errors, warnings, splits or loss. This is only the paired stage. The replay clock times the copy. On the next memory pass Kelvin kept 49 nets covering 85 requested links. Verify all of these on the saved full route.
+
+The same `ab658bd8a1` source on Windows with four logical processors and 1,200 s produced different copper `174f4ac84520`, 320 gaps by both counts, six width warnings and no new errors or loss. `pc-branch4-v` took 1,274.24 s wall, 1,629.30 CPU, 5,486 MB peak. The quota inside Kelvin elapsed at 1,202.916 s. The process time also includes reading and writing. Check which complete search passes each machine reached. Do not treat the lower score as equivalent.
+
+On the mini, `judge-mini-main-neo` confirmed main left three links on Neo-81. Sisu went from 26 to one open out of 396 and from 2/6 pairs to 6/6. Wall 393.00 to 364 s. The one LS1 exit is physically blocked under the no-drilling-through-pads rule, as measured in [the Sisu study](040-finish-sisu.md). New warnings rose from six to sixteen. Two off-centre reports remained, four disappeared, ten came from six new via junctions and four were narrow spots. Full records in `judge-mini-main-sisu` and `judge-mini-sisu`.
+
+The local stdio MCP check `target/bench040/place040/check.py` used a shuffled set of D1 through D24 and the optimized `branch-1ec80c` binary. All 72 expected positions and all 46 endpoints in each layout matched. Each undo restored every byte of the saved input and each redo restored the placed file. Independent KiCad 10.0.7 checks of all 12 copies in `place040/oracle` found zero errors, warnings or opens.
+
 ## For the orchestrator
 
 At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` returned 10.0.8. The following `sh C:/kelvin-build/user-files-check` reported a November baseline mismatch. Its two user timestamps were 20 November 01:23:13 and 28 December 08:37:26. Both predate this session. The private settings file at `C:/kelvin-build/kicad-config/10.0/kicad_common.json` changed at 15:04:05. A repeat read at 15:04:12 showed the same user timestamps. Keep the owner's files and baseline untouched.
@@ -704,6 +716,7 @@ At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` return
 
 | Experiment | Measurement |
 | --- | --- |
+| Reserve the most available supply exit per pad by pricing its sites at 1,200 | `mb-sites-v`, 1,200 s. The first check had 29 mesh opens, 167 after removing conflicts, 133 after rejoining ordinary nets. Removing area cuts lost further joins. The saved result had 350 open by both counts, 38/42 pairs, 86.18% together, three width warnings and no errors or losses. CPU 1,643.91 s, wall 1,203.67 s, copper `32f32ea63995`. |
 | Turn on timed pair routing without checking its copper first | c-4, `runs/pairs`, 1,200 s. vme 571 open, 23 / 42 pairs, 41.10% together. On thor, 13 disconnected pads persisted through repeated removal of nearby traces. The only accepted board had no new copper and 2,347 or more opens. Both had zero new errors. |
 | Assign long paths to a single inner layer and the two outer ones for the first three tries | c-4, `logs/spread`. The first search took 117 million expansions instead of 346 million. The second repair still had 688 clashes against 581. By the 450 s stop there was one unreachable connection and 460 clashes. Do not use that assignment for repair. |
 | Treat the router's reason totals as the count of open board connections | 754 requests for 621 KiCad gaps on vme |
@@ -800,4 +813,4 @@ At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` return
 
 ## Next
 
-Check the new clock retry after the SFP receivers, then compare the first VME result with the supply-site trial. Verify the Mac outputs on the PC under KiCad 10.0.8. Compare completed work and saved copper with two and four cores on VME. Measure physical obstructions, fix missing routes, verify Zynq’s uncapped count on the combined build and rerun the public boards before the sealed exam. Keep the 117-gap trial separate from production. Do not use Instabox, push, publish, tag or merge to main.
+Verify the local drill check through the full routing run, restore one conflicting path at a time, and measure where the saved layouts diverge on two versus four cores. Recheck the Mac copper under KiCad 10.0.8. Reproduce the complete Zynq timing list on the current boards. Centre the new Sisu connections and test the trace-fence shorthand through MCP. Verify the public boards before the sealed exam. Do not use Instabox, push, publish, tag or merge to main.

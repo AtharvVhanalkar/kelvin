@@ -233,7 +233,8 @@ fn divert(plan: &Plan, board: &Board, inputs: &RouterInputs, spec: &mut Spec, it
                 let handle = net_handle(r.net);
                 let before = axes(V2::new(start.x, y - dir * delta));
                 let after = axes(V2::new(start.x, y + dir * delta));
-                if !ban.clear(at) || !spec.permits_via(r.net, at, via, drill) || !tool.via_free(at, handle, via, drill)
+                if !ban.clear(at) || !spec.permits_via(r.net, at, via, drill) || !spec.fits_via(r.net, at, via, drill)
+                    || !tool.via_free(at, handle, via, drill)
                     || !spec.permits_track(r.net, target, at, r.width)
                     || !tool.segment_free(r.start, before, layer, handle, r.width)
                     || !tool.segment_free(before, at, layer, handle, r.width)

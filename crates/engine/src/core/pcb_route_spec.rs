@@ -735,6 +735,18 @@ impl Spec {
         })
     }
 
+    pub(super) fn fits_via(&mut self, net: i32, at: V2, diameter: i32, drill: i32) -> bool {
+        self.rules.set_via(net, at, Some((diameter, drill)));
+        let via = self.rules.dummy(VIA);
+        self.rules.with(|engine, expr| {
+            [(DrcConstraintType::HoleSize, drill), (DrcConstraintType::ViaDiameter, diameter)].into_iter().all(|(kind, size)| {
+                let limit = engine.eval_rules(expr, kind, Some(via), None, UNDEFINED_LAYER);
+                !found(engine, &limit)
+                    || (!limit.value.has_min() || size >= limit.value.min()) && (!limit.value.has_max() || size <= limit.value.max())
+            })
+        })
+    }
+
     pub(super) fn allows_via(&mut self, net: i32, at: V2) -> bool {
         let sizes = self.sizes(net, F_CU, at);
         self.permits_via(net, at, sizes.via_diameter, sizes.via_drill)
