@@ -27,9 +27,10 @@ t archive-zip "$sevenzip" a -bso0 -bsp0 -tzip -mm=Deflate -mx=5 -mmt=8 "$zip" Ke
 sfx=$(dirname "$sevenzip")
 { cat "$sfx/7zCon.sfx"; tail -c "+$(($(stat -c %s "$sfx/7z.sfx") + 1))" "$exe"; } > "$scratch/unpack.exe"
 t unpack-check bash -c '"$1" -y "-o$2" > "$2.log" || { tail -5 "$2.log"; exit 1; }' _ "$scratch/unpack.exe" "$scratch/checked"
-t package-check bash -c 'cd "$1" && cargo run -q --release --locked --bin xtask -- package-check "$2"' _ "$repo" "$scratch/checked/Kelvin"
 mkdir "$scratch/shots"
 t unpack-shots /c/Windows/System32/tar.exe -xf "$zip" -C "$scratch/shots"
+t same-files git -c core.autocrlf=false diff --no-index --name-status "$scratch/checked" "$scratch/shots"
+t package-check bash -c 'cd "$1" && cargo run -q --release --locked --bin xtask -- package-check "$2"' _ "$repo" "$scratch/checked/Kelvin"
 unit=$(echo "$scratch"/shots/Kelvin/app-*)
 
 ack_run() { env APPDATA="$own" LOCALAPPDATA="$own" USERPROFILE="$own" HOME="$own" KELVIN_CACHE_DIR="$own/cache" KELVIN_UPDATE_LAUNCH="$version" "$unit/bin/kelvin-app.exe" > "$scratch/ack.log" 2>&1 & }
