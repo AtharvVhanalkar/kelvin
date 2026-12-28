@@ -376,12 +376,7 @@ struct Attempt<'a> {
 }
 
 impl Attempt<'_> {
-    fn place(&self, current: &[BoardChange], ask: i64) -> Result<(Vec<BoardChange>, i64), String> {
-        let mut scratch = self.board.clone();
-        let existing: Vec<BoardTrack> = scratch.tracks.iter().cloned().collect();
-        scratch.tracks.clear();
-        scratch.tracks.extend(current.iter().filter_map(added).cloned().chain(existing));
-
+    fn place(&self, scratch: &Board, current: &[BoardChange], ask: i64) -> Result<(Vec<BoardChange>, i64), String> {
         let (start, end) = (self.stretch.start, self.stretch.end);
         let (dx, dy) = (f64::from(end.x - start.x), f64::from(end.y - start.y));
         let length = dx.hypot(dy);
@@ -391,7 +386,7 @@ impl Attempt<'_> {
         };
         let options = PlaceOptions { override_custom_rules: Some(true), target_length: Some(ask), max_amplitude: self.amplitude, ..PlaceOptions::default() };
         let placed = pcb_tuning_pattern::place(
-            &scratch,
+            scratch,
             self.inputs.project_file(),
             self.inputs.rules(),
             self.inputs.auto_track_width(),
@@ -463,7 +458,11 @@ pub(super) fn tune(board: &Board, inputs: &RouterInputs, laid: &[BoardChange], n
         return Err("no length rule matches the copper of the net".to_string());
     }
     let windows = windows.as_slice();
-    let measured = |changes: &[BoardChange]| sheet.lengths(&applied(board, changes), net, windows);
+    let measurement_base = OnceCell::new();
+    let measured = |changes: &[BoardChange]| {
+        let base = measurement_base.get_or_init(|| of_net(board, net));
+        sheet.lengths(&applied(base, changes), net, windows)
+    };
 
     let mut current = laid.to_vec();
     if let Some((window, length, max)) = too_long(windows, &found) {
@@ -532,6 +531,7 @@ pub(super) fn tune(board: &Board, inputs: &RouterInputs, laid: &[BoardChange], n
                 }
             }
         }
+        let scratch = OnceCell::new();
         let mut best: Option<(Vec<BoardChange>, Vec<Measured>)> = None;
         'search: for stretch in stretches(&current, laid, net, &found[target].items) {
             for side in [1.0, -1.0] {
@@ -539,10 +539,15 @@ pub(super) fn tune(board: &Board, inputs: &RouterInputs, laid: &[BoardChange], n
                     if job.cancelled() {
                         break 'search;
                     }
+                    let scratch = scratch.get_or_init(|| {
+                        let mut scratch = board.clone();
+                        scratch.tracks = current.iter().filter_map(added).chain(board.tracks.iter()).cloned().collect::<Vec<_>>().into();
+                        scratch
+                    });
                     let attempt = Attempt { board, inputs, stretch: &stretch, side, amplitude };
                     let mut ask = aim;
                     for _ in 0..AIMS {
-                        let (next, reported) = match attempt.place(&current, ask) {
+                        let (next, reported) = match attempt.place(scratch, &current, ask) {
                             Ok(placed) => placed,
                             Err(why) => {
                                 reason = why;
