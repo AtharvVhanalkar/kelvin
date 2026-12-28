@@ -111,11 +111,7 @@ fn category_row(s: &State, key: &str, label: &str, id: Option<i64>, selected: bo
     let c = &s.theme.c;
     let display = label.to_owned();
     let press_label = label.to_owned();
-    let arrow = match id {
-        Some(_) if expanded => "-",
-        Some(_) => "+",
-        None => " ",
-    };
+    let arrow = id.map(|_| chrome::disclosure(c, expanded));
     row()
         .key(key.to_owned())
         .h(space::RAIL_H)
@@ -130,7 +126,7 @@ fn category_row(s: &State, key: &str, label: &str, id: Option<i64>, selected: bo
         .focus_selected(selected)
         .label(format!("Category {}", press_label.clone()))
         .on_press(move |s: &mut State| select_category(s, id, press_label.clone()))
-        .child(text(arrow.to_owned()).font(ty::LABEL).color(c.ink_muted))
+        .child(el().w(step::S3).center().children(arrow))
         .child(el().grow(1.0).min_w(0.0).child(Cut::Tail.text(display).font(ty::LABEL).color(c.ink)))
 }
 
@@ -153,7 +149,7 @@ fn sub_category_row(s: &State, node: &super::CatalogNode, selected: bool) -> El 
         .focus_selected(selected)
         .label(format!("Category {}", press_label.clone()))
         .on_press(move |s: &mut State| select_category(s, Some(id), press_label.clone()))
-        .child(el().w(step::S2H))
+        .child(el().w(step::S4))
         .child(el().grow(1.0).min_w(0.0).child(Cut::Tail.text(label).font(ty::LABEL).color(c.ink_muted)))
 }
 
@@ -209,7 +205,7 @@ fn slot(width: Option<f32>) -> El {
 
 fn header(s: &State) -> El {
     let c = &s.theme.c;
-    let mut line = row().key("parts-panel-header").h(space::ROW_H).px(space::ROW_PAD).pr(step::S4).gap(step::S2).items_center();
+    let mut line = row().key("parts-panel-header").h(space::ROW_H).px(space::ROW_PAD).gap(step::S2).items_center();
     for (name, width) in COLUMNS {
         let right = matches!(name, "Price" | "Stock");
         let label = text(name).font(ty::LABEL_STRONG).color(c.ink_muted);
@@ -441,12 +437,7 @@ fn preview(s: &State, panel: &PartsPanel) -> El {
         .px(step::S2)
         .gap(step::S1H)
         .items_center()
-        .child(place)
-        .child(el().grow(1.0))
-        .child(text("S").font(ty::LABEL_STRONG).color(c.ink_muted))
-        .child(text("F").font(ty::LABEL_STRONG).color(c.ink_muted))
-        .child(text("P").font(ty::LABEL_STRONG).color(c.ink_muted))
-        .child(text("3D").font(ty::LABEL_STRONG).color(c.ink_muted));
+        .child(place);
     let symbol_content = panel.preview.shown_symbol.then(|| rune::effect(CANVAS_MARK + PARTS_SYMBOL as u32).w_full().h_full());
     let footprint_content = panel.preview.shown_footprint.then(|| rune::effect(CANVAS_MARK + PARTS_FOOTPRINT as u32).w_full().h_full());
     let photo_content = panel.preview.photo.as_ref().map(|pixels| el().key("parts-preview-photo-img").w_full().h_full().pixels_fit(pixels, SurfaceFit::Fit));
@@ -456,13 +447,13 @@ fn preview(s: &State, panel: &PartsPanel) -> El {
         .child(
             row()
                 .gap(step::S1H)
-                .child(tile(s, "parts-preview-symbol", "S", symbol_content, tile_hint(panel, "Symbol")))
-                .child(tile(s, "parts-preview-footprint", "F", footprint_content, tile_hint(panel, "Footprint"))),
+                .child(tile(s, "parts-preview-symbol", "Symbol", symbol_content, tile_hint(panel, "Symbol")))
+                .child(tile(s, "parts-preview-footprint", "Footprint", footprint_content, tile_hint(panel, "Footprint"))),
         )
         .child(
             row()
                 .gap(step::S1H)
-                .child(tile(s, "parts-preview-photo", "P", photo_content, tile_hint(panel, "Photo")))
+                .child(tile(s, "parts-preview-photo", "Photo", photo_content, tile_hint(panel, "Photo")))
                 .child(model_tile(s, panel)),
         );
     let mut details = col().key("parts-preview-details").w_full().gap(step::HALF);

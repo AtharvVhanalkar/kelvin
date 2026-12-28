@@ -25,7 +25,7 @@ action = "kelvin.Shell.partsPanel"
 [[item]]
 id = "board-physics"
 title = "Heat and return paths"
-sentence = "X-ray estimates how warm the board gets, with a fan or heatsink if you add one, and marks where a signal crosses a gap in the ground."
+sentence = "Give X-ray a part's current and it estimates how warm the board gets, with a fan or heatsink too. It also marks where a signal crosses a gap in the ground."
 button = "Open X-ray"
 action = "kelvin.View.xray"
 view = "board"
