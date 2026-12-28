@@ -294,7 +294,7 @@ impl State {
     }
 
     pub(crate) fn unsaved_work(&self) -> bool {
-        self.unsaved_project() || self.unsaved_jobset().is_some()
+        self.unsaved_project() || self.unsaved_jobset().is_some() || self.title_text_waits()
     }
 
     pub(super) fn unsaved_jobset(&self) -> Option<&jobset::Editor> {
@@ -486,6 +486,16 @@ mod tests {
         assert!(s.preferences.is_none(), "the dialog closes as cancelled");
         assert!(s.confirm.is_open(), "the unsaved-work question follows");
         assert_eq!(quits.get(), 0, "the question decides");
+        let _ = std::fs::remove_dir_all(directory);
+        let (directory, mut s) = board_copy("rv-quit-parked-title");
+        s.set_view(View::Board);
+        s.begin_title_text(crate::shell::inspector::document::TitleText::Title, &mut Tx::default());
+        s.title_draft.as_mut().unwrap().text = rune::TextEdit::new("Parked");
+        crate::shell::workspace::park_and_add(&mut s);
+        let quits = counted(&mut s);
+        asked(&mut s, &mut Tx::default());
+        assert!(s.workspace.active() == 0 && s.confirm.is_open() && quits.get() == 0, "text typed in a parked project holds the quit");
+        assert_eq!(s.engine.as_ref().unwrap().design().pcb().title_block.title, "Parked", "and is written before the question");
         let _ = std::fs::remove_dir_all(directory);
     }
 
