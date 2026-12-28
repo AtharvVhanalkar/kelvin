@@ -46,7 +46,7 @@ Use **+** above the bot list to create a bot. Start from a job description, a co
 
 ### Check a board before you order
 
-Open a new chat with a project and choose **Check it before I order**. The first time, Kelvin asks before it sends part numbers to LCSC or downloads datasheets. The bot lists faults first, then stock and prices, then replacements for parts that are out. It changes nothing until you tick the changes you want and send them. With nothing ticked, one button makes the order files in the project's `order` folder: Gerbers, parts list, part positions and what to enter at JLCPCB.
+Open a new chat with a project and choose **Check it before I order**. The first time, Kelvin asks before it sends part numbers to LCSC or downloads datasheets. The bot lists faults first, then stock and prices, then replacements for parts that are out. Recommended fixes and replacements in the same package start ticked. Untick what you don't want, then send the rest. Kelvin changes nothing before that. With nothing ticked, one button makes the order files in the project's `order` folder: Gerbers, parts list, part positions and what to enter at JLCPCB.
 
 ### Try a case or a first program
 
