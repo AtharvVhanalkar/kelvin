@@ -792,9 +792,9 @@ pub(super) struct Warning {
     items: Vec<String>,
 }
 
-pub(super) fn warnings(plan: &Plan, base_board: &Board, inputs: &RouterInputs, log: &mut Vec<Entry>, fills: &mut BaseFills, job: &Job, read_back: bool, spec: &mut super::pcb_route_spec::Spec) -> (Vec<Warning>, Option<Joins>) {
+pub(super) fn warnings(plan: &Plan, base_board: &Board, inputs: &RouterInputs, log: &[Entry], fills: &mut BaseFills, job: &Job, read_back: bool, spec: &mut super::pcb_route_spec::Spec) -> (Vec<Warning>, Option<Joins>, Option<Vec<Entry>>) {
     if new_items(log).is_empty() {
-        return (Vec::new(), None);
+        return (Vec::new(), None, None);
     }
     let (file, project, rules) = (plan.file.as_path(), inputs.project_file(), inputs.rules());
     let (after, zones) = match fills.repair_pour.take() {
@@ -806,14 +806,13 @@ pub(super) fn warnings(plan: &Plan, base_board: &Board, inputs: &RouterInputs, l
     let check = |board| violations(file, project, rules, board, None, &zones, job);
     let check_before = || check(fills.timing.refill(file, base_board.clone(), &zones, inputs, job).1);
     let (prior, mut current) = rayon::join(check_before, || check(after));
-    if let Some((entry, checked, connected)) = super::pcb_route_auto::contact_width::repair(plan, base_board, inputs, log, spec, &current, &zones, job) {
-        log.push(entry);
-        if is_clean(plan, base_board, inputs, log, fills, job) {
-            current = checked;
-            joins = Some(connected);
-        } else {
-            log.pop();
-        }
+    let mut repair = None;
+    if let Some((trial, checked, connected)) = super::pcb_route_auto::contact_width::repair(plan, base_board, inputs, log, spec, &current, &zones, job, joins.as_ref())
+        && is_clean(plan, base_board, inputs, &trial, fills, job) && job.stop() == Stop::Run
+    {
+        repair = Some(trial);
+        current = checked;
+        joins = Some(connected);
     }
     let mut excess: BTreeMap<Identity, usize> = BTreeMap::new();
     for violation in prior {
@@ -839,7 +838,7 @@ pub(super) fn warnings(plan: &Plan, base_board: &Board, inputs: &RouterInputs, l
             }
         }
     }
-    (found.into_values().collect(), joins)
+    (found.into_values().collect(), joins, repair)
 }
 
 #[cfg(test)]

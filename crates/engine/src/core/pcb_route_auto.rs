@@ -841,9 +841,10 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
     let verified = job.stop();
     if plan.full_check && verified == Stop::Run {
         let read = bridged.is_some() || plan.whole && (!failed.is_empty() || !plan.skipped.is_empty());
-        let before = log.len();
-        (warnings_found, final_joins) = warnings(plan, base_board, inputs, &mut log, &mut fills, job, read, &mut rules.borrow_mut());
-        if log.len() != before {
+        let repair;
+        (warnings_found, final_joins, repair) = warnings(plan, base_board, inputs, &log, &mut fills, job, read, &mut rules.borrow_mut());
+        if let Some(updated) = repair {
+            log = updated;
             tool = None;
         }
     }
