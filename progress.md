@@ -1,6 +1,6 @@
 # Progress
 
-[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · The same router binary finished 18/20 versus 12/20 on main. Sisu has one gap and no new warnings after the zone repair. A VME replay has 224 gaps and all 42 pairs connected at 95.01% together. The full run is pending.
+[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · The same build finished 18/20 versus 12/20 on main. The VME short-link replay left 192 gaps and all 42 pairs connected at 95.01% together. The fresh run remains to check.
 
 [Studio rendering, model coverage, frame times and three failed blind trials](docs/progress/024-studio.md)
 

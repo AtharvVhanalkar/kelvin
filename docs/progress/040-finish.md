@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-One build finished 18 of the 20 public boards, up from 12 on main, and left 434 missing connections instead of 516. On Sisu the latest build removed both new warnings and left one blocked speaker contact. A VME replay connected all 42 pairs, kept the two sides together for 95.01% of their total length and left 224 gaps, with a full run still to check.
+One build finished 18 of the 20 public boards, up from 12 on main, and left 434 missing connections instead of 516. On Sisu the latest build removed both new warnings and left one blocked speaker contact. A VME replay connected all 42 pairs, kept the two sides together for 95.01% of their total length and left 192 gaps, with a full run still to check.
 
 ## Starting point
 
@@ -767,6 +767,14 @@ A 360 s mini run saved 206 VME connections, copper `3c71bd532e2f`, in 244.40 s b
 
 The scratch mesh can now bridge a split filled area and feed a newly isolated piece of copper before removing good routes. From saved pre-prune rounds 12 and 26, `mb-r12-split` and `mb-r26-split` left 224 and 233 open, all 42 pairs connected, 95.011% together, no new error or lost join, 7 and 9 new width warnings. These took 99.43 and 105.25 s after restoring the round. Neither includes the search that produced that round. Full production VME, identical copper across core counts and fewer than 135 gaps together remain unproven.
 
+## Checking VME after each group of short routes, 28 December 17:40
+
+The four focused tests in `logs/test-prefix9` passed on the build with the early save and the zone width repair. They cover old clearance data, a change that cuts ground copper, locating that cut and rejecting a cancelled offer. No tests added. The ten source checks passed again on the initial bridge code.
+
+The branch now has the bridge method and a save after negotiation round 12 at `7cf18d8d40`. Rounds here start at zero. The scratch test of round 7, `mb-r7-split`, left 236 gaps and 11 new width warnings. The round 12 result had 224 gaps and seven. About half of the latter gaps are at the large chip or its memory signals. The scratch run `mb-r12-near` checked the closest ends, joined them along a surface where possible and searched for one legal hole that both surfaces could reach. It tried 32 routes, split failing groups, saved each improvement and left 192 gaps on both counts in 243.93 s after restoring the saved search. All 42 pairs remained connected, 95.011% together. KiCad 10.0.7 found zero new errors, seven width warnings and no lost joins, copper `8737c1513c34`. Check the short links on a fresh run and with KiCad 10.0.8.
+
+On Zynq, `judge-mini-lead10` left 515 gaps and one new sliver warning. The two batches offered 32 and 58 pairs, with six and eight accepted. The uncapped checks in `zynq040/mini-lead10-complete` found 542 existing errors before, 517 after, none added. This loses against 433. The next experiment finishes the two ends before checking each pair.
+
 ## For the orchestrator
 
 At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` returned 10.0.8. The following `sh C:/kelvin-build/user-files-check` reported a November baseline mismatch. Its two user timestamps were 20 November 01:23:13 and 28 December 08:37:26. Both predate this session. The private settings file at `C:/kelvin-build/kicad-config/10.0/kicad_common.json` changed at 15:04:05. A repeat read at 15:04:12 showed the same user timestamps. Keep the owner's files and baseline untouched.
@@ -874,7 +882,8 @@ At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` return
 | Remove pairs implicated by the first vertex of each isolated region before a provisional save | Five iterations in `mb-pilot7` still identified both P0V85 regions after ten groups were dropped. Each was already disconnected on the input. |
 | Plan distance-skew pairs together with time-skew pairs at the end of Zynq | Both mini runs left 433 gaps. The added GTX_B111_TX1 pair displaced PL_B13_L15. |
 | Assume that later negotiation always improves the checked route | Restoring round 26 instead of 12 left nine more opens after reconnecting separated copper. The initial mesh conflict count alone cannot select the best checked board. |
+| Repeat the original VME exit search immediately after reconnecting the split plane | `mb-r12-extend` took 155.36 s after restoration, 55.93 s longer than `mb-r12-split`, and kept the same copper and 224 gaps. Rebuilding the paths had dropped the repair during that search. |
 
 ## Next
 
-Measure the full two-core and four-core VME runs on Windows. Check direct joins and shared vias in the early saved mesh, preserve repairs through later passes and test a deterministic completed-round save. Check both the raw and uncapped Zynq results. Repeat the public set on a frozen build before the sealed exam. Use the two Macs and Windows PC only. No push, publication, tag or merge to main.
+Prove the checked round on a production VME run. Carry the surviving short routes into every later attempt, measure ordinary signal routes over longer distances, and compare two and four cores. Repair early Zynq pair leads and verify against the complete rule groups. Repeat public boards before looking at the sealed exam. Use the MacBook, mini and PC only. No push, publication, tag or merge to main.
