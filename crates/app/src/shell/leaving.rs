@@ -60,10 +60,21 @@ impl State {
         }
         false
     }
+
+    fn commit_symbol_text_to_leave(&mut self) -> bool {
+        if self.commit_symbol_field() {
+            return true;
+        }
+        if self.ui.view != View::Symbol {
+            self.show_symbol_editor();
+            self.commit_symbol_field();
+        }
+        false
+    }
 }
 
 pub fn holds(s: &State) -> bool {
-    s.tour_holds() || s.order.sending() || a_command_is_not_done(s) || !s.palette.exports.is_empty() || s.saving.is_some() || a_dialog_is_open(s) || s.footprint_editor.draft.is_some() || s.unsaved_work() || s.waits_for_the_backup() || super::workspace::holds(s)
+    s.tour_holds() || s.order.sending() || a_command_is_not_done(s) || !s.palette.exports.is_empty() || s.saving.is_some() || a_dialog_is_open(s) || s.footprint_editor.draft.is_some() || s.symbol_editor.edit.is_some() || s.unsaved_work() || s.waits_for_the_backup() || super::workspace::holds(s)
 }
 
 pub fn asked(s: &mut State, _: &mut Tx) {
@@ -195,7 +206,7 @@ fn ask(s: &mut State) {
     if s.confirm.is_open() {
         return;
     }
-    if !s.commit_footprint_text_to_leave() {
+    if !(s.commit_footprint_text_to_leave() && s.commit_symbol_text_to_leave()) {
         bell::ring();
         return;
     }
@@ -317,7 +328,7 @@ impl State {
             return;
         }
         self.finish_saving();
-        if !self.commit_footprint_text_to_leave() {
+        if !(self.commit_footprint_text_to_leave() && self.commit_symbol_text_to_leave()) {
             return;
         }
         if self.symbol_editor.schematic_symbol.is_some() && self.symbol_editor.edited {
