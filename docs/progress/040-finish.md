@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-The latest full run finished 18 public boards, up from 12 on main. Both Macs produced identical VME files with 192 gaps and all 42 pairs at 95.01% coupled length. A replay reached 175 gaps. The best Zynq trial has 410 gaps and no new errors in the complete KiCad count.
+Both Macs connected 4,459 of 4,651 VME connections, with all 42 pairs running together for 95.011% of their length on average. The two-core PC run stopped 43 connections earlier. A faster search closed another 17 on a replay, and the full run is next.
 
 ## Starting point
 
@@ -813,6 +813,14 @@ The diagnostic `mb-r12-area` began at the same round 12 as the short-link replay
 
 The Zynq experiment `target/bench040/bytezero` connected the eleven signals of the first PL byte on a copy of the stripped board. KiCad reported 2.42 ps of skew against a 5 ps limit and both strobes at 260.01 ps. All 734 ground pads kept their groups. Some exits were placed by hand. In another diagnostic `mb-tripac19` proposed 46 address and control lines before the general search. Only 23 survived the ground checks. Neither experiment counts toward the arena result.
 
+## Checking the same VME route with a faster via search, 28 December 19:04
+
+The round 12 replay `mb-r12-mask` cached the places where holes cannot fit. It kept the same copper as `mb-r12-area` (`c4110a70fbbe`) and took 331.79 s instead of 601.17 s. Both counts were 175, with no new errors, seven narrower contacts and 42 of 42 pairs at 95.011%. These times exclude the first twelve routing rounds. The two-core Windows run of `5e47ebea8d` from the original input stopped at 235 gaps in 1,215.84 s. All pairs closed at 95.006%, with eleven narrower contacts. The two Macs had 192 gaps on the same input. The PC and Mac pair routes differ by seven versus eight short segments on two nets. The 5,590 DDR items match exactly.
+
+Kelvin's seven automatic contact edits on the 192-gap board produced `contact-replay/seen22/tested.kicad_pcb`. Independent refill in `final22` took the finding count from 270 to 263 and changed nothing else in the counts. The sequential check rejected both copies for the same twelve nets because it compared fills against each supply routed in isolation. The mesh check passed. The new checkpoint path checks the original board and the previously accepted board, including pad groups, the counts by net, the surviving violations and the high-voltage rules.
+
+The Zynq run `judge-mini-leads19` left 419 open. The raw KiCad report appeared to gain 103 length and 49 skew errors. Splitting the rules into four groups to stay below KiCad's cap gave 362 to 330 length errors, 85 to 85 skew errors and 95 to 95 courtyard errors. No new violation survived the comparison.
+
 ## For the orchestrator
 
 At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` returned 10.0.8. The following `sh C:/kelvin-build/user-files-check` reported a November baseline mismatch. Its two user timestamps were 20 November 01:23:13 and 28 December 08:37:26. Both predate this session. The private settings file at `C:/kelvin-build/kicad-config/10.0/kicad_common.json` changed at 15:04:05. A repeat read at 15:04:12 showed the same user timestamps. Keep the owner's files and baseline untouched.
@@ -929,7 +937,8 @@ At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` return
 | Test timed memory signals one at a time | `mb-trip17` drew 18 of 72 individually within range but cut ground connections. The survivors failed the common arrival time limit on each eleven-signal group. None remained. |
 | Route address and data signals as a single early batch | `mb-tripac17` found 66 individual paths. After eight checks it still had eight group timing violations. The whole batch was rejected. |
 | Require identical ratsnest endpoints after fixing the width of a pad contact | `contact-replay/spine19` removes exactly six width findings and leaves 192 gaps. Kelvin changes which item marks some gaps on the same net, so the old check rejects the whole repair. Compare the actual pad groups, gap count on each net and the other findings. |
+| Route extra address lines before the main Zynq search | `mini-leads19` left 419 gaps in 791.68 s against 410 with `mini-pitch15`. Twenty of 44 early proposals survived. |
 
 ## Next
 
-Verify the bend and pad repairs in the automatic job. Test a cheaper way to check via sites in the search for longer routes. Compare the 2 and 4 CPU Windows runs and finish the Zynq trial with 23 pre-routed address and control signals.
+Run the full router from the original board with the faster via search, inner-layer links and automatic contact edits. Compare four and two CPU Windows routes. Integrate and test the delay-matched memory groups on Zynq.

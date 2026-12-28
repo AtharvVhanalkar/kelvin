@@ -1,6 +1,6 @@
 # Progress
 
-[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · Both Macs saved the same VME board with 192 gaps. A replay reached 175 and kept all 42 pairs at 95.01%. A first Zynq memory byte fits within 5 ps in a separate experiment.
+[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · VME has 192 gaps on both Macs and 235 on the two-core PC. Replaying the last routing rounds reaches 175, with all pairs at 95.011%.
 
 [Studio rendering, model coverage, frame times and three failed blind trials](docs/progress/024-studio.md)
 
