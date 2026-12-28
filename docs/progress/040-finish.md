@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-On the last four-core comparison the branch left 140 connections open on VME, down from 621 on the original router. Thor connected all 2,946 links and kept the paired wires together for 95.07% of their length. The best VME experiment left 117 open, and we are checking both builds against today's main on the MacBook, mini and PC.
+VME has 135 open connections on the branch and 621 on current main after 20 minutes, a 78% reduction. Thor connected all 2,946 links and kept its paired wires together for 95.07% of their length in 500 seconds, down from 926 seconds for two fewer links on main. VME still has one open clock pair, eight narrow connections and a 92.75% paired length score.
 
 ## Starting point
 
@@ -679,6 +679,23 @@ Both Macs used KiCad 10.0.7 on the MacBook to refill and judge the routed boards
 
 On VME `mb-initial-v`, `ab658bd8a1` hit the 1,200 s budget. Both KiCad and a separate connectivity count found 135 gaps in 4,651 connections. It closed 41 of 42 pairs with 92.750% of their length together. Only WR_CLK.MAIN remained open among the pairs. No new errors, eight narrow connections, no lost joins, shapes or locked copper. Copper `7dedfdb2395f`. A fresh comparison with main and a trial of the clock change follow.
 
+## 28 December, 15:36 UTC. Direct comparison against 0.2.8
+
+The current remote main was still `eb6940f7a5` at 15:28. Same MacBook, 14 logical cores available, optimized binaries, 1,200 s per board. Times are indicative because these runs overlapped. The judge used KiCad 10.0.7. It split VME into smaller groups after KiCad's first 499 reports, and its count agreed with the independent count. The inputs matched across binaries, SHA-256 prefixes `57a87b929dd8` and `889b376ab126`.
+
+| Board and build | Open | Connected pairs | Together | New errors | Narrow spots | Wall s | CPU s | Copper |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| VME main | 621 | 7/42 | 2.19% | 0 | 6 | 1204.47 | 1453.11 | `9ed266bc5a16` |
+| VME ab658bd8a1 | 135 | 41/42 | 92.75% | 0 | 8 | 1201.56 | 2027.15 | `7dedfdb2395f` |
+| Thor main | 2 | 143/144 | 14.24% | 0 | 5 | 925.80 | 1610.36 | `0d755e6d8ffb` |
+| Thor 1ec80c5a41 | 0 | 144/144 | 95.07% | 0 | 0 | 499.79 | 805.70 | `6781e3cb4c48` |
+
+Use `mb-stock-v`, `mb-initial-v`, `mb-stock-t` and `mb-branch-t`. Compressed copies have a `.gz` suffix. Uncompressed routed files and records are on the PC in the same relative paths. Both VME runs hit the limit. The branch used 39.5% more CPU time on VME. No board lost a join, a shape or locked copper.
+
+By net function the VME counts on main and the branch respectively were 313 and 50 ordinary, 121 and 45 supply, 119 and 38 length-restricted, 68 and two other paired. The earlier method counted supplies only if they used a poured copper area. It gives the branch 54 ordinary and 41 supply gaps. All 38 length gaps come from 16 missing memory nets. Forty isolated ordinary pads on IC14 are open in both versions. P1V2 regressed from five to ten. If all other pair scores hold, WR_CLK.MAIN needs 94.502% paired length to reach 95% overall. A trial on the old surrounding copper scored 95.59% for this clock.
+
+On the mini with a 900 s allowance per board, both versions produced the same main OpenRX and Ocellus copper as the MacBook main runs. The mini closed 129 and 136 links on OpenRX in 278.13 and 190.30 s respectively. It closed 658 and 661 on Ocellus in 93.99 and 35.05 s. Neither branch result added any finding. Neo-81 reached 400 of 400 on the mini compared with 397 on the MacBook main run.
+
 ## For the orchestrator
 
 At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` returned 10.0.8. The following `sh C:/kelvin-build/user-files-check` reported a November baseline mismatch. Its two user timestamps were 20 November 01:23:13 and 28 December 08:37:26. Both predate this session. The private settings file at `C:/kelvin-build/kicad-config/10.0/kicad_common.json` changed at 15:04:05. A repeat read at 15:04:12 showed the same user timestamps. Keep the owner's files and baseline untouched.
@@ -783,4 +800,4 @@ At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` return
 
 ## Next
 
-Compare `ab658bd8a1` and `eb6940f7a5` on identical inputs. Check the clock retry and the two Thor contact edits after refill. Compare completed work and saved copper with two and four cores on VME. Measure physical obstructions, fix missing routes, verify Zynq’s uncapped count on the combined build and rerun the public boards before the sealed exam. Keep the 117-gap trial separate from production. Do not use Instabox, push, publish, tag or merge to main.
+Check the new clock retry after the SFP receivers, then compare the first VME result with the supply-site trial. Verify the Mac outputs on the PC under KiCad 10.0.8. Compare completed work and saved copper with two and four cores on VME. Measure physical obstructions, fix missing routes, verify Zynq’s uncapped count on the combined build and rerun the public boards before the sealed exam. Keep the 117-gap trial separate from production. Do not use Instabox, push, publish, tag or merge to main.
