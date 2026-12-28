@@ -109,6 +109,7 @@ fn main() {
     #[cfg(feature = "mem-probe")]
     kelvin_engine::kprobe::start();
     kelvin_ax::this_program_is_kelvin();
+    kelvin_render::keep_compiled_shaders();
     let argv: Vec<String> = std::env::args_os().map(|arg| arg.to_string_lossy().into_owned()).collect();
     if let Some(text) = help::answer(&argv[1..]) {
         let _ = writeln!(std::io::stdout(), "{text}");
