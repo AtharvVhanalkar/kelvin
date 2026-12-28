@@ -1,6 +1,6 @@
 # Progress
 
-[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · From 621 VME gaps on main to 175 on the MacBook with 42 of 42 pairs connected, 95.011% together and no added KiCad errors or warnings. The mini and PC repeats are pending.
+[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · Both Macs reproduced 175 open VME connections, down from 621 on main. All 42 pairs connected, 95.011% together, with no added KiCad errors or warnings. A replay reached 171. Windows still misses its deadline.
 
 [Studio rendering, model coverage, frame times and three failed blind trials](docs/progress/024-studio.md)
 
