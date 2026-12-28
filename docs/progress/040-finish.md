@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-One build finished 18 of 20 public boards, up from 12 on main, with 434 missing connections instead of 516. Windows KiCad confirmed 192 gaps on a VME replay with all 42 pairs connected and 95.01% of their length together. The previous automatic build on two PC cores timed out after connecting just 202 of 4,651, so the full run remains the decisive test.
+One build finished 18 of 20 public boards, up from 12 on main, with 434 missing connections instead of 516. The automatic VME route now connects all 42 pairs and keeps them together for 95.01% of their length. It leaves 224 gaps instead of 621 on main, with seven new width warnings and no new errors.
 
 ## Starting point
 
@@ -783,6 +783,14 @@ The two-core Windows control for the earlier `e5617c1a6d` saved only the first 2
 
 A separate VME routing experiment in `target/bench040/bothends` found reachable via positions at both ends of 36 of 92 long IC14 gaps. Of those, 33 had a common reachable inner layer. Five connections on a copy lowered 192 to 187 with no new KiCad 10.0.7 violations. This is a sample and still needs the pad group check. On Zynq a separate local experiment in `zdelay` closed a timed pair on a copy of the 433-gap board with a 0.70 mm triangular bend. The four uncapped checks found no added issue. Neither experiment is in production.
 
+## First automatic VME route over the pair target, 28 December 18:05
+
+Starting from the arena input, the optimized MacBook build of `7cf18d8d40` produced copper `09be98ac567c`. In `mb-span-v` both counts found 224 of 4,651 connections open. All 42 pairs connected and ran together for 95.011% of their length. The 1,200 s run took 1,204.61 s wall, 1,690.40 s CPU and 5,773 MB peak. KiCad 10.0.7 found seven new width warnings, no new errors and no lost groups. The copper matches `mb-r12-split` byte for byte by the arena's normalized hash. This is 397 fewer gaps than main's 621. The earlier 135-gap result connected only 41 pairs, so the remaining goal is to keep this pair quality and beat 135.
+
+The mini completed the earlier `e5617c1a6d` with 141 gaps in 1,092.25 s, 1,643.24 CPU seconds, peak 2,896 MB. Both counts agreed on `judge-mini-pour-v`, copper `f88d169b8e40`, nine new width warnings and no new errors or lost groups. SansDAC BCLK B1 stayed open. The 41 pairs gave 92.904% across 42. The Windows two-core run of that source stopped with only the initial routes saved. The new fixed round still needs the two-core check.
+
+On Zynq, `mb-lead12` and `judge-mini-lead10` had the same copper `0e43307841c4` and 515 gaps. The capped lists differed on identical geometry. The full rule groups on that copper removed 25 existing length errors and added none. This still costs 82 joins against `branch-seed`.
+
 ## For the orchestrator
 
 At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` returned 10.0.8. The following `sh C:/kelvin-build/user-files-check` reported a November baseline mismatch. Its two user timestamps were 20 November 01:23:13 and 28 December 08:37:26. Both predate this session. The private settings file at `C:/kelvin-build/kicad-config/10.0/kicad_common.json` changed at 15:04:05. A repeat read at 15:04:12 showed the same user timestamps. Keep the owner's files and baseline untouched.
@@ -892,7 +900,9 @@ At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` return
 | Assume that later negotiation always improves the checked route | Restoring round 26 instead of 12 left nine more opens after reconnecting separated copper. The initial mesh conflict count alone cannot select the best checked board. |
 | Repeat the original VME exit search immediately after reconnecting the split plane | `mb-r12-extend` took 155.36 s after restoration, 55.93 s longer than `mb-r12-split`, and kept the same copper and 224 gaps. Rebuilding the paths had dropped the repair during that search. |
 | Join loose leads before screening the timed Zynq groups | The later check still rejects 14 pairs. It finds 86 gap warnings and four dangling vias in `mb-lead12`. Keep the geometry check. |
+| Wait for every dangling track and isolated area to go away before addressing broken pad groups | On `mb-r12-postpone`, one P0V85 island repeatedly blamed a different neighbouring signal. After 30 turns and 242.19 s no checked result survived. |
+| Use the two separate clock passages on the mini's 141-gap result | In `clock141` the copy had 139 gaps but three new coupling warnings, including 13.1581 mm apart. |
 
 ## Next
 
-Measure VME on both Macs and the PC from the beginning. Compare two and four cores, check warnings and try a longer inner-layer link after short gaps. Zynq needs valid pair spacing and package delays at the same time. Repeat the public boards before the sealed exam.
+Compare the full short-route build on two Macs, measure two and four PC cores, and reduce the time to first checked copper. Check inner-layer escapes and trimming of individual loose segments. Keep testing coupled Zynq leads under the full rule groups before repeating the public boards.

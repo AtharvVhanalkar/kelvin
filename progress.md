@@ -1,6 +1,6 @@
 # Progress
 
-[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · The public comparison finished 18/20 versus 12/20 on main. Windows KiCad confirmed 192 gaps on a VME replay. The previous automatic two-core build timed out with 4,449 open, so the new run matters.
+[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · VME from the original input now connects 42/42 pairs at 95.01% together, with 224 gaps versus 621 on main. The public comparison finished 18/20 versus 12/20.
 
 [Studio rendering, model coverage, frame times and three failed blind trials](docs/progress/024-studio.md)
 
