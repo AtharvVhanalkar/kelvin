@@ -1,6 +1,6 @@
 # Progress
 
-[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · The production VME run left 192 gaps with all 42 pairs together for 95.01% of their length. Separate trials reached 185 VME gaps and 410 on Zynq. The new via index kept all thirteen intermediate routes identical.
+[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · Both Macs saved the same VME board with 192 gaps. A replay reached 175 and kept all 42 pairs at 95.01%. A first Zynq memory byte fits within 5 ps in a separate experiment.
 
 [Studio rendering, model coverage, frame times and three failed blind trials](docs/progress/024-studio.md)
 
