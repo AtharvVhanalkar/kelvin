@@ -231,14 +231,37 @@ impl Measurements {
         }))
     }
 
-    pub fn plan(&self, ask: &Request) -> Result<Plan, Error> {
-        let (Some(board), Some(outline)) = (&self.board, &self.outline) else { return Err(wrong(NO_OUTLINE)) };
+    fn raised(&self, heights: &BTreeMap<String, f64>) -> Result<Measurements, Error> {
+        let board = self.board.as_ref().ok_or_else(|| wrong(NO_OUTLINE))?;
         let mut me = self.clone();
-        for (name, height) in &ask.heights {
+        for (name, height) in heights {
             let part = me.parts.iter_mut().find(|part| part.reference == *name).ok_or_else(|| wrong(format!("There is no part called {name} on the board.")))?;
             within(name, *height, 0.1, 200.0)?;
             if part.high[2] > 0.0 { part.high[2] = *height } else { part.low[2] = -board.thickness - height }
         }
+        Ok(me)
+    }
+
+    pub(super) fn boxes(&self, heights: &BTreeMap<String, f64>) -> Result<Vec<(String, [[f64; 3]; 2])>, Error> {
+        const SEATED: f64 = 0.05;
+        let board = self.board.as_ref().ok_or_else(|| wrong(NO_OUTLINE))?;
+        let raised = self.raised(heights)?;
+        let shift = [board.center[0], board.center[1], board.thickness / 2.0];
+        Ok(self.parts.iter().zip(&raised.parts).filter_map(|(modelled, part)| {
+            let (mut low, mut high) = (part.low, part.high);
+            if !self.missing_models.contains(&part.reference) {
+                if part.high[2] > modelled.high[2] { low[2] = modelled.high[2]; }
+                else if part.low[2] < modelled.low[2] { high[2] = modelled.low[2]; }
+                else { return None; }
+            }
+            let bounds = [std::array::from_fn(|i| low[i] + shift[i] + SEATED), std::array::from_fn(|i| high[i] + shift[i] - SEATED)];
+            (0..3).all(|i| bounds[0][i] < bounds[1][i]).then(|| (part.reference.clone(), bounds))
+        }).collect())
+    }
+
+    pub fn plan(&self, ask: &Request) -> Result<Plan, Error> {
+        let (Some(board), Some(outline)) = (&self.board, &self.outline) else { return Err(wrong(NO_OUTLINE)) };
+        let me = self.raised(&ask.heights)?;
         let above = me.parts.iter().map(|part| part.high[2]).fold(1.0, f64::max);
         let below = me.parts.iter().map(|part| -part.low[2] - board.thickness).fold(0.0, f64::max);
         let on = ask.shell.unwrap_or(true);

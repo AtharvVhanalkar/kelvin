@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, channel};
@@ -135,8 +136,8 @@ fn fetch_tools(op: &str, allowed: bool, stop: &AtomicBool) -> Result<(), Failure
     }
 }
 
-fn hits(op: &str, board: &Board, cache: &mut ModelCache, files: &[PathBuf], shift: [f64; 3], turn: f64) -> Result<Vec<Value>, Failure> {
-    let fits = case_hits(board, cache, files, shift, turn).map_err(|cause| refused(op, cause))?;
+fn hits(op: &str, board: &Board, cache: &mut ModelCache, files: &[PathBuf], (shift, turn): ([f64; 3], f64), boxes: &[(String, [[f64; 3]; 2])]) -> Result<Vec<Value>, Failure> {
+    let fits = case_hits(board, cache, files, shift, turn, boxes).map_err(|cause| refused(op, cause))?;
     Ok(fits.into_iter().map(|fit| {
         let bounds = fit.bounds.map(|corner| corner.map(super::measure::short));
         json!({ "file": fit.file, "box": bounds.concat(), "hits": fit.hits })
@@ -192,7 +193,8 @@ fn building(engine: &Engine, state: &HostState, args: Value) -> Result<Work, Fai
         }
         std::fs::write(scratch.path().join(SAVED), "{}").map_err(|error| failed(OP, error.into()))?;
         let mut problems = built.report.problems.clone();
-        for fit in hits(OP, &board, &mut cache, &models, [0.0; 3], 0.0)? {
+        let boxes = measured.boxes(&request.heights).map_err(|error| failed(OP, error))?;
+        for fit in hits(OP, &board, &mut cache, &models, ([0.0; 3], 0.0), &boxes)? {
             for part in fit["hits"].as_array().into_iter().flatten().filter_map(Value::as_str) {
                 problems.push(format!("{part} hits {}", fit["file"].as_str().unwrap_or_default().trim_end_matches(".step")));
             }
@@ -244,14 +246,16 @@ fn checking(engine: &Engine, permissions: &Permissions, args: Value) -> Result<W
         (None, Some(saved)) => steps(saved).collect(),
         (None, None) => return Err(refused(OP, "there is no case in this project; name STEP files inside the project folder")),
     };
-    if names.is_empty() || names.len() > 16 || names.iter().any(|name| !matches!(name.rsplit('.').next().map(str::to_lowercase).as_deref(), Some("step" | "stp"))) {
+    if names.is_empty() || !own_case && names.len() > 16 || names.iter().any(|name| !matches!(name.rsplit('.').next().map(str::to_lowercase).as_deref(), Some("step" | "stp"))) {
         return Err(refused(OP, "files takes 1 to 16 .step or .stp files"));
     }
     let files = names.iter().map(|name| inside(engine, OP, name)).collect::<Result<Vec<_>, _>>()?;
     let table = Table::of(engine, OP)?;
     Ok(Box::new(move |_| {
         let (board, mut cache, measured) = table.measured();
-        let mut reply = json!({ "files": hits(OP, &board, &mut cache, &files, args.shift, args.turn)? });
+        let heights = saved.as_ref().filter(|_| own_case).and_then(|saved| serde_json::from_value(saved.request["heights"].clone()).ok()).unwrap_or_default();
+        let boxes = measured.boxes(&heights).or_else(|_| measured.boxes(&BTreeMap::new())).map_err(|error| failed(OP, error))?;
+        let mut reply = json!({ "files": hits(OP, &board, &mut cache, &files, (args.shift, args.turn), &boxes)? });
         if let Some(saved) = saved.filter(|_| own_case) { reply["changed"] = json!(measured.changed(&saved.board)); }
         if !measured.missing_models.is_empty() { reply["no_model"] = measured.guessed(); }
         Ok(Made::said(reply))

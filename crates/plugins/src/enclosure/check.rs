@@ -30,7 +30,7 @@ pub struct Fit {
     pub bounds: [[f64; 3]; 2],
 }
 
-pub fn case_hits(board: &Board, cache: &mut ModelCache, files: &[PathBuf], shift: [f64; 3], turn: f64) -> Result<Vec<Fit>, String> {
+pub fn case_hits(board: &Board, cache: &mut ModelCache, files: &[PathBuf], shift: [f64; 3], turn: f64, boxes: &[(String, [[f64; 3]; 2])]) -> Result<Vec<Fit>, String> {
     let mut models = Vec::new();
     for file in files {
         let mut model = fit::load_case(file).map_err(|_| format!("{} holds no solid that can be read; use a STEP file with faces", name(file)))?;
@@ -38,6 +38,6 @@ pub fn case_hits(board: &Board, cache: &mut ModelCache, files: &[PathBuf], shift
         models.push(model);
     }
     let cases: Vec<_> = models.iter().collect();
-    let found = fit::case_hits(board, cache, &cases).ok_or("the geometry of the case cannot be checked")?;
+    let found = fit::case_hits(board, cache, &cases, boxes).ok_or("the geometry of the case cannot be checked")?;
     Ok(files.iter().zip(found).zip(&models).map(|((file, hits), model)| Fit { file: name(file), hits, bounds: fit::bounds(model) }).collect())
 }

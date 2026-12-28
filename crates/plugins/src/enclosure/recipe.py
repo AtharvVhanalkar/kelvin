@@ -464,12 +464,12 @@ def shape(s, adding):
         made = pieces.get(s["piece"])
         if made is None:
             raise Refused(f"there is no piece {s['piece']}")
-    elif "z" in s:
-        z = [height(v) for v in s["z"]]
-        made = bd.Pos(*s.get("at", (0, 0)), z[0]) * bd.extrude(turned(s), z[1] - z[0], taper=s.get("taper", 0))
     elif "outline" in s:
         z = [height(v) for v in s["z"]]
         made = outline.slab(s["outline"], *z)
+    elif "z" in s:
+        z = [height(v) for v in s["z"]]
+        made = bd.Pos(*s.get("at", (0, 0)), z[0]) * bd.extrude(turned(s), z[1] - z[0], taper=s.get("taper", 0))
     else:
         raise Refused("a shape needs on, box, cyl, ball, hull, loft, path, spin, piece or outline, or a flat outline with z")
     made = made if isinstance(made, bd.Solid) else solid(made)

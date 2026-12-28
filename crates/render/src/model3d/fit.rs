@@ -1,6 +1,12 @@
+use kelvin_engine::geom::{
+    V2,
+    shape::{ARC_LOW_DEF, ErrorLoc},
+    shape_poly_set::ShapePolySet,
+};
 use kelvin_engine::pcb::{
     board::Board,
     board_outline::board_polygon_outlines,
+    footprint_hull::transform_hole_to_polygon,
     model3d::{
         cache::ModelCache,
         placement::{ModelInstance, model_instances},
@@ -68,13 +74,28 @@ pub fn bounds(model: &S3dModel) -> [Point; 2] {
     })
 }
 
-fn board_edge(board: &Board) -> Option<Solid> {
-    let (ok, poly) = board_polygon_outlines(board, false);
+fn board_plate(board: &Board) -> Option<Solid> {
+    let (ok, mut poly) = board_polygon_outlines(board, false);
     if !ok { return None; }
+    let mut drilled = ShapePolySet::new();
+    for pad in board.footprints.iter().flat_map(|fp| &fp.pads) {
+        transform_hole_to_polygon(pad, &mut drilled, (SEATED * 1e6) as i32, ARC_LOW_DEF, ErrorLoc::Outside);
+    }
+    poly.boolean_subtract(&drilled);
+    poly.cache_triangulation(false, false);
     let half = f64::from(board.design.board_thickness) / 2e6 - SEATED;
+    let place = |p: V2| [f64::from(p.x) / 1e6, -f64::from(p.y) / 1e6];
     let mut tris = Vec::new();
-    for outline in 0..poly.outline_count() {
-        let points: Vec<_> = poly.coutline(outline).cpoints().iter().map(|p| [f64::from(p.x) / 1e6, -f64::from(p.y) / 1e6]).collect();
+    for index in 0..poly.triangulated_poly_count() {
+        let flat = poly.triangulated_polygon(index as i32);
+        for triangle in 0..flat.get_triangle_count() {
+            let (a, b, c) = flat.get_triangle(triangle);
+            for z in [-half, half] { tris.push([a, b, c].map(|p| { let [x, y] = place(p); [x, y, z] })); }
+        }
+    }
+    let rings = (0..poly.outline_count()).flat_map(|outline| std::iter::once(poly.coutline(outline)).chain((0..poly.hole_count(outline)).map(move |hole| poly.chole(outline, hole))));
+    for ring in rings {
+        let points: Vec<_> = ring.cpoints().iter().map(|&p| place(p)).collect();
         for (i, a) in points.iter().enumerate() {
             let b = points[(i + 1) % points.len()];
             let [p, q, r, s] = [[a[0], a[1], -half], [b[0], b[1], -half], [b[0], b[1], half], [a[0], a[1], half]];
@@ -106,15 +127,29 @@ fn bodies<'a>(board: &'a Board, cache: &mut ModelCache) -> Bodies<'a> {
     parts
 }
 
-fn hitting(edge: Option<&Solid>, parts: &Bodies, enclosure: &Solid) -> Vec<String> {
-    let board = edge.filter(|edge| touches(edge, enclosure) || contained(edge, enclosure)).map(|_| "The board edge".to_owned());
+fn hitting(plate: Option<&Solid>, parts: &Bodies, enclosure: &Solid) -> Vec<String> {
+    let board = plate.filter(|plate| intersects(plate, enclosure)).map(|_| "The board".to_owned());
     board.into_iter().chain(parts.iter().filter(|(_, bodies, _)| bodies.iter().any(|body| intersects(body, enclosure))).map(|(name, ..)| (*name).to_owned())).collect()
 }
 
-pub fn case_hits(board: &Board, cache: &mut ModelCache, cases: &[&S3dModel]) -> Option<Vec<Vec<String>>> {
-    let parts = bodies(board, cache);
-    let edge = board_edge(board);
-    cases.iter().map(|case| solid(case, None).map(|enclosure| hitting(edge.as_ref(), &parts, &enclosure))).collect()
+fn block([low, high]: [Point; 2]) -> Solid {
+    let mut tris: Vec<Triangle> = (0..3).flat_map(|axis| [low, high].map(|end| {
+        let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+        let corner = |a: Point, b: Point| { let mut p = end; (p[u], p[v]) = (a[u], b[v]); p };
+        let [p, q, r, s] = [corner(low, low), corner(high, low), corner(high, high), corner(low, high)];
+        [[p, q, r], [p, r, s]]
+    })).flatten().collect();
+    let tree = Tree::build(&mut tris);
+    Solid { tris, tree }
+}
+
+pub fn case_hits(board: &Board, cache: &mut ModelCache, cases: &[&S3dModel], boxes: &[(String, [Point; 2])]) -> Option<Vec<Vec<String>>> {
+    let mut parts = bodies(board, cache);
+    for (name, bodies, _) in &mut parts {
+        bodies.extend(boxes.iter().filter(|(boxed, _)| boxed == name).map(|(_, bounds)| block(*bounds)));
+    }
+    let plate = board_plate(board);
+    cases.iter().map(|case| solid(case, None).map(|enclosure| hitting(plate.as_ref(), &parts, &enclosure))).collect()
 }
 
 pub fn check(
@@ -130,7 +165,7 @@ pub fn check(
     };
     let parts = bodies(board, cache);
     let half = f64::from(board.design.board_thickness) / 2e6;
-    if let Some(enclosure) = &enclosure { report.case_hits = hitting(board_edge(board).as_ref(), &parts, enclosure); }
+    if let Some(enclosure) = &enclosure { report.case_hits = hitting(board_plate(board).as_ref(), &parts, enclosure); }
     for (name, bodies, missing) in &parts {
         if *missing { report.missing_models.push((*name).to_owned()); }
         for (i, region) in regions.iter().enumerate() {

@@ -93,7 +93,7 @@ pub(super) fn put(files: &[MadeFile], root: &Path) -> Result<Vec<PathBuf>, Strin
         let target = root.join(&file.path);
         let present = read(&target)?;
         if present == file.data { continue; }
-        if present.is_some_and(|data| file.before.as_ref() != Some(&sha256_hex(&data))) {
+        if present.as_deref().map(sha256_hex) != file.before {
             kept.push(file.path.clone());
             continue;
         }
