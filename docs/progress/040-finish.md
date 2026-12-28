@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-The first 19 public boards left one connection open, down from 61 on main. VME reached 95.01% paired length in a diagnostic run, but that run left 260 connections open and took longer. The next test checks whether the router can save the first verified VME traces before time runs out.
+One build finished 18 of the 20 public boards, up from 12 on main, and left 434 missing connections instead of 516. On Sisu the latest build removed both new warnings and left one blocked speaker contact. A VME replay connected all 42 pairs, kept the two sides together for 95.01% of their total length and left 224 gaps, with a full run still to check.
 
 ## Starting point
 
@@ -738,7 +738,7 @@ The 1,800 s diagnostic `mb-frames-v` closed 42/42 pairs at 95.0108% together, le
 
 ## 28 December, 17:13 UTC. All 20 public boards
 
-The MacBook runs compared main `eb6940f7a5` with the candidate under the same 900 s limit and KiCad 10.0.7. The records are in `target/bench040/arena/runs`, main in `mb-public-stock` and `mb-open-main-2`, candidate in `mb-open-seed` with the Sisu result from `mb-center2`. This is a combined development result from two builds. Rerun one frozen version for the final comparison.
+The MacBook runs compared main `eb6940f7a5` with the candidate under the same 900 s limit and KiCad 10.0.7. The records are in `target/bench040/arena/runs`, main in `mb-public-stock` and `mb-open-main-2`, candidate in `mb-open-seed` with the Sisu result from `mb-center2`. All 20 records have the same router SHA-256, `b19fa03092169beac805df4f0cfc11d56068d5594ec347a792bb733af941493e`. Rerun after the latest changes for the final comparison.
 
 | Measure | Main | Candidate |
 | --- | ---: | ---: |
@@ -758,6 +758,14 @@ The Sisu trial `judge-mini-c8-sisu` ran the full route on the mini in 382.07 s w
 A clipped patch of isolated copper can have a new first vertex. For each moved marker, `ada0c08c93` checks that the zone and layer match and the new outline minus one unused old outline is empty. On `mb-pilot8` that corrected all five false rejections. KiCad found the same 28 isolated patches and no new error. The first saved VME route retained 202 connections versus none on the failed short run. This was a replay of the first stage, before general routing. The timing probe in `cut-probe/round8/log` compared four prefixes of the same VME route. All four answers matched. `9b75589435` cut the number of zone refills from 22 to 5 and the time from 14.33 to 7.13 s.
 
 On the same VME round 26, adding vias into isolated copper and wiring to nearby vias on other layers gave `mb-r26-feed` 292 gaps against 307 on `mb-r26-strap`. The replay held all 42 pairs at 95.011% together, no extra errors, nine width warnings. It still discards successful repairs when a previously connected group splits. `exitlate/clean.tsv` independently found 24 further joins on the 225-gap diagnostic layout. These are separate measurements.
+
+## Production zone repair and first VME save, 28 December 17:27
+
+On 040-finish at `e5617c1a6d`, `mb-pour-s` took 331.27 s wall, 708.19 CPU and 1,608 MB peak. It made the same copper as the mini trial, `96239d77bf34`. Both the Mac and Windows KiCad 10.0.8 replay `wcheck-pour-s` found 395/396 connections, 6/6 pairs, no new errors, no new warnings and no lost joins. The unresolved gap is LS1. Ten source checks passed. Remote main moved to `6b5bc85751` with the case design work. The routing code is unchanged since the measured `eb6940f7a5`.
+
+A 360 s mini run saved 206 VME connections, copper `3c71bd532e2f`, in 244.40 s before the next phase could start. The independent count found 4,445 open in both `judge-mini-pour-short` and Windows `wcheck-pour-short`. Native KiCad stopped counting at 3,539 for this route and 3,745 on the input. One new width warning and zero new errors. The Windows settings check still reports the same pre-run timestamp described below.
+
+The scratch mesh can now bridge a split filled area and feed a newly isolated piece of copper before removing good routes. From saved pre-prune rounds 12 and 26, `mb-r12-split` and `mb-r26-split` left 224 and 233 open, all 42 pairs connected, 95.011% together, no new error or lost join, 7 and 9 new width warnings. These took 99.43 and 105.25 s after restoring the round. Neither includes the search that produced that round. Full production VME, identical copper across core counts and fewer than 135 gaps together remain unproven.
 
 ## For the orchestrator
 
@@ -865,7 +873,8 @@ At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` return
 | Delay the first VME result until 26 rounds and repair every conflict first | `mb-stable0` needed 1,043 s to offer 314 open. It kept 40/42 pairs. The final record had the same 314 gaps, nine width warnings, no new errors or lost joins, copper fc1c09b26198. Wall 1,800.87 s and CPU 2,952.63 s. |
 | Remove pairs implicated by the first vertex of each isolated region before a provisional save | Five iterations in `mb-pilot7` still identified both P0V85 regions after ten groups were dropped. Each was already disconnected on the input. |
 | Plan distance-skew pairs together with time-skew pairs at the end of Zynq | Both mini runs left 433 gaps. The added GTX_B111_TX1 pair displaced PL_B13_L15. |
+| Assume that later negotiation always improves the checked route | Restoring round 26 instead of 12 left nine more opens after reconnecting separated copper. The initial mesh conflict count alone cannot select the best checked board. |
 
 ## Next
 
-Prove the production code path for an early VME save and Sisu zone width repair. Reconnect separated groups before dropping routes. Compare fixed negotiation rounds with the time-based save and rerun VME at two and four cores. Try early groups on Zynq. Repeat the open set on one build before the sealed exam. No Instabox, push, publication, tag or merge to main.
+Measure the full two-core and four-core VME runs on Windows. Check direct joins and shared vias in the early saved mesh, preserve repairs through later passes and test a deterministic completed-round save. Check both the raw and uncapped Zynq results. Repeat the public set on a frozen build before the sealed exam. Use the two Macs and Windows PC only. No push, publication, tag or merge to main.

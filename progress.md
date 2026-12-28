@@ -1,6 +1,6 @@
 # Progress
 
-[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · Across 20 public boards the candidate finished 18 against 12 on main and left 434 gaps against 516. Of those, 433 are on Zynq. The full timing check found no new errors. VME and Thor are measured separately. Work continues on the MacBook, mini and PC.
+[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · The same router binary finished 18/20 versus 12/20 on main. Sisu has one gap and no new warnings after the zone repair. A VME replay has 224 gaps and all 42 pairs connected at 95.01% together. The full run is pending.
 
 [Studio rendering, model coverage, frame times and three failed blind trials](docs/progress/024-studio.md)
 
