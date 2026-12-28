@@ -78,7 +78,7 @@ impl LayerChoices {
 
 pub struct ExprBoard<'a> {
     pub board: &'a Board,
-    pub(crate) zone_names: Option<&'a HashMap<String, Vec<ItemId>>>,
+    pub(crate) zone_names: Option<Arc<HashMap<String, Vec<ItemId>>>>,
     pub design: &'a BoardDesignSettings,
     pub net_settings: &'a NetSettings,
     pub connectivity: &'a ConnectivityData,

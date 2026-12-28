@@ -1,6 +1,10 @@
 // Port of KiCad 10.0.8 pcbnew/exporters/gerber_jobfile_writer.cpp.
 
+use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Arc;
+
+use rayon::prelude::*;
 
 use super::pcbplot::expanded_revision;
 use crate::libeval::units::ui_double_2_str;
@@ -177,27 +181,47 @@ impl<'a> GerberJobfileWriter<'a> {
         expr.set_component_classes(component_classes);
         let rules_file = self.file.path.with_extension("kicad_dru");
         let engine = DrcEngine::new(&expr, rules_file.exists().then_some(rules_file.as_path())).0;
+        if engine.has_geometry_dependent_rules {
+            let mut zone_names = HashMap::<String, Vec<ItemId>>::new();
+            for (index, zone) in board.zones.iter().enumerate() {
+                zone_names.entry(zone.name.clone()).or_default().push(ItemId::Zone(index as u32));
+            }
+            for (footprint_index, footprint) in board.footprints.iter().enumerate() {
+                for (zone_index, zone) in footprint.zones.iter().enumerate() {
+                    zone_names.entry(zone.name.clone()).or_default().push(ItemId::FpZone { footprint: footprint_index as u32, zone: zone_index as u32 });
+                }
+            }
+            expr.zone_names = Some(Arc::new(zone_names));
+        }
         let mut minclearance_outer = default_clearance;
         let has_inner_layers = board.copper_layer_count > 2;
         for class in net_settings.net_classes.values() {
             minclearance_outer = minclearance_outer.min(class.clearance.value.unwrap_or(-1));
         }
         let minclearance_track2track = minclearance_outer;
-        let mut min_pad_clearance_outer = default_clearance;
-        let mut min_pad_clearance_inner = default_clearance;
-        for (fp_index, footprint) in (0..).zip(board.footprints.iter()) {
-            for (pad_index, pad) in (0..).zip(footprint.pads.iter()) {
-                let item = ItemId::Pad { footprint: fp_index, pad: pad_index };
-                for layer in pad.padstack.layer_set.seq() {
-                    let pad_clearance = engine.cached_own_clearance(&expr, item, layer);
-                    if layer == B_CU || layer == F_CU {
-                        min_pad_clearance_outer = min_pad_clearance_outer.min(pad_clearance);
-                    } else {
-                        min_pad_clearance_inner = min_pad_clearance_inner.min(pad_clearance);
+        let (min_pad_clearance_outer, min_pad_clearance_inner) = board
+            .footprints
+            .par_iter()
+            .enumerate()
+            .map(|(fp_index, footprint)| {
+                let mut outer = i32::MAX;
+                let mut inner = i32::MAX;
+                for (pad_index, pad) in footprint.pads.iter().enumerate() {
+                    let item = ItemId::Pad { footprint: fp_index as u32, pad: pad_index as u32 };
+                    for layer in pad.padstack.layer_set.seq() {
+                        let pad_clearance = engine.own_clearance(&expr, item, layer);
+                        if layer == B_CU || layer == F_CU {
+                            outer = outer.min(pad_clearance);
+                        } else {
+                            inner = inner.min(pad_clearance);
+                        }
                     }
                 }
-            }
-        }
+                (outer, inner)
+            })
+            .reduce(|| (i32::MAX, i32::MAX), |a, b| (a.0.min(b.0), a.1.min(b.1)));
+        let min_pad_clearance_outer = default_clearance.min(min_pad_clearance_outer);
+        let min_pad_clearance_inner = default_clearance.min(min_pad_clearance_inner);
         let mut outer = Json::object();
         outer.set("Layers", Json::str("Outer"));
         outer.set("PadToPad", Json::Num(map_value(f64::from(min_pad_clearance_outer))));
@@ -223,7 +247,7 @@ impl<'a> GerberJobfileWriter<'a> {
                 continue;
             }
             for layer in zone.layers.seq() {
-                let zone_clearance = engine.cached_own_clearance(&expr, ItemId::Zone(zone_index), layer);
+                let zone_clearance = engine.own_clearance(&expr, ItemId::Zone(zone_index), layer);
                 if layer == B_CU || layer == F_CU {
                     minclearance_outer = minclearance_outer.min(zone_clearance);
                 } else {

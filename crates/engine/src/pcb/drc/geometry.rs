@@ -476,7 +476,7 @@ impl ExprBoard<'_> {
     }
 
     pub fn zones_named(&self, pattern: &str) -> Vec<ItemId> {
-        if let Some(names) = self.zone_names
+        if let Some(names) = &self.zone_names
             && !pattern.contains(['*', '?'])
         {
             return names.get(pattern).cloned().unwrap_or_default();

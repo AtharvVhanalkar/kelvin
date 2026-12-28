@@ -5,6 +5,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Arc;
 
 use rustc_hash::FxHashMap;
 
@@ -78,7 +79,7 @@ pub struct BoardRules {
     appended: RefCell<HashMap<Kiid, u32>>,
     state: RefCell<Option<ExprState>>,
     engine: DrcEngine,
-    zone_names: Option<HashMap<String, Vec<ItemId>>>,
+    zone_names: Option<Arc<HashMap<String, Vec<ItemId>>>>,
     pub(in crate::router) class_only_clearances: bool,
     pub(super) places: Option<Places>,
     pub(in crate::router) clearance_ceiling: Option<i32>,
@@ -173,7 +174,7 @@ impl BoardRules {
                 let crate::properties::ItemRef::Zone(zone) = id.view(&board) else { unreachable!() };
                 names.entry(zone.name.clone()).or_default().push(id);
             }
-            names
+            Arc::new(names)
         });
         let state = expr.into_state();
         let (connectivity, appended) = (RefCell::new(connectivity), RefCell::default());
@@ -292,7 +293,7 @@ impl BoardRules {
         let state = self.state.borrow_mut().take().expect("rule queries do not nest");
         let connectivity = self.connectivity.borrow();
         let mut expr = ExprBoard::with_state(&board, &self.design, &self.net_settings, &connectivity, state);
-        expr.zone_names = self.zone_names.as_ref();
+        expr.zone_names = self.zone_names.clone();
         let result = f(&expr);
         *self.state.borrow_mut() = Some(expr.into_state());
         result

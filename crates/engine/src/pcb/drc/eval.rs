@@ -811,15 +811,19 @@ impl DrcEngine {
         }
     }
 
+    pub fn own_clearance(&self, board: &ExprBoard, item: ItemId, layer: PcbLayerId) -> i32 {
+        let npth = pad_of(board.board, item).is_some_and(|(_, pad)| pad.attribute == PadAttrib::Npth);
+        let ty = if npth { DrcConstraintType::HoleClearance } else { DrcConstraintType::Clearance };
+        let constraint = self.eval_rules(board, ty, Some(item), None, layer);
+        if constraint.value.has_min() { constraint.value.min() } else { 0 }
+    }
+
     pub fn cached_own_clearance(&self, board: &ExprBoard, item: ItemId, layer: PcbLayerId) -> i32 {
         let key = (item.uuid(board.board), layer);
         if let Some(clearance) = self.own_clearance_cache.get(&key) {
             return clearance;
         }
-        let npth = pad_of(board.board, item).is_some_and(|(_, pad)| pad.attribute == PadAttrib::Npth);
-        let ty = if npth { DrcConstraintType::HoleClearance } else { DrcConstraintType::Clearance };
-        let constraint = self.eval_rules(board, ty, Some(item), None, layer);
-        let clearance = if constraint.value.has_min() { constraint.value.min() } else { 0 };
+        let clearance = self.own_clearance(board, item, layer);
         self.own_clearance_cache.insert(key, clearance);
         clearance
     }
