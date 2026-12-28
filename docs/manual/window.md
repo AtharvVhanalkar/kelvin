@@ -14,7 +14,7 @@ Choose **Pause** to save and hide the guide. Choose **Build your first board** a
 
 ## Projects and tabs
 
-When you start Kelvin, the start screen lists **Recent projects**, or **Demo projects** if you have none. Choose **New project** or **Open Project** to create or open a `.kicad_pro` file.
+When you start Kelvin, the start screen lists **Recent projects**, or **Demo projects** if you have none. Choose **New project** or **Open Project** to create or open a `.kicad_pro` file. For a tool that needs no project, such as the calculator, the image converter or the plugin manager, search for it with `Ctrl+K` (`Cmd+K` on macOS).
 
 Each project opens in its own tab. Click the project name in the title bar to open the project menu, where you can switch between open projects or use **Open Recent**, **Open Project...**, **New Project...**, **Editors**, **Show in Finder** (**Show in File Manager** on Windows and Linux), and **Close Project**. If the project is under version control, the menu also shows **Edit history** and the current git **Branch**.
 
@@ -116,15 +116,16 @@ The **Help** menu gives you direct links and references:
 
 Kelvin can look for a newer release on GitHub and install it for you. The first-run setup asks once whether it may check. Change the answer later in **Preferences**, on the **Packages and Updates** page, under **Updates**:
 
-- **Check for Kelvin updates on startup** turns the check on or off.
+- **Check for Kelvin updates** turns the check on or off. Kelvin checks each time it starts and every hour while it is open.
 - **Install Kelvin updates automatically** lets Kelvin download a new version in the background and install it when you restart. With it off, Kelvin waits until you press **Download update**.
 
-When a newer version exists, an item in the status bar reads **Kelvin 0.2.1 is available** (your version number will differ). Click it to open a card with the release notes and the choices:
+When Kelvin finds a newer version, a card with the release notes opens in the corner of the window, also on the start screen. It opens again when the update is ready to install. While a project is open, an item in the status bar shows the same update, for example **Restart to update to Kelvin 0.2.8**. Click it to open or close the card:
 
 | State | Choices |
 | --- | --- |
 | A version is available | **Download update**, **Remind me later** |
 | Downloading | **Close** (Kelvin installs it when you restart) |
+| The download did not finish | **Try again**, **Remind me later** |
 | Ready | **Restart now**, **Later**. Unsaved changes get the usual save prompt first |
 | Kelvin cannot update this copy, for example because its folder is not writable | **Open release page**, **Remind me later** |
 
