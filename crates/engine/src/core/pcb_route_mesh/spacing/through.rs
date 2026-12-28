@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use super::super::lattice::Lattice;
-use super::{B_CU, BoardTrack, Desk, Draft, F_CU, PcbLayerId, RouterTool, STEP, V2, fine, nearby::reachable, segment};
+use super::{B_CU, BoardTrack, Desk, Draft, F_CU, ItemRef, Joins, MAX_LINK, PcbLayerId, RouterTool, STEP, V2, fine, nearby::reachable, segment};
 use crate::geom::box2::Box2I;
 use crate::pcb::connectivity::UnconnectedEdge;
 use crate::router::pns_kicad_iface::net_handle;
@@ -9,6 +9,24 @@ use crate::router::pns_kicad_iface::net_handle;
 const VIA_REACH: i32 = 2_700_000;
 const MAX_EXIT: usize = 12;
 const MARGIN: i32 = 6_000_000;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Span {
+    Pads,
+    Lifted,
+    Aligned,
+}
+impl Span {
+    fn pitch(self, area: &Box2I, d: i64) -> i32 {
+        match self {
+            Self::Aligned if d <= 9_000_000 => fine::PITCH,
+            Self::Aligned if area.size_max() <= 43_000_000 => STEP,
+            Self::Aligned if area.size_max() >= 110_000_000 => 100_000,
+            Self::Pads if area.size_max() > 70_000_000 => 100_000,
+            _ => 50_000,
+        }
+    }
+}
 
 struct Exit {
     at: V2,
@@ -32,10 +50,22 @@ impl Draft<'_> {
         (width > 0).then_some(width)
     }
 
-    fn via_exits(&self, desk: &Desk<'_>, tool: &mut RouterTool, net: i32, layer: PcbLayerId, a: V2, b: V2, pitch: i32) -> Option<Vec<Exit>> {
+    fn via_exits(
+        &self,
+        desk: &Desk<'_>,
+        tool: &mut RouterTool,
+        net: i32,
+        layer: PcbLayerId,
+        a: V2,
+        b: V2,
+        pitch: i32,
+        aligned: bool,
+    ) -> Option<Vec<Exit>> {
         let width = self.trace_width(desk, tool, net, layer, a, a)?;
-        let area = Box2I::by_corners(a, a).inflated_by(VIA_REACH);
-        let grid = Lattice::over(&area, STEP, V2::new(0, 0), vec![layer]);
+        let (radius, step, phase) = if aligned { (3_000_000, pitch, self.mesh.lattice.origin) } else { (VIA_REACH, STEP, V2::new(0, 0)) };
+        let (divide, separation, attempts_limit, exits_limit) = if aligned { (3, 200_000, 45, 14) } else { (2, 250_000, 32, MAX_EXIT) };
+        let area = Box2I::by_corners(a, a).inflated_by(radius);
+        let grid = Lattice::over(&area, step, phase, vec![layer]);
         let steps = reachable(desk, tool, &grid, layer, a, net, width)?;
         let mut choices = Vec::new();
         for (node, count) in steps.into_iter().enumerate() {
@@ -43,8 +73,8 @@ impl Draft<'_> {
                 continue;
             }
             let p = grid.at(node as u32);
-            if p.x % pitch == 0 && p.y % pitch == 0 && (p - a).euclidean_norm() <= VIA_REACH {
-                choices.push((count * STEP as u32 + ((p - b).euclidean_norm() as u32 / 2), p));
+            if (aligned || p.x % pitch == 0 && p.y % pitch == 0) && (p - a).euclidean_norm() <= radius {
+                choices.push((count * step as u32 + (p - b).euclidean_norm() as u32 / divide, p));
             }
         }
         choices.sort_unstable();
@@ -56,7 +86,7 @@ impl Draft<'_> {
             if desk.request.job.cancelled() {
                 return None;
             }
-            if out.iter().any(|e| (e.at - at).euclidean_norm() < 250_000) {
+            if out.iter().any(|e| (e.at - at).euclidean_norm() < separation) {
                 continue;
             }
             if mask.blocked(desk, tool, &grid, net, at) {
@@ -64,17 +94,61 @@ impl Draft<'_> {
             }
             let Some(via) = self.drill(desk, tool, &mut bans, net, at) else { continue };
             attempts += 1;
-            if attempts > 32 {
+            if attempts > attempts_limit {
                 break;
             }
             let Some(mut copper) = self.links(desk, tool, &segment(net, layer, width, at, a), 800_000) else { continue };
             copper.push(via);
             out.push(Exit { at, copper });
-            if out.len() == MAX_EXIT {
+            if out.len() == exits_limit {
                 break;
             }
         }
         (!out.is_empty()).then_some(out)
+    }
+
+    fn group_exits(
+        &self,
+        desk: &Desk<'_>,
+        tool: &mut RouterTool,
+        joins: &Joins,
+        net: i32,
+        item: ItemRef,
+        a: V2,
+        b: V2,
+        step: i32,
+    ) -> Option<Vec<Exit>> {
+        let own = joins.group_of(item).filter(|&g| g != 0)?;
+        let mut found = Vec::new();
+        for (i, t) in self.board.tracks.iter().enumerate() {
+            let BoardTrack::Via(v) = t else { continue };
+            if v.net == net
+                && v.layer_pair() == (F_CU, B_CU)
+                && (v.pos - a).euclidean_norm() <= 6_000_000
+                && joins.group_of(ItemRef::Track(i as u32)) == Some(own)
+            {
+                found.push(v.pos);
+            }
+        }
+        if !found.is_empty() {
+            found.sort_by_key(|&p| ((p - a).squared_euclidean_norm(), p));
+            return Some(found.into_iter().take(MAX_EXIT).map(|at| Exit { at, copper: Vec::new() }).collect());
+        }
+        let layer = [F_CU, B_CU].into_iter().find(|&l| self.board.item_layer_set(item).contains(l))?;
+        self.via_exits(desk, tool, net, layer, a, b, step, true)
+    }
+
+    pub(super) fn rejoin(&self, desk: &Desk<'_>, tool: &mut RouterTool, edge: &UnconnectedEdge, joins: &Joins) -> Option<Vec<BoardTrack>> {
+        let net = edge.net;
+        if !self.can_drill(desk, net) || desk.request.plan.plane_nets.contains(&net) {
+            return None;
+        }
+        let (a, b) = (edge.source_pos, edge.target_pos);
+        let d = (a - b).euclidean_norm();
+        let step = if d < 9_000_000 { fine::PITCH } else { STEP };
+        let left = self.group_exits(desk, tool, joins, net, edge.source, a, b, step)?;
+        let right = self.group_exits(desk, tool, joins, net, edge.target, b, a, step)?;
+        self.trunk(desk, tool, net, [a, b], &left, &right, Span::Aligned)
     }
 
     pub(super) fn inner_link(&self, desk: &Desk<'_>, tool: &mut RouterTool, edge: &UnconnectedEdge) -> Option<Vec<BoardTrack>> {
@@ -97,16 +171,35 @@ impl Draft<'_> {
         (b, to): (V2, PcbLayerId),
     ) -> Option<Vec<BoardTrack>> {
         let fixed = from.is_none();
-        let area = Box2I::by_corners(a, b).inflated_by(if fixed { 25_000_000 } else { MARGIN });
-        let pitch = if !fixed && area.size_max() > 70_000_000 { 100_000 } else { 50_000 };
+        let pitch = if fixed { STEP } else { Span::Pads.pitch(&Box2I::by_corners(a, b).inflated_by(MARGIN), i64::from((a - b).euclidean_norm())) };
         let left = match from {
-            Some(layer) => self.via_exits(desk, tool, net, layer, a, b, pitch)?,
+            Some(layer) => self.via_exits(desk, tool, net, layer, a, b, pitch, false)?,
             None => vec![Exit { at: a, copper: Vec::new() }],
         };
-        let right = self.via_exits(desk, tool, net, to, b, a, if fixed { STEP } else { pitch })?;
-        let limit = if fixed { 4_700_000 } else { 3_000_000 };
-        let length = i64::from((a - b).euclidean_norm()) * if fixed { 3 } else { 2 };
+        let right = self.via_exits(desk, tool, net, to, b, a, pitch, false)?;
+        self.trunk(desk, tool, net, [a, b], &left, &right, if fixed { Span::Lifted } else { Span::Pads })
+    }
 
+    fn trunk(
+        &self,
+        desk: &Desk<'_>,
+        tool: &mut RouterTool,
+        net: i32,
+        [a, b]: [V2; 2],
+        left: &[Exit],
+        right: &[Exit],
+        mode: Span,
+    ) -> Option<Vec<BoardTrack>> {
+        let d = i64::from((a - b).euclidean_norm());
+        let (margin, limit, length) = match mode {
+            Span::Lifted => (25_000_000, 4_700_000, 3 * d),
+            Span::Pads => (MARGIN, 3_000_000, 2 * d),
+            Span::Aligned => (if d <= 9_000_000 { 7_000_000 } else { 11_000_000 }, 5_300_000, (2 * d).max(MAX_LINK)),
+        };
+        let area = Box2I::by_corners(a, b).inflated_by(margin);
+        let pitch = mode.pitch(&area, d);
+        let phase = if mode == Span::Aligned { self.mesh.lattice.origin } else { V2::new(0, 0) };
+        let separation = if mode == Span::Aligned { 500_000 } else { 1_000_000 };
         for &layer in &self.mesh.lattice.layers {
             if desk.request.job.cancelled() {
                 return None;
@@ -115,7 +208,7 @@ impl Draft<'_> {
                 continue;
             }
             let Some(width) = self.trace_width(desk, tool, net, layer, a, b) else { continue };
-            let grid = Lattice::over(&area, pitch, V2::new(0, 0), vec![layer]);
+            let grid = Lattice::over(&area, pitch, phase, vec![layer]);
             if grid.flat > limit {
                 continue;
             }
@@ -126,9 +219,7 @@ impl Draft<'_> {
             let sources: Vec<_> = left.iter().map(|e| (node(e), 0)).collect();
             let goals: Vec<_> = right.iter().map(node).collect();
             let Some(path) = fine::find(desk, tool, &grid, net, layer, width, &sources, &goals) else { continue };
-            if path.len() < 2
-                || path.windows(2).map(|p| i64::from((p[0] - p[1]).euclidean_norm())).sum::<i64>() > length
-            {
+            if path.len() < 2 || path.windows(2).map(|p| i64::from((p[0] - p[1]).euclidean_norm())).sum::<i64>() > length {
                 continue;
             }
             let mut spec = desk.request.spec.borrow_mut();
@@ -137,7 +228,7 @@ impl Draft<'_> {
             }
             let source = left.iter().find(|e| grid.at(node(e)) == path[0])?;
             let dest = right.iter().find(|e| grid.at(node(e)) == path[path.len() - 1])?;
-            if (source.at - dest.at).euclidean_norm() < 1_000_000 {
+            if (source.at - dest.at).euclidean_norm() < separation {
                 continue;
             }
             let mut copper = source.copper.clone();

@@ -3,7 +3,14 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use super::super::{Checkpoints, Inspection, lattice::{DX, DY, Lattice}, walls::OPEN};
 use super::{B_CU, Board, BoardTrack, Kiid, Seg, CopperIds, Desk, Draft, F_CU, ItemRef, Joins, Mesh, PcbLayerId, RouterTool, STEP, V2, fine, segment};
 use crate::geom::box2::Box2I;
-use crate::pcb::connectivity::{ConnectivityData, UnconnectedEdge};
+use crate::pcb::connectivity::UnconnectedEdge;
+
+#[derive(Clone, Copy)]
+enum Search {
+    Short,
+    Long,
+    Rejoin,
+}
 
 const RADIUS: i32 = 3_000_000;
 const MAX_GAP: i32 = 5_500_000;
@@ -108,10 +115,11 @@ impl Draft<'_> {
 }
 
 impl Desk<'_> {
-    fn proposals(&self, mesh: &Mesh<'_>, pass: &Inspection, far: bool) -> Option<Vec<Vec<BoardTrack>>> {
+    fn proposals(&self, mesh: &Mesh<'_>, pass: &Inspection, search: Search) -> Option<Vec<Vec<BoardTrack>>> {
         let board = &pass.board;
         let mut draft = Draft { mesh, board: board.clone(), laid: Vec::new(), ids: CopperIds::new(board, []) };
-        let mut edges = ConnectivityData::build(&mut draft.board).unconnected_edges();
+        let joins = Joins::new(board);
+        let mut edges = joins.unconnected_edges();
         edges.sort_by_key(|e| ((e.source_pos - e.target_pos).euclidean_norm(), e.net, e.source_pos, e.target_pos));
         let mut tool = self.request.inputs.build(board).ok()?;
         tool.use_command_settings();
@@ -120,9 +128,7 @@ impl Desk<'_> {
             if self.request.job.cancelled() {
                 return None;
             }
-            if ((edge.source_pos - edge.target_pos).euclidean_norm() > MAX_GAP) != far {
-                continue;
-            }
+
             if !matches!(edge.source, ItemRef::Track(_) | ItemRef::Pad { .. })
                 || !matches!(edge.target, ItemRef::Track(_) | ItemRef::Pad { .. })
                 || !mesh.nets.iter().any(|item| item.code == edge.net)
@@ -130,7 +136,13 @@ impl Desk<'_> {
             {
                 continue;
             }
-            let items = if far { draft.inner_link(self, &mut tool, &edge) } else { draft.short_link(self, &mut tool, &edge) };
+            let short = (edge.source_pos - edge.target_pos).euclidean_norm() <= MAX_GAP;
+            let items = match search {
+                Search::Short if short => draft.short_link(self, &mut tool, &edge),
+                Search::Long if !short => draft.inner_link(self, &mut tool, &edge),
+                Search::Rejoin => draft.rejoin(self, &mut tool, &edge, &joins),
+                _ => continue,
+            };
             let Some(items) = items else { continue };
             draft.attach(self, items.clone(), &mut tool)?;
             proposals.push(items);
@@ -139,11 +151,11 @@ impl Desk<'_> {
     }
 
     pub(in super::super) fn close_gaps(&self, mesh: &Mesh<'_>, pass: &mut Inspection, checkpoints: &mut Checkpoints) {
-        for far in [false, true] {
+        for search in [Search::Short, Search::Long] {
             if mesh.job.cancelled() || pass.checked.board_open == 0 {
                 return;
             }
-            if let Some(links) = self.proposals(mesh, pass, far).filter(|items| !items.is_empty()) {
+            if let Some(links) = self.proposals(mesh, pass, search).filter(|items| !items.is_empty()) {
                 self.accept_links(mesh, pass, checkpoints, &links);
             }
         }
@@ -157,6 +169,12 @@ impl Desk<'_> {
         }
         if !mesh.job.cancelled() && pass.checked.board_open > 0 {
             self.free_exits(mesh, pass, checkpoints);
+        }
+        if !mesh.job.cancelled()
+            && pass.checked.board_open > 0
+            && let Some(links) = self.proposals(mesh, pass, Search::Rejoin).filter(|items| !items.is_empty())
+        {
+            self.accept_links(mesh, pass, checkpoints, &links);
         }
     }
 
