@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-The mini left 386 connections open on Zynq, down from 549 on main. KiCad found 92 fewer length and timing failures after I counted every rule. Windows confirmed the MacBook’s 171-gap Wren route, and a separate repair trial reached 160.
+The MacBook now leaves 167 connections open on Wren, down from 621 on main. All 42 pairs stay connected, and their wires run side by side for 95.01% of their length. The latest Zynq trial leaves 386 open, down from 549 on the same mini.
 
 ## Starting point
 
@@ -875,6 +875,12 @@ A front-layer route for PL DQS1 passed both timing windows on two copied boards 
 
 The timing replay on the mini kept the same 49 connections. Filtering the tracks before copying them and avoiding a copper sliver calculation when its check is disabled took 105.26 s wall and 168.21 s CPU against 110.03 s and 181.76 s. Start board and route list were byte identical, hashes `0df009c29693` and `a19b129bdb10`.
 
+## Moving vias to clear exits, 28 December 20:53
+
+On `040-finish`, `d2dda3f` considers a through via only if this job added it. Both ends and every straight track taken back to move it must belong to the job. The router reconnects both leads before submitting a change to the full refill and connectivity check. It leaves paired and length-constrained signals alone. A second search starts from nearby ends of the tracks just connected to a power or ground area.
+
+Starting from the stripped board in `mb-transfer-v`, both counts showed 167 of 4,651 open, 454 fewer than main. All 42 pairs connected, 95.011% side by side. KiCad 10.0.7 found no new error or warning. No lost pad group, lock or shape. The 1,200 s limit stopped the search. Wall 1,203.22 s, CPU 2,098.19 s, 6,887.5 MB peak. Copper `b3f76143634b`. The ten source checks passed. PC and mini runs at 1,800 s are separate controls. The Windows user-files check still reports the same pre-existing timestamp as before these tests.
+
 ## For the orchestrator
 
 At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` returned 10.0.8. The following `sh C:/kelvin-build/user-files-check` reported a November baseline mismatch. Its two user timestamps were 20 November 01:23:13 and 28 December 08:37:26. Both predate this session. The private settings file at `C:/kelvin-build/kicad-config/10.0/kicad_common.json` changed at 15:04:05. A repeat read at 15:04:12 showed the same user timestamps. Keep the owner's files and baseline untouched.
@@ -997,7 +1003,8 @@ At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` return
 | Force the short routes onto a previous VME draft without its final width check | `mb-pass29-trade` got to 170 but left an extra warning on DDR4-PS.A3. Keeping the contact check restored the warning count on the next replay. |
 | Choose all 22 memory connections from adjacent groups at once with 850 paths per unit | With the limit of 16,384 paths the 20 units need fewer than 820 each. At 780 the separate `mini-ps31` and `mb-joint31` runs found no complete assignment. Reversing the order and checking one group at a time kept up to 44 signals. |
 | Search longer over the same paired Zynq memory groups | An exhaustive check of the combined choices from two seeds in `bwire/joint32` ruled out all three group pairs even with the smaller local spacing. A new assignment for 341 passed between tracks but hit 29 pads on eight back-layer routes. |
+| Add four independent exit repairs calculated before closing AM5 | On the 160-gap draft they closed all four target gaps but opened MGT_1V8. BERR_OUT crossed AM5 and P0V85 lost a connection to a fill. KiCad found 18 extra violations. Recompute at each step. |
 
 ## Next
 
-Run the transfer and group repairs from the stripped Wren input. Check the final route on the PC. Try joining power groups on the layers their vias already reach. Keep every memory pad reachable when the clock pair stays on the front of Zynq.
+Measure a full route when the search can extend an existing via on either end of a gap. Try connecting groups that already reach inner layers for power. Reserve the neighbouring signal exits before routing Zynq’s fast memory pairs.

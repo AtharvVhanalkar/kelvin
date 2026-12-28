@@ -1,6 +1,6 @@
 # Progress
 
-[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · The mini trial leaves 386 Zynq gaps, down from 549 on main. A Wren follow-up trial leaves 160. KiCad 10.0.8 on Windows confirmed the 171-gap MacBook route.
+[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · Wren closes 4,484 of 4,651 on the MacBook at 1,200 s with all 42 pairs, 95.01% side by side and no new findings. The Zynq trial leaves 386 of 1,243 open.
 
 [Studio rendering, model coverage, frame times and three failed blind trials](docs/progress/024-studio.md)
 
