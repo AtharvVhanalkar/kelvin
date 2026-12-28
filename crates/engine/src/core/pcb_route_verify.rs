@@ -792,20 +792,29 @@ pub(super) struct Warning {
     items: Vec<String>,
 }
 
-pub(super) fn warnings(plan: &Plan, base_board: &Board, inputs: &RouterInputs, log: &[Entry], fills: &mut BaseFills, job: &Job, read_back: bool) -> (Vec<Warning>, Option<Joins>) {
+pub(super) fn warnings(plan: &Plan, base_board: &Board, inputs: &RouterInputs, log: &mut Vec<Entry>, fills: &mut BaseFills, job: &Job, read_back: bool, spec: &mut super::pcb_route_spec::Spec) -> (Vec<Warning>, Option<Joins>) {
     if new_items(log).is_empty() {
         return (Vec::new(), None);
     }
     let (file, project, rules) = (plan.file.as_path(), inputs.project_file(), inputs.rules());
     let (after, zones) = match fills.repair_pour.take() {
-        Some((checked, board, zones)) if checked == log => (board, zones),
+        Some((checked, board, zones)) if checked == *log => (board, zones),
         _ => pours_of(file, base_board, log, fills, inputs, job)
             .map_or_else(|| (board_with(base_board, log), Vec::new()), |poured| (poured.filled, poured.zones)),
     };
-    let joins = read_back.then(|| Joins::new(&after));
+    let mut joins = read_back.then(|| Joins::new(&after));
     let check = |board| violations(file, project, rules, board, None, &zones, job);
     let check_before = || check(fills.timing.refill(file, base_board.clone(), &zones, inputs, job).1);
-    let (prior, current) = rayon::join(check_before, || check(after));
+    let (prior, mut current) = rayon::join(check_before, || check(after));
+    if let Some((entry, checked, connected)) = super::pcb_route_auto::contact_width::repair(plan, base_board, inputs, log, spec, &current, &zones, job) {
+        log.push(entry);
+        if is_clean(plan, base_board, inputs, log, fills, job) {
+            current = checked;
+            joins = Some(connected);
+        } else {
+            log.pop();
+        }
+    }
     let mut excess: BTreeMap<Identity, usize> = BTreeMap::new();
     for violation in prior {
         *excess.entry(identity(&violation)).or_insert(0) += 1;

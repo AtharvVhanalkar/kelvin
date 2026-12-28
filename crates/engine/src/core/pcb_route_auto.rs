@@ -26,6 +26,7 @@ pub(super) use super::pcb_route_contract::AUTOROUTE;
 use super::job::{Job, Phase, Stop};
 
 mod checkpoint;
+pub(super) mod contact_width;
 pub(in crate::core) mod draft;
 pub(super) mod dfm;
 mod one_by_one;
@@ -840,7 +841,11 @@ pub(super) fn route(plan: &Plan, base_board: &Board, inputs: &RouterInputs, tool
     let verified = job.stop();
     if plan.full_check && verified == Stop::Run {
         let read = bridged.is_some() || plan.whole && (!failed.is_empty() || !plan.skipped.is_empty());
-        (warnings_found, final_joins) = warnings(plan, base_board, inputs, &log, &mut fills, job, read);
+        let before = log.len();
+        (warnings_found, final_joins) = warnings(plan, base_board, inputs, &mut log, &mut fills, job, read, &mut rules.borrow_mut());
+        if log.len() != before {
+            tool = None;
+        }
     }
     let checked_whole = plan.full_check && job.stop() == Stop::Run;
     if !checked_whole {
