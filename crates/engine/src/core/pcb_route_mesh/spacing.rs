@@ -14,16 +14,18 @@ use crate::router::pns_kicad_iface::{BoardChange, net_handle};
 use crate::router::router_tool::{FieldProbe, RouterTool};
 
 use super::{
-    Checked, Desk, Mesh,
+    Checked, Desk, Inspection, Mesh,
     lay::{self, Laid},
     style,
 };
 
+mod areas;
 mod bridge;
 mod fine;
 mod nearby;
 mod supply;
 mod surface;
+mod through;
 
 const STEP: i32 = 25_000;
 const MAX_LINK: i64 = 6_000_000;
@@ -231,15 +233,22 @@ impl Draft<'_> {
         Some([style.width[layer], style.neck[layer]])
     }
 
-    fn verify(&self, desk: &Desk<'_>, before: &Checked, joins: &Joins) -> Option<(Checked, Joins, Board)> {
+    fn review(self, desk: &Desk<'_>, before: &Checked, joins: &Joins, bridge: bool) -> Option<(Inspection, Joins)> {
         if desk.judge.placed(self.mesh, &self.laid).faults() > 0 {
             return None;
         }
-        let poured = desk.judge.pour(&self.laid)?;
-        if desk.judge.poured(self.mesh, &self.laid, &poured).faults() > 0 {
+        let board = desk.judge.pour(&self.laid)?;
+        let mut islands = Vec::new();
+        if desk.judge.screen(self.mesh, &self.laid, &board, bridge.then_some(&mut islands)).faults() > 0 {
             return None;
         }
-        let checked = desk.judge.checked(&self.laid, desk.couples, desk.request.fixed, &poured, self.mesh).ok()?;
+        let checked = islands.is_empty().then(|| desk.judge.checked(&self.laid, desk.couples, desk.request.fixed, &board, self.mesh).ok()).flatten();
+        let result = match checked {
+            Some(checked) => Inspection { checked, board, laid: self.laid },
+            None if bridge => desk.reconnect(self.mesh, &self.laid, &board, &islands)?,
+            None => return None,
+        };
+        let checked = &result.checked;
         if checked.open >= before.open || checked.board_open >= before.board_open {
             return None;
         }
@@ -247,8 +256,8 @@ impl Draft<'_> {
         if !before.log.iter().flat_map(|entry| &entry.of).all(|id| joined.contains(id)) {
             return None;
         }
-        let next = Joins::new(&poured);
-        joins.lost_pad(&next).is_none().then_some((checked, next, poured))
+        let next = Joins::new(&result.board);
+        joins.lost_pad(&next).is_none().then_some((result, next))
     }
 
     fn try_site(&mut self, desk: &Desk<'_>, exit: &Exit, at: V2, size: (i32, i32), hits: &BTreeSet<Kiid>) -> Option<()> {
@@ -376,11 +385,11 @@ impl Desk<'_> {
             if draft.try_site(self, exit, at, size, &hits).is_none() {
                 continue;
             }
-            if let Some((checked, next, _)) = draft.verify(self, before, joins)
+            if let Some((Inspection { checked, laid, .. }, next)) = draft.review(self, before, joins, false)
                 && checked.log.iter().any(|entry| entry.of.contains(&index))
             {
                 *joins = next;
-                return Some((checked, draft.laid));
+                return Some((checked, laid));
             }
         }
         None

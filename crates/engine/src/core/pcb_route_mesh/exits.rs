@@ -9,7 +9,7 @@ pub(super) fn recover(desk: &Desk<'_>, mesh: &mut Mesh<'_>, pass: Inspection, ch
         if !desk.offer(pass.checked.clone(), checkpoints) {
             return;
         }
-        desk.close_short_gaps(mesh, &mut pass, checkpoints);
+        desk.close_gaps(mesh, &mut pass, checkpoints);
         if !mesh.job.cancelled() {
             super::limited::extend(desk, mesh, checkpoints, improving, &pass.laid);
             super::detour::extend(desk, mesh, checkpoints);

@@ -91,7 +91,8 @@ impl Desk<'_> {
         if !changed {
             return None;
         }
-        let (joined, next, _) = trial.verify(self, checked, &before)?;
-        Some((joined, next, trial.laid))
+        let (result, next) = trial.review(self, checked, &before, false)?;
+        let joined = result.checked;
+        Some((joined, next, result.laid))
     }
 }

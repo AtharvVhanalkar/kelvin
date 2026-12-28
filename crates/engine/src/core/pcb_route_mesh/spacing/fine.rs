@@ -3,31 +3,56 @@ use rustc_hash::FxHashMap;
 use super::super::lattice::Lattice;
 use super::super::search::{Bounds, Errand, STEP, Scratch, Terrain};
 use super::super::walls::{OPEN, SHUT, Walls};
-use super::{Desk, RouterTool, Track, V2, net_handle};
+use super::{Desk, F_CU, RouterTool, Track, V2, net_handle};
 use crate::core::pcb_route_field::{CAP, TILE, stamp};
 use crate::geom::box2::Box2I;
 use crate::router::router_tool::FieldProbe;
 
-const PITCH: i32 = 12_500;
+pub(super) const PITCH: i32 = 12_500;
 pub(super) const MARGIN: i32 = 600_000;
 
+fn paint(tool: &mut RouterTool, grid: &Lattice, net: i32, from: usize, probe: FieldProbe, radius: i32, cells: &mut [i32]) {
+    let half = TILE * grid.pitch / 2;
+    let corner = grid.at(from as u32);
+    let centre = corner + V2::new(half, half);
+    tool.visit_obstacles(net_handle(net), None, None, probe, centre, 2 * half + radius + CAP, &mut |shape, reach, _| {
+        stamp(cells, corner, grid.pitch, &shape, reach);
+    });
+}
+
+const CELLS: usize = (TILE * TILE) as usize;
+
+#[derive(Default)]
+pub(super) struct ViaMask {
+    tiles: FxHashMap<(i32, i32, usize), Box<[i32]>>,
+}
+
+impl ViaMask {
+    pub(super) fn blocked(&mut self, desk: &Desk<'_>, tool: &mut RouterTool, grid: &Lattice, net: i32, at: V2) -> bool {
+        let (x, y) = grid.nearest(at);
+        let cell = grid.spot(x, y);
+        let from = cell / CELLS * CELLS;
+        let size = desk.request.spec.borrow_mut().sizes(net, F_CU, at);
+        let (diameter, drill) = (size.via_diameter, size.via_drill);
+        let tile = self.tiles.entry((diameter, drill, from)).or_insert_with(|| {
+            let mut cells = vec![CAP; CELLS];
+            paint(tool, grid, net, from, FieldProbe::Via { diameter, drill }, diameter / 2, &mut cells);
+            cells.into_boxed_slice()
+        });
+        tile[cell - from] < 0
+    }
+}
+
 pub(super) fn clearance(desk: &Desk<'_>, tool: &mut RouterTool, grid: &Lattice, net: i32, layer: super::PcbLayerId, width: i32) -> Option<Vec<u16>> {
-    let handle = net_handle(net);
     let mut clear = vec![OPEN; grid.flat];
     let probe = FieldProbe::Track { layer, width };
-    let half = TILE * grid.pitch / 2;
-    let mut cells = [CAP; (TILE * TILE) as usize];
-    for (tile, out) in clear.chunks_exact_mut(cells.len()).enumerate() {
+    for (tile, out) in clear.chunks_exact_mut(CELLS).enumerate() {
         if desk.request.job.cancelled() {
             return None;
         }
-        let corner = grid.at((tile * cells.len()) as u32);
-        let centre = corner + V2::new(half, half);
-        cells.fill(CAP);
-        tool.visit_obstacles(handle, None, None, probe, centre, 2 * half + width / 2 + CAP, &mut |shape, reach, _| {
-            stamp(&mut cells, corner, grid.pitch, &shape, reach);
-        });
-        for (cell, &slack) in out.iter_mut().zip(&cells) {
+        let mut cells = [CAP; CELLS];
+        paint(tool, grid, net, tile * CELLS, probe, width / 2, &mut cells);
+        for (cell, slack) in out.iter_mut().zip(cells) {
             if slack < 0 {
                 *cell = SHUT;
             }
@@ -67,14 +92,30 @@ pub(super) fn line(desk: &Desk<'_>, tool: &mut RouterTool, track: &Track, margin
     {
         return None;
     }
-    let clear = clearance(desk, tool, &grid, net, layer, width)?;
+    find(desk, tool, &grid, net, layer, width, &[(a, 0)], &[b])
+}
+
+pub(super) fn find(
+    desk: &Desk<'_>,
+    tool: &mut RouterTool,
+    grid: &Lattice,
+    net: i32,
+    layer: super::PcbLayerId,
+    width: i32,
+    sources: &[(u32, u32)],
+    goals: &[u32],
+) -> Option<Vec<V2>> {
+    let handle = net_handle(net);
+    let clear = clearance(desk, tool, grid, net, layer, width)?;
     let walls = Walls { track: clear, neck: None, via: vec![SHUT; grid.flat], small: None };
-    if walls.track[a as usize] != OPEN || walls.track[b as usize] != OPEN {
+    let sources: Vec<_> = sources.iter().copied().filter(|&(p, _)| walls.track[p as usize] == OPEN).collect();
+    let goals: Vec<_> = goals.iter().copied().filter(|&p| walls.track[p as usize] == OPEN).collect();
+    if sources.is_empty() || goals.is_empty() {
         return None;
     }
     let empty = vec![0; grid.flat * 2];
     let terrain = Terrain {
-        lattice: &grid,
+        lattice: grid,
         walls: &walls,
         crowd: [&empty; 2],
         history: &vec![0; grid.flat * 2],
@@ -89,9 +130,10 @@ pub(super) fn line(desk: &Desk<'_>, tool: &mut RouterTool, track: &Track, margin
         beside_mate: None,
     };
     let window = Bounds { low: (0, 0), high: (grid.nx as i32 - 1, grid.ny as i32 - 1) };
-    let errand = Errand { sources: &[(a, 0)], goals: &[b], doors: &FxHashMap::default(), pool: &[], window, lands: &|_| false, via_clear: &|_, _| false };
-    let nodes = Scratch::new(&grid).find(&terrain, &errand)?;
-    let mut points = vec![start];
+    let errand =
+        Errand { sources: &sources, goals: &goals, doors: &FxHashMap::default(), pool: &[], window, lands: &|_| false, via_clear: &|_, _| false };
+    let nodes = Scratch::new(grid).find(&terrain, &errand)?;
+    let mut points = vec![grid.at(*nodes.first()?)];
     let mut last = None;
     for pair in nodes.windows(2) {
         let at = grid.at(pair[0]);
@@ -101,6 +143,6 @@ pub(super) fn line(desk: &Desk<'_>, tool: &mut RouterTool, track: &Track, margin
         }
         last = Some(step);
     }
-    points.push(snapped);
+    points.push(grid.at(*nodes.last()?));
     points.windows(2).all(|pair| tool.segment_free(pair[0], pair[1], layer, handle, width)).then_some(points)
 }

@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use super::super::{Checkpoints, Inspection, lattice::{DX, DY, Lattice}, walls::OPEN};
-use super::{B_CU, BoardTrack, CopperIds, Desk, Draft, F_CU, ItemRef, Joins, Mesh, PcbLayerId, RouterTool, STEP, V2, fine, net_handle, segment};
+use super::{B_CU, BoardTrack, CopperIds, Desk, Draft, F_CU, ItemRef, Joins, Mesh, PcbLayerId, RouterTool, STEP, V2, fine, segment};
 use crate::geom::box2::Box2I;
 use crate::pcb::connectivity::{ConnectivityData, UnconnectedEdge};
 
@@ -9,7 +9,7 @@ const RADIUS: i32 = 3_000_000;
 const MAX_GAP: i32 = 5_500_000;
 const ATTEMPTS: usize = 14;
 
-fn reachable(desk: &Desk<'_>, tool: &mut RouterTool, grid: &Lattice, layer: PcbLayerId, start: V2, net: i32, width: i32) -> Option<Vec<u32>> {
+pub(super) fn reachable(desk: &Desk<'_>, tool: &mut RouterTool, grid: &Lattice, layer: PcbLayerId, start: V2, net: i32, width: i32) -> Option<Vec<u32>> {
     let cells = fine::clearance(desk, tool, grid, net, layer, width)?;
     let (x, y) = grid.nearest(start);
     let root = grid.node(0, x, y);
@@ -38,25 +38,13 @@ fn reachable(desk: &Desk<'_>, tool: &mut RouterTool, grid: &Lattice, layer: PcbL
 
 impl Draft<'_> {
     fn short_link(&self, desk: &Desk<'_>, tool: &mut RouterTool, edge: &UnconnectedEdge) -> Option<Vec<BoardTrack>> {
-        let plan = desk.request.plan;
         let net = edge.net;
-        let handle = net_handle(net);
         let (a, b) = (edge.source_pos, edge.target_pos);
         let from = self.board.item_layer_set(edge.source);
         let to = self.board.item_layer_set(edge.target);
-        let minimum = tool.board_min_track_width().max(plan.net_intent(net).and_then(|i| i.min_width_nm).unwrap_or_default());
         let mut layers = Vec::new();
         for face in [F_CU, B_CU] {
-            if !plan.allows(net, face) {
-                continue;
-            }
-            let [class, _] = self.widths(net, face)?;
-            let width = minimum.max((class + 1) / 2)
-                .max(tool.width_rule_min(a, handle, face).unwrap_or_default())
-                .max(tool.width_rule_min(b, handle, face).unwrap_or_default());
-            if width <= 0 {
-                continue;
-            }
+            let Some(width) = self.trace_width(desk, tool, net, face, a, b) else { continue };
             if from.contains(face) && to.contains(face) && a != b {
                 for (start, end) in [(a, b), (b, a)] {
                     let track = segment(net, face, width, start, end);
@@ -92,13 +80,14 @@ impl Draft<'_> {
             choices.push((u + v, (mid - at).squared_euclidean_norm(), at));
         }
         choices.sort_unstable();
+        let mut mask = fine::ViaMask::default();
         let mut bans = BTreeMap::new();
         let mut tried = Vec::<V2>::new();
         for (_, _, at) in choices {
             if desk.request.job.cancelled() || tried.len() == 4 {
                 break;
             }
-            if tried.iter().any(|&p| (p - at).euclidean_norm() < 150_000) {
+            if tried.iter().any(|&p| (p - at).euclidean_norm() < 150_000) || mask.blocked(desk, tool, &grid, net, at) {
                 continue;
             }
             let Some(via) = self.drill(desk, tool, &mut bans, net, at) else { continue };
@@ -119,7 +108,7 @@ impl Draft<'_> {
 }
 
 impl Desk<'_> {
-    fn proposals(&self, mesh: &Mesh<'_>, pass: &Inspection) -> Option<Vec<Vec<BoardTrack>>> {
+    fn proposals(&self, mesh: &Mesh<'_>, pass: &Inspection, far: bool) -> Option<Vec<Vec<BoardTrack>>> {
         let board = &pass.board;
         let mut draft = Draft { mesh, board: board.clone(), laid: Vec::new(), ids: CopperIds::new(board, []) };
         let mut edges = ConnectivityData::build(&mut draft.board).unconnected_edges();
@@ -131,8 +120,8 @@ impl Desk<'_> {
             if self.request.job.cancelled() {
                 return None;
             }
-            if (edge.source_pos - edge.target_pos).euclidean_norm() > MAX_GAP {
-                break;
+            if ((edge.source_pos - edge.target_pos).euclidean_norm() > MAX_GAP) != far {
+                continue;
             }
             if !matches!(edge.source, ItemRef::Track(_) | ItemRef::Pad { .. })
                 || !matches!(edge.target, ItemRef::Track(_) | ItemRef::Pad { .. })
@@ -141,17 +130,31 @@ impl Desk<'_> {
             {
                 continue;
             }
-            let Some(items) = draft.short_link(self, &mut tool, &edge) else { continue };
+            let items = if far { draft.inner_link(self, &mut tool, &edge) } else { draft.short_link(self, &mut tool, &edge) };
+            let Some(items) = items else { continue };
             draft.attach(self, items.clone(), &mut tool)?;
             proposals.push(items);
         }
         Some(proposals)
     }
 
-    pub(in super::super) fn close_short_gaps(&self, mesh: &Mesh<'_>, pass: &mut Inspection, checkpoints: &mut Checkpoints) {
-        let Some(proposals) = self.proposals(mesh, pass).filter(|items| !items.is_empty()) else { return };
+    pub(in super::super) fn close_gaps(&self, mesh: &Mesh<'_>, pass: &mut Inspection, checkpoints: &mut Checkpoints) {
+        for far in [false, true] {
+            if mesh.job.cancelled() || pass.checked.board_open == 0 {
+                return;
+            }
+            if let Some(links) = self.proposals(mesh, pass, far).filter(|items| !items.is_empty()) {
+                self.accept_links(mesh, pass, checkpoints, &links);
+            }
+        }
+        if !mesh.job.cancelled() && pass.checked.board_open > 0 && let Some(links) = self.taps(mesh, pass).filter(|items| !items.is_empty()) {
+            self.accept_links(mesh, pass, checkpoints, &links);
+        }
+    }
+
+    fn accept_links(&self, mesh: &Mesh<'_>, pass: &mut Inspection, checkpoints: &mut Checkpoints, proposals: &[Vec<BoardTrack>]) {
         let mut joins = Joins::new(&pass.board);
-        let mut queue = VecDeque::from([&proposals[..]]);
+        let mut queue = VecDeque::from([proposals]);
         for _ in 0..ATTEMPTS {
             let Some(batch) = queue.pop_front() else { break };
             if mesh.job.cancelled() {
@@ -167,12 +170,12 @@ impl Desk<'_> {
             let mut laid = pass.laid.clone();
             laid.append(&mut trial.laid);
             trial.laid = laid;
-            if let Some((checked, after, board)) = trial.verify(self, &pass.checked, &joins) {
-                if !self.offer(checked.clone(), checkpoints) {
+            if let Some((result, after)) = trial.review(self, &pass.checked, &joins, true) {
+                if !self.offer(result.checked.clone(), checkpoints) {
                     return;
                 }
                 joins = after;
-                *pass = Inspection { checked, laid: trial.laid, board };
+                *pass = result;
             } else if batch.len() > 1 {
                 let (left, right) = batch.split_at(batch.len() / 2);
                 queue.extend([left, right]);
