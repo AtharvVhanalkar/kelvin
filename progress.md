@@ -1,6 +1,6 @@
 # Progress
 
-[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · VME has 175 open from scratch on both Macs and 169 on a follow-up trial. Zynq has 424 open on the mini with 59 fewer timing errors. The Windows run and simultaneous memory checks are in progress.
+[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · VME has 171 gaps on the MacBook against 621 on main, and 192 on the PC with seven width warnings. Four isolated Zynq groups passed together, clearing 77 timing errors.
 
 [Studio rendering, model coverage, frame times and three failed blind trials](docs/progress/024-studio.md)
 
