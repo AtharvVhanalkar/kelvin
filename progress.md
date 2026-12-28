@@ -1,6 +1,6 @@
 # Progress
 
-[0.4.0 router checkpoint, 28 December](docs/progress/040-finish.md) · Thor passed. VME still has 117 missing links in the best trial. Codex and Instabox limits paused verification.
+[0.4.0 router checkpoint, 28 December](docs/progress/040-finish.md) · Thor passed. VME fell from 621 open links to 140 in the four-core branch run. The best trial left 117. Verification against 0.2.8 resumed on both Macs and the PC.
 
 [Studio rendering, model coverage, frame times and three failed blind trials](docs/progress/024-studio.md)
 

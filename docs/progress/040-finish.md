@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-Thor connects all 2,946 links and keeps the two wires in each pair together for 95.07% of their length on average. The best VME trial still has 117 open links and falls short of the 95% target. All four workers hit their Codex usage limit and the Linux boxes have no credits left, so verification has stopped.
+On the last four-core comparison the branch left 140 connections open on VME, down from 621 on the original router. Thor connected all 2,946 links and kept the paired wires together for 95.07% of their length. The best VME experiment left 117 open, and we are checking both builds against today's main on the MacBook, mini and PC.
 
 ## Starting point
 
@@ -655,6 +655,16 @@ The uncollected run names are `pilot-one-v`, `pilot-rate-v`, `ribbon-full-v`, `t
 
 The clock worker left uncommitted `pcb_pair/terminal.rs` on its branch `t3/vme-clock-tap-and-third-terminal` at `b74afce9f7`, with evidence in c-2 `~/terminal-resume`. The receiver worker left a progress update on `t3/vme-optical-receiver-pair-recovery` at `3c9e37902d`, with full runs on c-3. The Thor width worker left uncommitted `pcb_route_auto.rs`, `pcb_route_verify.rs`, `pcb_route_auto/contact_width.rs` and a report on `t3/resolve-near-touching-via-and-pad` at `a2df26c74a`. Its c-4 scratch is `/dev/shm/width040`. Two manual links took 223 KiCad findings to 221, with zero opens and no additions. The automatic result is unknown. The ordinary gap worker's scratch is on c-1 in `/dev/shm/ordinarycuts040`. Leave the workers' checkouts intact.
 
+## 28 December, 15:07 UTC. Local comparison
+
+The owner resumed work on the MacBook, mini and Windows PC and excluded Instabox. Leave all cloud machines suspended. Prior measurements on those machines remain historical evidence. The five unfinished Linux trials are unavailable. The branch snapshot is `ab658bd8a1`. Current remote main `eb6940f7a5` is the 0.2.8 merge. Its routing, pair, escape and arena sources match `0217ecba9e`, the original branch point. Other engine files differ, so the 621 and 2 baseline counts still need a fresh comparison.
+
+The project, rules and board files for both VME and Thor match byte for byte across the MacBook and PC. Use the same optimized Cargo profile and the same judge for each comparison. Mac KiCad is 10.0.7 and Windows KiCad is 10.0.8. Keep their results separate and check the Mac outputs again in Windows. Use `target/bench040` on the MacBook, `~/Honey/kelvin-wt/040-finish-bench` on the mini, `C:/kelvin-build/040-finish-28` for the PC source snapshots and `D:/kelvin/bench-runs/040-finish-28` for PC evidence. Every KiCad run uses a private settings and cache folder and a scratch project. The MacBook built the branch and judge in 298 s.
+
+## For the orchestrator
+
+At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` returned 10.0.8. The following `sh C:/kelvin-build/user-files-check` reported a November baseline mismatch. Its two user timestamps were 20 November 01:23:13 and 28 December 08:37:26. Both predate this session. The private settings file at `C:/kelvin-build/kicad-config/10.0/kicad_common.json` changed at 15:04:05. A repeat read at 15:04:12 showed the same user timestamps. Keep the owner's files and baseline untouched.
+
 ## Refuted
 
 | Experiment | Measurement |
@@ -755,4 +765,4 @@ The clock worker left uncommitted `pcb_pair/terminal.rs` on its branch `t3/vme-c
 
 ## Next
 
-After quota and compute are available, collect the five c-1 results above before repeating anything. Verify the last clock branch with both receivers present and check the contact edits against refill. Measure the changed search on matched two-core and four-core runs. Keep the 117 trial separate from the production score. Resolve the remaining VME cuts, verify Zynq's uncapped comparison on the combined build and rerun the public boards before the sealed exam. Never push, publish, tag or merge to main.
+Compare `ab658bd8a1` and `eb6940f7a5` on identical inputs. Check the clock retry and the two Thor contact edits after refill. Compare completed work and saved copper with two and four cores on VME. Measure physical obstructions, fix missing routes, verify Zynq’s uncapped count on the combined build and rerun the public boards before the sealed exam. Keep the 117-gap trial separate from production. Do not use Instabox, push, publish, tag or merge to main.
