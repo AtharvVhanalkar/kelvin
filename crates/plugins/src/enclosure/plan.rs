@@ -249,6 +249,7 @@ impl Measurements {
         let shift = [board.center[0], board.center[1], board.thickness / 2.0];
         Ok(self.parts.iter().zip(&raised.parts).filter_map(|(modelled, part)| {
             let (mut low, mut high) = (part.low, part.high);
+            if !heights.contains_key(&part.reference) && ["TP", "JP", "FID"].iter().any(|word| part.reference.starts_with(word)) { return None; }
             if !self.missing_models.contains(&part.reference) {
                 if part.high[2] > modelled.high[2] { low[2] = modelled.high[2]; }
                 else if part.low[2] < modelled.low[2] { high[2] = modelled.low[2]; }

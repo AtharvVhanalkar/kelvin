@@ -136,3 +136,22 @@ pub fn put_files(crew_dir: &Path, files: &[MadeFile], project: &Path) -> Result<
     deliver(crew_dir, &known)?;
     Ok(kept)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bot_never_brings_back_a_file_the_user_deleted_nor_overwrites_one_the_user_edited() {
+        let root = std::env::temp_dir().join(format!("kelvin-made-{}", std::process::id()));
+        fs::create_dir_all(root.join("case")).unwrap();
+        for (name, text) in [("edited", "mine"), ("old", "before")] { fs::write(root.join("case").join(name), text).unwrap(); }
+        let was = Some(sha256_hex(b"before"));
+        let file = |name: &str, before: &Option<String>| MadeFile { path: Path::new("case").join(name), data: Some(b"after".to_vec()), before: before.clone() };
+        let kept = put(&[file("deleted", &was), file("edited", &was), file("old", &was), file("new", &None)], &root).unwrap();
+        let now = ["deleted", "edited", "old", "new"].map(|name| fs::read_to_string(root.join("case").join(name)).ok());
+        fs::remove_dir_all(&root).unwrap();
+        assert_eq!(kept, ["deleted", "edited"].map(|name| Path::new("case").join(name)));
+        assert_eq!(now, [None, Some("mine"), Some("after"), Some("after")].map(|text| text.map(str::to_owned)));
+    }
+}

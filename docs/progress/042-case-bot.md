@@ -50,3 +50,17 @@ Its GPU was at 98 to 100 % with other work during these runs, so the times are i
 - Five boards build a case. One has a real finding: on `stickhub`, C38 sits where the wall must be.
 - A case moved 6 mm sideways or 3 mm up is reported, a board fully inside a block or a ball is reported, and a correct case and a block far away give no finding.
 - The scene `desk-case` was looked at by eye.
+
+## Review of pull request 203
+
+Greptile found seven faults, all real, all fixed and rebuilt on the PC:
+
+- "Look" on a result that has only files wrote them into the project. It is now offered only when the design changes, and never writes.
+- The `outline` shape always failed. It now builds a plate in the shape of the board.
+- The fit check saw only the rim of the board. It now uses the whole plate with its drilled holes: a post through the middle is reported, a peg in a mounting hole is not.
+- Given heights and parts without a 3D model now count in the fit check, for `build` and `check`. Bare test pads, jumpers and fiducials do not.
+- A case of more than 16 pieces can be checked again.
+- A file that the user deleted stays deleted (test `a_bot_never_brings_back_a_file...` in `crew/copy/made.rs`; the count of kelvin-ax goes from 119 to 120 for it).
+- The 3D view offers the case at once after its files are put in.
+
+"Look" and the refresh of the 3D view were checked by reading and compiling, not by clicking.
