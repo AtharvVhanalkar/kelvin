@@ -324,7 +324,7 @@ pub(crate) fn free_with_checks(s: &State, window: [f32; 2], checks: bool) -> [f3
 pub(super) fn board_resolved(s: &State, window: [f32; 2], rail: f32) -> Resolved {
     let mut layout = s.ui.docks[kind_of(View::Board)];
     let panel = s.native.panel.is_some() || s.native.assembly.is_some();
-    let tabbed = properties::board_takes_them(s) && !panel;
+    let tabbed = properties::takes_them(s) && !panel;
     let right = layout.checks || panel || tabbed && layout.inspector;
     properties::fit(&mut layout, window[0], MIN_CANVAS_W, tabbed, false);
     chat::reserve(s, window[0], resolve(&layout, window, rail, (None, None), [true, right, true], !s.ui.panels, MIN_CANVAS_W))

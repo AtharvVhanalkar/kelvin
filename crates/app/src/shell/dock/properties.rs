@@ -9,7 +9,7 @@ use super::super::{State, View, checks, icons, inspector, layers_panel};
 use super::{Layout, NARROW_WINDOW, Side, layout_of, set_open, via_of};
 use crate::theme::{space, step, text as ty};
 
-pub(super) fn board_takes_them(s: &State) -> bool {
+pub(super) fn takes_them(s: &State) -> bool {
     matches!(s.opening, Opening::Ready) && s.tour.is_none() && !s.vcs.open && !chat::shown(s)
 }
 
@@ -17,13 +17,14 @@ fn column_is_taken(s: &State) -> bool {
     if layout_of(s).checks {
         s.xray_open() || s.versions_open()
     } else {
-        s.native.panel.is_some() || s.native.assembly.is_some()
+        let simulator = s.ui.view == View::Schematic && s.simulator.as_ref().is_some_and(|simulator| !simulator.expanded);
+        simulator || s.native.panel.is_some() || s.native.assembly.is_some()
     }
 }
 
 pub(crate) fn docked(s: &State) -> bool {
-    let board = if split::stored_both(s) { s.split.holds(View::Board) } else { s.ui.view == View::Board };
-    board && board_takes_them(s) && !column_is_taken(s)
+    let edits = [View::Board, View::Schematic].into_iter().any(|view| if split::stored_both(s) { s.split.holds(view) } else { s.ui.view == view });
+    edits && takes_them(s) && !column_is_taken(s)
 }
 
 pub(crate) fn can_give_way(s: &State) -> bool {
@@ -84,12 +85,11 @@ fn hide(s: &State, checks_shown: bool) -> El {
 fn properties(s: &State, height: f32) -> El {
     let c = &s.theme.c;
     if s.ui.view == View::Board3d {
-        return row().px(space::DIALOG_PAD).pt(step::S3).child(text("Click the board to see its properties.").font(ty::LABEL).color(c.ink_muted).wrap());
+        return row().px(space::DIALOG_PAD).pt(step::S3).child(text("Click the other pane to see its properties.").font(ty::LABEL).color(c.ink_muted).wrap());
     }
     match s.doc.selection.as_ref() {
         Some(selection) => inspector::details(s, selection, height),
-        None if s.ui.view == View::Board => inspector::board(s),
-        None => inspector::empty(s),
+        None => inspector::document(s),
     }
 }
 
