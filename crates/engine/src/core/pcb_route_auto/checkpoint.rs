@@ -66,7 +66,7 @@ impl Checkpoints {
     }
 
     pub(in crate::core) fn save(&mut self, plan: &Plan, board: &Board, inputs: &RouterInputs, log: Vec<Entry>, job: &Job) -> bool {
-        if log.is_empty() || crate::core::pcb_route_verify::high_voltage::check(plan, board, &log, inputs, job).is_err() {
+        if crate::core::pcb_route_verify::high_voltage::check(plan, board, &log, inputs, job).is_err() {
             return false;
         }
         self.publish(board, log, job)

@@ -215,6 +215,7 @@ impl Desk<'_> {
             && let Some(board) = self.judge.pour(&[])
             && self.judge.poured(mesh, &[], &board).faults() == 0
             && let Ok(checked) = self.judge.checked(&[], self.couples, fixed, &board, mesh)
+            && !checked.log.is_empty()
         {
             checkpoints.save(plan, original, inputs, checked.log, job);
         }
