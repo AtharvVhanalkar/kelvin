@@ -1498,6 +1498,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_footprint_view_png(tx) | s.take_append_board(tx) | s.take_migrate_3d_file(tx) | s.take_datasheet_choice(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx) | drawing_sheet_editor::take_save_as(s, tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.simulator_guide_refresh() | s.take_footprints(tx) | s.take_autoplace(tx);
     let versioned = s.take_saved() | s.poll_backup() | s.vcs_take() | s.vcs_tick() | s.autosave_tick(now) | find_bar::poll(s) | s.take_zone_fill() | s.poll_after_edit() | s.catch_up_sheet_emphasis() | tools::take_autoroute(s) | s.poll_stand_in_note() | s.poll_lens() | s.poll_xray() | s.poll_crosstalk() | s.poll_versions() | checks::signals::poll(s) | workspace::poll(s, now) | tour::poll(s, now, tx) | tutorial::poll(s);
+    crate::update_notice::check_again(&mut s.updates, now, tx);
     let asked = crate::project_manager::poll(s, now, tx) | s.take_python_check() | palette::form_export::poll(s) | print_board::take_printers(s) | crate::pcm_dialog::poll(s) | crate::update_notice::poll(&mut s.updates) | crate::update_notice::announce(s) | whats_new::poll(s, tx) | crate::connect_agents::poll(s) | first_run | restyled | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s) | order::poll(s);
     let built = s.take_3d_build(now) | s.take_3d_failure() | s.take_studio_capture() | s.take_stock_models() | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.step_3d_camera(now, tx);
     let gerbers = s.take_gerbers(tx) | s.track_measure() | crate::navlib::poll(s);
@@ -1621,7 +1622,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(has_notice.then(|| frame.pin_in_focus(s, free_notices, Some(workspace::split::pane_top(s)), Some(0.0), None, Some(0.0)))).children(tour::margin(s, &frame)).children(tutorial::line(s, &frame))
         .children(agentbar::layer(s, &frame, cx.layout_size("free-notices").filter(|_| has_notice)))
         .children(history::popover(s, &frame).map(|p| chrome_stop(p, 7))).children(whats_new::line(s, &frame)).children(whats_new::list(s, frame.free())).children(workspace::tab_strip::view(s, &frame).map(|strip| chrome_stop(strip, 1)))
-        .child(frame.pin_in_free(col().key("notices").gap(8.0).items_end().children(crate::crash::card(s).or_else(|| crate::support::card(s))).child(toasts::view(s)), None, Some(e), Some(frame::ABOVE_PALETTE), None))
+        .child(frame.pin_in_free(col().key("notices").gap(8.0).items_end().children(crate::update_notice::card(s)).children(crate::crash::card(s).or_else(|| crate::support::card(s).filter(|_| !s.updates.card))).child(toasts::view(s)), None, Some(e), Some(frame::ABOVE_PALETTE), None))
         .children((!welcome).then(|| chrome_stop(rail::view(s, &frame), 8)))
         .children(tools::layer(s)).children(sequence::view(s, &frame))
         .children(s.calculator.as_ref().map(|calculator| crate::calculator::view(s, calculator, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
@@ -1635,7 +1636,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(layers_panel::colors::overlay(s))
         .children(viewer3d::appearance::overlay(s))
         .children(background_jobs::overlay(s))
-        .children(crate::update_notice::card(s))
         .children(s.setup.as_ref().filter(|_| !s.confirm.is_open()).map(|d| crate::setup::view(s, d, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(crate::project_manager::prompt(s))
         .children(s.rule_editor.as_ref().map(|e| crate::setup::rule_editor::view(s, e, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))

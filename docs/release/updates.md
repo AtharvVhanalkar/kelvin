@@ -26,6 +26,8 @@ A release without `SHA256SUMS.sig` is not installed by Kelvin; the card says so 
 
 The first argument decides which program runs: none, an option, or a path (it has a `/` or a `.`) starts the window; a bare word (`mcp`, `pcb`, `sch`, ...) and `--version`, `--help`, `-h` go to the command line. Agent registrations name the AppImage file, so they keep working while it stays in one place.
 
+The update card shows the first sentence of the first two lines under `## release notes` in the release text, so put the two notes that matter most first.
+
 An AppImage is one read-only file and Kelvin does not replace it. The update card and `kelvin update` say that a new version exists and open or print the release page; the user downloads the new file.
 
 The AppImage is not an asset that the updater reads. `package-check --archives` wants one line in `SHA256SUMS` for each name in `PACKAGES` (`xtask/src/readme_claims.rs`): to sign its checksum with a release, add it there and to the release documents of that release.
