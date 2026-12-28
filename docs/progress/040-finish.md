@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-VME has 117 missing connections in the best trial, down from 621. A separate trial connected both optical receivers, and the full check is running. Zynq now gives the same copper on two and four cores, but still has 433 missing connections.
+Thor connects all 2,946 links and keeps the two wires in each pair together for 95.07% of their length on average. The best VME trial still has 117 open links and falls short of the 95% target. All four workers hit their Codex usage limit and the Linux boxes have no credits left, so verification has stopped.
 
 ## Starting point
 
@@ -636,6 +636,25 @@ On c-1 the production change at `9e50ccb828` did not repeat the trial. Both coun
 
 [The receiver detour](040-finish-skirts.md) and [the branch to a third pad](040-finish-terminal.md) passed separately on partial copper. In `ribbon-full-v`, the combined trial kept 56 sections before routing unrelated nets. The first attempt to bring the wires together at their pads rejected one changed pair for a clearance issue and then blocked 17 more because of unrelated memory length reports. The latter were on untouched tracks, before the memory tuning pass. Commit `7d54f36255` checks the items being changed against the full board and still rejects any broken group or fill. This correction and the world-coordinate checks in `a6e2aaafa9` need a combined run.
 
+## 28 December, 14:56 UTC. Suspended after the Codex usage limit
+
+Work is local on `040-finish`. The four Astra workers all returned the usage limit, with a retry date of 2 January 2027 at 22:34. The brief calls for a stop at that point. Instabox reported $0 remaining on 28 December and all four boxes suspended with their processes preserved. I did not resume any box. Do not assume that a job finished because its local shell is gone. No release, push, tag or merge to main.
+
+### What the measurements show
+
+* C-1 `common040.py raft-2-v raft-4-v` matched 26,871 of 27,089 and 27,058 track, arc and via records after ignoring UUIDs. Twelve nets differ, including GND, OUT7, USERIO_A.IO1 and IO2, VMEF.A4 and A5. The different 142 and 140 counts reflect different copper. The best complete VME measurement seen here is still `pilot-seam-v` at 117 gaps and 83.7721% together. Of the 46 ordinary gaps, the interrupted analysis found 33 touching bare IC14 pads. That is a count of unconnected pads, not a proof they are unreachable.
+* [The search change](040-finish-search-speed.md) in `8267a6eff6` matched every one of 860,407 expansions and 2,474 returned nodes in 12 VME searches. The replay used 16.3% less CPU. The branch contains this change at `5b2a429c4b`. Whole-board wall time and repeatability remain open.
+* On the partial receiver replay `order27-result`, `5f9ae79d94` closed 40 of 42 pairs at 88.414572%, six fewer opens by both counts and no new finding or loss. `3c9e37902d` adds checks on transfer holes and their destination. With the debug clock bend added, `ribbon-full-v` kept 56 sections before ordinary routing but lost WR_CLK.MAIN. The SFP1.RX route occupies In9.Cu between 206.46 and 211.55 mm at the old crossing. Three manual shifts on c-2 preserved the partial board's 35 errors and 249 warnings. `95ab105c76` retains the initial two sections as well as later alternatives. Automatic use of the new space still needs proof.
+* In the standalone replay on c-1, the USB pair went from 54.092% to 67.891% together with 0.245 mm less copper. `1810f8e251` includes the new pad approaches and two geometry guards. The replay used a fixed gap on copied copper. The integrated check uses the actual project rules. The first 18 proposed edits included one bad SFP0.TX, so `check-elt` tests the other 17 on the copied board. Production must reject a bad edit automatically and check all retained joins after refill. The last observed `cargo checks` for the diagnostic `elm` source passed all ten checks. The build was still running when the session ended. No new tests. Local rustfmt for the changed file and git diff --check passed. No local Cargo run.
+
+### Where to resume
+
+C-1 grew from 120 to 135 GB without restarting. The completed trial files were copied to `~/finish/durable040` and checked with diff before replacing the old folders with links. `/dev/shm/finish-040-engine` now points at the verified `~/finish/engine-cache` on disk. Preserve those links. Run `~/kelvin-build/box-sh kelvin-c-1 --peek` before any sync. Inspect processes and `~/finish/logs`, then `~/finish/runs/<name>/vme/record.json`, `router/log.txt` and `judged/judged.drc.json`. Read `open_by_second_count.result` too. Use `python3 classmore.py <name>`, `python3 scanpairs.py <name>` and `python3 common040.py <first> <second>` in `~/finish`.
+
+The uncollected run names are `pilot-one-v`, `pilot-rate-v`, `ribbon-full-v`, `tally-full-v` and, if the build succeeded, `elm-full-v`. For the latter, first check `logs/build-elm`. It uses `FIXED=1 PRICES=-1200`, four cores, 1,200 s, and writes the pair proposal to `/tmp/fork040/elm-raw.kicad_pcb`. Its diagnostic code lives only on c-1. Keep `ribbon-raw.kicad_pcb` and `tally-raw.kicad_pcb` in the same folder. In `/tmp/fork040/check-elt`, check `log` and `new` before running `python3 summ.py` against `old`. The original 480 s check on one core might have timed out. If so, use the private CLI on that scratch copy with more cores. Build the next production trial from the branch, never the instrumented scratch tree.
+
+The clock worker left uncommitted `pcb_pair/terminal.rs` on its branch `t3/vme-clock-tap-and-third-terminal` at `b74afce9f7`, with evidence in c-2 `~/terminal-resume`. The receiver worker left a progress update on `t3/vme-optical-receiver-pair-recovery` at `3c9e37902d`, with full runs on c-3. The Thor width worker left uncommitted `pcb_route_auto.rs`, `pcb_route_verify.rs`, `pcb_route_auto/contact_width.rs` and a report on `t3/resolve-near-touching-via-and-pad` at `a2df26c74a`. Its c-4 scratch is `/dev/shm/width040`. Two manual links took 223 KiCad findings to 221, with zero opens and no additions. The automatic result is unknown. The ordinary gap worker's scratch is on c-1 in `/dev/shm/ordinarycuts040`. Leave the workers' checkouts intact.
+
 ## Refuted
 
 | Experiment | Measurement |
@@ -736,4 +755,4 @@ On c-1 the production change at `9e50ccb828` did not repeat the trial. Both coun
 
 ## Next
 
-Read pilot-one-v, pilot-rate-v, ribbon-full-v and tally-full-v on c-1. Check the 17 contact changes after excluding unrelated reports. Compare copper directly between raft runs. Establish a fixed amount of routing work that fits on two cores, verify the optical receivers and both clocks, then repeat the public boards before the sealed exam. No push, publish, tag or merge to main.
+After quota and compute are available, collect the five c-1 results above before repeating anything. Verify the last clock branch with both receivers present and check the contact edits against refill. Measure the changed search on matched two-core and four-core runs. Keep the 117 trial separate from the production score. Resolve the remaining VME cuts, verify Zynq's uncapped comparison on the combined build and rerun the public boards before the sealed exam. Never push, publish, tag or merge to main.

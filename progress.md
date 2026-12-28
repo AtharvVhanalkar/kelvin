@@ -1,6 +1,6 @@
 # Progress
 
-[0.4.0 router work, measured open connections and next checks](docs/progress/040-finish.md)
+[0.4.0 router checkpoint, 28 December](docs/progress/040-finish.md) · Thor passed. VME still has 117 missing links in the best trial. Codex and Instabox limits paused verification.
 
 [Studio rendering, model coverage, frame times and three failed blind trials](docs/progress/024-studio.md)
 
