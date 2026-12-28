@@ -358,7 +358,8 @@ pub fn welcome_scene(s: &mut State) {
 pub fn downloading_scene(s: &mut State) {
     welcome_scene(s);
     s.updates.ready = None;
-    let (_, receive) = mpsc::channel();
+    let (send, receive) = mpsc::channel();
+    std::mem::forget(send);
     s.updates.work = Some(Work { drawn: 45, percent: Arc::new(AtomicU8::new(45)), ..Work::new(receive, false) });
 }
 
