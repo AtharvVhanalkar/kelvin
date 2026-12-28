@@ -49,7 +49,9 @@ impl State {
         if items.is_empty() && fields.is_empty() {
             return None;
         }
-        extra["ids"] = json!(items);
+        if !items.is_empty() {
+            extra["ids"] = json!(items);
+        }
         extra["fields"] = json!(fields);
         Some(extra)
     }
