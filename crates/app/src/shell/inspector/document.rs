@@ -42,15 +42,16 @@ fn page(s: &State, name: &str, kind: &'static str, rows: El, actions: [El; 2]) -
 }
 
 fn board(s: &State) -> Option<El> {
-    let (board, pcb) = (s.doc_board.as_deref()?, s.pcb.as_deref()?);
-    let (facts, units) = (pcb.facts, s.doc.cursor.units);
+    let board = s.doc_board.as_deref()?;
+    let (facts, unrouted) = s.pcb.as_deref().map(|pcb| (pcb.facts, pcb.edges.len())).or(s.board_facts)?;
+    let units = s.doc.cursor.units;
     let name = Path::new(&board.file_name).file_stem().map_or_else(|| s.doc.project.clone(), |stem| stem.to_string_lossy().into_owned());
     let size = facts.size.map_or_else(|| "No board outline".to_owned(), |size| format!("{} \u{d7} {}", length(size.x.into(), units).0, length_text(size.y.into(), units)));
     let footprints = match facts.back {
         0 => facts.front.to_string(),
         back => format!("{} ({} front, {back} back)", facts.front + back, facts.front),
     };
-    let unrouted = if s.connecting.is_some() { "\u{2026}".to_owned() } else { pcb.edges.len().to_string() };
+    let unrouted = if s.connecting.is_some() || s.pcb.is_none() { "\u{2026}".to_owned() } else { unrouted.to_string() };
     let layers = board.enabled_layers.and(Lset::all_cu()).cu_stack().len();
     let rows = col()
         .child(line(s, "Size", &size))
@@ -85,6 +86,14 @@ fn sheet(s: &State) -> Option<El> {
             col().key("document-whole").child(label("Whole schematic")).children(counts(s, [("Sheets", sheets.entries.len()), ("Symbols", sheets.facts.iter().map(|sheet| sheet.symbols).sum())]))
         }));
     Some(page(s, &entry.name, "Sheet", rows, [open(s, "schematic-setup", "Schematic Setup...", Action::SchematicSetup), open(s, "page-settings", "Page Settings...", Action::PageSettings)]))
+}
+
+impl State {
+    pub(in crate::shell) fn note_board_facts(&mut self) {
+        if let Some(pcb) = self.pcb.as_deref() {
+            self.board_facts = Some((pcb.facts, pcb.edges.len()));
+        }
+    }
 }
 
 pub fn document(s: &State) -> El {

@@ -38,6 +38,7 @@ use super::sheets::{box_of, join};
 use super::tools::engine_item;
 
 mod facts;
+pub use facts::Facts;
 mod jobs;
 mod tables;
 
@@ -76,7 +77,7 @@ pub struct Pcb {
     path_shapes: Vec<Handle>,
     marker_zoom: f64,
     pub extent: (V2, V2),
-    pub facts: facts::Facts,
+    pub facts: Facts,
     tables: Tables,
     fill_stopped: Arc<AtomicBool>,
     pub(super) carried: Vec<super::tools::route::Carried>,
@@ -185,7 +186,7 @@ impl Pcb {
         let board: &Board = snapshot;
         kelvin_engine::trace::mark("Pcb::built: start");
         let outline = outline_box(board);
-        let facts = facts::Facts::of(board, outline);
+        let facts = Facts::of(board, outline);
         let zoom = outline.map_or(1e-5, |(lo, hi)| fit_scale(lo, hi, viewport, fit_margin_px(viewport)));
         let outline = outline.map(|(lo, hi)| if view.flipped { (V2::new(-hi.x, lo.y), V2::new(-lo.x, hi.y)) } else { (lo, hi) });
         let fresh = snapshot.clone();
