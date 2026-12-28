@@ -1,4 +1,5 @@
 mod check;
+mod finish;
 mod measure;
 mod plan;
 mod tools;
@@ -6,6 +7,7 @@ mod tools;
 pub(crate) mod script;
 
 pub use check::{case_hits, check_models};
+pub use finish::{Material, Process, finishes};
 pub use measure::{Candidate, Dimensions, Edge, Hole, Measurements, Outline, Part, dimensions, measure};
 pub use plan::{Join, Opening, OpeningAsk, Plan, Request, Shell};
 pub use tools::{install_tools, tools_ready};
@@ -13,8 +15,9 @@ pub use tools::{install_tools, tools_ready};
 use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use std::{fmt, fs};
 
@@ -23,6 +26,7 @@ use serde_json::{Value, json};
 
 const RELEASE: &str = "text-to-cad-505e299a1bfe506a31c20a655f677c1bed951533";
 const RECIPE: &str = include_str!("enclosure/recipe.py");
+const FONT: &[u8] = include_bytes!("../../app/assets/fonts/Inter-SemiBold.ttf");
 const PATIENCE: Duration = Duration::from_secs(90);
 pub const SAVED: &str = "case.json";
 
@@ -55,6 +59,8 @@ pub struct Piece {
     #[serde(rename = "box")]
     pub bounds: [f64; 6],
     pub grams: f64,
+    #[serde(default)]
+    pub copies: Option<usize>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -97,7 +103,13 @@ pub fn opened(project: &Path) -> Option<Vec<(PathBuf, f64)>> {
     let deepest = saved.pieces.values().map(|bounds| (bounds[3] - bounds[0]).max(bounds[4] - bounds[1])).fold(0.0, f64::max);
     let tallest = saved.pieces.values().map(|bounds| bounds[5]).fold(0.0, f64::max);
     let lift = tallest + (deepest * 0.45).max(12.0);
+    let apart: Option<Vec<String>> = saved.request.get("apart").and_then(|names| serde_json::from_value(names.clone()).ok());
+    let whole = saved.request["shell"] == false;
     let files: Vec<_> = models(project).into_iter().map(|file| {
+        if apart.is_some() || whole {
+            let lifted = file.file_stem().is_some_and(|name| apart.iter().flatten().any(|one| *one == *name.to_string_lossy()));
+            return (file, if lifted { lift } else { 0.0 });
+        }
         let above = file.file_stem().and_then(|name| saved.pieces.get(&*name.to_string_lossy())).is_some_and(|bounds| bounds[2] > 0.0);
         let lid = file.file_stem().is_some_and(|name| name == "lid");
         (file, if above || lid { lift } else { 0.0 })
@@ -128,12 +140,14 @@ fn answer(bytes: &[u8]) -> Result<Built, Error> {
     if rest.is_empty() { Ok(Built { report, files }) } else { Err(INCOMPLETE) }
 }
 
-pub fn build(plan: &Plan, stop: &AtomicBool) -> Result<Built, Error> {
+static WAITING: Mutex<Option<Child>> = Mutex::new(None);
+
+fn start() -> Result<Child, Error> {
     let tools = tools::locate().ok_or(Error::Tool("Install the case tools before building a case."))?;
     let mut cmd = Command::new(tools.join(tools::PYTHON));
     cmd.env_clear()
         .current_dir(&tools)
-        .args(["-I", "-S", "-B", "-c", RECIPE])
+        .args(["-I", "-S", "-B", "-c", "import sys; exec(sys.stdin.buffer.read(int(sys.stdin.buffer.readline())))"])
         .env("CAD_NO_UPDATE", "1")
         .env("DO_NOT_TRACK", "1")
         .stdin(Stdio::piped())
@@ -148,7 +162,27 @@ pub fn build(plan: &Plan, stop: &AtomicBool) -> Result<Built, Error> {
         }
     }
     let mut child = cmd.spawn()?;
-    let input = serde_json::to_vec(plan).expect("a plan serializes");
+    if let Some(stdin) = &mut child.stdin {
+        write!(stdin, "{}\n{RECIPE}", RECIPE.len())?;
+    }
+    Ok(child)
+}
+
+fn started_early() -> Option<Child> {
+    let mut child = WAITING.lock().unwrap_or_else(PoisonError::into_inner).take()?;
+    matches!(child.try_wait(), Ok(None)).then_some(child)
+}
+
+pub(crate) fn start_early() {
+    let Ok(child) = started_early().map_or_else(start, Ok) else { return };
+    *WAITING.lock().unwrap_or_else(PoisonError::into_inner) = Some(child);
+}
+
+pub fn build(plan: &Plan, stop: &AtomicBool) -> Result<Built, Error> {
+    let mut child = started_early().map_or_else(start, Ok)?;
+    let mut input = serde_json::to_vec(plan).expect("a plan serializes");
+    input.push(b'\n');
+    if plan.font > 0 { input.extend_from_slice(FONT); }
     let sent = child.stdin.take().expect("piped stdin").write_all(&input);
     let mut stdout = child.stdout.take().expect("piped stdout");
     let reader = std::thread::spawn(move || {
@@ -176,6 +210,7 @@ pub fn build(plan: &Plan, stop: &AtomicBool) -> Result<Built, Error> {
         return Err(Error::Tool("The case could not be built from these sizes. Change the last thing you added."));
     }
     sent?;
+    start_early();
     answer(&bytes)
 }
 

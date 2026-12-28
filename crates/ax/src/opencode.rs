@@ -292,8 +292,9 @@ fn hold(words: &[String]) -> Result<Command, String> {
     let env = fence_env(&private, content(settings, &held), held.search);
     let program = Path::new(program);
     check(program, &env, &held, &work.join("opencode-checked"))?;
+    let (program, script) = crate::programs::run::unwrapped(Path::new(program), std::env::var_os("PATH").as_deref()).unwrap_or_else(|| (program.into(), None));
     let mut command = Command::new(program);
-    command.args(args).envs(env.iter().map(|(key, value)| (key, value))).env_remove("OPENCODE_CONFIG");
+    command.args(script).args(args).envs(env.iter().map(|(key, value)| (key, value))).env_remove("OPENCODE_CONFIG");
     if args.first().is_some_and(|word| word == "run") {
         command.args(["--pure", "--agent", &agent]);
     }

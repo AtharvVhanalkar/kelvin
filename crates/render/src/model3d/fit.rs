@@ -312,37 +312,39 @@ fn overlap(a: Triangle, b: Triangle) -> bool {
     })
 }
 
+fn leaves(b: &Solid, p: Point, axis: usize, side: f64) -> bool {
+    let (across, up) = ((axis + 1) % 3, (axis + 2) % 3);
+    let mut odd = false;
+    b.tree.visit(
+        &b.tris,
+        &|lo, hi| (if side > 0. { hi[axis] > p[axis] } else { lo[axis] < p[axis] }) && [across, up].iter().all(|&i| lo[i] <= p[i] && hi[i] >= p[i]),
+        &mut |tri| {
+            let [a, b, c] = tri.map(|q| [(q[axis] - p[axis]) * side, q[across] - p[across], q[up] - p[up]]);
+            let n = cross(sub(b, a), sub(c, a));
+            if n[0] != 0. && dot(n, a) / n[0] > 0. {
+                let mut inside = false;
+                for (u, v) in [(a, b), (b, c), (c, a)] {
+                    if (u[2] > 0.) != (v[2] > 0.)
+                        && (u[1] * v[2] - v[1] * u[2]) / (v[2] - u[2]) > 0.
+                    {
+                        inside = !inside;
+                    }
+                }
+                odd ^= inside;
+            }
+            false
+        },
+    );
+    odd
+}
+
 fn contained(a: &Solid, b: &Solid) -> bool {
     let mut seen = BTreeSet::new();
     a.tris.iter().any(|t| {
         let p = t[0];
-        if (0..3).any(|i| p[i] <= b.tree.low[i] || p[i] >= b.tree.high[i])
-            || !seen.insert(p.map(f64::to_bits))
-        {
-            return false;
-        }
-        let mut odd = false;
-        b.tree.visit(
-            &b.tris,
-            &|lo, hi| hi[0] > p[0] && (1..3).all(|i| lo[i] <= p[i] && hi[i] >= p[i]),
-            &mut |tri| {
-                let [a, b, c] = tri.map(|q| sub(q, p));
-                let n = cross(sub(b, a), sub(c, a));
-                if n[0] != 0. && dot(n, a) / n[0] > 0. {
-                    let mut inside = false;
-                    for (u, v) in [(a, b), (b, c), (c, a)] {
-                        if (u[2] > 0.) != (v[2] > 0.)
-                            && (u[1] * v[2] - v[1] * u[2]) / (v[2] - u[2]) > 0.
-                        {
-                            inside = !inside;
-                        }
-                    }
-                    odd ^= inside;
-                }
-                false
-            },
-        );
-        odd
+        (0..3).all(|i| p[i] > b.tree.low[i] && p[i] < b.tree.high[i])
+            && seen.insert(p.map(f64::to_bits))
+            && [(0, 1.), (0, -1.), (1, 1.), (2, 1.)].into_iter().all(|(axis, side)| leaves(b, p, axis, side))
     })
 }
 

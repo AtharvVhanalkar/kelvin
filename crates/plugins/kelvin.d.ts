@@ -394,18 +394,45 @@ type CaseHeight = number | string;
 /**
  * One solid. on: a shape on an outside face; at is [along, height] on left, right, front, back and [x, y] on top, bottom;
  * a cut goes through the wall unless depth is given, an add stands out by depth. rect, slot and circle are sizes across,
- * hex is across flats, text is letters of height size. box is two corners, r rounds its upright edges. cyl is [x, y] with
- * diameter d (d2 at the upper end makes a cone). poly is an outline of [x, y] points. outline is the board outline grown
- * by that much. rotate is degrees about the shape's own middle; move shifts it.
+ * hex is across flats, text is letters of height size (depth 0.6 when not given). A cut through the case gets a softened rim.
+ * box is two corners, r rounds its upright edges. cyl is [x, y] with diameter d (d2 at the upper end makes a cone).
+ * A flat outline with z stands up from z[0] to z[1], taper in degrees leans its sides in. ball is a centre, d per axis
+ * makes an egg or a pebble. hull is the solid around points: any faceted body. path draws the outline along points: tubes,
+ * rims, rings, springs, handles. loft joins outlines at rising heights: wings, keycaps, bodies that swell and narrow. spin
+ * turns [radius, z] points around the upright axis: knobs, wheels, domes. smooth makes the line through the points flow.
+ * piece is a copy of another piece. outline is the board outline grown by that much. mirror flips across x, y or z = 0,
+ * then rotate turns in degrees about the shape's own middle or about, then move shifts.
  */
-type CaseShape = ({ on: "left" | "right" | "front" | "back" | "top" | "bottom"; at: [number, CaseHeight]; circle?: number; slot?: [number, number]; rect?: [number, number]; hex?: number; text?: string; poly?: [number, number][]; size?: number; bold?: boolean; r?: number; depth?: number; turn?: number }
+type CaseShape = (CaseFlat & { on: "left" | "right" | "front" | "back" | "top" | "bottom"; at: [number, CaseHeight]; depth?: number }
+  | CaseFlat & { z: [CaseHeight, CaseHeight]; at?: [number, number]; taper?: number }
   | { box: [number, number, CaseHeight, number, number, CaseHeight]; r?: number }
   | { cyl: [number, number]; d: number; d2?: number; z: [CaseHeight, CaseHeight] }
-  | { poly: [number, number][]; z: [CaseHeight, CaseHeight] }
-  | { outline: number; z: [CaseHeight, CaseHeight] }) & { rotate?: [number, number, number]; move?: [number, number, number] };
+  | { ball: CasePoint; d: number | [number, number, number] }
+  | { hull: CasePoint[] }
+  | CaseFlat & { path: CasePoint[]; smooth?: boolean; closed?: boolean }
+  | { loft: (CaseFlat & { z: CaseHeight; at?: [number, number] })[]; smooth?: boolean }
+  | { spin: [number, CaseHeight][]; smooth?: boolean; angle?: number; at?: [number, number] }
+  | { piece: string }
+  | { outline: number; z: [CaseHeight, CaseHeight] }) & { mirror?: "x" | "y" | "z"; rotate?: [number, number, number]; about?: CasePoint; move?: [number, number, number] };
+type CasePoint = [number, number, CaseHeight];
+/** A flat outline: one of circle, slot, rect, hex, text, poly or curve (a smooth closed line through the points). */
+type CaseFlat = { circle?: number; slot?: [number, number]; rect?: [number, number]; hex?: number; text?: string; poly?: [number, number][]; curve?: [number, number][]; size?: number; r?: number; turn?: number };
 
-/** One step on a piece, done in order. round and bevel take the edges of a face, the upright corners, or all edges inside a box. */
-type CaseStep = { add: CaseShape[] } | { cut: CaseShape[] } | { keep: CaseShape[] } | ({ round: number } | { bevel: number }) & { where: "top" | "bottom" | "upright" | [number, number, CaseHeight, number, number, CaseHeight] };
+/** One step on a piece, done in order. round and bevel take the edges of a face, the upright corners, all edges, or the edges inside a box. hollow leaves a wall of that thickness; open takes the roof or floor away. */
+type CaseStep = { add: CaseShape[] } | { cut: CaseShape[] } | { keep: CaseShape[] } | { hollow: number; open?: "top" | "bottom" } | ({ round: number } | { bevel: number }) & { where: "top" | "bottom" | "upright" | "all" | [number, number, CaseHeight, number, number, CaseHeight] };
+
+/**
+ * How a piece is made. Pick per piece from quantity, look, use and money; none is the default.
+ * fdm: cheap, at home, shows layers; wall 1.2 or more, air 0.3, no wide roofs. resin (SLA): smooth, fine detail, takes paint
+ * best; wall 1, air 0.2, no closed hollows, more brittle. nylon (MJF, SLS): strong, even matte grain, any shape without
+ * supports; wall 1, air 0.4, large flats can warp. cnc: solid plastic or metal, sharp and exact; wall 1 (metal 0.8), inside
+ * corners r 1.5 or more, pockets no deeper than 4 cutter widths, no closed hollows. metal-print (SLM): metal shapes no cutter reaches, rough until
+ * finished. cast: 10 to 50 copies from a silicone mold; even wall 1.5 or more, taper 1. molded: hundreds and up, the real
+ * product look; even wall 1.5 to 3, taper 1 to 2 on every upright face, round inside corners, ribs half as thick as the wall.
+ */
+type CaseProcess = "fdm" | "resin" | "nylon" | "cnc" | "metal-print" | "cast" | "molded";
+
+type CaseMaterial = "plastic" | "satin" | "gloss" | "clear" | "frosted" | "rubber" | "aluminium" | "aluminium-brushed" | "aluminium-polished" | "anodised" | "anodised-gloss" | "brass" | "brass-polished" | "copper" | "copper-polished" | "steel" | "steel-polished";
 
 /**
  * An opening for a part: its reference, or the reference with changes. Kelvin takes position, plug size and side from the
@@ -415,10 +442,22 @@ type CaseOpening = string | { part?: string; side?: "left" | "right" | "front" |
 
 /** Everything about a case. Each field has a working default; {} builds a base and lid that fit the board. */
 interface CaseRequest {
-  /** Wall thickness (default 2), floor and lid thickness (wall), air between board and wall (1), air above the tallest part (2), board height above the floor. */
+  /** Wall thickness (default 2), floor and lid thickness (wall), air between board and wall (1 to 1.8, to suit the corners), air above the tallest part (2), board height above the floor. */
   wall?: number; floor?: number; gap?: number; headroom?: number; standoff?: number;
-  /** Radius of the outside corners seen from above, and rounding of the outside top and bottom edges (1). */
+  /** Radius of the outside corners seen from above (default suits the size) and of the top edge (2.2). */
   corner?: number; edge?: number;
+  /** "#rrggbb" for each piece, in the pictures and the STEP file. Default is a dark base and a light lid. */
+  colors?: Record<string, string>;
+  /** What each piece is made of (default plastic). It sets the look and the weight. anodised, satin, gloss, clear and plastic take colors; the other metals have their own. Metal needs shell with screws, or free pieces. */
+  materials?: Record<string, CaseMaterial>;
+  /** How each piece is made. The reply says in make how to order it. */
+  process?: Record<string, CaseProcess>;
+  /** Where a piece stands, once for each copy: turned about the origin, then moved. One file is printed several times. */
+  place?: Record<string, { rotate?: [number, number, number]; move?: [number, number, number] }[] | null>;
+  /** Pieces that are bought (screws, motors, switches, bearings): shown and checked for overlap, not printed. */
+  bought?: string[];
+  /** Pieces to lift off in the open view. Default is the lid. */
+  apart?: string[];
   /** screws: from below through the mounting holes. snap: no hardware. Default is screws with two holes or more. */
   join?: "screws" | "snap";
   /** Default: every connector at the board edge. */
@@ -437,7 +476,7 @@ interface CaseRequest {
 type CaseGuess = { parts: string[]; more: number; height_guess: number };
 
 /**
- * A 3D printed case around the open board. The design does not change. Files go to case/ as STEP and STL.
+ * A case, or any solid design, around the open board: printed, machined, cast or molded. The design does not change. Files go to case/ as STEP and STL.
  * Example: return kelvin.case.build({join: "snap", corner: 6})
  */
 interface KelvinCase {
@@ -453,9 +492,10 @@ interface KelvinCase {
    * case. problems must be empty before the case is ready. closed lists connectors without an opening. The first case
    * downloads the tools once. A call replaces the earlier case.
    * Example: return kelvin.case.build({openings: ["J1", {part: "D1", side: "top", size: [3, 3]}], pieces: {lid: [{cut: [-10, -5, 0, 5, 10].map(x => ({on: "top", at: [x, 12], slot: [2.5, 14]}))}, {add: [{on: "top", at: [0, -15], text: "SENSOR", size: 5, depth: 0.6}]}]}})
+   * Example of a free design: return kelvin.case.build({shell: false, materials: {ring: "brass-polished"}, pieces: {body: [{add: [{ball: [0, 0, 4], d: [96, 70, 40]}]}, {keep: [{box: [-60, -60, -20, 60, 60, 3]}]}, {hollow: 2.2, open: "top"}], ring: [{add: [{path: [[40, 0, 3], [0, 30, 3], [-40, 0, 3], [0, -30, 3]], smooth: true, closed: true, circle: 3}]}], foot: [{add: [{cyl: [0, 0], d: 9, z: [-18, -14]}]}]}, place: {foot: [{move: [20, 10, 0]}, {move: [-20, 10, 0]}, {move: [0, -14, 0]}]}})
    * Example after the board changed: return kelvin.case.build({keep: true})
    */
-  build(request: CaseRequest): { pieces: Record<string, { box: number[]; grams: number }>; problems: string[]; outside?: number[]; join?: string; levels?: Record<string, number>; openings?: string[]; closed?: string[]; screws?: string[]; notes?: string[]; no_model?: CaseGuess; files?: string[]; would_write?: string[] };
+  build(request: CaseRequest): { pieces: Record<string, { box: number[]; grams: number; copies?: number; make?: string }>; problems: string[]; outside?: number[]; join?: string; levels?: Record<string, number>; openings?: string[]; closed?: string[]; screws?: string[]; notes?: string[]; no_model?: CaseGuess; files?: string[]; would_write?: string[] };
   /**
    * Compares STEP files with the board: hits names the parts that touch the case. Without files it checks the case in
    * case/ and lists what changed on the board since. For a bought case, box shows where it lies; move [x, y, z] and turn

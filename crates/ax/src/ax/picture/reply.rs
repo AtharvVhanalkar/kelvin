@@ -1,7 +1,6 @@
 use super::*;
 use kelvin_engine::jobs::PcbRender;
 use kelvin_engine::pcb::export::BoardFile;
-use kelvin_engine::pcb::footprint::Model3d;
 use kelvin_engine::pcb::layer::{B_CU, EDGE_CUTS, IN1_CU, IN30_CU};
 use kelvin_engine::settings::layer_ids::{LAYER_ANCHOR, LAYER_PAGE_LIMITS};
 use kelvin_render::model3d::encode_png;
@@ -90,11 +89,11 @@ pub fn reply_view(project: &Path, models: Option<&Path>, view: &str, focus: Opti
         let places = wanted.iter().map(|name| names.part(name).map(|part| names.part_boxes(board)[part as usize]).map_err(|error| error.to_string())).collect::<Result<Vec<_>, _>>()?;
         let mut frame = around(places.into_iter()).or_else(|| ax.outline()).or_else(|| content_box(board, names)).ok_or("The board is empty.")?;
         if view == "3d" {
-            let png = angled(path, models, board, &[], (frame.height() > frame.width(), 0.76), EDGE)?.0;
+            let png = angled(path, models, board, (frame.height() > frame.width(), 0.76))?;
             return Ok(ReplyView { png, frame, parts: Vec::new(), board: facts });
         }
         if view == "case" {
-            let png = with_case(path, models, board, frame.height() > frame.width(), EDGE)?.0;
+            let png = super::case::with_case(path, models, board, frame.height() > frame.width(), EDGE)?.0;
             return Ok(ReplyView { png, frame, parts: Vec::new(), board: facts });
         }
         let inputs = kelvin_plugins::board_inputs(&engine, board);
@@ -124,40 +123,28 @@ fn pad(frame: &mut Box2I, focus: Option<&str>, scale: f64, span: f64) {
     }
 }
 
-pub(super) fn with_case(path: &Path, models: Option<&Path>, board: &Board, portrait: bool, edge: u32) -> Result<(Vec<u8>, (u32, u32)), String> {
-    let case = crate::enclosure::opened(path.parent().unwrap_or(Path::new(""))).ok_or("This project has no case yet.")?;
-    let around: Vec<_> = case.into_iter().map(|(file, lift)| Model3d {
-        filename: file.to_string_lossy().into_owned(), offset: [0.0, 0.0, lift], scale: [1.0; 3], rotation: [0.0; 3], opacity: 1.0, show: true,
-    }).collect();
-    angled(path, models, board, &around, (portrait, 0.6), edge)
-}
-
-fn angled(path: &Path, models: Option<&Path>, board: &Board, around: &[Model3d], (portrait, zoom): (bool, f64), edge: u32) -> Result<(Vec<u8>, (u32, u32)), String> {
-    let middle = around.iter().map(|model| model.offset[2]).fold(0.0, f64::max) / 20.0;
-    let job = PcbRender { zoom, pivot_z: middle, rotation_x: if around.is_empty() { -35.0 } else { -58.0 }, rotation_z: if portrait { 105.0 } else { 15.0 }, width: edge as i32, height: edge as i32, ..PcbRender::default() };
-    let picture = crate::cli::pcb_render::trace_reply(&job, board.clone(), &BoardFile::new(path), models, around).ok_or("Could not render the board in 3D.")?;
+fn angled(path: &Path, models: Option<&Path>, board: &Board, (portrait, zoom): (bool, f64)) -> Result<Vec<u8>, String> {
+    let job = PcbRender { zoom, rotation_x: -35.0, rotation_z: if portrait { 105.0 } else { 15.0 }, width: EDGE as i32, height: EDGE as i32, ..PcbRender::default() };
+    let picture = crate::cli::pcb_render::trace_reply(&job, board.clone(), &BoardFile::new(path), models, &[]).ok_or("Could not render the board in 3D.")?;
     let [w, h] = picture.size;
     let rgba = picture.top_down_rgba();
-    let (mut left, mut top, mut right, mut bottom) = (w, h, 0, 0);
-    for (i, _) in rgba.chunks_exact(4).enumerate().filter(|(_, pixel)| pixel[3] != 0) {
-        let (x, y) = (i as u32 % w, i as u32 / w);
-        left = left.min(x);
-        top = top.min(y);
-        right = right.max(x);
-        bottom = bottom.max(y);
-    }
-    if left == w {
-        return Err("The board has no visible 3D geometry.".into());
-    }
+    let [left, top, right, bottom] = drawn(&rgba, w).ok_or("The board has no visible 3D geometry.")?;
     if zoom > 0.25 && (left == 0 || top == 0 || right + 1 == w || bottom + 1 == h) {
-        return angled(path, models, board, around, (portrait, zoom * 0.75), edge);
+        return angled(path, models, board, (portrait, zoom * 0.75));
     }
     let (x, y) = (left.saturating_sub(32), top.saturating_sub(32));
     let (width, height) = ((right + 33).min(w) - x, (bottom + 33).min(h) - y);
-    let mut cropped = Vec::with_capacity((width * height * 4) as usize);
-    for row in y..y + height {
-        let start = ((row * w + x) * 4) as usize;
-        cropped.extend_from_slice(&rgba[start..start + width as usize * 4]);
-    }
-    Ok((encode_png(&cropped, (width, height)), (width, height)))
+    Ok(encode_png(&cropped(&rgba, w, [x, y, width, height]), (width, height)))
+}
+
+pub(super) fn drawn(rgba: &[u8], width: u32) -> Option<[u32; 4]> {
+    rgba.chunks_exact(4).enumerate().filter(|(_, pixel)| pixel[3] != 0).fold(None, |seen, (i, _)| {
+        let (x, y) = (i as u32 % width, i as u32 / width);
+        let [left, top, right, bottom] = seen.unwrap_or([x, y, x, y]);
+        Some([left.min(x), top.min(y), right.max(x), bottom.max(y)])
+    })
+}
+
+pub(super) fn cropped(rgba: &[u8], from: u32, [x, y, width, height]: [u32; 4]) -> Vec<u8> {
+    (y..y + height).flat_map(|row| &rgba[((row * from + x) * 4) as usize..][..width as usize * 4]).copied().collect()
 }

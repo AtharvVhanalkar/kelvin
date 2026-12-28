@@ -297,6 +297,13 @@ pub(in crate::shell::bots) fn stage(s: &mut State, index: Option<usize>, stages:
     own.active = Some(preview);
 }
 
+pub(in crate::shell::bots) fn stage_case(s: &mut State, index: usize, project: &std::path::Path) {
+    let dark = dark(s);
+    let mut preview = Preview::new(index, View::Case, None);
+    preview.images.insert(View::Case, preview::shot(project, None, View::Case.id(), None, dark).map(|(shot, _)| shot));
+    s.bots.thread.reply.active = Some(preview);
+}
+
 fn change(s: &mut State, edit: impl FnOnce(&mut Preview)) {
     if let Some(preview) = &mut s.bots.thread.reply.active { edit(preview); }
 }

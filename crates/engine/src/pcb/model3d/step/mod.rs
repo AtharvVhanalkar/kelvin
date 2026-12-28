@@ -35,7 +35,7 @@ pub(in crate::pcb::model3d) use clamp::clamp_surface;
 use colours::Colours;
 pub(in crate::pcb::model3d) use colours::Rgb;
 use fill::{fill, whole_sphere};
-use unroll::{round_in_v, unroll, winds_round};
+use unroll::{round_in_v, straight_in_v, unroll, unroll_sheet, winds_round};
 use guard::Guard;
 pub use model::{load_model, Box3, Placement, SaveError, StepModel, SHAPE_TOLERANCE};
 
@@ -56,24 +56,28 @@ const SEARCH_ITERATIONS: usize = 100;
 const BLOW_UP_DIAMETERS: f64 = 1.0;
 const WRAPPED_LIMIT_PER_TOLERANCE: f64 = 20.0;
 const WRAPPED_SHARE: f64 = 0.02;
+const FLATTENED_LIMIT_PER_TOLERANCE: f64 = 1.5;
 const MINIMUM_WRAPPED_TRIANGLES: usize = 3;
 const EDGE_SAMPLES: u32 = 16;
+const CASE_FINENESS: f64 = 0.2;
 const FACE_REACH_RATIO: f64 = 1.2;
 
 pub fn load_step(path: &Path) -> Result<Scene, StepError> {
     let bytes = std::fs::read(path).map_err(|_| StepError::Unreadable)?;
-    load_text(&String::from_utf8_lossy(&bytes))
+    let fineness = if path.with_file_name("case.json").is_file() { CASE_FINENESS } else { 1.0 };
+    let text = String::from_utf8_lossy(&bytes);
+    catch_unwind(AssertUnwindSafe(|| build(&text, fineness))).unwrap_or(Err(StepError::Geometry))
 }
 
 pub fn load_text(text: &str) -> Result<Scene, StepError> {
-    catch_unwind(AssertUnwindSafe(|| build(text))).unwrap_or(Err(StepError::Geometry))
+    catch_unwind(AssertUnwindSafe(|| build(text, 1.0))).unwrap_or(Err(StepError::Geometry))
 }
 
-fn build(text: &str) -> Result<Scene, StepError> {
-    build_meshes(text, false)?.into_scene()
+fn build(text: &str, fineness: f64) -> Result<Scene, StepError> {
+    build_meshes(text, false, fineness)?.into_scene()
 }
 
-fn build_meshes(text: &str, measure_edges: bool) -> Result<Meshes, StepError> {
+fn build_meshes(text: &str, measure_edges: bool, fineness: f64) -> Result<Meshes, StepError> {
     let mut exchange = parse_exchange(text)?;
     let section = exchange.data.first_mut().ok_or(StepError::Syntax)?;
     prefer_curves_in_space(&mut section.entities);
@@ -84,7 +88,7 @@ fn build_meshes(text: &str, measure_edges: bool) -> Result<Meshes, StepError> {
     let scale = length_unit_scale(&section.entities);
     let mut shells: Vec<(&u64, &ShellHolder)> = table.shell.iter().collect();
     shells.sort_by_key(|(id, _)| **id);
-    let mut meshes = Meshes { measure_edges, ..Meshes::default() };
+    let mut meshes = Meshes { measure_edges, fineness, ..Meshes::default() };
     for (id, shell) in shells {
         add_shell(&table, &colours, &placements, &guard, *id, shell, scale, &mut meshes)?;
     }
@@ -224,6 +228,7 @@ fn length_unit_scale(entities: &[EntityInstance]) -> f64 {
 pub(in crate::pcb::model3d) struct Meshes {
     by_colour: BTreeMap<Option<[u32; 3]>, Mesh>,
     measure_edges: bool,
+    fineness: f64,
     edge_extremes: Vec<[f64; 3]>,
 }
 
@@ -421,6 +426,16 @@ fn boundary_projects_onto_surface(piece: &Compressed, tolerance: f64, limit: f64
     })
 }
 
+fn is_flattened(surface: &Surface, polygon: &PolygonMesh, limit: f64) -> bool {
+    let (positions, uvs) = (polygon.positions(), polygon.uv_coords());
+    straight_in_v(surface) && polygon.faces().triangle_iter().any(|triangle| (0..3).any(|corner| {
+        let (a, b) = (triangle[corner], triangle[(corner + 1) % 3]);
+        let (Some(first), Some(second)) = (a.uv, b.uv) else { return false };
+        let uv = (uvs[first] + uvs[second]) / 2.0;
+        surface.subs(uv.x, uv.y).distance(positions[a.pos].midpoint(positions[b.pos])) > limit
+    }))
+}
+
 fn is_wrapped(surface: &Surface, polygon: &PolygonMesh, limit: f64) -> bool {
     if matches!(surface, Surface::ElementarySurface(kind) if matches!(**kind, ElementarySurface::Plane(_))) {
         return false;
@@ -458,21 +473,30 @@ pub(in crate::pcb::model3d) fn mesh_piece(piece: &mut Compressed, extent: &Exten
     if let Some(sphere) = whole_sphere(piece) {
         return Some((sphere.positions, sphere.triangles));
     }
-    let boundary_limit = tolerance * BOUNDARY_LIMIT_PER_TOLERANCE;
+    let allowed = extent.tolerance().max(tolerance);
+    let boundary_limit = allowed * BOUNDARY_LIMIT_PER_TOLERANCE;
+    if tolerance < allowed && let Some(sheet) = unroll_sheet(&*piece, tolerance) && extent.holds(&sheet.positions) {
+        return Some((sheet.positions, sheet.triangles));
+    }
     let meshed = (!winds_round(&*piece, tolerance, boundary_limit) && boundary_projects_onto_surface(&*piece, tolerance, boundary_limit)).then(|| {
         let polygon = piece.robust_triangulation(tolerance).to_polygon();
-        (!is_wrapped(&piece.faces[0].surface, &polygon, tolerance * WRAPPED_LIMIT_PER_TOLERANCE)).then_some(polygon)
+        (!is_wrapped(&piece.faces[0].surface, &polygon, allowed * WRAPPED_LIMIT_PER_TOLERANCE)).then_some(polygon)
     });
-    let meshed = meshed.flatten().map(|polygon| {
+    let meshed = meshed.flatten();
+    let flattened = meshed.as_ref().is_some_and(|polygon| is_flattened(&piece.faces[0].surface, polygon, tolerance * FLATTENED_LIMIT_PER_TOLERANCE));
+    let meshed = meshed.map(|polygon| {
         let triangles: Vec<[usize; 3]> = polygon.faces().triangle_iter().map(|triangle| triangle.map(|vertex| vertex.pos)).collect();
         (polygon.positions().iter().map(|p| [p.x, p.y, p.z]).collect::<Vec<_>>(), triangles)
     });
     let face_extent = Extent::of(&*piece, true);
-    let inside = |(positions, _): &(Vec<[f64; 3]>, Vec<[usize; 3]>)| extent.holds(positions) && face_extent.encloses(positions, tolerance * BOUNDARY_LIMIT_PER_TOLERANCE);
+    let inside = |(positions, _): &(Vec<[f64; 3]>, Vec<[usize; 3]>)| extent.holds(positions) && face_extent.encloses(positions, boundary_limit);
     let bulges = round_in_v(&piece.faces[0].surface);
-    let unrolled_inside = |(positions, triangles): &(Vec<[f64; 3]>, Vec<[usize; 3]>)| extent.holds(positions) && (bulges || face_extent.encloses(positions, tolerance * BOUNDARY_LIMIT_PER_TOLERANCE)) && !triangles.is_empty();
+    let unrolled_inside = |(positions, triangles): &(Vec<[f64; 3]>, Vec<[usize; 3]>)| extent.holds(positions) && (bulges || face_extent.encloses(positions, boundary_limit)) && !triangles.is_empty();
     let unrolled = || unroll(&*piece, tolerance, boundary_limit).map(|unrolled| (unrolled.positions, unrolled.triangles));
     let filled = || fill(&*piece, tolerance).map(|filled| (filled.positions, filled.triangles));
+    if let Some(round) = flattened.then(unrolled).flatten().filter(unrolled_inside) {
+        return Some(round);
+    }
     meshed.filter(inside).or_else(|| unrolled().filter(unrolled_inside)).or_else(|| filled().filter(inside))
 }
 
@@ -483,7 +507,7 @@ fn add_shell(table: &Table, colours: &Colours, placements: &Placements, guard: &
     clamp_edges(&mut whole);
     check_finite(&whole)?;
     let extent = Extent::of(&whole, false);
-    let tolerance = extent.tolerance();
+    let tolerance = extent.tolerance() * meshes.fineness;
     let both_sides = !colours.is_solid(shell_id);
     let matrices = placements.of_shell(shell_id);
     if meshes.measure_edges {

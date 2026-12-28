@@ -93,7 +93,7 @@ fn may_write(permissions: &Permissions, op: &str) -> Result<(), Failure> {
 fn overlaid(mut kept: Value, given: Map<String, Value>) -> Value {
     for (key, value) in given {
         match (kept[&key].as_object_mut(), value) {
-            (Some(named), Value::Object(new)) if matches!(key.as_str(), "pieces" | "heights") => {
+            (Some(named), Value::Object(new)) if matches!(key.as_str(), "pieces" | "heights" | "colors" | "materials" | "process" | "place") => {
                 for (name, value) in new {
                     if value.is_null() { named.remove(&name); } else { named.insert(name, value); }
                 }
@@ -120,7 +120,7 @@ fn fetch_tools(op: &str, allowed: bool, stop: &AtomicBool) -> Result<(), Failure
         return Err(Failure::new("the case tools are missing", op, "this caller may not download them", "press Download case tools in Kelvin's Case panel once"));
     }
     let (sender, done) = channel();
-    std::thread::spawn(move || { let _ = sender.send(install_tools()); });
+    std::thread::spawn(move || sender.send(install_tools()));
     let started = Instant::now();
     loop {
         match done.recv_timeout(Duration::from_millis(100)) {
@@ -151,6 +151,8 @@ fn measuring(engine: &Engine, permissions: &Permissions, args: Value) -> Result<
     let table = Table::of(engine, OP)?;
     let saved = saved(engine);
     Ok(Box::new(move |_| {
+        super::start_early();
+        kelvin_render::compile_studio_early();
         let (_, _, measured) = table.measured();
         let mut reply = measured.told(refs.as_deref());
         if let Some(saved) = saved {
@@ -188,13 +190,22 @@ fn building(engine: &Engine, state: &HostState, args: Value) -> Result<Work, Fai
             std::fs::write(&path, data).map_err(|error| failed(OP, error.into()))?;
             models.push(path);
         }
+        std::fs::write(scratch.path().join(SAVED), "{}").map_err(|error| failed(OP, error.into()))?;
         let mut problems = built.report.problems.clone();
         for fit in hits(OP, &board, &mut cache, &models, [0.0; 3], 0.0)? {
             for part in fit["hits"].as_array().into_iter().flatten().filter_map(Value::as_str) {
                 problems.push(format!("{part} hits {}", fit["file"].as_str().unwrap_or_default().trim_end_matches(".step")));
             }
         }
-        let pieces: Map<String, Value> = built.report.pieces.iter().map(|(name, piece)| (name.clone(), json!({ "box": piece.bounds, "grams": piece.grams }))).collect();
+        let pieces: Map<String, Value> = built.report.pieces.iter().map(|(name, piece)| {
+            let mut told = json!({ "box": piece.bounds, "grams": piece.grams });
+            if let Some(copies) = piece.copies { told["copies"] = json!(copies); }
+            if !request.bought.iter().flatten().any(|one| one == name) {
+                let material = request.materials.get(name).copied().unwrap_or(super::Material::Plastic);
+                told["make"] = json!(request.made_by(name).map_or_else(|| "not chosen: give process".to_owned(), |process| material.made(process)));
+            }
+            (name.clone(), told)
+        }).collect();
         let mut reply = json!({ "pieces": pieces, "problems": problems });
         if let Some(levels) = &built.report.levels {
             reply["outside"] = json!(plan.outside().map(super::measure::short));
@@ -204,7 +215,12 @@ fn building(engine: &Engine, state: &HostState, args: Value) -> Result<Work, Fai
             let closed = measured.closed(&plan.opened);
             if !closed.is_empty() { reply["closed"] = json!(closed); }
         }
-        for (key, words) in [("screws", &built.report.screws), ("notes", &built.report.notes)] {
+        let mut notes = built.report.notes.clone();
+        if request.materials.values().any(|material| material.is_metal()) {
+            notes.push("Metal conducts and blocks radio: keep pads and leads off it, and leave a plastic window over any antenna.".to_owned());
+            if plan.shell.join == super::Join::Screws && plan.on() { notes.push("Tap the screw holes in a metal lid: they are drilled to size.".to_owned()); }
+        }
+        for (key, words) in [("screws", &built.report.screws), ("notes", &notes)] {
             if !words.is_empty() { reply[key] = json!(words); }
         }
         if !measured.missing_models.is_empty() { reply["no_model"] = measured.guessed(); }

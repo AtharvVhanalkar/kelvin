@@ -4,11 +4,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::measure::{Edge, Measurements, Outline};
-use super::{Error, Saved};
+use super::{Error, Material, Process, Saved};
 
-const MOST_STEPS: usize = 200;
-const MOST_BYTES: usize = 64 << 10;
+const MOST_STEPS: usize = 400;
+const MOST_BYTES: usize = 256 << 10;
+const MOST_PLACES: usize = 200;
 const MARGIN: f64 = 0.5;
+const SOFT_CORNER: f64 = 0.15;
+const CORNER_GAIN: f64 = 1.0 + std::f64::consts::SQRT_2;
+const CORNER_AIR: f64 = 0.5;
+const LID_EDGE: f64 = 0.8;
 const SHARP_PLUG: f64 = 3.4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,9 +71,36 @@ pub struct Request {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub openings: Option<Vec<OpeningAsk>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub colors: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub heights: BTreeMap<String, f64>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pieces: BTreeMap<String, Vec<Value>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub materials: BTreeMap<String, Material>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub process: BTreeMap<String, Process>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub place: BTreeMap<String, Vec<Pose>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bought: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub apart: Option<Vec<String>>,
+}
+
+impl Request {
+    pub(super) fn made_by(&self, name: &str) -> Option<Process> {
+        self.process.get(name).copied().or_else(|| self.materials.get(name).is_some_and(|material| material.is_metal()).then_some(Process::Cnc))
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pose {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rotate: Option<[f64; 3]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    r#move: Option<[f64; 3]>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -79,8 +111,10 @@ pub struct Shell {
     pub gap: f64,
     pub standoff: f64,
     rim: f64,
+    crown: f64,
     corner: Option<f64>,
     edge: f64,
+    fit: f64,
     pub join: Join,
 }
 
@@ -109,6 +143,12 @@ pub struct Plan {
     pub shell: Shell,
     pieces: BTreeMap<String, Vec<Value>>,
     drops: bool,
+    colors: BTreeMap<String, String>,
+    pub(super) font: usize,
+    place: BTreeMap<String, Vec<Pose>>,
+    densities: BTreeMap<String, f64>,
+    machined: Vec<String>,
+    bought: Vec<String>,
     #[serde(skip)]
     pub opened: BTreeSet<String>,
 }
@@ -126,10 +166,14 @@ fn within(name: &str, value: f64, low: f64, high: f64) -> Result<f64, Error> {
 }
 
 impl Plan {
+    pub fn on(&self) -> bool {
+        self.shell.on
+    }
+
     pub fn outside(&self) -> [f64; 3] {
         let [x0, y0, x1, y1] = self.outline.bounds;
         let around = 2.0 * (self.shell.gap + self.shell.wall);
-        [x1 - x0 + around, y1 - y0 + around, self.shell.rim + 2.0 * self.shell.floor + self.shell.standoff + self.thickness]
+        [x1 - x0 + around, y1 - y0 + around, self.shell.rim + self.shell.crown + 2.0 * self.shell.floor + self.shell.standoff + self.thickness]
     }
 }
 
@@ -163,9 +207,10 @@ impl Measurements {
         if ask.side == Some(Edge::Top) || ask.side.is_none() && (part.upright || at_edge.is_none()) {
             let (l, h) = (part.low, part.high);
             let shape = match ask.size {
-                Some([w, d]) => json!({ "on": "top", "at": ask.at.unwrap_or([(l[0] + h[0]) / 2.0, (l[1] + h[1]) / 2.0]), "rect": [w, d], "r": ask.r.unwrap_or(0.5), "depth": 200 }),
-                None => json!({ "box": [l[0] - margin, l[1] - margin, 0.2, h[0] + margin, h[1] + margin, "top+1"], "r": ask.r.unwrap_or(0.5) }),
+                Some(size) => size,
+                None => [h[0] - l[0] + 2.0 * margin, h[1] - l[1] + 2.0 * margin],
             };
+            let shape = json!({ "on": "top", "at": ask.at.unwrap_or([(l[0] + h[0]) / 2.0, (l[1] + h[1]) / 2.0]), "rect": shape, "r": ask.r.unwrap_or(0.8), "depth": 200 });
             lid.push(json!({ "cut": [shape] }));
             return Ok(None);
         }
@@ -199,33 +244,71 @@ impl Measurements {
         let on = ask.shell.unwrap_or(true);
         let wall = within("wall", ask.wall.unwrap_or(2.0), 0.8, 20.0)?;
         let floor = within("floor", ask.floor.unwrap_or(wall), 0.8, 20.0)?;
-        let gap = within("gap", ask.gap.unwrap_or(1.0), 0.2, 100.0)?;
         let headroom = within("headroom", ask.headroom.unwrap_or(2.0), 0.2, 300.0)?;
-        let edge = within("edge", ask.edge.unwrap_or(1.0), 0.0, 20.0)?;
+        let edge = within("edge", ask.edge.unwrap_or(2.2), 0.0, 20.0)?;
         let standoff = within("standoff", ask.standoff.unwrap_or((below + 1.0).max(3.0)), (below + 0.2).max(0.5), 300.0)?;
         let holes: Vec<[f64; 3]> = self.holes.iter().map(|hole| [hole.x, hole.y, hole.diameter]).collect();
         let join = ask.join.unwrap_or(if holes.len() >= 2 { Join::Screws } else { Join::Snap });
         if join == Join::Screws && holes.is_empty() {
             return Err(wrong("The board has no mounting holes for screws. Use join: \"snap\"."));
         }
-        if let (Some(corner), super::measure::Form::Rect([w, d, r])) = (ask.corner, &outline.form) {
-            let most = (wall + r + gap + (gap - 0.3).max(0.0) / (2f64.sqrt() - 1.0)).min(w.min(*d) / 2.0 + gap + wall);
-            within("corner", corner, 0.0, (most * 10.0).floor() / 10.0).map_err(|error| wrong(format!("{error} A larger gap or wall allows more.")))?;
+        let mut gap = within("gap", ask.gap.unwrap_or(1.0), 0.2, 100.0)?;
+        let mut corner = ask.corner;
+        if let super::measure::Form::Rect([w, d, r]) = outline.form {
+            let shorter = w.min(d);
+            let wanted = ask.corner.unwrap_or((SOFT_CORNER * (shorter + 2.0 * (gap + wall))).clamp(3.0, 10.0));
+            if ask.gap.is_none() { gap = ((wanted - wall - r + CORNER_AIR * CORNER_GAIN) / (1.0 + CORNER_GAIN)).clamp(gap, if ask.corner.is_some() { 2.5 } else { 1.8 }); }
+            let most = (wall + r + gap + (gap - CORNER_AIR).max(0.0) * CORNER_GAIN).min(shorter / 2.0 + gap + wall);
+            let most = (most * 10.0).floor() / 10.0;
+            corner = Some(match ask.corner {
+                Some(corner) => within("corner", corner, 0.0, most).map_err(|error| wrong(format!("{error} A larger gap or wall allows more.")))?,
+                None => wanted.max(r + gap + wall).min(most.max(r + gap + wall)),
+            });
         }
+        let crown = if on { (edge + LID_EDGE - floor).clamp(0.0, (headroom - 0.3).max(0.0)) } else { 0.0 };
         let steps: usize = ask.pieces.values().map(Vec::len).sum();
         if steps > MOST_STEPS || json!(ask.pieces).to_string().len() > MOST_BYTES {
-            return Err(wrong("Use at most 200 steps and 64 KB of shapes."));
+            return Err(wrong("Use at most 400 steps and 256 KB of shapes."));
         }
         for (name, steps) in &ask.pieces {
             if !piece_name(name) {
                 return Err(wrong(format!("Name the piece {name:?} with lower case letters, digits, - or _.")));
             }
             for (i, step) in steps.iter().enumerate() {
-                const VERBS: [&str; 5] = ["add", "cut", "keep", "round", "bevel"];
-                let object = step.as_object().filter(|step| step.keys().filter(|key| VERBS.contains(&key.as_str())).count() == 1 && step.keys().all(|key| key == "where" || VERBS.contains(&key.as_str())));
+                const VERBS: [&str; 6] = ["add", "cut", "keep", "round", "bevel", "hollow"];
+                let object = step.as_object().filter(|step| step.keys().filter(|key| VERBS.contains(&key.as_str())).count() == 1 && step.keys().all(|key| key == "where" || key == "open" || VERBS.contains(&key.as_str())));
                 let shapes = object.is_some_and(|step| ["add", "cut", "keep"].iter().filter_map(|verb| step.get(*verb)).all(|list| list.as_array().is_some_and(|list| !list.is_empty())));
-                if !shapes { return Err(wrong(format!("{name}, step {}: use one of add, cut or keep with a list of shapes, or round or bevel with a size and where.", i + 1))); }
+                if !shapes { return Err(wrong(format!("{name}, step {}: use one of add, cut or keep with a list of shapes, or round or bevel with a size and where, or hollow with a wall.", i + 1))); }
             }
+        }
+        let mut colors: BTreeMap<String, String> = [("base", "#33383d"), ("lid", "#a3a29d")].map(|(name, tone)| (name.to_owned(), tone.to_owned())).into();
+        let named = |name: &String| on && (name == "base" || name == "lid") || ask.pieces.contains_key(name);
+        let asked = ask.materials.keys().chain(ask.process.keys()).chain(ask.colors.keys()).chain(ask.place.keys()).chain(ask.bought.iter().flatten()).chain(ask.apart.iter().flatten());
+        if let Some(name) = asked.into_iter().find(|name| !named(name)) {
+            return Err(wrong(format!("There is no piece called {name}.")));
+        }
+        if ask.place.values().any(Vec::is_empty) || ask.place.values().map(Vec::len).sum::<usize>() > MOST_PLACES {
+            return Err(wrong("place takes 1 to 200 places in all."));
+        }
+        let metals: Vec<String> = ask.materials.iter().filter(|(_, material)| material.is_metal()).map(|(name, _)| name.clone()).collect();
+        if on && join == Join::Snap && metals.iter().any(|name| name == "base" || name == "lid") {
+            return Err(wrong("A metal base or lid cannot snap: it does not bend. Use join: \"screws\", which needs mounting holes, or shape the case yourself with shell: false."));
+        }
+        for (name, process) in &ask.process {
+            if let Some(reason) = ask.materials.get(name).copied().unwrap_or(Material::Plastic).unfit(*process) {
+                return Err(wrong(format!("{name}: {reason}")));
+            }
+        }
+        let machined = ask.process.keys().chain(ask.materials.keys()).filter(|name| ask.made_by(name) == Some(Process::Cnc)).cloned().collect::<BTreeSet<_>>().into_iter().collect();
+        let fit = ["base", "lid"].iter().filter_map(|name| ask.made_by(name)).map(Process::air).fold(0.15, f64::max);
+        for (name, material) in &ask.materials {
+            if let Some(tone) = material.tone() { colors.insert(name.clone(), tone.to_owned()); }
+        }
+        for (name, tone) in &ask.colors {
+            if !tone.strip_prefix('#').is_some_and(|hex| hex.len() == 6 && hex.bytes().all(|c| c.is_ascii_hexdigit())) {
+                return Err(wrong(format!("colors takes tones such as \"#33383d\", not {tone:?}.")));
+            }
+            colors.insert(name.clone(), tone.clone());
         }
         let mut lid = Vec::new();
         let mut opened = BTreeSet::new();
@@ -241,7 +324,8 @@ impl Measurements {
             }
         }
         let highest = openings.iter().map(|one: &Opening| one.at[1] + one.size[1] / 2.0).fold(0.0, f64::max);
-        let rim = if ask.headroom.is_some() { above + headroom } else { (above + headroom).max(highest) };
+        let rim = above + headroom - crown;
+        let rim = if ask.headroom.is_some() { rim } else { rim.max(highest) };
         let mut pieces = ask.pieces.clone();
         if !lid.is_empty() {
             lid.extend(pieces.remove("lid").unwrap_or_default());
@@ -250,8 +334,11 @@ impl Measurements {
         Ok(Plan {
             center: board.center, thickness: board.thickness, outline: outline.clone(), holes,
             parts: me.parts.iter().map(|part| json!([part.reference, part.low[0], part.low[1], part.low[2], part.high[0], part.high[1], part.high[2]])).collect(),
-            openings, pieces, drops: on, opened,
-            shell: Shell { on, wall, floor, gap, standoff, rim, corner: ask.corner, edge, join },
+            font: if pieces.values().flatten().any(|step| step.to_string().contains("\"text\"")) { super::FONT.len() } else { 0 },
+            openings, pieces, drops: on, opened, colors, machined,
+            densities: ask.materials.iter().map(|(name, material)| (name.clone(), material.density())).collect(),
+            place: ask.place.clone(), bought: ask.bought.clone().unwrap_or_default(),
+            shell: Shell { on, wall, floor, gap, standoff, rim, crown, corner, edge, fit, join },
         })
     }
 
