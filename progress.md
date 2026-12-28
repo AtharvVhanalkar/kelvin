@@ -1,6 +1,6 @@
 # Progress
 
-[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · The branch left 135 VME links open against 621 on current main. It finished Thor, OpenRX, Ocellus and Neo-81. VME still needs one clock pair and fewer blocked pads. Testing continues on the two Macs and PC.
+[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · Main left 621 VME connections open. The earlier branch result of 135 depended on the machine. The latest pair change left 248 on both Macs. Thor, OpenRX, Ocellus and Neo-81 finished. Work continues on early saves, pair routing and narrow copper.
 
 [Studio rendering, model coverage, frame times and three failed blind trials](docs/progress/024-studio.md)
 

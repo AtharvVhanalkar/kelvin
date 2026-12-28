@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-VME has 135 open connections on the branch and 621 on current main after 20 minutes, a 78% reduction. Thor connected all 2,946 links and kept its paired wires together for 95.07% of their length in 500 seconds, down from 926 seconds for two fewer links on main. VME still has one open clock pair, eight narrow connections and a 92.75% paired length score.
+Both Macs now leave 248 of 4,651 VME connections open against 621 on main, a 60% reduction. The previous build left 135 but could finish with an empty board on a slower PC, so that result is not reliable across machines. Thor still closes all 2,946 connections with paired traces together for 95.07% of their length.
 
 ## Starting point
 
@@ -714,6 +714,18 @@ The `do` tool on `1ec80c5a41` rejected `follow=` even though direct `board.stitc
 
 The mini's matched 900 s Zynq runs left 549 of 1,243 open on main (`7b0759ab3e97`) and 433 on `ab658bd8a1` (`1a7526453a4d`). The main run hit its internal limit before 900 s. The raw KiCad reports on the branch flagged 29 additional length and 32 skew errors. The length list stopped at 199. On copies with the rules partitioned into four disjoint net sets, KiCad 10.0.7 showed 362 length errors before and 342 after, 85 skew and 95 footprint overlap errors in both. No new error by net and measurement. The original records keep their raw counts. Check the partition on KiCad 10.0.8 as well.
 
+## 28 December, 16:25 UTC. The first saved route
+
+On VME at 1,200 s, identical optimized binary `branch-drill` (engine `c2f5f8a934`, shorthand in `0faca95dd0`) produced copper `85cdc1d57c1a` on both Macs. KiCad 10.0.7 and a second count agreed on 248 open, eight new width warnings, no new errors and no lost joins. MacBook `mb-drill-v` used 1,205.35 s wall and 1,873.22 s CPU. Mini `judge-mini-drill-v` used 1,093.60 s wall and 1,858.72 s CPU. The clock now connects. Both SansDAC pairs were present before negotiation and absent at the end. That leaves 40/42 pairs, 90.639% together. The 248 gaps include 24 memory gaps, down from 38, but 218 ordinary and supply gaps. Do not present 135 as the latest result.
+
+Two Windows runs of `ab658bd8a1` at 1,200 s disagreed. `pc-branch4-v` left 320 and `pc-branch2-v` left 4,651 with no new tracks. The second count on two cores confirms 4,651 despite the truncated raw report. The two-core run used 1,234.47 s wall, 1,053.42 s CPU and 3,208 MB. The first reliable save must happen before a long search. In contrast, when judging the same Mac copper the PC confirmed 621 and 135 on VME and two and zero on Thor. KiCad 10.0.8 on Windows also confirmed the four disjoint Zynq rule groups with 542 errors before and 522 after, no new failures by net and measurement.
+
+On a copy of the 135-gap board, a 25 µm exit grid followed by a 50 µm search connected IC14.E12 and R19 to existing copper on signal layers. KiCad 10.0.7 after refill found 133 gaps and unchanged errors and warnings. The source is `target/bench040/exitjoin/graph.py`. This is a feasibility check. The two paths use five vias and 133.36 mm.
+
+The first contact repair in `mb-center1` kept Sisu at 395/396, six pairs intact, zero new errors and two new width warnings. The old result had 12 off-centre ends and four narrow spots. The two remaining spots are SW17 pad 2 and a +3.3V neck on In3.Cu. Shifting the adjacent signal via 75 µm solved the neck in a separate KiCad copy.
+
+The shipping command at `0faca95dd0` passed the direct, shorthand and JavaScript fence cases. The STM32C011 pin swap moved TIM3_CH2 from A2 to B3 in KiCad exports. Undo restored both assignments. Six copies under `target/bench040/pin040` had no DRC errors or gaps, with 12 pre-existing ERC reports. The app interaction remains to be checked.
+
 ## For the orchestrator
 
 At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` returned 10.0.8. The following `sh C:/kelvin-build/user-files-check` reported a November baseline mismatch. Its two user timestamps were 20 November 01:23:13 and 28 December 08:37:26. Both predate this session. The private settings file at `C:/kelvin-build/kicad-config/10.0/kicad_common.json` changed at 15:04:05. A repeat read at 15:04:12 showed the same user timestamps. Keep the owner's files and baseline untouched.
@@ -722,6 +734,7 @@ At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` return
 
 | Experiment | Measurement |
 | --- | --- |
+| Replace one clock blocker before the first negotiation and keep the original time-based save | `mb-exchange-v` on the MacBook. Five fewer open timed requests, but 288 final gaps, 41 of 42 pairs, 92.745% together, seven new width warnings, no new errors. The clock closed but the second SansDAC pair opened. |
 | Reserve the most available supply exit per pad by pricing its sites at 1,200 | `mb-sites-v`, 1,200 s. The first check had 29 mesh opens, 167 after removing conflicts, 133 after rejoining ordinary nets. Removing area cuts lost further joins. The saved result had 350 open by both counts, 38/42 pairs, 86.18% together, three width warnings and no errors or losses. CPU 1,643.91 s, wall 1,203.67 s, copper `32f32ea63995`. |
 | Turn on timed pair routing without checking its copper first | c-4, `runs/pairs`, 1,200 s. vme 571 open, 23 / 42 pairs, 41.10% together. On thor, 13 disconnected pads persisted through repeated removal of nearby traces. The only accepted board had no new copper and 2,347 or more opens. Both had zero new errors. |
 | Assign long paths to a single inner layer and the two outer ones for the first three tries | c-4, `logs/spread`. The first search took 117 million expansions instead of 346 million. The second repair still had 688 clashes against 581. By the 450 s stop there was one unreachable connection and 460 clashes. Do not use that assignment for repair. |
@@ -819,4 +832,4 @@ At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` return
 
 ## Next
 
-Verify the local drill check through the full routing run, restore one conflicting path at a time, and measure where the saved layouts diverge on two versus four cores. Recheck the Mac copper under KiCad 10.0.8. Reproduce the complete Zynq timing list on the current boards. Centre the new Sisu connections and repeat the trace-fence checks on the production binary. Verify the public boards before the sealed exam. Do not use Instabox, push, publish, tag or merge to main.
+Prove a verified early route under a short deadline and under two- and four-core Windows runs. Compare fixed negotiation rounds with the time-based save. Find which cuts lose both SansDAC pairs, improve ordinary exits and finish Sisu width repair. Route Zynq pairs that have a distance skew rule. Verify the 20 public boards before the sealed exam. No Instabox, push, publication, tag or merge to main.
