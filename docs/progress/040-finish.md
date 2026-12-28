@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-One build finished 18 of 20 public boards, up from 12 on main, with 434 missing connections instead of 516. The automatic VME route now connects all 42 pairs and keeps them together for 95.01% of their length. It leaves 224 gaps instead of 621 on main, with seven new width warnings and no new errors.
+The router finished 18 of 20 public boards, up from 12 on main. VME has 192 missing connections instead of 621, with seven new width warnings and no new errors. All 42 pairs connect and stay together for 95.01% of their length.
 
 ## Starting point
 
@@ -791,6 +791,12 @@ The mini completed the earlier `e5617c1a6d` with 141 gaps in 1,092.25 s, 1,643.2
 
 On Zynq, `mb-lead12` and `judge-mini-lead10` had the same copper `0e43307841c4` and 515 gaps. The capped lists differed on identical geometry. The full rule groups on that copper removed 25 existing length errors and added none. This still costs 82 joins against `branch-seed`.
 
+## Full run with short connections, 28 December 18:16
+
+Starting from the original stripped VME input, the MacBook build of `5e47ebea8d` saved copper `8737c1513c34` in `mb-near-v`. Both independent counts found 192 of 4,651 open, 429 fewer than main and 32 fewer than `7cf18d8d40`. This is the same copper as the earlier checked replay on Windows. All 42 pairs connected and ran together for 95.011% of their length. No new errors or lost joins. Seven new width warnings remain. Time limit 1,200 s, wall time 1,204.71 s, CPU time 1,857.00 s and peak memory 5,417 MB. This does not beat the earlier 135 gaps with one pair open. On the mini, `mini-near-v` reported 192 too but could not write the output for lack of space. It does not prove repeatability. I moved our inactive compressed outputs to the PC after checking their hashes. The older four-core Windows control `pc-pour-4-v` had 272 open, nine new widths, no new errors or lost joins and copper `cf5e85c79637`.
+
+The integrated `5e47ebea8d` memory bus check in `target/bench040/bus-recheck` matched 8 of 8 signals independently at 43.739692 to 43.739701 mm. The target was 43.7397 mm with a 0.1 mm tolerance. The shortest signal began at 35 mm and reached 43.739692 mm. Locking both neighbours limited it to 40.670414 mm. All 13 locks survived. Undo restored all 24 original segments and their IDs and redo restored the 612 tuned segments. The four KiCad 10.0.7 runs found no errors or open connections and ten identical library warnings. See `run.sh`, `measure.log` and `drc.log`. This repeat did not use KiCad 11.
+
 ## For the orchestrator
 
 At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` returned 10.0.8. The following `sh C:/kelvin-build/user-files-check` reported a November baseline mismatch. Its two user timestamps were 20 November 01:23:13 and 28 December 08:37:26. Both predate this session. The private settings file at `C:/kelvin-build/kicad-config/10.0/kicad_common.json` changed at 15:04:05. A repeat read at 15:04:12 showed the same user timestamps. Keep the owner's files and baseline untouched.
@@ -902,7 +908,9 @@ At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` return
 | Join loose leads before screening the timed Zynq groups | The later check still rejects 14 pairs. It finds 86 gap warnings and four dangling vias in `mb-lead12`. Keep the geometry check. |
 | Wait for every dangling track and isolated area to go away before addressing broken pad groups | On `mb-r12-postpone`, one P0V85 island repeatedly blamed a different neighbouring signal. After 30 turns and 242.19 s no checked result survived. |
 | Use the two separate clock passages on the mini's 141-gap result | In `clock141` the copy had 139 gaps but three new coupling warnings, including 13.1581 mm apart. |
+| Trim just the loose segments before removing the paths that own them | On the same round 12, `mb-r12-trim` removed 41 then 71 segments but left 201 open instead of 192, same seven width warnings. |
+| Exclude every layer with a copper area from a long connection | `mb-r12-long` had 26 proposals with reachable vias at both ends but all twelve layers had at least one area, even signal layers. No gain in 117 extra seconds. |
 
 ## Next
 
-Compare the full short-route build on two Macs, measure two and four PC cores, and reduce the time to first checked copper. Check inner-layer escapes and trimming of individual loose segments. Keep testing coupled Zynq leads under the full rule groups before repeating the public boards.
+Check two and four CPU runs of the same PC build. Repeat the Mini after freeing space for the board. Test earlier handling of Zynq memory delays, repair of the VME exits, and searching all signal layers including those with small copper areas. Compare the via index against the old path search. Re-run the public boards once those changes hold.

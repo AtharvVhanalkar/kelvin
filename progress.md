@@ -1,6 +1,6 @@
 # Progress
 
-[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · VME from the original input now connects 42/42 pairs at 95.01% together, with 224 gaps versus 621 on main. The public comparison finished 18/20 versus 12/20.
+[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · 18 of 20 public boards complete, up from 12. VME connects all 42 pairs and keeps them together for 95.01% of their length. The full run left 192 gaps with no new errors and seven new width warnings. Eight memory signals met the length target in a separate check.
 
 [Studio rendering, model coverage, frame times and three failed blind trials](docs/progress/024-studio.md)
 
