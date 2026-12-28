@@ -669,6 +669,16 @@ After the change the Mac coordinator and a four-CPU Windows trial both routed So
 
 Both builds on both Macs connected all 643 control links in PIC, StickHub, Sonde, Mixer and CM5. Every board had identical copper across all four runs and no new error, warning or lost connection, footprint shape or locked track. For this single pass the MacBook used 339.91 CPU seconds on main and 319.15 on `ab658bd8a1`. The mini used 326.51 and 304.77. Overlapping jobs affect elapsed time. The 20 records are under `target/bench040/arena/runs`, in `mb-stock`, `mb-control`, `judge-mini-stock`, `judge-mini-ab`, `judge-mini-ab2` and `judge-mini-cm5`.
 
+## 28 December, 15:29 UTC. Public boards and first large results
+
+The original Linux folders remain suspended. The local history contained the names and repository links for all 20 public boards, 16 complete paths and a ten-digit key from the SHA-256 of the repository name, a space and the path. The four missing paths each had one matching key in its repository. For each project we selected the last default branch commit at or before 24 December 06:52:52 UTC. The reconstructed set is pinned in [040-finish-public.json](040-finish-public.json). It has 8,719 historical gaps. The judge confirms 136 on OpenRX and 661 on Ocellus. The original source hashes still need comparison when the original records become available.
+
+Run `python3 scripts/router-open.py "$KELVIN_ARENA"` to create the public set in a fresh arena. On this Mac the python.org build needed `SSL_CERT_FILE=/etc/ssl/cert.pem` for that command. A second download of all 20 boards, 20 projects and five rule files matched the Windows copy byte for byte. The script checks the same group digest as the judge and refuses to replace an existing set. It never reads the sealed set.
+
+Both Macs used KiCad 10.0.7 on the MacBook to refill and judge the routed boards. On the mini `ab658bd8a1` finished OpenRX and Ocellus with zero new findings. Main on the MacBook left seven and three gaps respectively. The MacBook at `1ec80c5a41` finished Thor in 499.79 s. All 2,946 connections and 144 pairs closed, with 95.069% of the length together. The two prior narrow connections were gone. No new finding. See `mb-branch-t` copper `6781e3cb4c48`.
+
+On VME `mb-initial-v`, `ab658bd8a1` hit the 1,200 s budget. Both KiCad and a separate connectivity count found 135 gaps in 4,651 connections. It closed 41 of 42 pairs with 92.750% of their length together. Only WR_CLK.MAIN remained open among the pairs. No new errors, eight narrow connections, no lost joins, shapes or locked copper. Copper `7dedfdb2395f`. A fresh comparison with main and a trial of the clock change follow.
+
 ## For the orchestrator
 
 At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` returned 10.0.8. The following `sh C:/kelvin-build/user-files-check` reported a November baseline mismatch. Its two user timestamps were 20 November 01:23:13 and 28 December 08:37:26. Both predate this session. The private settings file at `C:/kelvin-build/kicad-config/10.0/kicad_common.json` changed at 15:04:05. A repeat read at 15:04:12 showed the same user timestamps. Keep the owner's files and baseline untouched.
