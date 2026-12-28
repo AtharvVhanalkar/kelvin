@@ -1,6 +1,6 @@
 # Progress
 
-[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · Wren closes 4,484 of 4,651 on the MacBook at 1,200 s with all 42 pairs, 95.01% side by side and no new findings. The Zynq trial leaves 386 of 1,243 open.
+[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · Wren closes 4,490/4,651 on a full 20-minute run, up 460 from main. All 42 pairs, 95.01% together, zero new errors and warnings. A separate trial reached 149 remaining on saved copper.
 
 [Studio rendering, model coverage, frame times and three failed blind trials](docs/progress/024-studio.md)
 

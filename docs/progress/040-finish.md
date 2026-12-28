@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-The MacBook now leaves 167 connections open on Wren, down from 621 on main. All 42 pairs stay connected, and their wires run side by side for 95.01% of their length. The latest Zynq trial leaves 386 open, down from 549 on the same mini.
+The full Wren run now leaves 161 connections open, down from 621 on main. All 42 pairs connect and run side by side for 95.01% of their length, with no new errors or warnings. On Zynq, an automatic ground repair let another group of 11 memory signals pass its own timing check.
 
 ## Starting point
 
@@ -881,6 +881,22 @@ On `040-finish`, `d2dda3f` considers a through via only if this job added it. Bo
 
 Starting from the stripped board in `mb-transfer-v`, both counts showed 167 of 4,651 open, 454 fewer than main. All 42 pairs connected, 95.011% side by side. KiCad 10.0.7 found no new error or warning. No lost pad group, lock or shape. The 1,200 s limit stopped the search. Wall 1,203.22 s, CPU 2,098.19 s, 6,887.5 MB peak. Copper `b3f76143634b`. The ten source checks passed. PC and mini runs at 1,800 s are separate controls. The Windows user-files check still reports the same pre-existing timestamp as before these tests.
 
+## Where the remaining Wren connections go, 28 December 21:08
+
+On the saved 160-gap route, looking beyond the two items that KiCad puts at the ends of a gap found vias on both separate sections of the same net. Joining them on a signal layer took the independent count to 150 in `mb-groups35` and 149 on the next pass in `mb-sites35`. KiCad 10.0.7 and the separate count agree. Both keep all 42 pairs, 95.011% together, without new errors, warnings or lost pad groups. Copper starts with `5faa0acd5987` and `351546dfa1fd`. The second pass added one P1V2 connection. Looking at nets without fills found no extra connections. These runs read saved routes and do not count as full results.
+
+Of the 149 remaining gaps, 88 are ordinary signals, 41 are supplies and 20 have length rules. IC14 accounts for 75, 12 and 10 respectively. Of all 88 ordinary gaps, 38 have no existing router copper. The source is `classes040/mb-sites35.tsv` under the Mac benchmark folder. The remote head of main is still `0e9b030d8f` at 21:06.
+
+For Zynq, adding a through via 0.50 mm west of the ground pad at (113.35, 61.65) on a copy of the fourth memory group brought ground back to its initial 23 openings. All 11 data and strobe connections survived. The 19 new drills clear all pads by at least 0.154 mm. Separate scratch searches on the 386-gap board closed 20 storage connections and both legs of one pair between opposite faces. A whole-board run still needs to prove the three changes together.
+
+## Using existing vias from either end, 28 December 21:14
+
+The full route in `mb-clusters-v` left 161 of 4,651 open on the MacBook. KiCad 10.0.7 and the second count agreed. The same machine left 167 on the previous build and 621 on main. All 42 pairs joined, 95.011% of their length together, no new errors or warnings and no lost shape, lock or pad connection. The 1,200 s run took 1,201.59 s wall, 2,158.24 CPU and 5,634 MB. Copper `17260bdbec15`, binary `8f2f3533d506`. The endpoint search is in `a86956defb`. The next build also measures the timing changes.
+
+Replaying the fixed Wren connections compared `mb-time32-base36` with `mb-time32-fast36`. Avoiding the first duplicate world rebuild and sharing scratch tracks moved 116.52 s to 102.53 s. The two executions produced identical SHA-256s for both copper and route records, each with 32,860,620 collision pairs and 49 accepted routes. Rebuilds fell from 1,346 to 1,010. This is one pair of measurements under concurrent load.
+
+The Zynq `mb-mend37` trial found its own through via 0.40 mm west of the separated ground pad. It kept the 11 signals of PL byte 1. The full rule count in `memory37mend` fell from 542 to 522, removing 11 length and 9 skew faults with no new faults. The 333 warnings stayed the same. This is an isolated byte on the stripped board.
+
 ## For the orchestrator
 
 At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` returned 10.0.8. The following `sh C:/kelvin-build/user-files-check` reported a November baseline mismatch. Its two user timestamps were 20 November 01:23:13 and 28 December 08:37:26. Both predate this session. The private settings file at `C:/kelvin-build/kicad-config/10.0/kicad_common.json` changed at 15:04:05. A repeat read at 15:04:12 showed the same user timestamps. Keep the owner's files and baseline untouched.
@@ -1004,7 +1020,9 @@ At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` return
 | Choose all 22 memory connections from adjacent groups at once with 850 paths per unit | With the limit of 16,384 paths the 20 units need fewer than 820 each. At 780 the separate `mini-ps31` and `mb-joint31` runs found no complete assignment. Reversing the order and checking one group at a time kept up to 44 signals. |
 | Search longer over the same paired Zynq memory groups | An exhaustive check of the combined choices from two seeds in `bwire/joint32` ruled out all three group pairs even with the smaller local spacing. A new assignment for 341 passed between tracks but hit 29 pads on eight back-layer routes. |
 | Add four independent exit repairs calculated before closing AM5 | On the 160-gap draft they closed all four target gaps but opened MGT_1V8. BERR_OUT crossed AM5 and P0V85 lost a connection to a fill. KiCad found 18 extra violations. Recompute at each step. |
+| Extend the second island search to every Wren net | `mb-sites35` added one P1V2 join on the second pass. It found no extra join on a net without a fill. |
+| Also move vias with a single approach trace and split long approaches | `mb-ex37` tested 68 candidates on the saved 149-gap Wren board. Seven vias could move. Only one route reached the other end and it made no net gain. Copper unchanged. |
 
 ## Next
 
-Measure a full route when the search can extend an existing via on either end of a gap. Try connecting groups that already reach inner layers for power. Reserve the neighbouring signal exits before routing Zynq’s fast memory pairs.
+Check the mini and PC runs at 1,800 s. Measure connecting Wren supply regions by their existing vias and compare the full saved route. On Zynq check how many memory groups fit with the new ground repair and diagnose the storage timing and pair limits.
