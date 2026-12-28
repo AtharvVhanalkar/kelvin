@@ -3,8 +3,21 @@ use super::web::Web;
 use super::{Change, Checkpoints, Desk, Inspection, Mesh, lay};
 
 pub(super) fn recover(desk: &Desk<'_>, mesh: &mut Mesh<'_>, pass: Inspection, checkpoints: &mut Checkpoints) {
+    let mut pass = pass;
+    if pass.checked.board_open > super::spacing::EAGER_SURFACE && desk.request.plan.full_check {
+        let improving = checkpoints.held_open().is_some_and(|old| pass.checked.open < old);
+        if !desk.offer(pass.checked.clone(), checkpoints) {
+            return;
+        }
+        desk.close_short_gaps(mesh, &mut pass, checkpoints);
+        if !mesh.job.cancelled() {
+            super::limited::extend(desk, mesh, checkpoints, improving, &pass.laid);
+            super::detour::extend(desk, mesh, checkpoints);
+        }
+    } else {
+        desk.submit(mesh, pass.checked.clone(), checkpoints);
+    }
     let Inspection { checked, laid: original, board: start } = pass;
-    desk.submit(mesh, checked.clone(), checkpoints);
     if checkpoints.held_open() != Some(checked.open) || mesh.job.cancelled() {
         return;
     }

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use super::super::Inspection;
-use super::{B_CU, Board, BoardTrack, CopperIds, Desk, Draft, F_CU, ItemRef, Joins, Kiid, Laid, Mesh, PcbLayerId, RouterTool, STEP, Seg, V2, ViaBan, fine, lay, net_handle, segment};
+use super::{B_CU, Board, BoardTrack, CopperIds, Desk, Draft, F_CU, ItemRef, Joins, Kiid, Laid, Mesh, PcbLayerId, RouterTool, STEP, Seg, V2, segment};
 use crate::geom::box2::Box2I;
 use crate::pcb::track::via_layer_set;
 
@@ -45,11 +45,7 @@ impl Draft<'_> {
     fn bridge(&self, desk: &Desk<'_>, net: i32, edge: &[V2], layer: PcbLayerId, tool: &mut RouterTool, target: Option<(&Joins, usize)>) -> Option<Vec<BoardTrack>> {
         let plan = desk.request.plan;
         let job = desk.request.job;
-        if !plan.vias || !plan.allows(net, layer) || plan.windows.contains_key(&net)
-            || plan.net_intent(net).is_some_and(|intent| intent.skip || intent.protect || intent.pair_mate.is_some())
-            || plan.connections.iter().zip(&plan.layers_for).any(|(c, layers)| c.net == net && !layers.vias)
-            || desk.request.spec.borrow().net(net).is_none_or(|n| n.partner.is_some() || n.counted || !n.length.is_empty() || n.skew.is_some())
-        {
+        if !self.can_drill(desk, net) || !desk.can_add(net) || !plan.allows(net, layer) {
             return None;
         }
         self.widths(net, layer)?;
@@ -68,38 +64,24 @@ impl Draft<'_> {
         let mut layers = self.mesh.lattice.layers.clone();
         layers.retain(|&face| face != layer && plan.allows(net, face));
         layers.sort_by_key(|&face| (self.board.zones.iter().any(|z| z.layers.contains(face) && !z.is_rule_area), face == F_CU || face == B_CU));
-        let handle = net_handle(net);
-        let gap = tool.hole_to_hole_min();
         let mut bans = BTreeMap::new();
-        let mut spec = desk.request.spec.borrow_mut();
         for end in targets.into_iter().take(NEAREST) {
             let mut tried = Vec::<V2>::new();
             for at in sites(edge, end) {
                 if job.cancelled() {
                     return None;
                 }
-                let size = spec.sizes(net, F_CU, at);
-                let (diameter, drill) = (size.via_diameter, size.via_drill);
-                if drill <= 0 || diameter <= drill || tried.iter().any(|&p| (p - at).euclidean_norm() < 200_000)
-                    || !bans.entry((diameter, drill)).or_insert_with(|| ViaBan::of(&self.board, &[], diameter, drill, gap)).clear(at)
-                    || !tool.via_free(at, handle, diameter, drill) || !spec.fits_via(net, at, diameter, drill) || !spec.permits_via(net, at, diameter, drill)
-                {
+                if tried.iter().any(|&p| (p - at).euclidean_norm() < 200_000) {
                     continue;
                 }
+                let Some(via) = self.drill(desk, tool, &mut bans, net, at) else { continue };
                 tried.push(at);
                 for &face in &layers {
                     let width = self.widths(net, face)?[0];
-                    if width <= 0 || !spec.permits_track(net, face, at, width) || !spec.permits_track(net, face, end, width) {
-                        continue;
-                    }
                     let track = segment(net, face, width, at, end);
-                    let Some(path) = fine::line(desk, tool, &track, 300_000) else { continue };
-                    if !path.iter().all(|&p| spec.permits_track(net, face, p, width)) {
-                        continue;
-                    }
-                    let mut add = vec![lay::through(at, net, (diameter, drill))];
-                    add.extend(path.windows(2).map(|p| BoardTrack::Track(segment(net, face, width, p[0], p[1]))));
-                    if !add.iter().any(|item| plan.protect.kept(&self.board, item)) {
+                    if let Some(links) = self.links(desk, tool, &track, 300_000) {
+                        let mut add = vec![via];
+                        add.extend(links);
                         return Some(add);
                     }
                 }
@@ -109,15 +91,6 @@ impl Draft<'_> {
             }
         }
         None
-    }
-
-    fn attach(&mut self, desk: &Desk<'_>, items: Vec<BoardTrack>, tool: &mut RouterTool) -> Option<()> {
-        for item in items {
-            self.add(item)?;
-        }
-        *tool = desk.request.inputs.build(&self.board).ok()?;
-        tool.use_command_settings();
-        Some(())
     }
 
     fn reconnect_groups(&mut self, desk: &Desk<'_>, board: &Board, tool: &mut RouterTool) -> Option<()> {

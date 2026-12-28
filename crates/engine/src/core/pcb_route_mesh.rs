@@ -234,7 +234,7 @@ impl Desk<'_> {
     fn submit(&self, mesh: &mut Mesh<'_>, checked: Checked, checkpoints: &mut Checkpoints) {
         let improving = checked.open > 0 && checkpoints.held_open().is_some_and(|old| checked.open < old);
         if self.offer(checked, checkpoints) && !detour::defer(self, mesh, improving) {
-            limited::extend(self, mesh, checkpoints, improving);
+            limited::extend(self, mesh, checkpoints, improving, &[]);
             detour::extend(self, mesh, checkpoints);
         }
     }

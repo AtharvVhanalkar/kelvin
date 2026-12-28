@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::core::pcb_route_auto::PAD_ERROR;
 use crate::core::pcb_route_check::Joins;
@@ -21,12 +21,13 @@ use super::{
 
 mod bridge;
 mod fine;
+mod nearby;
 mod supply;
 mod surface;
 
 const STEP: i32 = 25_000;
 const MAX_LINK: i64 = 6_000_000;
-const EAGER_SURFACE: usize = 8;
+pub(super) const EAGER_SURFACE: usize = 8;
 
 struct Exit {
     layer: PcbLayerId,
@@ -136,7 +137,58 @@ struct Draft<'a> {
     ids: CopperIds,
 }
 
+impl Desk<'_> {
+    fn can_add(&self, net: i32) -> bool {
+        let plan = self.request.plan;
+        !plan.windows.contains_key(&net)
+            && !plan.net_intent(net).is_some_and(|intent| intent.skip || intent.protect || intent.pair_mate.is_some())
+            && self.request.spec.borrow().net(net).is_some_and(|n| n.partner.is_none() && !n.counted && n.length.is_empty() && n.skew.is_none())
+    }
+}
+
 impl Draft<'_> {
+    fn can_drill(&self, desk: &Desk<'_>, net: i32) -> bool {
+        let plan = desk.request.plan;
+        plan.vias && !plan.connections.iter().zip(&plan.layers_for).any(|(c, layers)| c.net == net && !layers.vias)
+    }
+
+    fn drill<'b>(&'b self, desk: &Desk<'_>, tool: &mut RouterTool, bans: &mut BTreeMap<(i32, i32), ViaBan<'b>>, net: i32, at: V2) -> Option<BoardTrack> {
+        let mut spec = desk.request.spec.borrow_mut();
+        let sizes = spec.sizes(net, F_CU, at);
+        let (diameter, drill) = (sizes.via_diameter, sizes.via_drill);
+        if drill <= 0 || diameter <= drill
+            || !bans.entry((diameter, drill)).or_insert_with(|| ViaBan::of(&self.board, &[], diameter, drill, tool.hole_to_hole_min())).clear(at)
+            || !tool.via_free(at, net_handle(net), diameter, drill)
+            || !spec.fits_via(net, at, diameter, drill) || !spec.permits_via(net, at, diameter, drill)
+        {
+            return None;
+        }
+        let via = lay::through(at, net, (diameter, drill));
+        (!desk.request.plan.protect.kept(&self.board, &via)).then_some(via)
+    }
+
+    fn links(&self, desk: &Desk<'_>, tool: &mut RouterTool, track: &Track, margin: i32) -> Option<Vec<BoardTrack>> {
+        let mut spec = desk.request.spec.borrow_mut();
+        let Track { net, layer, start, end, width, .. } = *track;
+        if width <= 0 || start == end || !spec.permits_track(net, layer, start, width) || !spec.permits_track(net, layer, end, width) {
+            return None;
+        }
+        let path = fine::line(desk, tool, track, margin)?;
+        if !path.iter().all(|&at| spec.permits_track(net, layer, at, width)) {
+            return None;
+        }
+        let links: Vec<_> = path.windows(2).filter(|p| p[0] != p[1]).map(|p| BoardTrack::Track(segment(net, layer, width, p[0], p[1]))).collect();
+        (!links.is_empty() && !links.iter().any(|item| desk.request.plan.protect.kept(&self.board, item))).then_some(links)
+    }
+    fn attach(&mut self, desk: &Desk<'_>, items: Vec<BoardTrack>, tool: &mut RouterTool) -> Option<()> {
+        for item in items {
+            self.add(item)?;
+        }
+        *tool = desk.request.inputs.build(&self.board).ok()?;
+        tool.use_command_settings();
+        Some(())
+    }
+
     fn add(&mut self, mut item: BoardTrack) -> Option<()> {
         let net = self.mesh.nets.iter().position(|net| net.code == item.net())?;
         self.ids.assign(&mut item);
@@ -179,7 +231,7 @@ impl Draft<'_> {
         Some([style.width[layer], style.neck[layer]])
     }
 
-    fn verify(&self, desk: &Desk<'_>, before: &Checked, joins: &Joins) -> Option<(Checked, Joins)> {
+    fn verify(&self, desk: &Desk<'_>, before: &Checked, joins: &Joins) -> Option<(Checked, Joins, Board)> {
         if desk.judge.placed(self.mesh, &self.laid).faults() > 0 {
             return None;
         }
@@ -196,7 +248,7 @@ impl Draft<'_> {
             return None;
         }
         let next = Joins::new(&poured);
-        joins.lost_pad(&next).is_none().then_some((checked, next))
+        joins.lost_pad(&next).is_none().then_some((checked, next, poured))
     }
 
     fn try_site(&mut self, desk: &Desk<'_>, exit: &Exit, at: V2, size: (i32, i32), hits: &BTreeSet<Kiid>) -> Option<()> {
@@ -324,7 +376,7 @@ impl Desk<'_> {
             if draft.try_site(self, exit, at, size, &hits).is_none() {
                 continue;
             }
-            if let Some((checked, next)) = draft.verify(self, before, joins)
+            if let Some((checked, next, _)) = draft.verify(self, before, joins)
                 && checked.log.iter().any(|entry| entry.of.contains(&index))
             {
                 *joins = next;

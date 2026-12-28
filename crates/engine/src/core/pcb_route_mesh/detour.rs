@@ -274,7 +274,7 @@ pub(super) fn resume(desk: &Desk<'_>, mesh: &mut Mesh<'_>, checkpoints: &mut Che
     let saved = Desk { request: desk.request, base: &base, couples: &couples, judge };
     let live = mesh.nets.clone();
     mesh.adopt(pending.nets);
-    super::limited::extend(&saved, mesh, checkpoints, pending.improving);
+    super::limited::extend(&saved, mesh, checkpoints, pending.improving, &[]);
     extend(&saved, mesh, checkpoints);
     mesh.adopt(live);
 }

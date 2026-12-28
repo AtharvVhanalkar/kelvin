@@ -11,6 +11,31 @@ use crate::router::router_tool::FieldProbe;
 const PITCH: i32 = 12_500;
 pub(super) const MARGIN: i32 = 600_000;
 
+pub(super) fn clearance(desk: &Desk<'_>, tool: &mut RouterTool, grid: &Lattice, net: i32, layer: super::PcbLayerId, width: i32) -> Option<Vec<u16>> {
+    let handle = net_handle(net);
+    let mut clear = vec![OPEN; grid.flat];
+    let probe = FieldProbe::Track { layer, width };
+    let half = TILE * grid.pitch / 2;
+    let mut cells = [CAP; (TILE * TILE) as usize];
+    for (tile, out) in clear.chunks_exact_mut(cells.len()).enumerate() {
+        if desk.request.job.cancelled() {
+            return None;
+        }
+        let corner = grid.at((tile * cells.len()) as u32);
+        let centre = corner + V2::new(half, half);
+        cells.fill(CAP);
+        tool.visit_obstacles(handle, None, None, probe, centre, 2 * half + width / 2 + CAP, &mut |shape, reach, _| {
+            stamp(&mut cells, corner, grid.pitch, &shape, reach);
+        });
+        for (cell, &slack) in out.iter_mut().zip(&cells) {
+            if slack < 0 {
+                *cell = SHUT;
+            }
+        }
+    }
+    Some(clear)
+}
+
 pub(super) fn line(desk: &Desk<'_>, tool: &mut RouterTool, track: &Track, margin: i32) -> Option<Vec<V2>> {
     let Track { net, layer, start, end, width, .. } = *track;
     let handle = net_handle(net);
@@ -42,26 +67,8 @@ pub(super) fn line(desk: &Desk<'_>, tool: &mut RouterTool, track: &Track, margin
     {
         return None;
     }
-    let mut walls = Walls { track: vec![OPEN; grid.flat], neck: None, via: vec![SHUT; grid.flat], small: None };
-    let probe = FieldProbe::Track { layer, width };
-    let half = TILE * PITCH / 2;
-    let mut cells = [CAP; (TILE * TILE) as usize];
-    for (tile, out) in walls.track.chunks_exact_mut(cells.len()).enumerate() {
-        if desk.request.job.cancelled() {
-            return None;
-        }
-        let corner = grid.at((tile * cells.len()) as u32);
-        let centre = corner + V2::new(half, half);
-        cells.fill(CAP);
-        tool.visit_obstacles(handle, None, None, probe, centre, 2 * half + width / 2 + CAP, &mut |shape, reach, _| {
-            stamp(&mut cells, corner, PITCH, &shape, reach);
-        });
-        for (cell, &slack) in out.iter_mut().zip(&cells) {
-            if slack < 0 {
-                *cell = SHUT;
-            }
-        }
-    }
+    let clear = clearance(desk, tool, &grid, net, layer, width)?;
+    let walls = Walls { track: clear, neck: None, via: vec![SHUT; grid.flat], small: None };
     if walls.track[a as usize] != OPEN || walls.track[b as usize] != OPEN {
         return None;
     }
