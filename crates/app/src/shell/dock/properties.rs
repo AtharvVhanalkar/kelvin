@@ -52,6 +52,12 @@ pub(crate) fn show(s: &mut State) {
     }
 }
 
+pub(crate) fn reveal_refused(s: &mut State) {
+    if s.ui.inspect.row.is_some() && s.ui.inspect.error.is_some() {
+        show(s);
+    }
+}
+
 fn tab(s: &State, label: &'static str, on: bool, choose: fn(&mut State)) -> El {
     layers_panel::tab_button(s, s.tr(label), on, move |s| {
         if !on {

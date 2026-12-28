@@ -4,6 +4,7 @@ use super::State;
 use super::confirm::{self, Dialog, Icon, Reply};
 
 pub(super) fn save(s: &mut State) {
+    super::dock::properties::reveal_refused(s);
     s.request_save(editor(s));
 }
 

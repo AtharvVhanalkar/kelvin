@@ -226,6 +226,7 @@ fn ask(s: &mut State) {
         return;
     }
     s.manager.shown = false;
+    super::dock::properties::reveal_refused(s);
     super::workspace::ask_before_quit(s, |s| {
         s.leaving.relaunch = s.leaving.restart.take();
         if let Some(quit) = &s.leaving.quit {
@@ -323,6 +324,7 @@ impl State {
     }
 
     fn ask_to_save(&mut self, doing: &'static str, save: impl FnOnce(&mut State) -> bool + 'static, leave: impl FnOnce(&mut State, Resolved) + 'static) {
+        super::dock::properties::reveal_refused(self);
         if self.waits_for_the_backup() {
             self.after_the_backup("Backup running", "Kelvin goes on as soon as its backup of the project as it was is ready.", move |s| s.ask_to_save(doing, save, leave));
             return;
