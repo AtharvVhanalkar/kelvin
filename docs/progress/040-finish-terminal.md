@@ -48,3 +48,13 @@ The production candidate built with `cargo build --offline --profile perf --bin 
 The retry filters target layers for both nets and checks every track in both sections against the command layers and minimum width after pair repair. It rejects protected tracks and vias. The connectivity walk uses a queue and a set for membership. The retry sorts feeds by board item before it chooses a track.
 
 The guarded replay in `guard` took 108.695 s through the diagnostic stage. Its input and copper hashes matched `late`. It again kept 54 sections with 4,542 real opens and no new findings or losses. All ten source checks passed. This board does not exercise a user-supplied layer exclusion, keep region or minimum width.
+
+## Third clock pad
+
+`95ab105c76` preserves the two branch sections for retry. It leaves `divert` searching one column outside the zone. The search now tries those sites first, then the adjacent columns outside, then all three columns inside toward the exits. It checks the straight segment up to the first bend against the anchored board. Previously a collision there could survive until the whole pair was rejected.
+
+In the VME demo, IC14 C3 and C2 lie at y = 227.474395 and 228.274395 mm. Projecting that 0.8 mm pitch from C3 gives seven rows in the reported SFP1.RX span of 206.46 to 211.55 mm. At the In9.Cu P0V85 edge at 212.497175 mm, the last outside row is 212.274395 and the first inside is 213.074395. This illustrates the search on the pad grid. The router uses proposed exit vias, which differ from the demo's original copper.
+
+A standalone Rust check of the production iterators found 96 distinct sites for each of 32 entry rows and preserved every old candidate in order at the front. Rustfmt parsed the file and git diff --check passed. No workspace build or new tests.
+
+Unverified. Replay with both SFP receivers anchored. Check all three pads on each WR_CLK.MAIN net and both receivers after refill, compare KiCad findings and lost joins, then run full VME for opens and paired length.

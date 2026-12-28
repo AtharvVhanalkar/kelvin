@@ -215,7 +215,10 @@ fn divert(plan: &Plan, board: &Board, inputs: &RouterInputs, spec: &mut Spec, it
         })) {
             continue;
         }
-        for n in entry..=ROWS {
+        let outside = (entry..=ROWS).map(|n| (n, column));
+        let beside = (entry..=ROWS).flat_map(|n| [(n, column + 1), (n, column - 1)]);
+        let inside = (1..entry).rev().flat_map(|n| [(n, column), (n, column + 1), (n, column - 1)]);
+        for (n, column) in outside.chain(beside).chain(inside) {
             let y = origin.y.checked_sub(pitch.checked_mul(n * dir)?)?;
             let sites = [0, 1].map(|side| V2::new(origin.x + (column + side) * pitch, y));
             let mut patch = Vec::new();
@@ -232,6 +235,7 @@ fn divert(plan: &Plan, board: &Board, inputs: &RouterInputs, spec: &mut Spec, it
                 let after = axes(V2::new(start.x, y + dir * delta));
                 if !ban.clear(at) || !spec.permits_via(r.net, at, via, drill) || !tool.via_free(at, handle, via, drill)
                     || !spec.permits_track(r.net, target, at, r.width)
+                    || !tool.segment_free(r.start, before, layer, handle, r.width)
                     || !tool.segment_free(before, at, layer, handle, r.width)
                     || !tool.segment_free(at, after, target, handle, r.width)
                     || !tool.segment_free(after, r.end, target, handle, r.width) {
