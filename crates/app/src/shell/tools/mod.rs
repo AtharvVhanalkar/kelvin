@@ -72,7 +72,7 @@ pub mod pad_tool;
 mod pair_fixture;
 mod pick;
 mod reference;
-mod measure;
+pub(super) mod measure;
 mod probe;
 pub(crate) mod route;
 mod route_hud;
@@ -1247,7 +1247,7 @@ pub fn layer(s: &State) -> Vec<El> {
     if let Some(card) = &s.tools.sizes {
         out.extend(size_card::view(s, card));
     }
-    out.extend(rotate_card::view(s));
+    out.extend(rotate_card::view(s).into_iter().chain(measure::hold::view(s)));
     out.extend(pair_card::view(s));
     out.extend(break_card::view(s));
     out.extend(super::layers_panel::presets::view(s));

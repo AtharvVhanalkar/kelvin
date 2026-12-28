@@ -600,6 +600,7 @@ pub static QUERIES: &[QueryDef] = &[
     super::pcb_select::SELECT_NET,
     super::pcb_generators::GENERATORS,
     super::pcb_select::SELECT_SHEET,
+    super::distances::LIST,
     super::pcb_snap::SNAP,
     super::pcb_inspect::STATISTICS,
     super::pcb_inspect::HYPERLYNX,

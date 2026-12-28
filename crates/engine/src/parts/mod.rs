@@ -11,6 +11,7 @@ mod klc;
 pub mod lceda;
 pub mod lceda_shop;
 pub mod library;
+pub mod plan;
 mod model;
 mod named;
 pub mod online;

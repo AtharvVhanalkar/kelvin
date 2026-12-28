@@ -600,7 +600,7 @@ kelvin.apply("board.patch_fields", {changes: [
 
 The list applies as one undo step or not at all, and sending it twice changes nothing more. A locked, missing or ambiguous target, or an unknown key, is refused.
 
-3. A refused save keeps the change in memory and says why under `saved`. Do not send the edit again. Fix the cause in a further call and `do {save: true}`, or take it back with `do {undo: "undo"}`. Pass `accept` only for a change the user asked for.
+3. A refused save keeps the change in memory and says why under `saved`. Do not send the edit again. Fix the cause in a further call and `do {save: true}`, or take it back with `do {undo: "undo"}`. Pass `accept` only for a change the user asked for. A new error is accepted by its rule, `accept: ["error:hole_to_hole"]`, and you tell the user what it breaks.
 
 ## Deliver
 

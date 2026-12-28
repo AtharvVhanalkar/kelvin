@@ -219,7 +219,7 @@ pub(in crate::shell) fn overlay(s: &State) -> Vec<El> {
         let arrow = ARROW.map(|[x, y]| [tip[0] + x, tip[1] + y]);
         shape = stroke(shape, &arrow, true, color).line(arrow[0], arrow[2], 4.0, LineCap::Round, color);
         let name = s.agents.sessions.iter().find(|known| known.0 == session).map_or("Agent", |known| known.1.as_str());
-        tags.push(tag(s, &mut placed, format!("agent-cursor-{session}"), tip, [14.0, 16.0], name, color));
+        tags.push(tag(s, [width as f32, height as f32], &mut placed, format!("agent-cursor-{session}"), tip, [14.0, 16.0], name, color));
     }
     let mut out = Vec::new();
     if !tags.is_empty() {

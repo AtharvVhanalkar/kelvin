@@ -5,7 +5,7 @@ mod stage;
 mod steps;
 pub(super) use steps::*;
 use stage::{bounding_boxes, close_up_3d, footprint_models, turned_3d};
-pub const SCENES: &[(&str, fn(&mut State))] = &[
+pub const SCENES: &[(&str, fn(&mut State))] = &bots::scenes::joined::<{ OWN.len() + bots::scenes::TABLE.len() }>(OWN); const OWN: &[(&str, fn(&mut State))] = &[
     ("default", |_| {}), ("tour-review", tour::scenes::review), ("tour-drawing", tour::scenes::drawing), ("tour-board", tour::scenes::board), ("tour-from-tabs", tour::scenes::from_tabs), ("tour-origin", tour::scenes::origin), ("tour-restore", tour::scenes::restore), ("tour-invite", tour::scenes::invite), ("tour-prepare", tour::scenes::prepare), ("tour-failed", tour::scenes::failed),
     ("window-focus", |s| s.ui.panels = false),
     ("console-open", console::scene),
@@ -452,15 +452,13 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("find-replace-done", |s| find_replace_scene(s, "BAT43", "all")),
     ("find-replace-none", |s| find_replace_scene(s, "QQQ", "found")),
     ("proposal", stage::propose_move),
-    ("agent-bar-working", agentbar::scenes::working),
-    ("agent-bar-details", agentbar::scenes::details),
-    ("agent-bar-provider-menu", agentbar::scenes::provider_menu),
-    ("agent-bar-mode-menu", agentbar::scenes::mode_menu),
+    ("agent-bar-working", agentbar::scenes::working), ("agent-bar-details", agentbar::scenes::details),
+    ("agent-bar-provider-menu", agentbar::scenes::provider_menu), ("agent-bar-mode-menu", agentbar::scenes::mode_menu),
     ("agent-bar-mode-menu-read-only", agentbar::scenes::mode_menu_read_only),
     ("agent-bar-history", agentbar::scenes::history), ("agent-bar-save-command", agentbar::scenes::save_command), ("agent-bar-save-command-name", agentbar::scenes::save_command_name), ("agent-bar-save-command-done", agentbar::scenes::save_command_done),
+    ("bots-idea", agentbar::scenes::tasks_idea), ("bots-brief", agentbar::scenes::tasks_brief), ("bots-report", agentbar::scenes::tasks_report), ("bots-firmware", agentbar::scenes::tasks_firmware), ("bots-case", agentbar::scenes::tasks_case), ("bots-case-files", agentbar::scenes::tasks_case_files), ("bots-disconnected", agentbar::scenes::tasks_disconnected), ("bots-contacts", agentbar::scenes::tasks_contacts), ("bots-journal", agentbar::scenes::tasks_journal), ("bots-focus", agentbar::scenes::tasks_focus),
     ("agent-bar", agentbar::scenes::bar), ("agent-chat", agentbar::scenes::chat), ("agent-chat-top", agentbar::scenes::chat_top), ("agent-chat-narrow", agentbar::scenes::chat_narrow), ("agent-chat-empty", agentbar::scenes::chat_empty), ("agent-chat-working", agentbar::scenes::chat_working), ("agent-chat-review", agentbar::scenes::chat_review), ("agent-chat-review-narrow", agentbar::scenes::chat_review_narrow), ("agent-chat-review-details", agentbar::scenes::chat_review_details), ("agent-chat-menu", agentbar::scenes::chat_menu), ("agent-chat-mode-menu", agentbar::scenes::chat_mode_menu), ("agent-chat-failed", agentbar::scenes::chat_failed), ("agent-chat-none", agentbar::scenes::chat_none), ("agent-chat-dark", agentbar::scenes::chat_dark),
-    ("agent-bar-empty", agentbar::scenes::empty),
-    ("agent-bar-none", agentbar::scenes::none),
+    ("agent-bar-empty", agentbar::scenes::empty), ("agent-bar-none", agentbar::scenes::none),
     ("agent-bar-first-use", agentbar::scenes::first_use),
     ("agent-offer-toast", agentbar::scenes::offer),
     ("agent-bar-no-project", agentbar::scenes::no_project),
@@ -560,10 +558,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::HighlightNetSelection);
     }),
     ("route-sizes", |s| tools::sizes_scene(s, "open")),
-    ("route-sizes-error", |s| tools::sizes_scene(s, "error")),
-    ("route-sizes-walk", |s| tools::sizes_scene(s, "walk")),
+    ("route-sizes-error", |s| tools::sizes_scene(s, "error")), ("route-sizes-walk", |s| tools::sizes_scene(s, "walk")),
     ("route-via-layer", tools::via_scene),
-    ("rotate-angle", |s| tools::rotate_scene(s, "U1", "45")),
+    ("hold-distance", tools::measure::scene), ("rotate-angle", |s| tools::rotate_scene(s, "U1", "45")),
     ("rotate-angle-invalid", |s| tools::rotate_scene(s, "U1", "4x")),
     ("break-track-locked", tools::break_scene),
     ("inspect-pick-clearance", tools::inspect_pick_scene),
@@ -817,7 +814,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("compare-symbol", stage::compare_symbol),
     ("compare-footprint", stage::compare_footprint),
     ("compare-footprint-blend", |s| {
-        SCENES.iter().find(|(name, _)| *name == "compare-footprint").map(|(_, build)| build(s));
+        OWN.iter().find(|(name, _)| *name == "compare-footprint").map(|(_, build)| build(s));
         s.set_visual_blend(25);
     }),
     ("bare", |s| s.ui.panels = false),
@@ -1752,7 +1749,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("first-run-1-choose-parts", crate::first_run::scenes::choose_parts),
     ("first-run-1-two-versions", crate::first_run::scenes::two_versions),
     ("first-run-1-old-format", crate::first_run::scenes::old_format),
-    ("first-run-2", crate::first_run::scenes::ai),
+    ("first-run-2", crate::first_run::scenes::ai), ("first-run-2-editor-only", crate::first_run::scenes::editor_only), ("first-run-talk-new", crate::first_run::scenes::talk_new), ("first-run-talk", crate::first_run::scenes::talk), ("first-run-talk-expert", crate::first_run::scenes::talk_expert),
     ("first-run-2-no-ai", crate::first_run::scenes::no_ai),
     ("first-run-3", crate::first_run::scenes::board_list),
     ("first-run-3-second-board", crate::first_run::scenes::second_board),

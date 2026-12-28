@@ -68,6 +68,7 @@ How to read the tables:
 | Cycle layer colors | `Alt+P` | `⌥P` |
 | Accept the agent's proposal | `Ctrl+Enter` | `⌘↩` |
 | Reject the agent's proposal | `Ctrl+Backspace` | `⌘⌫` |
+| Toggle agent mode | `F9` | `F9` |
 | Ask an agent | `Ctrl+J` | `⌘J` |
 | Stop the agent | `Ctrl+.` | `⌘.` |
 | Keep the agent's run | `Ctrl+Shift+Enter` | `⇧⌘↩` |

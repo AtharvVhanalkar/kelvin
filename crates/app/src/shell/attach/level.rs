@@ -43,7 +43,7 @@ impl State {
         {
             return Ok(access.clone());
         }
-        let configured = self.agent_bar.home.as_ref().map(|home| crate::shell::agentbar::agents::level(&home.config)).transpose().map_err(|error| error.to_string())?.unwrap_or_default();
+        let configured = self.agent_bar.home.as_ref().map(|home| kelvin_ax::programs::agents::level(&home.config)).transpose().map_err(|error| error.to_string())?.unwrap_or_default();
         let level = owner.asked.map_or(configured, |asked| asked.min(configured));
         let access = Access::new(level).entering(&dir).map_err(|failure| failure.to_string())?;
         *entered = Some((dir, access.clone()));
@@ -69,7 +69,7 @@ impl State {
         if !failure.error.starts_with("needs level") {
             return failure.to_string();
         }
-        let configured = self.agent_bar.home.as_ref().and_then(|home| crate::shell::agentbar::agents::level(&home.config).ok()).unwrap_or_default();
+        let configured = self.agent_bar.home.as_ref().and_then(|home| kelvin_ax::programs::agents::level(&home.config).ok()).unwrap_or_default();
         let asked = self.agents.owners.get(session).and_then(|owner| owner.asked);
         let pin = self.engine.as_ref().and_then(|engine| kelvin_ax::access::pinned_level(&engine.design().dir));
         let below_session_access = configured.min(asked.unwrap_or(configured));

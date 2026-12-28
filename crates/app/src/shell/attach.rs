@@ -273,7 +273,9 @@ impl State {
         let fresh: Vec<Event> = self.agents.events.as_ref().map(|events| events.try_iter().collect()).unwrap_or_default();
         let any = !fresh.is_empty();
         for event in fresh {
-            if let Some(event) = super::workspace::route_agent_event(self, event) {
+            if matches!(event, Event::Window { .. }) {
+                self.agent_event(event);
+            } else if let Some(event) = super::workspace::route_agent_event(self, event) {
                 self.agent_event(event);
             }
         }
@@ -298,6 +300,10 @@ impl State {
             Event::Call(asked) => self.agents.queued.push_back(asked),
             Event::Connected { session, name, run } => self.agent_arrived(session, name, run.as_deref()),
             Event::Disconnected { session } => self.agent_left(session),
+            Event::Window { chat, args, reply } => {
+                let said = super::bots::window::answer(self, &chat, args);
+                let _ = reply.send(said);
+            }
         }
     }
 
@@ -352,6 +358,10 @@ impl State {
     }
 
     pub(super) fn stop_agent(&mut self) {
+        if self.agent_bar.private_run() {
+            super::agentbar::stop(self);
+            return;
+        }
         if let Some(working) = self.agents_at_work() {
             self.retire_agents(|owner| working.contains(&owner.session), End::Stopped);
             self.dismiss_agents(&working);
@@ -384,7 +394,7 @@ impl State {
             self.agent_arrivals();
         }
         self.agents.run_card = None;
-        super::agentbar::stop(self);
+        super::agentbar::stop_all(self);
         if let Some(running) = self.agents.running.take() {
             running.ending.end(End::Project);
         }
@@ -876,6 +886,10 @@ impl State {
 
     pub fn settle_proposal(&mut self, accept: bool) {
         self.settle_ended();
+        if accept && let Some(session) = self.agents.pending.as_ref().map(|pending| pending.session)
+            && !super::bots::accept::before_accept(self, session) {
+            return self.settle_proposal(false);
+        }
         let Some(pending) = self.agents.pending.take() else { return };
         self.doc.agent.proposal = None;
         if pending.project != self.project_key() {

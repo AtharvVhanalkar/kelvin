@@ -80,6 +80,15 @@
         for tool in ["vcs_status", "review", "deliver"] {
             assert_eq!(refusal(tool), format!("unknown tool: {tool}"));
         }
+        let at_once = documented("### The window call of a bot");
+        let revision = s.engine.as_ref().unwrap().revision();
+        for (label, action) in crate::shell::bots::window::named(&s) {
+            if !at_once.contains(format!("{action:?}").as_str()) {
+                let said = crate::shell::bots::window::run(&mut s, "chat", &label, String::new());
+                assert!(said.as_ref().is_ok_and(|said| !said["offered"].is_null()), "{label} waits for the person's press: {said:?}");
+            }
+        }
+        assert_eq!(s.engine.as_ref().unwrap().revision(), revision);
         let _ = std::fs::remove_dir_all(project.parent().unwrap());
     }
 

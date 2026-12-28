@@ -78,7 +78,10 @@ impl Default for Welcome {
 
 pub(crate) fn edited(board: &Path) -> String {
     let age = std::fs::metadata(board).and_then(|data| data.modified()).ok().and_then(|at| SystemTime::now().duration_since(at).ok());
-    let Some(seconds) = age.map(|age| age.as_secs()) else { return String::new() };
+    age.map_or_else(String::new, |age| ago(age.as_secs()))
+}
+
+pub(crate) fn ago(seconds: u64) -> String {
     let count = |n: u64, unit: &str| format!("{n} {unit}{} ago", if n == 1 { "" } else { "s" });
     match seconds {
         0..60 => "Just now".into(),
