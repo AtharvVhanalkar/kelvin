@@ -73,9 +73,9 @@ A button with a small chevron contains more than one command. Hover over any but
 
 Kelvin keeps secondary panels tucked around the edges of the canvas. Press `Ctrl+\` to hide or show all panels at once.
 
-- **Sidebar (left):** Toggle it with the sidebar button in the title bar or by running **Show Sidebar**. In the board view, it holds the appearance panel (**Layers**, **Objects**, and **Nets**), layer presets, viewports, and the current selection. In the schematic view, it holds the **Sheets** tree. At the bottom of the sidebar, the **Selection Filter** (`Alt+F`) limits which object types a click can select.
+- **Sidebar (left):** Toggle it with the sidebar button in the title bar or by running **Show Sidebar**. In the board view, it holds the appearance panel (**Layers**, **Objects**, and **Nets**), layer presets, and viewports. In the schematic view, it holds the **Sheets** tree. At the bottom of the sidebar, the **Selection Filter** (`Alt+F`) limits which object types a click can select.
 - **Checks (right):** Press `Alt+C` or click **Checks** in the title bar to run DRC, ERC, and schematic parity. See [Checks](checks.md).
-- **Properties:** Press `Alt+I` to edit the selected item in place.
+- **Properties (right):** Press `Alt+I` to edit the selected item in the tab beside Checks. With nothing selected, it shows the board or the sheet, and you can edit the title block there.
 - **Net inspector (bottom):** Run **Net Inspector** from the command palette.
 - **Search (bottom):** Press `Ctrl+G` in the board or schematic editor. On the board, it lists footprints, zones, nets, ratsnest, text, groups, and drills. On the schematic, it lists symbols, power, text, labels, and groups.
 
