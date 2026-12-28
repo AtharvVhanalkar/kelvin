@@ -14,7 +14,7 @@ Choose **Pause** to save and hide the guide. Choose **Build your first board** a
 
 ## Projects and tabs
 
-When you start Kelvin, the start screen lists **Recent projects**, or **Demo projects** if you have none. Choose **New project** or **Open Project** to create or open a `.kicad_pro` file.
+When you start Kelvin, the start screen lists **Recent projects**, or **Demo projects** if you have none. Choose **New project** or **Open Project** to create or open a `.kicad_pro` file. For a tool that needs no project, such as the calculator, the image converter or the plugin manager, search for it with `Ctrl+K` (`Cmd+K` on macOS).
 
 Each project opens in its own tab. Click the project name in the title bar to open the project menu, where you can switch between open projects or use **Open Recent**, **Open Project...**, **New Project...**, **Editors**, **Show in Finder** (**Show in File Manager** on Windows and Linux), and **Close Project**. If the project is under version control, the menu also shows **Edit history** and the current git **Branch**.
 
