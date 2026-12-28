@@ -74,7 +74,7 @@ impl State {
 }
 
 pub fn holds(s: &State) -> bool {
-    s.tour_holds() || s.order.sending() || a_command_is_not_done(s) || !s.palette.exports.is_empty() || s.saving.is_some() || a_dialog_is_open(s) || s.footprint_editor.draft.is_some() || s.symbol_editor.edit.is_some() || s.unsaved_work() || s.waits_for_the_backup() || super::workspace::holds(s)
+    s.tour_holds() || s.order.sending() || a_command_is_not_done(s) || !s.palette.exports.is_empty() || s.saving.is_some() || a_dialog_is_open(s) || s.footprint_editor.draft.is_some() || s.symbol_editor.edit.is_some() || s.title_draft.is_some() || s.unsaved_work() || s.waits_for_the_backup() || super::workspace::holds(s)
 }
 
 pub fn asked(s: &mut State, _: &mut Tx) {
@@ -206,7 +206,7 @@ fn ask(s: &mut State) {
     if s.confirm.is_open() {
         return;
     }
-    if !(s.commit_footprint_text_to_leave() && s.commit_symbol_text_to_leave()) {
+    if !(s.commit_footprint_text_to_leave() && s.commit_symbol_text_to_leave() && s.commit_title_text_to_leave()) {
         bell::ring();
         return;
     }
@@ -226,6 +226,7 @@ fn ask(s: &mut State) {
         return;
     }
     s.manager.shown = false;
+    super::dock::properties::reveal_refused(s);
     super::workspace::ask_before_quit(s, |s| {
         s.leaving.relaunch = s.leaving.restart.take();
         if let Some(quit) = &s.leaving.quit {
@@ -323,13 +324,17 @@ impl State {
     }
 
     fn ask_to_save(&mut self, doing: &'static str, save: impl FnOnce(&mut State) -> bool + 'static, leave: impl FnOnce(&mut State, Resolved) + 'static) {
+        super::dock::properties::reveal_refused(self);
         if self.waits_for_the_backup() {
             self.after_the_backup("Backup running", "Kelvin goes on as soon as its backup of the project as it was is ready.", move |s| s.ask_to_save(doing, save, leave));
             return;
         }
         self.finish_saving();
-        if !(self.commit_footprint_text_to_leave() && self.commit_symbol_text_to_leave()) {
+        if !(self.commit_footprint_text_to_leave() && self.commit_symbol_text_to_leave() && self.commit_title_text_to_leave()) {
             return;
+        }
+        if super::holds(self) {
+            return self.once_back(move |s| s.ask_to_save(doing, save, leave));
         }
         if self.symbol_editor.schematic_symbol.is_some() && self.symbol_editor.edited {
             return self.can_close_symbol_from_schematic(move |s| s.ask_to_save(doing, save, leave));

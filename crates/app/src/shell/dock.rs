@@ -1,3 +1,4 @@
+pub(crate) mod properties;
 mod viewport;
 pub(super) use viewport::Offset; pub(crate) use viewport::keeping_still;
 
@@ -261,11 +262,11 @@ fn content_of(s: &State, view: View) -> [bool; 3] {
         View::Footprint | View::Symbol => s.engine.is_some(),
     };
     let inspector = match view {
-        View::Board | View::Schematic => ready && (layout_of(s).checks || s.native.panel.is_some() || s.native.assembly.is_some() ||
+        View::Board | View::Schematic => ready && (layout_of(s).checks || properties::docked(s) || s.native.panel.is_some() || s.native.assembly.is_some() ||
             (view == View::Schematic && s.simulator.as_ref().is_some_and(|simulator| !simulator.expanded))),
         View::Footprint => ready,
         View::Gerber => s.gerbview.loaded() > 0 && (s.gerbview.selected.is_some() || s.gerbview.dcodes_open || s.gerbview.export.is_some() || s.gerbview.draw_params.is_some() || s.gerbview.print.is_some()),
-        View::Board3d => (split::stored_both(s) || s.xray_open()) && layout_of(s).checks,
+        View::Board3d => (split::stored_both(s) || s.xray_open()) && layout_of(s).checks || properties::docked(s),
         View::Symbol => s.symbol_editor.open.is_some(),
     };
     let bottom = !tabs_of(view).is_empty() && match view {
@@ -303,11 +304,7 @@ fn min_canvas_w(s: &State) -> f32 {
 
 pub fn resolved(s: &State, window: [f32; 2], rail: f32) -> Resolved {
     let mut layout = *layout_of(s);
-    if s.ui.view == View::Footprint && layout.sidebar && layout.inspector && window[0] < NARROW_WINDOW {
-        let room = window[0] - MIN_CANVAS_W;
-        layout.inspector_w = layout.inspector_w.min(room - layout.sidebar_w);
-        layout.sidebar_w = layout.sidebar_w.min(room - INSPECTOR_MIN);
-    }
+    properties::fit(&mut layout, window[0], min_canvas_w(s), properties::docked(s), s.ui.view == View::Footprint);
     chat::reserve(s, window[0], resolve(&layout, window, rail, want_of(s), content_of(s, s.ui.view), !s.ui.panels, min_canvas_w(s)))
 }
 
@@ -317,16 +314,20 @@ pub(crate) fn free_with_checks(s: &State, window: [f32; 2], checks: bool) -> [f3
     layout.checks = checks;
     let mut content = content_of(s, s.ui.view);
     if matches!(s.ui.view, View::Board | View::Schematic) {
-        content[1] = matches!(s.opening, Opening::Ready) && checks;
+        content[1] = matches!(s.opening, Opening::Ready) && (checks || properties::docked(s));
     }
+    properties::fit(&mut layout, window[0], min_canvas_w(s), properties::docked(s), s.ui.view == View::Footprint);
     let r = resolve(&layout, window, rail, want_of(s), content, !s.ui.panels, min_canvas_w(s));
     [(window[0] - r.sidebar - r.inspector).max(0.0), (window[1] - super::frame::BAR_H - r.dock - rail).max(0.0)]
 }
 
 pub(super) fn board_resolved(s: &State, window: [f32; 2], rail: f32) -> Resolved {
-    let layout = &s.ui.docks[kind_of(View::Board)];
-    let right = layout.checks || s.native.panel.is_some() || s.native.assembly.is_some();
-    chat::reserve(s, window[0], resolve(layout, window, rail, (None, None), [true, right, true], !s.ui.panels, MIN_CANVAS_W))
+    let mut layout = s.ui.docks[kind_of(View::Board)];
+    let panel = s.native.panel.is_some() || s.native.assembly.is_some();
+    let tabbed = properties::takes_them(s) && !panel;
+    let right = layout.checks || panel || tabbed && layout.inspector;
+    properties::fit(&mut layout, window[0], MIN_CANVAS_W, tabbed, false);
+    chat::reserve(s, window[0], resolve(&layout, window, rail, (None, None), [true, right, true], !s.ui.panels, MIN_CANVAS_W))
 }
 
 pub(crate) fn checks_open(s: &State) -> bool {
@@ -380,7 +381,7 @@ pub fn stored_open(s: &State, side: Side) -> bool {
     let layout = layout_of(s);
     match side {
         Side::Left => layout.sidebar,
-        Side::Right => layout.inspector,
+        Side::Right => layout.inspector && !(layout.checks && properties::docked(s)),
         Side::Bottom => layout.bottom,
     }
 }
@@ -515,12 +516,15 @@ pub fn set_open(s: &mut State, side: Side, open: bool, _via: Via) {
     let previous = Frame::of(s, s.ui.window_size);
     s.ui.panels = true;
     let navigation = matches!(s.ui.view, View::Board | View::Schematic);
+    let tabbed = properties::docked(s);
     let layout = layout_mut(s);
     match side {
         Side::Left => layout.sidebar = open,
         Side::Right => {
             layout.inspector = open;
-            if navigation && open {
+            if tabbed && open {
+                layout.checks = false;
+            } else if navigation && open {
                 layout.sidebar = true;
             }
         }
@@ -528,6 +532,9 @@ pub fn set_open(s: &mut State, side: Side, open: bool, _via: Via) {
     }
     if open && side != Side::Bottom && navigation && checks_open(s) && Frame::of(s, s.ui.window_size).sidebar == 0.0 {
         layout_mut(s).checks = false;
+    }
+    if open && side == Side::Left && properties::docked(s) && Frame::of(s, s.ui.window_size).sidebar == 0.0 {
+        layout_mut(s).inspector = false;
     }
     finish(s, previous);
 }
@@ -591,10 +598,11 @@ fn set_width(s: &mut State, side: Side, value: f32, max_bottom: f32) {
         viewport::preserve(s, previous);
         return;
     }
+    let tabbed = properties::docked(s);
     let layout = layout_mut(s);
     match side {
         Side::Left => layout.sidebar_w = value.clamp(SIDEBAR_MIN, SIDEBAR_MAX),
-        Side::Right if layout.checks => layout.checks_w = value.clamp(CHECKS_MIN, INSPECTOR_MAX),
+        Side::Right if layout.checks || tabbed => layout.checks_w = value.clamp(CHECKS_MIN, INSPECTOR_MAX),
         Side::Right => layout.inspector_w = value.clamp(INSPECTOR_MIN, INSPECTOR_MAX),
         Side::Bottom => layout.bottom_h = value.clamp(BOTTOM_MIN, max_bottom),
     }
@@ -610,6 +618,7 @@ pub fn splitter(s: &State, side: Side, frame: &Frame) -> El {
         Side::Left => (frame.sidebar, defaults.sidebar_w, "Resize sidebar"),
         Side::Right if chat::shown(s) => (frame.inspector, chat::DEFAULT_WIDTH, "Resize chat"),
         Side::Right if checks_open(s) => (frame.inspector, CHECKS_DEFAULT, "Resize Checks"),
+        Side::Right if properties::docked(s) => (frame.inspector, CHECKS_DEFAULT, "Resize inspector"),
         Side::Right => (frame.inspector, defaults.inspector_w, "Resize inspector"),
         Side::Bottom => (frame.dock, defaults.bottom_h, "Resize bottom panel"),
     };
@@ -816,7 +825,9 @@ pub fn right(s: &State, frame: &Frame) -> Option<El> {
     let c = &s.theme.c;
     let content_h = frame.free()[3] + frame.dock + frame.rail;
     if chat::shown(s) { return Some(chat::panel(s, frame.inspector, content_h)); }
+    let tabbed = properties::docked(s);
     let body: El = match s.ui.view {
+        _ if tabbed => properties::column(s, frame.inspector, content_h),
         _ if checks_open(s) && s.xray_open() => super::xray::panel(s, frame.inspector, content_h),
         View::Board | View::Schematic if checks_open(s) && s.versions_open() => super::versions::panel(s, frame.inspector, content_h),
         _ if checks_open(s) => checks::right_panel(s, frame.inspector, content_h),
@@ -832,7 +843,7 @@ pub fn right(s: &State, frame: &Frame) -> Option<El> {
             }
         }
     };
-    let filter = (!checks_open(s) && !matches!(s.ui.view, View::Board | View::Schematic)).then(|| super::tools::filter::panel(s, s.ui.now)).flatten();
+    let filter = (!tabbed && !checks_open(s) && !matches!(s.ui.view, View::Board | View::Schematic)).then(|| super::tools::filter::panel(s, s.ui.now)).flatten();
     let width = frame.inspector;
     let mut column = col().key("inspector-body").pin(Some(0.0), Some(0.0), None, Some(0.0)).w(width).min_w(0.0).child(col().w_full().grow(1.0).min_h(0.0).min_w(0.0).child(body));
     if let Some(filter) = filter {
