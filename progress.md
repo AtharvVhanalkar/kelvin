@@ -1,6 +1,6 @@
 # Progress
 
-[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · On 19 public boards, main left 61 connections open and the candidate left one. Zynq is running. VME left 248 gaps against 621 on main. Thor connected all 2,946. The work on VME’s first verified result and on matching pairs continues.
+[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · Across 20 public boards the candidate finished 18 against 12 on main and left 434 gaps against 516. Of those, 433 are on Zynq. The full timing check found no new errors. VME and Thor are measured separately. Work continues on the MacBook, mini and PC.
 
 [Studio rendering, model coverage, frame times and three failed blind trials](docs/progress/024-studio.md)
 

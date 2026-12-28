@@ -736,6 +736,29 @@ With 560 seconds requested on the mini, `judge-mini-mid-pre-v` and `judge-mini-m
 
 The 1,800 s diagnostic `mb-frames-v` closed 42/42 pairs at 95.0108% together, left 260 gaps with nine width warnings and no new errors, and took 1,798.77 s wall, 2,617.76 CPU and 5,343 MB, copper `cb3da2ec150d`. It used a stored negotiation experiment. The 1,200 s result remains 248 open at 90.639%. A replay after 19 rounds that first removed ordinary tracks along a cut kept all 42 at 95.0108% but left 308 open. The 19-round replay excludes the initial routing time.
 
+## 28 December, 17:13 UTC. All 20 public boards
+
+The MacBook runs compared main `eb6940f7a5` with the candidate under the same 900 s limit and KiCad 10.0.7. The records are in `target/bench040/arena/runs`, main in `mb-public-stock` and `mb-open-main-2`, candidate in `mb-open-seed` with the Sisu result from `mb-center2`. This is a combined development result from two builds. Rerun one frozen version for the final comparison.
+
+| Measure | Main | Candidate |
+| --- | ---: | ---: |
+| Fully connected boards | 12/20 | 18/20 |
+| Missing connections out of 8,719 | 516 | 434 |
+| Missing on Zynq | 455 | 433 |
+| Missing on the other 19 | 61 | 1 |
+| Time across all 20, seconds | 3,046.8 | 2,655.0 |
+| Time on the 12 main finished, seconds | 890.8 | 737.8 |
+
+All 12 that main finished stayed complete and took less time individually. The six new finishes were Apple IIe, Koppar, Neo, Ocellus, OpenRX and Radian. Sisu took 474.5 s against 340.7 s and Koppar 27.3 against 22.6. The machine ran other work during these single measurements. Zero broken joins. The two Sisu width warnings were the only new warnings.
+
+The raw Zynq score named 152 length and 49 skew errors as new. The board exceeds KiCad's 199-entry limit for length. The four non-overlapping groups of timing rules in `zynq040/mac-seed-complete/check.py` found 362 length, 95 courtyard and 85 skew errors before and 344, 95 and 85 after. The full comparison in `logs/mac-seed-complete.log` had 18 removed and zero added. The same 433 gaps on the mini hid an exchange of two pairs. The late distance trial gained one and lost another. It stays out.
+
+The Sisu trial `judge-mini-c8-sisu` ran the full route on the mini in 382.07 s wall, 789.12 CPU and 1,592 MB peak. It left the same one LS1 gap, closed all six pairs and removed the last two warnings. Copper `96239d77bf34`. It added one short diagonal inside the same +3.3 V zone on In3.Cu. A replay of the original output with 16 warnings in `contact-replay/c8-necks` removed all 16 as well. Check the production version and KiCad 10.0.8 separately.
+
+A clipped patch of isolated copper can have a new first vertex. For each moved marker, `ada0c08c93` checks that the zone and layer match and the new outline minus one unused old outline is empty. On `mb-pilot8` that corrected all five false rejections. KiCad found the same 28 isolated patches and no new error. The first saved VME route retained 202 connections versus none on the failed short run. This was a replay of the first stage, before general routing. The timing probe in `cut-probe/round8/log` compared four prefixes of the same VME route. All four answers matched. `9b75589435` cut the number of zone refills from 22 to 5 and the time from 14.33 to 7.13 s.
+
+On the same VME round 26, adding vias into isolated copper and wiring to nearby vias on other layers gave `mb-r26-feed` 292 gaps against 307 on `mb-r26-strap`. The replay held all 42 pairs at 95.011% together, no extra errors, nine width warnings. It still discards successful repairs when a previously connected group splits. `exitlate/clean.tsv` independently found 24 further joins on the 225-gap diagnostic layout. These are separate measurements.
+
 ## For the orchestrator
 
 At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` returned 10.0.8. The following `sh C:/kelvin-build/user-files-check` reported a November baseline mismatch. Its two user timestamps were 20 November 01:23:13 and 28 December 08:37:26. Both predate this session. The private settings file at `C:/kelvin-build/kicad-config/10.0/kicad_common.json` changed at 15:04:05. A repeat read at 15:04:12 showed the same user timestamps. Keep the owner's files and baseline untouched.
@@ -841,7 +864,8 @@ At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` return
 | Charge every potential power exit when routing memory signals | C-1 `pilot-feed-v` saved nine length-constrained connections but left 68 power gaps, 165 total, 38 of 42 pairs, seven width warnings, no new errors or losses. |
 | Delay the first VME result until 26 rounds and repair every conflict first | `mb-stable0` needed 1,043 s to offer 314 open. It kept 40/42 pairs. The final record had the same 314 gaps, nine width warnings, no new errors or lost joins, copper fc1c09b26198. Wall 1,800.87 s and CPU 2,952.63 s. |
 | Remove pairs implicated by the first vertex of each isolated region before a provisional save | Five iterations in `mb-pilot7` still identified both P0V85 regions after ten groups were dropped. Each was already disconnected on the input. |
+| Plan distance-skew pairs together with time-skew pairs at the end of Zynq | Both mini runs left 433 gaps. The added GTX_B111_TX1 pair displaced PL_B13_L15. |
 
 ## Next
 
-Prove a verified early route under a short deadline and under two- and four-core Windows runs. Compare fixed negotiation rounds with the time-based save. Find which cuts lose both SansDAC pairs, improve ordinary exits and finish Sisu width repair. Route Zynq pairs that have a distance skew rule. Verify the 20 public boards before the sealed exam. No Instabox, push, publication, tag or merge to main.
+Prove the production code path for an early VME save and Sisu zone width repair. Reconnect separated groups before dropping routes. Compare fixed negotiation rounds with the time-based save and rerun VME at two and four cores. Try early groups on Zynq. Repeat the open set on one build before the sealed exam. No Instabox, push, publication, tag or merge to main.
