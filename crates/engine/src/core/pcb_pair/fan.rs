@@ -91,6 +91,75 @@ fn converge(arms: [&End<'_>; 2], pitch: i32) -> Option<Edit> {
     Some(edit)
 }
 
+fn narrow_exit(arms: [&End<'_>; 2], pitch: i32) -> Option<Edit> {
+    let [a, b] = arms;
+    let &[tip, corner, far, ..] = a.points.as_slice() else { return None };
+    let &[start, bend, last, ..] = b.points.as_slice() else { return None };
+    let u = direction(corner - tip);
+    let v = direction(start - tip);
+    if u.squared_euclidean_norm() != 1
+        || v.squared_euclidean_norm() != 1
+        || u.dot(v) != 0
+        || direction(bend - start) != u
+        || direction(far - corner) != u - v
+        || direction(last - bend) != u - v
+    {
+        return None;
+    }
+    let shorten = |arm: &End<'_>| {
+        let half = super::direct::half_pad(arm.pad, &[arm.trace.layer])?;
+        let width = half.dot(v).abs();
+        let inset = half.dot(u).abs() - width;
+        let offset = arm.points[0] - arm.pad.pos;
+        if inset <= 0 || inset <= offset.dot(u) || offset.dot(v).abs() * 2 + i64::from(arm.trace.width) > width * 2 {
+            return None;
+        }
+        Some(arm.points[0] + u * ((inset - offset.dot(u)) as i32))
+    };
+    let x = shorten(a)?;
+    let y = shorten(b)?;
+    let shift = (start - tip).dot(v) as i32 - pitch;
+    let turn = corner - (u - v) * shift;
+    if shift <= 0 || (turn - x).dot(u) <= i64::from(shift) || (bend - y).dot(u) <= 0 {
+        return None;
+    }
+    let mut edit = Edit::default();
+    edit.replace(a, 2, &[x, x + (u + v) * shift, turn, far]);
+    edit.replace(b, 1, &[y, bend]);
+    Some(edit)
+}
+
+fn staggered(arms: [&End<'_>; 2], pitch: i32, reach: i32) -> Option<Edit> {
+    let [a, b] = arms;
+    let &[_, corner, start, ..] = a.points.as_slice() else { return None };
+    let &[_, _, bend, other, ..] = b.points.as_slice() else { return None };
+    let u = direction(corner - start);
+    if u.squared_euclidean_norm() != 1 || direction(bend - other) != u {
+        return None;
+    }
+    let axis = V2::new(-u.y, u.x);
+    let v = axis * (other - start).dot(axis).signum() as i32;
+    if v == V2::default() || (other - start).dot(v) != i64::from(pitch) || direction(a.points[0] - corner) != u + v || direction(b.points[0] - b.points[1]) != v {
+        return None;
+    }
+    let point = |x, y| start + u * x + v * y;
+    let x = |p: V2| (p - start).dot(u) as i32;
+    let y = |p: V2| (p - start).dot(v) as i32;
+    let first = a.pad.pos - u * reach;
+    let edge = (f64::from(reach) / std::f64::consts::SQRT_2).floor() as i32;
+    let second = b.pad.pos + (u - v) * edge;
+    let cut = x(first) - y(first);
+    let inner = cut + pitch - (f64::from(pitch) * std::f64::consts::SQRT_2).ceil() as i32;
+    let rise = x(second) - inner;
+    if cut <= 0 || y(first) <= pitch || inner <= x(other) || rise <= 0 || y(second) < pitch + rise {
+        return None;
+    }
+    let mut edit = Edit::default();
+    edit.replace(a, 2, &[start, point(cut, 0), first]);
+    edit.replace(b, 3, &[other, point(inner, pitch), point(x(second), pitch + rise), second]);
+    Some(edit)
+}
+
 fn shift_bend(arm: &End<'_>) -> Option<Edit> {
     let &[tip, bend, corner, far, ..] = arm.points.as_slice() else { return None };
     let rising = bend - tip;
@@ -234,6 +303,9 @@ fn alternatives(arms: [&End<'_>; 2], pitch: i32, offer: &mut impl FnMut(Edit)) {
     }
     if arms.iter().all(|arm| super::direct::half_pad(arm.pad, &[layer]).is_some()) {
         for pair in [arms, [b, a]] {
+            if let Some(edit) = narrow_exit(pair, pitch) {
+                offer(edit);
+            }
             if let Some(edit) = shift_bend(pair[0]) {
                 offer(edit);
             }
@@ -254,6 +326,11 @@ fn alternatives(arms: [&End<'_>; 2], pitch: i32, offer: &mut impl FnMut(Edit)) {
     }
     if let Some(edit) = trim(arms, radius - bevel) {
         offer(edit);
+    }
+    for pair in [arms, [b, a]] {
+        if let Some(edit) = staggered(pair, pitch, radius - bevel) {
+            offer(edit);
+        }
     }
     let apart = a.pad.pos - b.pad.pos;
     let across = direction(apart);
