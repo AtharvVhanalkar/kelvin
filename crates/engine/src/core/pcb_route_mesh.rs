@@ -208,6 +208,18 @@ fn dense_timed(plan: &Plan) -> bool {
 }
 
 impl Desk<'_> {
+    fn save_initial(&self, mesh: &Mesh<'_>, checkpoints: &mut Checkpoints) {
+        let Request { plan, original, inputs, job, fixed, .. } = *self.request;
+        if (!self.couples.is_empty() || !fixed.is_empty())
+            && self.judge.placed(mesh, &[]).faults() == 0
+            && let Some(board) = self.judge.pour(&[])
+            && self.judge.poured(mesh, &[], &board).faults() == 0
+            && let Ok(checked) = self.judge.checked(&[], self.couples, fixed, &board, mesh)
+        {
+            checkpoints.save(plan, original, inputs, checked.log, job);
+        }
+    }
+
     fn offer(&self, checked: Checked, checkpoints: &mut Checkpoints) -> bool {
         let Request { plan, original, inputs, job, .. } = *self.request;
         let accepted = checkpoints.offer(plan, original, inputs, checked, job);
@@ -441,6 +453,9 @@ fn attempt(request: &Request<'_>, recipe: Recipe, starts: &BTreeMap<i32, V2>, tr
     let mut best: Option<(usize, usize, Vec<Net>)> = None;
     let mut delivered = false;
     let timed = dense_timed(plan);
+    if timed && job.latest().is_none() {
+        desk.save_initial(&mesh, checkpoints);
+    }
     let mut next = EARLY_HARVEST;
     let whole = mesh.open();
     let step = whole / WORTH_A_HARVEST;

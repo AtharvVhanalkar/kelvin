@@ -4,6 +4,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use crate::geom::{V2, box2::Box2I, seg::Seg, shape_line_chain::ShapeLineChain};
+use crate::geom::shape_poly_set::ShapePolySet;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::board_connected_item::ItemRef;
@@ -75,6 +76,24 @@ fn issue(violation: &Violation) -> Issue {
     items.sort_unstable();
     let at = matches!(violation.code, DrcCode::ConnectionWidth | DrcCode::IsolatedCopper).then_some(violation.position);
     (violation.code, items, layer_of(violation), at)
+}
+
+fn old_island(before: &Board, after: &Board, old: &Issue, next: &Issue) -> bool {
+    if next.0 != DrcCode::IsolatedCopper || old.0 != next.0 || old.1 != next.1 || old.2 != next.2 {
+        return false;
+    }
+    let (Some(layer), Some(start), Some(end)) = (next.2, old.3, next.3) else { return false };
+    let shape = |board: &Board, at| {
+        let zone = board.zones.iter().find(|zone| next.1.contains(&zone.uuid))?;
+        let fill = zone.fills.get(&layer)?;
+        let ring = fill.outlines.iter().find(|edge| edge.points.first() == Some(&at))?;
+        let mut area = ShapePolySet::new();
+        area.add_outline(&ShapeLineChain::from_points(&ring.points, true));
+        Some(area)
+    };
+    let (Some(bare), Some(mut now)) = (shape(before, start), shape(after, end)) else { return false };
+    now.boolean_subtract(&bare);
+    now.outline_count() == 0
 }
 
 fn credit(log: &mut [Entry], joined: &[bool], net_of: impl Fn(usize) -> i32) {
@@ -183,12 +202,23 @@ impl<'a> Judge<'a> {
         let owner = self.owners(laid);
         found.retain(|violation| violation.code != DrcCode::SoldermaskBridge || self.is_ours(&owner, violation));
         let mut known = (*self.known.before).clone();
-        found.retain(|violation| match known.get_mut(&issue(violation)).filter(|left| **left > 0) {
-            Some(left) => {
+        found.retain(|violation| {
+            let key = issue(violation);
+            let matched = if known.get(&key).is_some_and(|&n| n != 0) {
+                known.get_mut(&key)
+            } else if key.0 == DrcCode::IsolatedCopper {
+                known.iter_mut().find_map(|(old, left)| {
+                    (*left != 0 && old_island(&self.known.bare, board, old, &key)).then_some(left)
+                })
+            } else {
+                None
+            };
+            if let Some(left) = matched {
                 *left -= 1;
                 false
+            } else {
+                true
             }
-            None => true,
         });
         self.blame(mesh, board, &owner, &found, true)
     }

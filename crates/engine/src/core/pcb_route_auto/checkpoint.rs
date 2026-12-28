@@ -65,12 +65,16 @@ impl Checkpoints {
         Some((pairs, &self.clean))
     }
 
-    pub(in crate::core) fn offer(&mut self, plan: &Plan, board: &Board, inputs: &RouterInputs, checked: Checked, job: &Job) -> bool {
-        let score = checked.score();
-        if self.held.is_some_and(|held| held <= score) || crate::core::pcb_route_verify::high_voltage::check(plan, board, &checked.log, inputs, job).is_err() {
+    pub(in crate::core) fn save(&mut self, plan: &Plan, board: &Board, inputs: &RouterInputs, log: Vec<Entry>, job: &Job) -> bool {
+        if log.is_empty() || crate::core::pcb_route_verify::high_voltage::check(plan, board, &log, inputs, job).is_err() {
             return false;
         }
-        if !self.publish(board, checked.log, job) {
+        self.publish(board, log, job)
+    }
+
+    pub(in crate::core) fn offer(&mut self, plan: &Plan, board: &Board, inputs: &RouterInputs, checked: Checked, job: &Job) -> bool {
+        let score = checked.score();
+        if self.held.is_some_and(|held| held <= score) || !self.save(plan, board, inputs, checked.log, job) {
             return false;
         }
         self.held = Some(score);
