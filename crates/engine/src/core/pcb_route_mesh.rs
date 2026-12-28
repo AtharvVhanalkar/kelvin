@@ -58,6 +58,7 @@ const FIRST_PRESSURE: u32 = 300;
 const REPAIR_PRESSURE: u32 = 6_000;
 const PATIENCE: usize = 4;
 const HARVESTS: usize = 30;
+const FIRST_TIMED_ROUND: usize = 12;
 const RESTARTS: u32 = 4;
 const WORTH_A_HARVEST: usize = 20;
 const LARGE: usize = 500;
@@ -259,7 +260,18 @@ impl Desk<'_> {
             return Some(Err(placed)).filter(|_| !self.request.job.cancelled());
         }
         let board = self.judge.pour(&laid)?;
-        let mut poured = self.judge.poured(mesh, &laid, &board);
+        let repair = dense_timed(self.request.plan) && placed.faults() == 0;
+        let mut islands = Vec::new();
+        let mut poured = self.judge.screen(mesh, &laid, &board, repair.then_some(&mut islands));
+        if repair && poured.faults() == 0 {
+            if let Some(pass) = self.reconnect(mesh, &laid, &board, &islands) {
+                retie(mesh, &pass.board, self.base.tracks.len());
+                return Some(Ok(pass));
+            }
+            if !islands.is_empty() {
+                poured = self.judge.poured(mesh, &laid, &board);
+            }
+        }
         poured.couples.extend(placed.couples);
         retie(mesh, &board, self.base.tracks.len());
         Some(self.finish(mesh, &laid, &board, poured, hasty)?.map(|checked| Inspection { checked, laid, board }))
@@ -361,10 +373,14 @@ impl Desk<'_> {
                 }
                 let named: Vec<usize> = lost.iter().filter_map(|lost| if let Some(Cut::Couple(couple)) = lost.cut { Some(couple) } else { None }).collect();
                 let cutters = self.cutters(mesh, &lost, wider);
-                if !named.is_empty() {
+                if cutters.is_empty() {
+                    if named.is_empty() {
+                        couples.extend(0..self.couples.len());
+                    } else {
+                        couples.extend(named);
+                    }
+                } else if !dense_timed(self.request.plan) {
                     couples.extend(named);
-                } else if cutters.is_empty() {
-                    couples.extend(0..self.couples.len());
                 }
                 bad.extend(cutters);
                 if lost.iter().any(|lost| lost.cut.is_none()) {
@@ -467,9 +483,16 @@ fn attempt(request: &Request<'_>, recipe: Recipe, starts: &BTreeMap<i32, V2>, tr
     let mut trapped = BTreeSet::new();
     let ended = |mesh: Mesh<'_>, open, bad, trapped| Tried { effort: mesh.effort(), open, bad, trapped, state: Some((desk.judge.with_copper(&lay::lay(&mesh, base)), Warm::of(mesh))) };
     for check in first..CHECKS {
-        let mut between = |mesh: &mut Mesh<'_>| {
-            if timed && job.search_time_left().is_none_or(|left| left * 4 > job.elapsed()) {
-                return;
+        let mut between = |mesh: &mut Mesh<'_>, completed| {
+            if timed {
+                if check == 0 && completed == Some(FIRST_TIMED_ROUND) && checkpoints.held_open().is_none() {
+                    harvested = desk.harvest(mesh, checkpoints, usize::MAX, false).unwrap_or(harvested);
+                    next = mesh.effort() + mesh.effort() / 2;
+                    halved = true;
+                }
+                if job.search_time_left().is_none_or(|left| left * 4 > job.elapsed()) {
+                    return;
+                }
             }
             let empty_late = || checkpoints.held_open().is_none() && job.search_time_left().is_some_and(|left| left < job.elapsed() / 2);
             let hurried = !halved && if couples.is_empty() { empty_late() } else { !desk.has_time() };

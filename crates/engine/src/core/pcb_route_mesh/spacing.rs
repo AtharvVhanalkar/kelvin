@@ -19,6 +19,7 @@ use super::{
     style,
 };
 
+mod bridge;
 mod fine;
 mod supply;
 mod surface;

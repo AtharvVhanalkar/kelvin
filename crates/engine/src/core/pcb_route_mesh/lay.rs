@@ -58,7 +58,12 @@ pub(super) struct Laid {
 }
 
 pub(super) fn lay(mesh: &Mesh<'_>, board: &Board) -> Vec<Laid> {
-    let mut ids = CopperIds::new(board, []);
+    relayout(mesh, board, &[])
+}
+
+pub(super) fn relayout(mesh: &Mesh<'_>, board: &Board, previous: &[Laid]) -> Vec<Laid> {
+    let extra = previous.iter().filter(|path| path.path == usize::MAX);
+    let mut ids = CopperIds::new(board, extra.clone().flat_map(|path| &path.changes));
     let mut laid = Vec::new();
     for (index, net) in mesh.nets.iter().enumerate() {
         let mut exits = BTreeSet::new();
@@ -73,6 +78,7 @@ pub(super) fn lay(mesh: &Mesh<'_>, board: &Board) -> Vec<Laid> {
             laid.push(Laid { net: index, path: slot, changes });
         }
     }
+    laid.extend(extra.cloned());
     laid
 }
 

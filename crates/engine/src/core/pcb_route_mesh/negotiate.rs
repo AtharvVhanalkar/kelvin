@@ -408,7 +408,7 @@ impl<'a> Mesh<'a> {
         order.iter().copied().filter(|&index| self.open_in(&self.nets[index]) > 0).collect()
     }
 
-    pub(super) fn negotiate(&mut self, order: &[usize], first: bool, mut present: u32, between: &mut dyn FnMut(&mut Self)) -> usize {
+    pub(super) fn negotiate(&mut self, order: &[usize], first: bool, mut present: u32, between: &mut dyn FnMut(&mut Self, Option<usize>)) -> usize {
         let mut best: Option<(usize, usize, Vec<Vec<Path>>)> = None;
         let mut steady = (usize::MAX / 10, 0);
         for round in 0..ROUNDS {
@@ -418,7 +418,7 @@ impl<'a> Mesh<'a> {
                 let batch = self.batch(&mut queue, round > 0 || !first, round > 0);
                 batch.iter().for_each(|&index| self.lift_sore(index, grudge));
                 self.reroute(batch, present);
-                between(self);
+                between(self, queue.is_empty().then_some(round));
             }
             let left = self.conflicts();
             if best.as_ref().is_none_or(|(count, ..)| left < *count) {

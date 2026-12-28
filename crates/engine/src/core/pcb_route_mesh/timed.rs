@@ -74,7 +74,7 @@ pub(super) fn links(survey: &setup::Survey<'_>, spec: &RefCell<Spec>, local: boo
     retie(&mut mesh, base, base.tracks.len());
     let mut order: Vec<usize> = (0..mesh.nets.len()).collect();
     order.sort_by_key(|&index| (mesh.nets[index].bounds(&lattice).map_or(0, |bounds| bounds.span()), index));
-    mesh.negotiate(&order, true, FIRST_PRESSURE, &mut |_| {});
+    mesh.negotiate(&order, true, FIRST_PRESSURE, &mut |_, _| {});
     mesh.prune();
     let mut by_net = BTreeMap::new();
     for laid in lay::lay(&mesh, base) {

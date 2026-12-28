@@ -36,7 +36,7 @@ pub(super) fn recover(desk: &Desk<'_>, mesh: &mut Mesh<'_>, pass: Inspection, ch
     mesh.unreachable = unreachable;
     let mut pending = mesh.apply(changes);
     while !pending.is_empty() && !mesh.job.cancelled() {
-        let laid = lay::lay(mesh, desk.base);
+        let laid = lay::relayout(mesh, desk.base, &original);
         let mut verdict = desk.judge.placed(mesh, &laid);
         if verdict.faults() == 0 {
             let Some(board) = desk.judge.pour(&laid) else { return };

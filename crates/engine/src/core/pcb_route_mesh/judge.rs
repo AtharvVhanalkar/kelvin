@@ -124,7 +124,7 @@ pub(super) struct Judge<'a> {
     job: &'a Job,
     design: BoardDesignSettings,
     couple_of: BTreeMap<Kiid, usize>,
-    guard: Option<Arc<Guard>>,
+    pub(super) guard: Option<Arc<Guard>>,
     pub(super) known: Baseline,
 }
 
@@ -196,6 +196,10 @@ impl<'a> Judge<'a> {
     }
 
     pub(super) fn poured(&self, mesh: &Mesh<'_>, laid: &[Laid], board: &Board) -> Verdict {
+        self.screen(mesh, laid, board, None)
+    }
+
+    pub(super) fn screen(&self, mesh: &Mesh<'_>, laid: &[Laid], board: &Board, islands: Option<&mut Vec<(Kiid, PcbLayerId, V2)>>) -> Verdict {
         let zones: Vec<u32> = (0..board.zones.len() as u32).collect();
         let mut found = self.check(board.clone(), &POURED, &zones);
         self.known.openings.keep_new(board, &mut found);
@@ -220,6 +224,18 @@ impl<'a> Judge<'a> {
                 true
             }
         });
+        if let Some(islands) = islands {
+            found.retain(|violation| {
+                if violation.code == DrcCode::IsolatedCopper
+                    && let Some(layer) = layer_of(violation)
+                    && let Some(zone) = board.zones.iter().find(|zone| violation.items.contains(&zone.uuid))
+                {
+                    islands.push((zone.uuid, layer, violation.position));
+                    return false;
+                }
+                true
+            });
+        }
         self.blame(mesh, board, &owner, &found, true)
     }
 
@@ -380,7 +396,7 @@ impl<'a> Judge<'a> {
             let axis = Seg::new(a, b);
             let gap = edge.iter().copied().zip(edge.iter().copied().cycle().skip(1))
                 .map(|(p, q)| axis.distance_seg(&Seg::new(p, q))).min()? - radius;
-            (gap <= room).then_some(((gap, matches!(cut, Cut::Couple(_)), item.net(), a, b), cut))
+            (gap <= room).then_some(((matches!(cut, Cut::Couple(_)), gap, item.net(), a, b), cut))
         });
         candidates.min_by_key(|(key, _)| *key).map(|(_, cut)| cut)
     }
