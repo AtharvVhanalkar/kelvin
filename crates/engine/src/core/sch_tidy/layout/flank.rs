@@ -31,7 +31,11 @@ impl Island<'_> {
     }
 
     pub(super) fn passed_through(one: &Pin, other: &Pin) -> bool {
-        one.part == other.part && one.at.1 == other.at.1 && one.outward.1 == 0 && one.outward == back(other.outward)
+        one.part == other.part && Self::facing((one.at, one.outward), (other.at, other.outward))
+    }
+
+    pub(super) fn facing(one: (Pt, Pt), other: (Pt, Pt)) -> bool {
+        one.0.1 == other.0.1 && one.1.1 == 0 && one.1 == back(other.1)
     }
 
     pub(super) fn riding_mark(&self, net: usize, cells: &BTreeSet<Pt>) -> Option<Marked> {

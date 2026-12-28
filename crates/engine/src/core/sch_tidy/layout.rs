@@ -524,7 +524,11 @@ impl<'a> Island<'a> {
             for &(pin, net) in &links {
                 let from = add(at, drawn.pins[pin].0);
                 let goals = self.goals(net);
-                let straight = goals.keys().map(|goal| distance(*goal, from)).min().unwrap_or(0);
+                let reach = |from: Pt| goals.keys().map(|goal| distance(*goal, from)).min().unwrap_or(0);
+                let straight = reach(from);
+                if links.iter().any(|&(other, held)| held == net && Self::facing(drawn.pins[pin], drawn.pins[other]) && (reach(add(at, drawn.pins[other].0)), other) < (straight, pin)) {
+                    continue;
+                }
                 match self.world.route(net, from, drawn.pins[pin].1, &goals, &trial.extra, REACH) {
                     Some((path, price)) => {
                         cost += price - straight;
