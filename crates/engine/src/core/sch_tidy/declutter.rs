@@ -311,7 +311,7 @@ fn off_its_stub(commit: &mut Commit, doc: DocId, scene: &Scene, label: Label, ne
     let (id, home) = (label.uuid, label.text.pos);
     let Some(&(a, b)) = net.iter().find(|&&(a, b)| a == home || b == home) else { return Ok(false) };
     let root = if a == home { b } else { a };
-    let rest: Vec<(V2, V2)> = net.iter().copied().filter(|&wire| wire != (a, b)).collect();
+    let rest: Vec<(V2, V2)> = net.iter().copied().filter(|&wire| wire != (a, b) && wire != (b, a)).collect();
     let mut spots: Vec<V2> = rest.iter().flat_map(|&(a, b)| {
         let length = (b.x - a.x).abs().max((b.y - a.y).abs()) / GRID;
         let step = V2::new((b.x - a.x).signum() * GRID, (b.y - a.y).signum() * GRID);
@@ -326,7 +326,7 @@ fn off_its_stub(commit: &mut Commit, doc: DocId, scene: &Scene, label: Label, ne
     };
     let plain = rest.iter().filter(|&&(a, b)| a == root || b == root).count() <= 2 && !rest.iter().any(|&(a, b)| a != root && b != root && is_point_on_segment(a, b, root)) && !scene.pins.contains(&root);
     let gone: Vec<Kiid> = design.screen(doc).items.iter().filter_map(|item| match item {
-        SchItem::Line(line) if line.layer == LineLayer::Wire && (line.start, line.end) == (a, b) => Some(line.uuid),
+        SchItem::Line(line) if line.layer == LineLayer::Wire && [(a, b), (b, a)].contains(&(line.start, line.end)) => Some(line.uuid),
         SchItem::Junction(junction) if plain && junction.position == root => Some(junction.uuid),
         _ => None,
     }).collect();

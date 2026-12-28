@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::feeder::{extent, facing};
-use super::{Drawing, Island, Marked, Net, NetKind, Part, Placed, Pt, Rect, Role, Rows, add, back, cells_of, dir_index, feeder, islands_of, spread_caps, times};
+use super::{CHIP_PINS, Drawing, Island, Marked, Net, NetKind, Part, Pin, Placed, Pt, Rect, Role, Rows, add, back, cells_of, dir_index, feeder, islands_of, spread_caps, times};
 use crate::core::sch_tidy::world::{DOWN, LEFT, RIGHT, UP};
 
 const FARTHEST: i32 = 46;
@@ -9,6 +9,8 @@ const DROPS: [i32; 9] = [2, 3, 4, 6, 8, 10, 13, 16, 20];
 const JOGS: [i32; 9] = [0, 2, -2, 4, -4, 6, -6, 8, -8];
 const STRAPPED: usize = 5;
 const NODES_WIDE: i32 = 110;
+const ROW: usize = 5;
+const CROWD: i32 = 6;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Tap {
@@ -51,7 +53,7 @@ impl Island<'_> {
 
     fn rung(&self, net: usize, members: &[usize]) -> Rung {
         let mut rung = Rung::default();
-        for &part in members.iter().filter(|part| !self.done.contains(part)) {
+        for &part in members.iter().filter(|&&part| !self.done.contains(&part) && !self.parts[part].series) {
             let Some((_, Some(other))) = self.hub(part, net) else { continue };
             let (toward, list) = match self.nets[other].kind {
                 NetKind::Supply => (UP, &mut rung.ups),
@@ -212,20 +214,31 @@ impl Island<'_> {
         Some(())
     }
 
+    fn above_others(&self, pin: &Pin) -> bool {
+        self.parts.get(pin.part).is_some_and(|part| part.role == Role::Port) && self.pins.values().flatten().any(|other| other.part == pin.part && other.outward == pin.outward && (1..=CROWD).contains(&(other.at.1 - pin.at.1)))
+    }
+
     fn targets(&self, members: &[usize]) -> Vec<(usize, usize, Rung, Option<Tap>)> {
         let mut list = Vec::new();
         for (&net, pins) in self.pins.iter().filter(|(net, _)| !self.nets[**net].tagged) {
-            let rung = self.rung(net, members);
+            let hung = self.rung(net, members);
             for (target, pin) in pins.iter().enumerate().filter(|(_, pin)| pin.outward.1 == 0) {
+                let level = hung.ups.is_empty() && hung.downs.len() == 1 && self.above_others(pin);
+                let rung = if level { Rung::default() } else { hung.clone() };
                 let tail = members.iter().copied().filter(|part| !self.done.contains(part)).find_map(|part| {
                     let (via, other) = self.hub(part, net)?;
                     let other = other?;
                     let lone = !self.pins.contains_key(&other) || (self.links(part).len() == 1 && other != net);
                     let tap = self.tap(part, net, pin.outward)?;
-                    (self.nets[other].kind == NetKind::Signal && lone && tap.via == via).then_some(tap)
+                    let ahead = match self.nets[other].kind {
+                        NetKind::Signal => lone,
+                        NetKind::Supply => self.parts[part].series,
+                        NetKind::Ground => level,
+                    };
+                    (ahead && tap.via == via).then_some(tap)
                 });
                 if rung.columns() > 0 || tail.is_some() {
-                    list.push((net, target, rung.clone(), tail));
+                    list.push((net, target, rung, tail));
                 }
             }
         }
@@ -435,7 +448,11 @@ fn wanted_rows(parts: &[Part], nets: &[Net], members: &[usize], placed: &Placed)
 
 fn bench<'a>(parts: &'a [Part], nets: &'a [Net], members: &[usize], rows: &BTreeMap<usize, Rows>) -> Island<'a> {
     let pins = |part: usize| parts[part].nets.len();
-    let anchor = members.iter().copied().filter(|&part| parts[part].role != Role::Small).max_by_key(|&part| (parts[part].role == Role::Chip, pins(part), std::cmp::Reverse(part)));
+    let anchor = members.iter().copied().filter(|&part| parts[part].role != Role::Small).max_by_key(|&part| {
+        let chip = parts[part].role == Role::Chip;
+        let large = (chip || parts[part].input) && pins(part) >= CHIP_PINS;
+        (large, if large { pins(part) } else { 0 }, parts[part].input, chip, pins(part), std::cmp::Reverse(part))
+    });
     let count = |net: usize| members.iter().flat_map(|&part| &parts[part].nets).filter(|held| **held == Some(net)).count();
     let mut labelled: BTreeSet<(usize, usize)> = members
         .iter()
@@ -443,6 +460,12 @@ fn bench<'a>(parts: &'a [Part], nets: &'a [Net], members: &[usize], rows: &BTree
         .filter(|&(_, _, net)| !nets[net].tagged && nets[net].named && count(net) == 1)
         .map(|(part, pin, _)| (part, pin))
         .collect();
+    if let Some(port) = anchor.filter(|&part| parts[part].role == Role::Port) {
+        for &chip in members.iter().filter(|&&part| parts[part].role == Role::Chip) {
+            let shared = |net: &usize| nets[*net].named && !nets[*net].tagged && parts[port].nets.contains(&Some(*net)) && parts[chip].nets.contains(&Some(*net));
+            labelled.extend([port, chip].into_iter().flat_map(|part| parts[part].nets.iter().enumerate().filter(|(_, net)| net.as_ref().is_some_and(shared)).map(move |(pin, _)| (part, pin))));
+        }
+    }
     let mut tries = 0;
     loop {
         let mut drawn = Island::new(parts, nets, labelled.clone());
@@ -467,7 +490,9 @@ fn bench<'a>(parts: &'a [Part], nets: &'a [Net], members: &[usize], rows: &BTree
         drawn.grow(members);
         for (chip, row) in rows.iter().filter(|(chip, _)| members.contains(chip)) {
             let left: Rows = row.iter().copied().filter(|(_, _, part)| !drawn.done.contains(part)).collect();
-            drawn.row(&left, Some(*chip));
+            for part in left.chunks(left.len().div_ceil(left.len().div_ceil(ROW).max(1)).max(1)) {
+                drawn.row(part, Some(*chip));
+            }
         }
         drawn.join_twins();
         drawn.spell_wires();

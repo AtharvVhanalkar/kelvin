@@ -324,6 +324,8 @@
   const FAR_MM = 5;
   const STRAY_MM = 3;
   const STITCH_MM = 6;
+  const POUR_GAP_MM = 0.25;
+  const REF_MM = 0.8;
   const FRONT_VIA_MM = 25;
   const TWINS = [[/P$/, "N"], [/P$/, "M"], [/\+$/, "-"], [/H$/, "L"]];
   const RAIL_MM = 0.25;
@@ -331,7 +333,8 @@
   const ROUTE_TRIALS = [[true, { shove: false, retry: false }], ["again"], [true, { shove: false }], ["again"], [false, { shove: true }], ["again"], ["front", { shove: false }]];
   const HEAT_TAB_MM = 1.5;
   const HEAT_REACH_MM = 6;
-  const HEAT_PITCH_MM = 1.1;
+  const HEAT_PITCH_MM = 1;
+  const RETURN_MM = 1.2;
   const KEEPOUT_KEYS = ["name", "box_mm", "layers", "forbids"];
   const FORBIDS = { tracks: "keepout_tracks", vias: "keepout_vias", pads: "keepout_pads", copperpour: "keepout_zone_fills", footprints: "keepout_footprints" };
   const sexpr = (text) => {
@@ -1874,6 +1877,46 @@
       return removed;
     };
 
+    const inHalves = (rows, seconds, act) => {
+      const faults = k.drc().errors;
+      const until = Date.now() + Math.min(seconds, 20) * 1000;
+      const queue = rows.length ? [rows] : [];
+      let longest = 0;
+      let made = 0;
+      for (let tries = 0; queue.length && tries < 48 && Date.now() + longest < until; tries += 1) {
+        const began = Date.now();
+        const group = queue.shift();
+        let count = 0;
+        const trial = k.attempt(() => {
+          count = act(group);
+          if (finishing.pour) k.apply("zone.fill", {});
+          return k.drc().errors <= faults;
+        });
+        if (trial.ok) made += count;
+        else if (group.length > 1) queue.push(group.slice(0, group.length >> 1), group.slice(group.length >> 1));
+        longest = Math.max(longest, Date.now() - began);
+      }
+      return made;
+    };
+
+    const widen = (kept, seconds) => {
+      const classes = new Map(k.rules().classes.map((one) => [one.name, one.track_mm]));
+      const wide = new Map([...k.find({ kind: "net", fields: ["net", "class"], limit: 1000000 })].map((row) => [row.net, String(row.class).split(",").map((name) => classes.get(name)).find((width) => width > 0) ?? 0]));
+      const thin = [...k.find({ kind: "track", fields: ["id", "net", "width"], limit: 1000000 })].filter((row) => !kept.has(row.id) && row.net !== finishing.pour?.net && row.width < wide.get(row.net) - 0.001);
+      if (!thin.length) return 0;
+      return inHalves(thin, seconds, (group) => {
+        k.apply(group.map((row) => ({ command: "item.set", args: { id: row.id, property: "Width", value: Math.round(wide.get(row.net) * 1e6) } })));
+        return group.length;
+      });
+    };
+
+    const groundCaps = (net, refs, seconds) => {
+      const vias = [...k.find({ kind: "via", fields: ["net", "x", "y"], limit: 1000000 })].filter((row) => row.net === net);
+      const pads = [...k.find({ kind: "pad", fields: ["ref", "net", "x", "y"], limit: 1000000 })].filter((pad) => pad.net === net && /^C\d/.test(pad.ref) && refs.has(pad.ref));
+      const far = pads.filter((pad) => !vias.some((via) => Math.hypot(via.x - pad.x, via.y - pad.y) < RETURN_MM)).map((pad) => pad.ref);
+      return inHalves(far, seconds, (group) => layouts().fanout(group).made.length);
+    };
+
     const placement = () => {
       const near = (v) => String(Math.round(v * 100) / 100);
       const rows = [...k.find({ kind: "part", fields: ["ref", "x", "y", "angle", "side"], limit: 1000000 })];
@@ -1978,7 +2021,7 @@
         done.pour = { net, added: missingLayers, kept };
         if (vias) done.pour.plane_vias = vias;
         if (missingLayers.length) {
-          const result = pourForBuild({ bridge: true, ...(settings.thermal ? {} : { thermal: "auto" }), ...settings, net, layers: missingLayers }, undefined, !unfinished);
+          const result = pourForBuild({ bridge: true, ...(settings.thermal ? {} : { thermal: "auto" }), ...(blank ? { clearance_mm: POUR_GAP_MM } : {}), ...settings, net, layers: missingLayers }, undefined, !unfinished);
           if (result.plane_vias) done.pour.plane_vias = vias + result.plane_vias;
           if (result.bridges) done.pour.bridges = result.bridges;
           if (result.starved_thermal) done.pour.starved_thermal = result.starved_thermal;
@@ -2047,7 +2090,7 @@
             }
             const faults = k.drc().errors;
             const cost = 1000 * faults + routeLength();
-            if (best && (done.route?.stopped && !refine || cost >= best.cost)) return false;
+            if (best && (done.route?.stopped && !refine || (refine ? cost > best.cost : cost >= best.cost))) return false;
             best = { faults, cost, refined: refine || ahead };
             return true;
           });
@@ -2061,11 +2104,17 @@
           }
         }
       }
+      if (routed && spec.dry_run !== true) {
+        const made = widen(standing, seconds);
+        if (made) done.widened = made;
+      }
       if (poured && spec.dry_run !== true && finishing.pour.layers.includes("F.Cu")) {
         const made = heatPours(finishing.pour.net, new Set(added));
         if (made) done.heat_pours = made;
       }
       if (blank && poured && spec.dry_run !== true && finishing.pour.layers.length > 1) {
+        const near = groundCaps(finishing.pour.net, new Set(added), seconds);
+        if (near) done.capacitor_vias = near;
         const made = stitch(finishing.pour.net);
         if (made) done.stitched = made;
       }
@@ -2076,7 +2125,8 @@
         }
       }
       if (added.length) {
-        const tidyUp = () => k.apply("board.tidy_silkscreen", { refs: added, rotate: true, clear_of_parts: true, apply: true }).output[0];
+        if (blank) k.apply([{ command: "board.edit_text_and_graphics", args: { ...showReferences(added, true).args, visible: undefined, text_width: REF_MM * 1e6, text_height: REF_MM * 1e6, thickness: REF_MM * 125e3 } }]);
+        const tidyUp = () => k.apply("board.tidy_silkscreen", { refs: added, rotate: true, clear_of_parts: true, hide_crowded: true, apply: true }).output[0];
         if (boardLabels.length || boardSpec?.title && outlineMm) {
           const named = k.find({ kind: "field", fields: ["on", "ref", "field", "shown"], limit: 1000000 }).filter((row) => row.on === "board" && row.shown && row.field === "Reference" && added.includes(row.ref)).map((row) => row.ref);
           if (named.length) k.apply([showReferences(named, false)]);
@@ -2086,7 +2136,6 @@
         }
         const tidy = tidyUp();
         const crowded = tidy.stays.filter((row) => row.why === "no free place").map((row) => row.reference);
-        if (crowded.length) k.apply([showReferences(crowded, false)]);
         done.silk = { moved: tidy.moves.length, ...(crowded.length ? { hidden: crowded.join(", ") } : {}), left: tidy.stays.filter((row) => !crowded.includes(row.reference)).slice(0, 8) };
         if (tidy.stays.length - crowded.length > done.silk.left.length) done.silk.left_more = tidy.stays.length - crowded.length - done.silk.left.length;
         const turned = tidy.moves.filter(m => m.turn_degrees).length;

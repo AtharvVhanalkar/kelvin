@@ -56,6 +56,7 @@ pub(super) const ARRANGE: CommandDef = CommandDef {
 const MARGIN_MM: f64 = 0.5;
 const BUSY_PADS: usize = 8;
 const BULK_FARADS: f64 = 9e-6;
+const SMALL_CHIP: usize = 16;
 
 fn mm(value: i32) -> f64 {
     f64::from(value) / 1e6
@@ -190,6 +191,7 @@ fn bypasses(board: &Board, chosen: &[bool], codes: &HashMap<i32, usize>, groups:
     let switched = |net: i32| board.footprints.iter().filter(|part| is_chip(part)).any(|part| part.pads.iter().any(|pad| pad.net == net && !pad.pin_type.starts_with("power_in")));
     let mut served: HashMap<(usize, usize), usize> = HashMap::new();
     let mut found = Vec::new();
+    let mut returns = Vec::new();
     for (index, cap) in board.footprints.iter().enumerate() {
         if !chosen[index] || letters(cap) != "C" || cap.pads.len() != 2 {
             continue;
@@ -216,7 +218,14 @@ fn bypasses(board: &Board, chosen: &[bool], codes: &HashMap<i32, usize>, groups:
         }) else { continue };
         *served.entry((host, pad)).or_insert(0) += 1;
         found.push(Near { block: index, pad: position(cap, live), host, host_pad: position(&board.footprints[host], pad) });
+        let chip = &board.footprints[host];
+        let from = chip.pads[pad].pos;
+        let back = chip.pads.iter().enumerate().filter(|(_, pin)| pin.net == cap.pads[1 - live].net).min_by_key(|(_, pin)| { let (x, y) = (i64::from(pin.pos.x - from.x), i64::from(pin.pos.y - from.y)); x * x + y * y });
+        if let Some((back, _)) = back.filter(|_| chip.pads.len() <= SMALL_CHIP && codes.contains_key(&cap.pads[1 - live].net)) {
+            returns.push(Near { block: index, pad: position(cap, 1 - live), host, host_pad: position(chip, back) });
+        }
     }
+    found.append(&mut returns);
     found
 }
 

@@ -147,6 +147,8 @@ struct Island<'a> {
 const REACH: i32 = 22;
 const UNWIRED: i32 = 45;
 const PORT_GAP: i32 = 6;
+const CHIP_GAP: i32 = 14;
+const CHIP_PINS: usize = 5;
 
 impl<'a> Island<'a> {
     fn new(parts: &'a [Part], nets: &'a [Net], labelled: BTreeSet<(usize, usize)>) -> Island<'a> {
@@ -204,19 +206,22 @@ impl<'a> Island<'a> {
             self.world.add_path(*net, path);
         }
     }
+    fn apart(&self, net: usize, extra: &Extra, held: &Extra) -> bool {
+        extra.solids.iter().all(|rect| {
+            !held.solids.iter().any(|other| other.overlaps(*rect))
+                && rect.cells().all(|cell| !held.pins.iter().any(|(pin, _)| *pin == cell) && !held.wires.iter().any(|(_, path)| on_path(path, cell)))
+        }) && extra.wires.iter().all(|(_, path)| {
+            cells_of(path).into_iter().skip(1).all(|cell| {
+                !held.solids.iter().any(|rect| rect.holds(times(cell, 2))) && !held.pins.iter().any(|(pin, _)| *pin == cell) && !held.wires.iter().any(|(other, path)| *other != net && on_path(path, cell))
+            })
+        })
+    }
+
     fn choose_mark(&self, net: usize, at: Pt, outward: Pt, held: &Extra) -> Option<(usize, Extra)> {
         let marks = &self.nets[net].marks[dir_index(outward)];
         marks.iter().enumerate().find_map(|(index, mark)| {
             let extra = self.mark_extra(net, at, mark)?;
-            let clear = extra.solids.iter().all(|rect| {
-                !held.solids.iter().any(|other| other.overlaps(*rect))
-                    && rect.cells().all(|cell| !held.pins.iter().any(|(pin, _)| *pin == cell) && !held.wires.iter().any(|(_, path)| on_path(path, cell)))
-            }) && extra.wires.iter().all(|(_, path)| {
-                cells_of(path).into_iter().skip(1).all(|cell| {
-                    !held.solids.iter().any(|rect| rect.holds(times(cell, 2))) && !held.pins.iter().any(|(pin, _)| *pin == cell) && !held.wires.iter().any(|(other, path)| *other != net && on_path(path, cell))
-                })
-            });
-            clear.then_some((index, extra))
+            self.apart(net, &extra, held).then_some((index, extra))
         })
     }
     fn mark_cluster(&self, net: usize, outward: Pt, pins: &[Pt], extra: &mut Extra, marked: &mut Vec<Marked>) -> Option<()> {
@@ -258,8 +263,16 @@ impl<'a> Island<'a> {
             NetKind::Signal => return None,
         };
         let crowded = outward.1 == 0 && held.pins.iter().any(|(pin, _)| pin.0 == at.0 && (1..=3).contains(&((pin.1 - at.1) * natural.1)));
-        let index = self.nets[net].marks[dir_index(outward)].iter().position(|mark| crowded && mark.symbol == dir_index(outward) && mark.path.is_empty())?;
-        Some((index, self.mark_extra(net, at, &self.nets[net].marks[dir_index(outward)][index])?))
+        if !crowded {
+            return None;
+        }
+        let marks = &self.nets[net].marks[dir_index(outward)];
+        let clear = |extra: &Extra| self.apart(net, extra, held);
+        let upright = marks.iter().enumerate().filter(|(_, mark)| mark.symbol == dir_index(natural)).find_map(|(index, mark)| Some((index, self.mark_extra(net, at, mark).filter(clear)?)));
+        upright.or_else(|| {
+            let index = marks.iter().position(|mark| mark.symbol == dir_index(outward) && mark.path.is_empty())?;
+            Some((index, self.mark_extra(net, at, &marks[index])?))
+        })
     }
 
     fn trial(&self, part: usize, shape: usize, at: Pt) -> Option<Trial> {
@@ -440,6 +453,7 @@ impl<'a> Island<'a> {
     fn candidates(&self, part: usize) -> Vec<(i32, usize, Pt)> {
         let held = &self.parts[part];
         let links = self.links(part);
+        let gap = if held.role == Role::Chip && held.nets.len() >= CHIP_PINS { CHIP_GAP } else { PORT_GAP };
         let mut best: BTreeMap<(usize, Pt), i32> = BTreeMap::new();
         for &(via, net) in &links {
             let targets = &self.pins[&net];
@@ -464,7 +478,7 @@ impl<'a> Island<'a> {
                                 cost += 6 + 2 * (2 - ahead);
                             }
                             if held.role != Role::Small {
-                                cost += 3 * (PORT_GAP - ahead).max(0);
+                                cost += 3 * (gap - ahead).max(0);
                             }
                             let rail = (held.role == Role::Small && drawn.pins.len() == 2 && !held.series).then(|| held.nets[1 - via]).flatten().map(|other| self.nets[other].kind);
                             if (rail == Some(NetKind::Ground) && end.1 < target.at.1) || (rail == Some(NetKind::Supply) && end.1 > target.at.1) {
