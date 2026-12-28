@@ -713,7 +713,7 @@ fn menu(s: &State) -> Vec<El> {
         .on_secondary_press(|s: &mut State, _, _| s.bots.list.menu = None);
     let card = chrome::surface(c).key("list-menu").anchored(format!("bot-row-{id}"), rune::Side::Bottom, rune::Align::End, step::S1).raise()
         .w(180.0).padding(step::S1).gap(step::HALF).role("menu").label(format!("Actions for {}", bot.name))
-        .child(menu_item(s, "list-menu-open", "Open", id, |s, id| open_row(s, id)))
+        .child(menu_item(s, "list-menu-open", "Open", id, open_row))
         .child(menu_item(s, "list-menu-edit", "Edit bot", id, |s, id| act::go(s, Here::Page(id.to_owned()))))
         .child(menu_item(s, "list-menu-new", "New chat", id, |s, id| {
             let project = s.bots.bot(id).and_then(|bot| bot.project.clone());
