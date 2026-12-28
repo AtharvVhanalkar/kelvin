@@ -175,7 +175,7 @@ impl Draft<'_> {
         if width <= 0 || start == end || !spec.permits_track(net, layer, start, width) || !spec.permits_track(net, layer, end, width) {
             return None;
         }
-        let path = fine::line(desk, tool, track, margin)?;
+        let path = fine::line(desk, &self.board, tool, track, margin)?;
         if !path.iter().all(|&at| spec.permits_track(net, layer, at, width)) {
             return None;
         }
@@ -214,7 +214,7 @@ impl Draft<'_> {
         if track.start == track.end || track.width <= 0 || !desk.request.plan.allows(track.net, track.layer) || desk.request.job.cancelled() {
             return None;
         }
-        let points = fine::line(desk, tool, track, margin)?;
+        let points = fine::line(desk, &self.board, tool, track, margin)?;
         for pair in points.windows(2) {
             if !desk.request.spec.borrow_mut().permits_track(track.net, track.layer, pair[0], track.width) {
                 return None;

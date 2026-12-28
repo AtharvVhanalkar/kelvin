@@ -3,7 +3,7 @@ use rustc_hash::FxHashMap;
 use super::super::lattice::Lattice;
 use super::super::search::{Bounds, Errand, STEP, Scratch, Terrain};
 use super::super::walls::{OPEN, SHUT, Walls};
-use super::{Desk, F_CU, RouterTool, Track, V2, net_handle};
+use super::{Board, BoardTrack, Desk, F_CU, PcbLayerId, RouterTool, Track, V2, net_handle};
 use crate::core::pcb_route_field::{CAP, TILE, stamp};
 use crate::geom::box2::Box2I;
 use crate::router::router_tool::FieldProbe;
@@ -61,7 +61,15 @@ pub(super) fn clearance(desk: &Desk<'_>, tool: &mut RouterTool, grid: &Lattice, 
     Some(clear)
 }
 
-pub(super) fn line(desk: &Desk<'_>, tool: &mut RouterTool, track: &Track, margin: i32) -> Option<Vec<V2>> {
+fn touches_end(board: &Board, net: i32, layer: PcbLayerId, end: V2, at: V2) -> bool {
+    let offset = (at - end).euclidean_norm();
+    board.tracks.iter().filter(|item| item.net() == net).any(|item| match item {
+        BoardTrack::Track(track) => track.layer == layer && (track.start == end || track.end == end) && offset < track.width / 2,
+        BoardTrack::Via(via) => via.pos == end && crate::pcb::track::via_layer_set(board, via).contains(layer) && offset < via.width(layer) / 2,
+    })
+}
+
+pub(super) fn line(desk: &Desk<'_>, board: &Board, tool: &mut RouterTool, track: &Track, margin: i32) -> Option<Vec<V2>> {
     let Track { net, layer, start, end, width, .. } = *track;
     let handle = net_handle(net);
     let delta = end - start;
@@ -83,12 +91,12 @@ pub(super) fn line(desk: &Desk<'_>, tool: &mut RouterTool, track: &Track, margin
     let (a, b) = (node(start), node(end));
     let snapped = grid.at(b);
     if snapped != end
-        && !desk
-            .base
+        && !board
             .footprints
             .iter()
             .flat_map(|part| &part.pads)
             .any(|pad| pad.net == net && pad.pos == end && pad.hit_test_on_layer(snapped, 0, layer, super::PAD_ERROR))
+        && !touches_end(board, net, layer, end, snapped)
     {
         return None;
     }
