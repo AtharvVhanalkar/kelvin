@@ -106,9 +106,16 @@ fn project_name(words: &str) -> String {
     const ASKING: [&str; 26] = ["a", "an", "and", "build", "can", "complete", "create", "design", "draw", "from", "help", "i", "make", "me", "my", "need", "new", "nothing", "please", "scratch", "simple", "small", "the", "want", "with", "you"];
     let kept = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_');
     let split: Vec<&str> = words.split(|c: char| !kept(c)).filter(|word| word.chars().any(char::is_alphanumeric)).collect();
-    let given = split.windows(3).find(|three| matches!(three[1].to_lowercase().as_str(), "called" | "named") && matches!(three[0].to_lowercase().as_str(), "project" | "board" | "it" | "design"));
-    let picked: Vec<&str> = match given {
-        Some(three) => vec![three[2]],
+    let lower: Vec<String> = split.iter().map(|word| word.to_lowercase()).collect();
+    let file = lower.windows(2).position(|two| matches!(two[1].as_str(), "kicad_pro" | "kicad_pcb" | "kicad_sch"));
+    let said = (2..split.len()).find(|&at| match [lower[at - 2].as_str(), lower[at - 1].as_str()] {
+        ["call" | "name", "it"] => true,
+        [before, "called" | "named"] => matches!(before, "project" | "board" | "it" | "design"),
+        ["the", "name"] => lower[at] != "of" && lower[at.saturating_sub(8)..at].iter().any(|word| matches!(word.as_str(), "project" | "board" | "design")),
+        _ => false,
+    });
+    let picked: Vec<&str> = match said.or(file) {
+        Some(at) => vec![split[at]],
         None => split.into_iter().skip_while(|word| ASKING.contains(&word.to_lowercase().as_str())).take_while(|word| !matches!(word.to_lowercase().as_str(), "from" | "that" | "which" | "with" | "using" | "and" | "for")).take(5).collect(),
     };
     let name: String = picked.join("-").chars().take(40).collect();

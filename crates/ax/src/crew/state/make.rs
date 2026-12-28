@@ -43,7 +43,7 @@ impl Crew {
             return Err(Fault::Empty);
         }
         if bot.instructions.chars().count() > MAX_TEXT {
-            return Err(Fault::TooLong);
+            return Err(Fault::TooLong(MAX_TEXT));
         }
         let Some(access) = bot.grant else { return Err(Fault::MakeAccess(bot.name.clone())) };
         if bot.requested != access || maker.seat.access.narrow(access) != access || bot.makes || bot.full || bot.schedule != Schedule::Manual || !bot.crew_trigger.is_empty() || bot.made_by.as_deref() != Some(maker.seat.bot.as_str()) {

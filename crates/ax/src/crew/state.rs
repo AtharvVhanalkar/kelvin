@@ -17,6 +17,7 @@ use super::plan::{Plan, Planned};
 pub const MAX_DEPTH: usize = 4;
 pub const MAX_MEMBERS: usize = 24;
 pub const MAX_TEXT: usize = 4000;
+pub const MAX_BRIEF: usize = 40_000;
 pub const MAX_UNREAD: usize = 20;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -261,7 +262,7 @@ pub enum Fault {
     Name(String),
     TooDeep,
     TooMany,
-    TooLong,
+    TooLong(usize),
     Flood(String),
     Rights(String),
     Model(String),
@@ -297,7 +298,7 @@ impl fmt::Display for Fault {
             Fault::Name(name) => write!(f, "{name:.40} cannot name a job. Use up to 64 letters, digits, - or _, not person, kelvin or m and a number."),
             Fault::TooDeep => write!(f, "This crew is already {MAX_DEPTH} levels deep. Do this part yourself."),
             Fault::TooMany => write!(f, "No more jobs can be started. Do this part yourself or wait for one to finish."),
-            Fault::TooLong => write!(f, "The text is over {MAX_TEXT} characters. Shorten it and point at files or parts."),
+            Fault::TooLong(most) => write!(f, "The text is over {most} characters. Shorten it and point at files or parts."),
             Fault::Flood(name) => write!(f, "{name} has {MAX_UNREAD} unread messages from you. Wait for an answer before you write more."),
             Fault::Rights(name) => write!(f, "{name} would get more access than you have, or is not on your team. See \"crew\" lists your team."),
             Fault::Model(name) => write!(f, "You may not give {name} that model. Leave model out or pick one that see \"crew\" lists."),
@@ -503,7 +504,7 @@ impl Crew {
             return Err(Fault::Name(seat.name));
         }
         if seat.job.chars().count() > MAX_TEXT || seat.done.iter().chain(&seat.checks).map(|line| line.chars().count()).sum::<usize>() > MAX_TEXT {
-            return Err(Fault::TooLong);
+            return Err(Fault::TooLong(MAX_TEXT));
         }
         if depth > MAX_DEPTH {
             return Err(Fault::TooDeep);
@@ -678,7 +679,7 @@ impl Crew {
             return Err(Fault::Empty);
         }
         if [&note.key, &note.text, &note.source, &note.means, &note.instead].iter().any(|text| text.chars().count() > MAX_TEXT) {
-            return Err(Fault::TooLong);
+            return Err(Fault::TooLong(MAX_TEXT));
         }
         match self.notes.iter().position(|old| old.key == note.key) {
             Some(at) => {
@@ -912,8 +913,9 @@ impl Crew {
     }
 
     fn said(&mut self, at: u64, mut message: Message) -> Result<(), Fault> {
-        if message.text.chars().count() > MAX_TEXT || message.why.chars().count() + message.choices.iter().map(|choice| choice.label.chars().count() + choice.effect.chars().count()).sum::<usize>() > MAX_TEXT || message.about.len() > 64 {
-            return Err(Fault::TooLong);
+        let most = if message.from == Party::Person { MAX_BRIEF } else { MAX_TEXT };
+        if message.text.chars().count() > most || message.why.chars().count() + message.choices.iter().map(|choice| choice.label.chars().count() + choice.effect.chars().count()).sum::<usize>() > MAX_TEXT || message.about.len() > 64 {
+            return Err(Fault::TooLong(most));
         }
         if message.text.is_empty() {
             return Err(Fault::Empty);

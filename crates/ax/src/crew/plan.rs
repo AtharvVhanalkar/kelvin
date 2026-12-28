@@ -164,7 +164,7 @@ impl Crew {
             return Err(Fault::Empty);
         }
         if plan.words() > MAX_WORDS || plan.parts.len() > MAX_PARTS {
-            return Err(Fault::TooLong);
+            return Err(Fault::TooLong(MAX_WORDS));
         }
         for (index, part) in plan.parts.iter().enumerate() {
             if !usable_name(&part.name) {
