@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-Both Macs connected 4,459 of 4,651 VME connections, with all 42 pairs running together for 95.011% of their length on average. The two-core PC run stopped 43 connections earlier. A faster search closed another 17 on a replay, and the full run is next.
+The faster VME replay leaves 173 gaps, with every pair connected and 95.011% of pair length together. The four-core PC run saved only the initial timed routes before the limit, leaving 4,449 gaps. Both Macs are now testing the integrated code from the original input.
 
 ## Starting point
 
@@ -821,6 +821,14 @@ Kelvin's seven automatic contact edits on the 192-gap board produced `contact-re
 
 The Zynq run `judge-mini-leads19` left 419 open. The raw KiCad report appeared to gain 103 length and 49 skew errors. Splitting the rules into four groups to stay below KiCad's cap gave 362 to 330 length errors, 85 to 85 skew errors and 95 to 95 courtyard errors. No new violation survived the comparison.
 
+## Which routes to keep and when to check them, 28 December 19:17
+
+Two versions rerouted contested paths before resolving the remaining conflicts. Keeping the signal routes in preference to supply branches gave 173 gaps on `judge-mini-r12-prune12` in 335.68 s. Both counts agreed, 42 pairs at 95.011%, no new errors, no lost joins, nine new width warnings, copper `5c40d148421d`. The other order had fewer missing connections before refill, 115 against 132, and more after, 189 against 173. These are replays from round 12. On Windows the independent KiCad 10.0.8 run `wcheck-r12-mask` reproduced 175 gaps and the same seven warnings on the Mac replay.
+
+The four-core Windows run of `5e47ebea8d` returned the initial checked timed routes only. `pc-near-4-v` reached the limit in 1,206.26 s with 1,678.58 s CPU and 5,569 MB peak. KiCad listed 3,543 unconnected items, and a separate pad count found 4,449. The report says 4,413 requests untried. No new errors, one width warning, no lost joins, copper `06bbd3a6d64e`. This fails the same-copper check against `pc-near-2-v`. The two Windows routes retained identical paired copper with 1,363 items. The separate Mac difference on two pair ends is real. `fork235/tips/tips.rs` on the PC gave equal magnitudes for the sine and cosine at both diagonals. On the Mac the cosine was one unit in the last place larger. Test an integer comparison of the two projected steps separately from the deadline.
+
+`c6a5bc4c51` and `d591c94ba8` implement the longer links, pad-to-fill routes and width edits. All ten source checks passed. Run the originals with `mb-links-v` and `mini-links-v`. The preliminary checks on Zynq found legal places to drill for both previously obstructed PS1 pads when using the actual 0.25/0.15 mm minimum via. The two short tracks still need to reach their destinations.
+
 ## For the orchestrator
 
 At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` returned 10.0.8. The following `sh C:/kelvin-build/user-files-check` reported a November baseline mismatch. Its two user timestamps were 20 November 01:23:13 and 28 December 08:37:26. Both predate this session. The private settings file at `C:/kelvin-build/kicad-config/10.0/kicad_common.json` changed at 15:04:05. A repeat read at 15:04:12 showed the same user timestamps. Keep the owner's files and baseline untouched.
@@ -938,7 +946,8 @@ At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` return
 | Route address and data signals as a single early batch | `mb-tripac17` found 66 individual paths. After eight checks it still had eight group timing violations. The whole batch was rejected. |
 | Require identical ratsnest endpoints after fixing the width of a pad contact | `contact-replay/spine19` removes exactly six width findings and leaves 192 gaps. Kelvin changes which item marks some gaps on the same net, so the old check rejects the whole repair. Compare the actual pad groups, gap count on each net and the other findings. |
 | Route extra address lines before the main Zynq search | `mini-leads19` left 419 gaps in 791.68 s against 410 with `mini-pitch15`. Twenty of 44 early proposals survived. |
+| Keep the supply routes first when the mesh looks better before refill | The 115-open mesh ended with 189 open and seven width warnings in 426.48 s, copper `3bbee8e11a86`. The 132-open mesh reached 173. |
 
 ## Next
 
-Run the full router from the original board with the faster via search, inner-layer links and automatic contact edits. Compare four and two CPU Windows routes. Integrate and test the delay-matched memory groups on Zynq.
+Measure which of the common lost-pad failures can be isolated together. Verify the new automatic VME result, check how early Windows can save a useful board, and run the memory solver and KiCad on Zynq.

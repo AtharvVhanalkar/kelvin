@@ -1,6 +1,6 @@
 # Progress
 
-[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · VME has 192 gaps on both Macs and 235 on the two-core PC. Replaying the last routing rounds reaches 175, with all pairs at 95.011%.
+[0.4.0 router comparison, 28 December](docs/progress/040-finish.md) · The first 12 rounds replay to 173 gaps on VME. Windows four-core hit its limit before the first general route was checked, leaving 4,449 gaps.
 
 [Studio rendering, model coverage, frame times and three failed blind trials](docs/progress/024-studio.md)
 
