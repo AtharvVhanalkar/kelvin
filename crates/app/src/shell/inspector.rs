@@ -19,7 +19,7 @@ use rune::{Align, Color, Cursor, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Side
 
 pub use edit::Draft;
 pub use held::Held;
-pub use navigator::{navigator, navigator_room};
+pub use navigator::{details, navigator, navigator_room};
 pub(super) use members::breadcrumb;
 pub(crate) use members::empty_fields;
 pub use scenes::{long_sheet_path, scene};
@@ -330,6 +330,7 @@ impl State {
         self.ui.panels = true;
         self.ui.inspector_open = true;
         self.vcs.open = false;
+        super::dock::properties::show(self);
     }
 }
 
@@ -554,7 +555,7 @@ pub fn empty(s: &State) -> El {
 pub fn overlay(s: &State) -> Option<El> {
     let d = &s.ui.inspect;
     let name = d.row.as_deref()?;
-    if !s.ui.panels || !s.ui.inspector_open || !s.draft_live() || s.editing_object().is_some() {
+    if !s.ui.panels || !s.ui.inspector_open || !s.draft_live() || s.editing_object().is_some() || super::dock::properties::behind_checks(s) {
         return None;
     }
     let c = &s.theme.c;
