@@ -714,13 +714,12 @@ impl Filler<'_> {
         let shared_key = (!hatch && z.layers.seq().count() > 1)
             .then(|| super::fill_cache::back_half_key(z.min_thickness, self.max_error, self.iterative_refill, z.fill_mode == ZoneFillMode::CopperThieving, &fill, &clearance_holes, &zone_clearances, &thermal_spokes, &thermal_pad_holes, &higher_priority_knockouts, smoothed_outline, max_extents))
             .flatten();
-        let mut shared_lead = false;
+        let mut shared_lead = None;
         if let Some(key) = shared_key {
             let job = match self.state.shared_back_half.claim(key) {
                 super::fill_cache::SharedClaim::Cached(job) => Some(job),
-                super::fill_cache::SharedClaim::Wait(pending) => Some(self.state.shared_back_half.wait(&pending)),
-                super::fill_cache::SharedClaim::Lead => {
-                    shared_lead = true;
+                super::fill_cache::SharedClaim::Lead(pending) => {
+                    shared_lead = Some(pending);
                     None
                 }
             };
@@ -837,7 +836,7 @@ impl Filler<'_> {
         drop_sub_resolution_outlines(&mut fill, max_error);
         stages.next("final_fracture");
         fill.fracture(true);
-        if memo_key.is_some() || shared_lead {
+        if memo_key.is_some() || shared_lead.is_some() {
             let job = super::memo::JobResult {
                 fill: fill.clone_drop_triangulation(),
                 pre_knockout_fill: caches.pre_knockout_fill.as_ref().map(ShapePolySet::clone_drop_triangulation),
@@ -846,10 +845,8 @@ impl Filler<'_> {
             if let Some(key) = memo_key {
                 super::memo::put_job(self.memo, key, &job, started.elapsed());
             }
-            if shared_lead {
-                if let Some(key) = shared_key {
-                    self.state.shared_back_half.finish(key, std::sync::Arc::new(job));
-                }
+            if let Some(pending) = shared_lead {
+                pending.finish(std::sync::Arc::new(job));
             }
         }
         fill

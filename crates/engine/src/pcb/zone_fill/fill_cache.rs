@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 
 use crate::geom::memo::{Digest, Hasher};
 use crate::geom::shape_line_chain::ShapeLineChain;
@@ -51,21 +51,22 @@ pub(super) fn back_half_key(
     Some(hasher.finish())
 }
 
-pub(super) struct PendingResult {
-    ready: Mutex<Option<Arc<JobResult>>>,
-    finished: Condvar,
+pub(super) struct PendingJob<'a> {
+    cache: &'a SharedBackHalf,
+    key: Digest,
 }
 
-impl Default for PendingResult {
-    fn default() -> PendingResult {
-        PendingResult { ready: Mutex::new(None), finished: Condvar::new() }
+impl Drop for PendingJob<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.cache.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).pending.remove(&self.key);
+        }
     }
 }
 
-pub(super) enum SharedClaim {
+pub(super) enum SharedClaim<'a> {
     Cached(Arc<JobResult>),
-    Wait(Arc<PendingResult>),
-    Lead,
+    Lead(PendingJob<'a>),
 }
 
 struct CachedJob {
@@ -78,7 +79,7 @@ struct CachedJob {
 #[derive(Default)]
 struct SharedState {
     entries: Vec<CachedJob>,
-    pending: HashMap<Digest, Arc<PendingResult>>,
+    pending: HashMap<Digest, Vec<mpsc::Sender<Arc<JobResult>>>>,
     clock: u64,
 }
 
@@ -94,7 +95,7 @@ fn job_bytes(result: &JobResult) -> usize {
 }
 
 impl SharedBackHalf {
-    pub(super) fn claim(&self, key: Digest) -> SharedClaim {
+    pub(super) fn claim(&self, key: Digest) -> SharedClaim<'_> {
         let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some(index) = state.entries.iter().position(|entry| entry.key == key) {
             state.clock += 1;
@@ -103,28 +104,23 @@ impl SharedBackHalf {
             entry.last_used = clock;
             return SharedClaim::Cached(entry.result.clone());
         }
-        if let Some(pending) = state.pending.get(&key) {
-            return SharedClaim::Wait(pending.clone());
+        if let Some(waiters) = state.pending.get_mut(&key) {
+            let (tx, rx) = mpsc::channel();
+            waiters.push(tx);
+            drop(state);
+            return SharedClaim::Cached(rx.recv().expect("the shared fill completed"));
         }
-        let pending = Arc::new(PendingResult::default());
-        state.pending.insert(key, pending);
-        SharedClaim::Lead
+        state.pending.insert(key, Vec::new());
+        SharedClaim::Lead(PendingJob { cache: self, key })
     }
+}
 
-    pub(super) fn wait(&self, pending: &Arc<PendingResult>) -> Arc<JobResult> {
-        let mut ready = pending.ready.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        loop {
-            if let Some(result) = ready.clone() {
-                return result;
-            }
-            ready = pending.finished.wait(ready).unwrap_or_else(|poisoned| poisoned.into_inner());
-        }
-    }
-
-    pub(super) fn finish(&self, key: Digest, result: Arc<JobResult>) {
+impl PendingJob<'_> {
+    pub(super) fn finish(self, result: Arc<JobResult>) {
+        let key = self.key;
         let bytes = job_bytes(&result);
         let pending = {
-            let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut state = self.cache.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             if bytes <= BUDGET_BYTES {
                 state.clock += 1;
                 let clock = state.clock;
@@ -141,9 +137,8 @@ impl SharedBackHalf {
             }
             state.pending.remove(&key)
         };
-        if let Some(pending) = pending {
-            *pending.ready.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(result);
-            pending.finished.notify_all();
+        for waiter in pending.into_iter().flatten() {
+            let _ = waiter.send(result.clone());
         }
     }
 }

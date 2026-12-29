@@ -520,20 +520,18 @@ fn first_pass(board: &Board, rules: &FillRules, connectivity: &ConnectivityData,
     let receiver = Mutex::new(receiver);
     let triangulation_context = pass_context.clone();
     std::thread::scope(|scope| {
-        let mut triangulations = Vec::new();
         if !inline {
             let worker_count = rayon::current_num_threads().min(order.len()).min(8).max(1);
-            triangulations.reserve(worker_count);
             for _ in 0..worker_count {
                 let context = &triangulation_context;
                 let receiver = &receiver;
-                triangulations.push(scope.spawn(move || loop {
+                scope.spawn(move || loop {
                     let task = receiver.lock().expect("no fill panics").recv();
                     let Ok((z, layer, fill)) = task else { break };
                     let _adopted = op_trace::adopt(context);
                     let _scope = op_trace::scope(&format!("triangulate z{z} {}", layer.name()));
                     cache_fill_triangulation(board, z, layer, &fill, memo);
-                }));
+                });
             }
         }
         let sender = Mutex::new(sender);
@@ -568,9 +566,6 @@ fn first_pass(board: &Board, rules: &FillRules, connectivity: &ConnectivityData,
             dag::run_dag(&successors, &in_degree, &seeds, &work);
         }
         drop(sender);
-        for triangulation in triangulations {
-            let _ = triangulation.join();
-        }
     });
     if cancelled(rules) {
         return None;
