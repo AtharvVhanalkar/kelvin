@@ -132,8 +132,8 @@ jobs:
         id: record
         if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
         run: |
-          if [ -f target/built-from.json ]; then
-            changed=$(find target -type f -path '*/.fingerprint/*' -newer target/built-from.json -print -quit)
+          if [ -f target/built-from.json ] && [ -n "$(find target -name invoked.timestamp -print -quit)" ]; then
+            changed=$(find target -name invoked.timestamp -newer target/built-from.json -print -quit)
             [ -n "$changed" ] || exit 0
           fi
           python3 .github/unchanged_files.py record target/built-from.json
