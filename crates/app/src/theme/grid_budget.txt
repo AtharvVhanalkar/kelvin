@@ -55,9 +55,9 @@ shell/chooser_online.rs	5
 shell/confirm.rs	6
 shell/console.rs	1
 shell/design_blocks.rs	4
-shell/hierarchy.rs	3
+shell/hierarchy.rs	2
 shell/inspector.rs	1
-shell/layers_panel.rs	4
+shell/layers_panel.rs	3
 shell/layers_panel/nets.rs	3
 shell/layers_panel/objects.rs	1
 shell/layers_panel/presets.rs	1

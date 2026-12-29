@@ -20,7 +20,7 @@ use crate::shell::feedback::Kind;
 
 pub(crate) const MIN_CANVAS_W: f32 = 480.0;
 const MIN_CANVAS_H: f32 = 240.0;
-const SIDEBAR_MIN: f32 = 200.0;
+const SIDEBAR_MIN: f32 = 240.0;
 const SIDEBAR_MAX: f32 = 360.0;
 use checks::{PANEL_MIN_W as CHECKS_MIN, PANEL_W as CHECKS_DEFAULT};
 const INSPECTOR_MIN: f32 = 240.0;
@@ -765,7 +765,7 @@ pub fn left(s: &State, frame: &Frame) -> Option<El> {
         return None;
     }
     let c = &s.theme.c;
-    let content_h = frame.free()[3] + frame.dock - files::strip_height(s);
+    let content_h = frame.free()[3] + frame.dock;
     let width = frame.sidebar;
     let route = super::tools::route::inspector(s);
     let route_h = route.as_ref().map_or(0.0, |(_, height)| *height);
@@ -818,7 +818,7 @@ pub fn left(s: &State, frame: &Frame) -> Option<El> {
             .fill(c.panel)
             .border_sides([0.0, 0.5, 0.0, 0.0], c.rule)
             .clip_rounded(0.0)
-            .child(col().key("sidebar-body").pin(None, Some(0.0), Some(0.0), Some(0.0)).w(width).pt(BAR_H).min_w(0.0).children(files::tabs(s)).child(body)),
+            .child(col().key("sidebar-body").pin(None, Some(0.0), Some(0.0), Some(0.0)).w(width).pt(BAR_H).min_w(0.0).child(body)),
     )
 }
 
