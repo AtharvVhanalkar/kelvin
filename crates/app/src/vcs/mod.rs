@@ -2,6 +2,7 @@
 // common/dialogs/git/dialog_git_commit.cpp, dialog_git_switch.cpp and kicad/local_history_pane.cpp: the state of
 // Kelvin's version control panel and the Git calls behind it.
 
+mod bar;
 pub mod compare;
 mod clash;
 mod panel;
@@ -20,10 +21,13 @@ use kelvin_engine::vcs::{ConnType, GitPreferences, Repository, repositories, rep
 use rune::TextEdit;
 use serde_json::{Value, json};
 
+pub use bar::{above_tree, below_tree};
 pub use panel::{branch, view};
 pub use tree_menu::{MenuAction, MenuRow, run_menu, tree_entry};
 
 use crate::shell::State;
+
+const CHECKING: &str = "Checking the remote";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
@@ -602,7 +606,7 @@ impl State {
             return false;
         }
         self.vcs.last_fetch = Instant::now();
-        self.vcs_spawn(Some("Checking the remote".to_owned()), |project| {
+        self.vcs_spawn(Some(CHECKING.to_owned()), |project| {
             let _ = call(project, "vcs.fetch", json!({}));
             (None, After::Nothing)
         });
@@ -782,13 +786,15 @@ impl State {
         }
         self.vcs.open = true;
         self.vcs.section = section;
+        crate::shell::dock::files::reveal(self);
     }
 
     pub fn vcs_toggle(&mut self, section: Section) {
-        let same = self.vcs.open && self.vcs.section == section;
+        let same = self.vcs.open && self.vcs.section == section && !crate::shell::dock::files::hidden(self);
         self.vcs.open = !same;
         self.vcs.section = section;
         if self.vcs.open {
+            crate::shell::dock::files::reveal(self);
             self.vcs_refresh();
         }
     }

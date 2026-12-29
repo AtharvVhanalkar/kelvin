@@ -15,11 +15,11 @@ pub(crate) fn available(s: &State) -> bool {
 }
 
 pub(crate) fn offered(s: &State) -> bool {
-    available(s) && s.tour.is_none() && !s.vcs.open
+    available(s) && s.tour.is_none()
 }
 
 pub(crate) fn chosen(s: &State) -> bool {
-    s.ui.files_tab && offered(s)
+    (s.ui.files_tab || s.vcs.open) && offered(s)
 }
 
 pub(crate) fn shown(s: &State) -> bool {
@@ -28,6 +28,7 @@ pub(crate) fn shown(s: &State) -> bool {
 
 pub(crate) fn choose(s: &mut State, files: bool) {
     s.ui.files_tab = files;
+    s.vcs.open = false;
     if files {
         if let Some(files) = s.manager.files.as_mut() {
             files.refresh();
@@ -44,15 +45,21 @@ pub(super) fn restore(s: &mut State, section: &serde_json::Map<String, Value>) {
 }
 
 pub(crate) fn toggle(s: &mut State) {
-    if shown(s) {
+    if shown(s) && !s.vcs.open {
         return choose(s, false);
     }
-    if !available(s) {
-        return;
+    if available(s) {
+        choose(s, true);
+        reveal(s);
     }
-    s.vcs.open = false;
-    choose(s, true);
-    if !shown(s) {
+}
+
+pub(crate) fn hidden(s: &State) -> bool {
+    chosen(s) && !shown(s)
+}
+
+pub(crate) fn reveal(s: &mut State) {
+    if hidden(s) {
         let via = via_of(s);
         set_open(s, Side::Left, true, via);
     }
@@ -60,7 +67,7 @@ pub(crate) fn toggle(s: &mut State) {
 
 pub(crate) fn in_design(s: &mut State, open: bool, toggle: impl FnOnce(&mut State)) {
     let covered = shown(s);
-    if s.ui.files_tab {
+    if chosen(s) {
         choose(s, false);
     }
     if !(covered && open) {
@@ -69,7 +76,7 @@ pub(crate) fn in_design(s: &mut State, open: bool, toggle: impl FnOnce(&mut Stat
 }
 
 pub(crate) fn tab(s: &State) -> Option<El> {
-    offered(s).then(|| layers_panel::tab_button(s, s.tr("Files"), s.ui.files_tab, |s| choose(s, true)))
+    offered(s).then(|| layers_panel::tab_button(s, s.tr("Files"), chosen(s), |s| choose(s, true)))
 }
 
 pub(crate) fn hide(s: &State) -> El {
@@ -85,7 +92,12 @@ pub(super) fn pane(s: &State, room: f32) -> El {
         (View::Schematic, Some(sheets)) => hierarchy::header(s, sheets, &s.theme.c),
         _ => layers_panel::header(s),
     };
-    col().key("sidebar-files").h(room).min_h(0.0).min_w(0.0).child(header).children(s.manager.files.as_ref().map(|files| crate::project_manager::tree(s, files)))
+    let pane = col().key("sidebar-files").h(room).min_h(0.0).min_w(0.0).child(header);
+    if let Some(panel) = crate::vcs::view(s) {
+        return pane.child(col().grow(1.0).min_h(0.0).min_w(0.0).child(panel));
+    }
+    let tree = s.manager.files.as_ref().map(|files| crate::project_manager::tree(s, files));
+    pane.children(crate::vcs::above_tree(s)).child(col().grow(1.0).min_h(0.0).min_w(0.0).children(tree)).children(crate::vcs::below_tree(s))
 }
 
 pub(crate) fn scene(s: &mut State, view: View) {

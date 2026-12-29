@@ -88,7 +88,7 @@ symbol_editor/tree.rs	2
 symbol_viewer/view.rs	5
 syntax_help/view.rs	4
 vcs/compare/view.rs	16
-vcs/panel.rs	7
+vcs/panel.rs	5
 viewer3d/appearance.rs	4
 viewer3d/export_dialog.rs	1
 viewer3d/models_panel.rs	1

@@ -280,7 +280,7 @@ fn content_of(s: &State, view: View) -> [bool; 3] {
 }
 
 fn want_of(s: &State) -> (Option<f32>, Option<f32>) {
-    let left = (s.vcs.open && s.engine.is_some()).then_some(360.0);
+    let left = (s.vcs.open && s.engine.is_some() && !files::offered(s)).then_some(360.0);
     let right = (!split::stored_both(s) && s.ui.view == View::Schematic && s.simulator.as_ref().is_some_and(|simulator| !simulator.expanded)).then_some(crate::simulator::DOCK_W);
     (left, right)
 }
@@ -769,10 +769,10 @@ pub fn left(s: &State, frame: &Frame) -> Option<El> {
     let width = frame.sidebar;
     let route = super::tools::route::inspector(s);
     let route_h = route.as_ref().map_or(0.0, |(_, height)| *height);
-    let body = if let Some(vcs) = crate::vcs::view(s, content_h) {
-        col().key("sidebar-vcs").grow(1.0).min_h(96.0).min_w(0.0).child(vcs)
-    } else if files::chosen(s) {
+    let body = if files::chosen(s) {
         files::pane(s, inspector::navigator_room(s, content_h) - route_h)
+    } else if let Some(vcs) = crate::vcs::view(s) {
+        col().key("sidebar-vcs").grow(1.0).min_h(96.0).min_w(0.0).child(vcs)
     } else {
         match s.ui.view {
             View::Board => {
@@ -800,7 +800,7 @@ pub fn left(s: &State, frame: &Frame) -> Option<El> {
             View::Symbol => col().grow(1.0).min_h(96.0).min_w(0.0).child(symbol_editor::panel(s, content_h)),
         }
     };
-    let body = if matches!(s.ui.view, View::Board | View::Schematic) && !s.vcs.open {
+    let body = if matches!(s.ui.view, View::Board | View::Schematic) && (!s.vcs.open || files::chosen(s)) {
         let upper = if let Some((route, _)) = route {
             col().grow(1.0).min_h(0.0).child(body).child(route)
         } else {
