@@ -1,5 +1,7 @@
 #[path = "../src/comments.rs"]
 mod comments;
+#[path = "../src/console_window.rs"]
+mod console_window;
 #[path = "../src/dead_pub.rs"]
 mod dead_pub;
 #[path = "../src/dup_fn.rs"]
@@ -25,8 +27,9 @@ use std::process::{Command, ExitCode};
 
 type Check = fn() -> ExitCode;
 
-const CHECKS: [(&str, Check); 10] = [
+const CHECKS: [(&str, Check); 11] = [
     ("comments", || comments::run(&[])),
+    ("console-window", console_window::run),
     ("feedback", feedback::run),
     ("kicad-cli-check", kicad_cli_check::check),
     ("rune-class-check", rune_classes::run),

@@ -88,6 +88,9 @@ jobs:
           done
       - if: matrix.kind == 'check'
         run: cargo +stable check --locked --workspace --all-targets
+      - name: Source checks
+        if: matrix.kind == 'check'
+        run: cargo +stable checks
       - name: Lints that stay at zero
         if: matrix.kind == 'check' && runner.os == 'Linux'
         run: |
