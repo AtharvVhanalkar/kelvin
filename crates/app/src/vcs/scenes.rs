@@ -67,6 +67,11 @@ pub fn branches_chosen(s: &mut State) {
     }
 }
 
+pub fn branch_new(s: &mut State) {
+    open(s, Section::Branches);
+    s.vcs.naming = Some(TextEdit::new("rev-c"));
+}
+
 pub fn history_selected(s: &mut State) {
     open(s, Section::Changes);
     s.vcs.selected_snapshot = s.vcs.info.iter().flat_map(|info| &info.snapshots).next().map(|snapshot| snapshot.hash.clone());

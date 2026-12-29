@@ -493,6 +493,7 @@ vcs-ready	design	pic_programmer+git
 vcs-clean	design	pic_programmer+git	
 vcs-amend	design	pic_programmer+git	
 vcs-branches	design	pic_programmer+git	
+vcs-branch-new	design	pic_programmer+git	
 vcs-branches-chosen	design	pic_programmer+git	
 vcs-history-selected	design	pic_programmer+git	
 vcs-remote	design	pic_programmer+git	

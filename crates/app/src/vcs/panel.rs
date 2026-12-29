@@ -11,7 +11,7 @@ use crate::theme::kit;
 use crate::shell::dock::files;
 use crate::shell::chrome::{Cut, group_label, icon_button, panel};
 use crate::shell::{State, icons};
-use crate::theme::{Colors, motion, radius, space, text as ty};
+use crate::theme::{Colors, motion, radius, space, step, text as ty};
 
 const VISIBLE_CHANGES: f32 = 8.0;
 const VISIBLE_SNAPSHOTS: f32 = 5.0;
@@ -196,7 +196,12 @@ fn select_all(v: &Vcs, changes: &[Change], k: &Kit) -> El {
 fn changes(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {
     let v = &s.vcs;
     let count = info.changes.len();
-    let title = if v.amend { "Files of the last commit and changes" } else { "Changes" };
+    let selected = v.selected().len();
+    let title = match (v.amend, selected) {
+        (true, _) => "Files of the last commit and changes".to_owned(),
+        (false, 0) => "Changes".to_owned(),
+        (false, n) => format!("Changes \u{b7} {n} selected"),
+    };
     let head = row().h(space::ROW_H).px(PAD).items_center().children((count > 0).then(|| select_all(v, &info.changes, k))).child(text(title).font(ty::MICRO).color(c.ink_muted));
     let list = if count == 0 {
         col().px(PAD).pb(8.0).child(quiet(format!("No changes. The project files match {}.", info.branch), c))
@@ -212,14 +217,11 @@ fn changes(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {
         );
         crate::shell::chrome::scrolled(rows.max_h(space::ROW_H * (count as f32).min(VISIBLE_CHANGES)))
     };
-    let selected = v.selected().len();
     let published = v.amend && info.head_published();
-    let label = match (v.amend, selected) {
-        (true, _) if published => "Amend anyway".to_owned(),
-        (true, _) => "Amend last commit".to_owned(),
-        (false, 0) => "Commit".to_owned(),
-        (false, 1) => "Commit 1 file".to_owned(),
-        (false, n) => format!("Commit {n} files"),
+    let label = match v.amend {
+        true if published => "Amend anyway",
+        true => "Amend last commit",
+        false => "Commit",
     };
     let block = v.commit_block();
     let commit = Button::new(label)
@@ -229,6 +231,15 @@ fn changes(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {
         .on_press(|s: &mut State| s.vcs_commit())
         .build(k)
         .key("vcs-commit");
+    let and_push = (!v.amend).then(|| {
+        Button::new("Commit and push")
+            .variant(ButtonVariant::Neutral)
+            .disabled(block.is_some() || !info.has_remote || v.busy.is_some())
+            .help(if info.has_remote { block.unwrap_or("Commit the selected files, then push the branch to the remote") } else { "Set a remote first" })
+            .on_press(|s: &mut State| s.vcs_commit_and_push())
+            .build(k)
+            .key("vcs-commit-push")
+    });
     let message = TextArea::new(&v.message)
         .label("Commit message")
         .placeholder("What changed, and why")
@@ -283,7 +294,7 @@ fn changes(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {
                 .child(amend)
                 .children(warning)
                 .children(unsaved)
-                .child(row().child(spacer()).child(commit)),
+                .child(row().gap(step::S2).child(spacer()).children(and_push).child(commit)),
         )
 }
 
@@ -383,7 +394,7 @@ fn branch_row(s: &State, info: &Info, branch: &Branch, index: usize, c: &Colors)
         )
         .children(tag.map(|tag| text(tag).font(ty::LABEL).color(c.ink_muted)));
     let name = branch.name.clone();
-    r = r.hover(c.hover).press(c.pressed).cursor(Cursor::Pointer).help(format!("Use {} as the branch name", branch.name));
+    r = r.hover(c.hover).press(c.pressed).cursor(Cursor::Pointer).help(if current { "The current branch".to_owned() } else { format!("Select {}. Double-click to switch to it.", branch.name) });
     if !busy {
         let switch_to = name.clone();
         r = r.on_press(move |s: &mut State| s.vcs.new_branch = TextEdit::new(name.clone())).on_double_press(move |s: &mut State| {
@@ -409,41 +420,73 @@ fn save_first(k: &Kit, c: &Colors) -> El {
         .child(Button::new("Save").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.run(crate::shell::keymap::Action::Save)).build(k).key("vcs-branch-save"))
 }
 
+pub(super) fn name_problem(name: &str, info: &Info) -> Option<&'static str> {
+    let refused = |ch: char| ch.is_whitespace() || ch.is_control() || "~^:?*[\\".contains(ch);
+    if info.all_branches.iter().any(|branch| branch.name == name) {
+        Some("This project already has a branch with this name.")
+    } else if name.contains(refused) || name.contains("..") || name.contains("//") || name.contains("@{") || name.starts_with(['-', '/', '.']) || name.ends_with(['/', '.']) || name.ends_with(".lock") {
+        Some("Use letters, numbers, dots, dashes and slashes, without spaces.")
+    } else {
+        None
+    }
+}
+
+fn new_branch(s: &State, typed: &TextEdit, info: &Info, k: &Kit, c: &Colors) -> El {
+    let busy = s.vcs.busy.is_some();
+    let name = typed.text.trim();
+    let problem = name_problem(name, info).filter(|_| !name.is_empty());
+    let field = TextInput::new(typed)
+        .label("Name of the new branch")
+        .width(None)
+        .disabled(busy)
+        .on_edit(|s: &mut State| s.vcs.naming.as_mut().expect("the form is open"))
+        .on_submit(|s: &mut State, _| s.vcs_create_branch())
+        .build(k)
+        .key("vcs-new-branch-name")
+        .autofocus();
+    let create = Button::new("Create branch")
+        .variant(ButtonVariant::Submit)
+        .disabled(name.is_empty() || problem.is_some() || s.doc.dirty || busy)
+        .help(if s.doc.dirty { SAVE_FIRST } else { "Create this branch and switch to it" })
+        .on_press(|s: &mut State| s.vcs_create_branch())
+        .build(k)
+        .key("vcs-new-branch-create");
+    let cancel = Button::new("Cancel").variant(ButtonVariant::Neutral).on_press(|s: &mut State| s.vcs.naming = None).build(k).key("vcs-new-branch-cancel");
+    let line = match problem {
+        Some(problem) => text(problem).font(ty::LABEL).color(c.error).wrap(),
+        None => quiet(format!("Starts from the last commit of {}.", info.branch), c),
+    };
+    col().key("vcs-new-branch")
+        .px(PAD)
+        .pb(PAD)
+        .gap(step::S2)
+        .child(labelled("Name of the new branch", field, c))
+        .child(line)
+        .child(row().gap(step::S2).child(spacer()).child(cancel).child(create))
+}
+
 fn branches(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {
     let v = &s.vcs;
     let dirty = s.doc.dirty;
-    let typed = v.new_branch.text.trim().to_owned();
-    let exists = info.all_branches.iter().any(|b| b.name == typed);
-    let create = Button::new(if exists { "Switch" } else { "Add" })
+    let chosen = v.new_branch.text.trim().to_owned();
+    let known = info.all_branches.iter().any(|branch| branch.name == chosen);
+    let switch = Button::new("Switch")
         .variant(ButtonVariant::Neutral)
-        .disabled(typed.is_empty() || typed == info.branch || dirty || v.busy.is_some())
-        .help(if dirty { SAVE_FIRST } else if exists { "Switch to this branch" } else { "Create this branch and switch to it" })
-        .on_press(|s: &mut State| {
-            let name = s.vcs.new_branch.text.trim().to_owned();
-            s.vcs_switch(name);
-        })
+        .disabled(!known || chosen == info.branch || dirty || v.busy.is_some())
+        .help(if dirty { SAVE_FIRST } else { "Switch to the selected branch" })
+        .on_press(move |s: &mut State| s.vcs_switch(chosen.clone()))
         .build(k)
-        .key("vcs-branch-add");
-    let field = TextInput::new(&v.new_branch)
-        .label("Branch name")
-        .placeholder("Select or enter a branch name")
-        .width(None)
-        .disabled(v.busy.is_some())
-        .on_edit(|s: &mut State| &mut s.vcs.new_branch)
-        .on_submit(|s: &mut State, _| {
-            let name = s.vcs.new_branch.text.trim().to_owned();
-            if !name.is_empty() && !s.doc.dirty {
-                s.vcs_switch(name);
-            }
-        })
-        .build(k)
-        .key("vcs-branch-name");
+        .key("vcs-branch-switch");
+    let start = v.naming.is_none().then(|| {
+        Button::new("New branch").icon(&icons::ADD).variant(ButtonVariant::Ghost).disabled(v.busy.is_some()).on_press(|s: &mut State| s.vcs.naming = Some(TextEdit::new(""))).build(k).key("vcs-new-branch-open")
+    });
     let list = col().children(info.all_branches.iter().enumerate().map(|(i, branch)| branch_row(s, info, branch, i, c)));
     let tall = info.all_branches.len() as f32 > VISIBLE_BRANCHES;
-    col().child(section_label(c, "Branches"))
+    col().child(row().h(space::CONTROL).items_center().child(section_label(c, "Branches")).child(spacer()).children(start))
         .children(dirty.then(|| save_first(k, c)))
+        .children(v.naming.as_ref().map(|typed| new_branch(s, typed, info, k, c)))
         .child(if tall { crate::shell::chrome::scrolled(list.max_h(space::CONTROL * VISIBLE_BRANCHES)) } else { list })
-        .child(row().px(PAD).pt(8.0).pb(PAD).gap(8.0).items_center().child(col().grow(1.0).min_w(0.0).child(field)).child(create))
+        .child(row().px(PAD).pt(step::S2).pb(PAD).child(spacer()).child(switch))
 }
 
 const CONNECTIONS: [&str; 3] = ["HTTPS", "SSH", "Local"];
