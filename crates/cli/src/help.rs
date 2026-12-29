@@ -51,9 +51,9 @@ pub fn relabel(args: &[String], stdout: &str) -> String {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     let root = tree();
     let (chain, label) = match words.as_slice() {
-        ["pcb", name @ ("drill" | "vrml"), ..] => (located(&root, &["pcb", "export", *name]), format!("kelvin pcb {name}")),
+        ["pcb", name @ ("drill" | "vrml"), ..] => (located(root, &["pcb", "export", *name]), format!("kelvin pcb {name}")),
         _ => {
-            let chain = located(&root, &words);
+            let chain = located(root, &words);
             let label = kelvin_path(&chain);
             (chain, label)
         }
@@ -80,7 +80,7 @@ fn kelvin_path(chain: &[&Command]) -> String {
 
 fn from_tree(words: &[&str]) -> String {
     let root = tree();
-    let chain = located(&root, words);
+    let chain = located(root, words);
     let path = kelvin_path(&chain);
     let mut text = chain[chain.len() - 1].help(&path);
     if let Some(prefix) = path.strip_prefix("kelvin ") {
@@ -139,7 +139,7 @@ fn plugin(rest: &[&str]) -> Option<String> {
 
 fn drill() -> String {
     let root = tree();
-    let chain = located(&root, &["pcb", "export", "drill"]);
+    let chain = located(root, &["pcb", "export", "drill"]);
     format!(
         "{}\nKelvin options:\n  --drill-offset X,Y      drill origin in nanometres, instead of --drill-origin\n  --gerber-format-unset   with --format gerber, keep the writer's own coordinate format",
         chain[chain.len() - 1].help("kelvin pcb drill")
