@@ -1,24 +1,23 @@
 use std::process::ExitCode;
 
-use crate::source_tree::{allowed_counts, is_test_file, report, rust_sources, worktree_root};
+use crate::source_tree::{SourceTree, allowed_counts, is_test_file, report};
 use crate::swallow::blank_literals;
 
-pub fn run() -> ExitCode {
-    let root = worktree_root();
-    let (entries, mut problems) = allowed_counts(&root, "console-window.txt", "count");
+pub fn run(tree: &SourceTree) -> ExitCode {
+    let (entries, mut problems) = allowed_counts(&tree.root, "console-window.txt", "count");
     let listed = |path: &str| entries.iter().find(|(key, _)| key == path).map_or(0, |(_, count)| *count);
     let mut seen = Vec::new();
-    for (path, source) in rust_sources(&root) {
-        if !path.starts_with("crates/") || path.ends_with("build.rs") || is_test_file(&path) || path.contains("/tests_") {
+    for (path, source) in tree.rust() {
+        if !path.starts_with("crates/") || path.ends_with("build.rs") || is_test_file(path) || path.contains("/tests_") {
             continue;
         }
-        let present = unguarded(&source);
-        if present != listed(&path) {
-            problems.push(format!("{path}: {present} programs start without command_line::without_a_window, {} listed in xtask/checks/console-window.txt; on Windows each one can open a console window over the user's work", listed(&path)));
+        let present = unguarded(source);
+        if present != listed(path) {
+            problems.push(format!("{path}: {present} programs start without command_line::without_a_window, {} listed in xtask/checks/console-window.txt; on Windows each one can open a console window over the user's work", listed(path)));
         }
         seen.push(path);
     }
-    problems.extend(entries.iter().filter(|(key, _)| !seen.contains(key)).map(|(key, _)| format!("{key}: remove the stale entry")));
+    problems.extend(entries.iter().filter(|(key, _)| !seen.contains(&key)).map(|(key, _)| format!("{key}: remove the stale entry")));
     report("console-window", &problems, "")
 }
 

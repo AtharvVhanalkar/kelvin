@@ -2,13 +2,12 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::process::ExitCode;
 
-use crate::source_tree::{report, rust_sources, worktree_root};
+use crate::source_tree::{SourceTree, report};
 
-pub fn run() -> ExitCode {
-    let root = worktree_root();
-    let files = rust_sources(&root);
-    let entries = listed_keys(&root);
-    let problems = evaluate(&files, &entries);
+pub fn run(tree: &SourceTree) -> ExitCode {
+    let files = tree.rust();
+    let entries = listed_keys(&tree.root);
+    let problems = evaluate(files, &entries);
     report("dead-pub", &problems, "; two items with one name hide each other")
 }
 
