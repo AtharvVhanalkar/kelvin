@@ -128,7 +128,6 @@ fn spawn_with_timeout(mut program: Command, arguments: &[String], work: &Path, t
 }
 
 fn run_in_copy(program: Command, case: &Case, work: &Path, before: &BTreeMap<String, Vec<u8>>) -> Option<Run> {
-    prepare(case, work).ok()?;
     if let Some(text) = &case.jobset {
         fs::write(work.join(cases::JOBSET_FILE), text).ok()?;
     }
@@ -147,8 +146,8 @@ fn run_in_copy(program: Command, case: &Case, work: &Path, before: &BTreeMap<Str
     }
     let mut after = BTreeMap::new();
     snapshot(work, "", &mut after);
-    let changed = after.iter().filter(|(path, bytes)| before.get(*path) != Some(*bytes)).map(|(p, b)| (p.clone(), b.clone())).collect();
     let deleted = before.keys().filter(|path| !after.contains_key(*path)).cloned().collect();
+    after.retain(|path, bytes| before.get(path) != Some(bytes));
     let work_text = work.to_string_lossy().into_owned();
     let temporary_names: Vec<String> = [Some(temporary), own_temporary].into_iter().flatten().map(|path| path.to_string_lossy().into_owned()).collect();
     let clean = |bytes: Vec<u8>| {
@@ -159,7 +158,7 @@ fn run_in_copy(program: Command, case: &Case, work: &Path, before: &BTreeMap<Str
         }
         mask_uuids(&text).split('\n').map(|line| if line.starts_with("Export time ") { "Export time <SECONDS> s" } else { line }).collect::<Vec<_>>().join("\n")
     };
-    Some(Run { code, stdout: clean(stdout), stderr: clean(stderr), changed, deleted })
+    Some(Run { code, stdout: clean(stdout), stderr: clean(stderr), changed: after, deleted })
 }
 
 fn identifier_directories(directory: &Path) -> std::collections::BTreeSet<String> {
@@ -514,33 +513,35 @@ pub fn compare_all(arguments: &[&str]) -> ExitCode {
     };
     let root = oracle_dir("cli-jobs");
     let cases = cases::cases(arguments.first().copied(), arguments.get(1).copied());
-    let mut before_cache: BTreeMap<String, BTreeMap<String, Vec<u8>>> = BTreeMap::new();
+    let mut previous = None;
+    let mut before = BTreeMap::new();
     let mut tallies: BTreeMap<String, Tally> = BTreeMap::new();
     let mut masks = Masks::default();
     let mut failures = Vec::new();
     let mut orders = Vec::new();
     for (index, case) in cases.iter().enumerate() {
         let started = Instant::now();
-        let key = format!("{}/{}", case.input.source_directory.display(), case.input.file);
-        if !before_cache.contains_key(&key) {
-            let scratch = root.join(own_scratch()).join("before");
-            if prepare(case, &scratch).is_err() {
-                failures.push(format!("{}: cannot copy the input", case.id));
-                continue;
-            }
-            let mut files = BTreeMap::new();
-            snapshot(&scratch, "", &mut files);
-            before_cache.clear();
-            before_cache.insert(key.clone(), files);
-            let _ = fs::remove_dir_all(&scratch);
+        let work = root.join(own_scratch()).join("kelvin");
+        if prepare(case, &work).is_err() {
+            failures.push(format!("{}: cannot copy the input", case.id));
+            continue;
         }
-        let before = &before_cache[&key];
+        let input = (&case.input.source_directory, &case.input.file);
+        if previous != Some(input) {
+            before.clear();
+            snapshot(&work, "", &mut before);
+            previous = Some(input);
+        }
         let cache = root.join("cache").join(&case.id);
         let kicad_run = match load(&cache) {
             Some(run) => run,
             None => {
                 let work = root.join(own_scratch()).join("kicad");
-                let Some(run) = run_in_copy(crate::kicad_cli::command(), case, &work, before) else {
+                if prepare(case, &work).is_err() {
+                    failures.push(format!("{}: cannot copy the input", case.id));
+                    continue;
+                }
+                let Some(run) = run_in_copy(crate::kicad_cli::command(), case, &work, &before) else {
                     failures.push(format!("{}: kicad-cli did not finish", case.id));
                     continue;
                 };
@@ -553,8 +554,7 @@ pub fn compare_all(arguments: &[&str]) -> ExitCode {
                 run
             }
         };
-        let work = root.join(own_scratch()).join("kelvin");
-        let Some(kelvin_run) = run_in_copy(Command::new(&kelvin), case, &work, before) else {
+        let Some(kelvin_run) = run_in_copy(Command::new(&kelvin), case, &work, &before) else {
             failures.push(format!("{}: kelvin did not finish", case.id));
             continue;
         };
