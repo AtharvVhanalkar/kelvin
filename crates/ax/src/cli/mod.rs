@@ -394,7 +394,8 @@ pub fn finish(mut out: Outcome, job: &Job) -> Outcome {
                 || path_uses_variables(&base.output_path)
                 || path_uses_variables(&base.working_output_path))
         {
-            base.path_variables = kelvin_engine::jobs::project_path_variables(&project, &base.var_overrides);
+            let path = if base.working_output_path.is_empty() { base.output_path.as_str() } else { base.working_output_path.as_str() };
+            base.path_variables = kelvin_engine::jobs::project_path_variables_for(&project, &base.var_overrides, path);
         }
     }
     out.code = run_job(&job, &mut out);

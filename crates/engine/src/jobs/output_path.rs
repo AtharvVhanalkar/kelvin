@@ -132,27 +132,42 @@ pub fn resolve_uri_by_env_vars(uri: &str, variables: &BTreeMap<String, String>) 
     expand_env_vars(&uri, variables, None, false)
 }
 
+#[derive(serde::Deserialize)]
+struct ProjectTextVariables {
+    #[serde(default)]
+    text_variables: BTreeMap<String, serde_json::Value>,
+}
+
 pub fn project_path_variables(project: &Path, overrides: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    path_variables(project, overrides, true)
+}
+
+pub fn project_path_variables_for(project: &Path, overrides: &BTreeMap<String, String>, path: &str) -> BTreeMap<String, String> {
+    path_variables(project, overrides, path.contains("CURRENT_"))
+}
+
+fn path_variables(project: &Path, overrides: &BTreeMap<String, String>, include_clock: bool) -> BTreeMap<String, String> {
     let mut variables = BTreeMap::new();
     let text_variables = std::fs::read_to_string(project.with_extension("kicad_pro"))
         .ok()
-        .and_then(|text| crate::project::json::parse(&text).ok())
-        .and_then(|file| file.get("text_variables").cloned());
-    if let Some(serde_json::Value::Object(entries)) = text_variables {
-        for (name, value) in entries {
-            if let Some(value) = value.as_str() {
-                variables.insert(name, value.to_string());
-            }
+        .and_then(|text| serde_json::from_str::<ProjectTextVariables>(text.strip_prefix('\u{feff}').unwrap_or(&text)).ok())
+        .map(|file| file.text_variables)
+        .unwrap_or_default();
+    for (name, value) in text_variables {
+        if let Some(value) = value.as_str() {
+            variables.insert(name, value.to_string());
         }
     }
     variables.extend(overrides.iter().map(|(name, value)| (name.clone(), value.clone())));
-    let clock = Clock::now();
     let name = project.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+    if include_clock || variables.values().any(|value| value.contains("CURRENT_")) {
+        let clock = Clock::now();
+        for (key, value) in [("CURRENT_DATE", clock.date), ("CURRENT_TIME_HH_MM_SS", clock.time_hh_mm_ss), ("CURRENT_TIME_LOCALE", clock.time_locale)] {
+            variables.insert(key.to_string(), value);
+        }
+    }
     for (key, value) in [
         ("PROJECTNAME", name),
-        ("CURRENT_DATE", clock.date),
-        ("CURRENT_TIME_HH_MM_SS", clock.time_hh_mm_ss),
-        ("CURRENT_TIME_LOCALE", clock.time_locale),
         ("ISSUE_DATE", String::new()),
         ("REVISION", String::new()),
         ("TITLE", String::new()),
