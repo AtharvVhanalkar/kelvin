@@ -31,10 +31,11 @@ Branch: `tmp-032-build`. Worktree: `/Users/hridyaagrawal/.t3/worktrees/kelvin/t3
 | page 2 MB | linux | 1628 s | 110,061,984 B (110.1 MB) | not built | `-Wl,-z,common-page-size=2097152 -Wl,-z,max-page-size=2097152`; kelvin only; job 162559348887 |
 | mimalloc without `no_thp` | linux | 1406 s | 110,060,432 B (110.1 MB) | not built | feature `v2` only; kelvin only; job 162559348588 |
 | panic=abort | linux | 2001 s | 97,504,776 B (97.5 MB) | 149,364,208 B (149.4 MB) | job 162559348650 |
+| panic=abort | macos | 8077 s | 74,089,888 B (74.1 MB) | 114,600,768 B (114.6 MB) | job 162559348648; 134.6 min for two fat-LTO binaries |
 | base | windows | 3618 s | 112,879,104 B (112.9 MB) | 178,579,968 B (178.6 MB) | job 162559349178 |
 | panic=abort | windows | 3525 s | 80,253,440 B (80.3 MB) | 120,400,384 B (120.4 MB) | job 162559348674 |
 
-The base macOS build, panic=abort macOS build and PGO training were still running in run `52541251530` when the macOS runners were needed for 0.3.1 release tests. No timing, output-comparison or peak-memory table has completed yet. All time rows will be reported with peak resident memory beside the time.
+The base macOS build and PGO training (macOS and Windows) were still running in run `52541251530` at 16:58 UTC. The macOS `panic=abort` build took 8077 s for `kelvin` + `kelvin-app`, about four times the Linux build time. No timing, output-comparison or peak-memory table has completed yet. All time rows will be reported with peak resident memory beside the time.
 
 ## Experiment matrix
 
