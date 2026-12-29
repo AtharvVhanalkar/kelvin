@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/exporters/step/exporter_step.cpp (buildFootprint3DShapes, buildTrack3DShape, buildZones3DShape, buildGraphic3DShape, buildBoard3DShapes, netFilterMatches).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use rayon::prelude::*;
 
@@ -63,6 +63,7 @@ struct Collector<'a> {
     model: StepModel,
     poly_shapes: BTreeMap<PcbLayerId, BTreeMap<String, ShapePolySet>>,
     poly_holes: BTreeMap<PcbLayerId, ShapePolySet>,
+    hole_cache: HashMap<(i32, i32, i32, i32, i32), (ShapePolySet, ShapePolySet)>,
     cache: &'a mut ModelCache,
     components: Vec<Body>,
     messages: Vec<(Severity, String)>,
@@ -106,7 +107,7 @@ pub fn build_board_3d_shapes(board: &Board, connectivity: &ConnectivityData, par
     );
     let mut model = model;
     model.fuse_shapes = params.fuse_shapes;
-    let mut collector = Collector { board, connectivity, params, layers, model, poly_shapes: BTreeMap::new(), poly_holes: BTreeMap::new(), cache, components: Vec::new(), messages: Vec::new(), mesh_format };
+    let mut collector = Collector { board, connectivity, params, layers, model, poly_shapes: BTreeMap::new(), poly_holes: BTreeMap::new(), hole_cache: HashMap::new(), cache, components: Vec::new(), messages: Vec::new(), mesh_format };
     let settings = ComponentSettings { board, params, z: collector.model.z(), origin: origin_for(board, params), mesh_format };
     prefetch_models(&settings, collector.cache);
     for (index, footprint) in board.footprints.iter().enumerate() {
@@ -144,6 +145,27 @@ impl Collector<'_> {
 
     fn shapes(&mut self, layer: PcbLayerId, net: &str) -> &mut ShapePolySet {
         self.poly_shapes.entry(layer).or_default().entry(net.to_string()).or_default()
+    }
+
+    fn hole_polygons(&mut self, hole: &ShapeSegment, position: V2) -> (ShapePolySet, ShapePolySet) {
+        let max_error = self.board.design.max_error;
+        let start = hole.get_start() - position;
+        let end = hole.get_end() - position;
+        let width = hole.width();
+        let key = (start.x, start.y, end.x, end.y, width);
+        let (raw, deflated) = self.hole_cache.entry(key).or_insert_with(|| {
+            let relative = ShapeSegment::new(start, end, width);
+            let mut raw = ShapePolySet::new();
+            relative.transform_to_polygon(&mut raw, max_error, ErrorLoc::Inside);
+            let mut deflated = raw.clone();
+            deflated.deflate(PLATING_THICKNESS / 2, CornerStrategy::RoundAllCorners, max_error);
+            (raw, deflated)
+        });
+        let mut raw = raw.clone();
+        raw.move_by(position);
+        let mut deflated = deflated.clone();
+        deflated.move_by(position);
+        (raw, deflated)
     }
 
     fn add_layer_polygons(&mut self, outlines_no_arcs: &ShapePolySet) {
@@ -196,17 +218,13 @@ impl Collector<'_> {
             let hole = pad.effective_hole_shape();
             let has_hole = pad.padstack.drill.size.x > 0 && pad.padstack.drill.size.y > 0;
             if has_hole {
-                let mut hole_poly = ShapePolySet::new();
-                hole.transform_to_polygon(&mut hole_poly, max_error, ErrorLoc::Inside);
-                hole_poly.deflate(PLATING_THICKNESS / 2, CornerStrategy::RoundAllCorners, max_error);
+                let (silk_hole, hole_poly) = self.hole_polygons(&hole, pad.pos);
                 for layer in pad.padstack.layer_set.seq() {
                     self.holes(layer).append_set(&hole_poly);
                 }
                 let plating = if pad.attribute == PadAttrib::Pth { PLATING_THICKNESS } else { 0 };
                 self.model.add_hole(&hole, plating, true, true);
                 if self.layers.contains(F_SILKS) || self.layers.contains(B_SILKS) {
-                    let mut silk_hole = ShapePolySet::new();
-                    hole.transform_to_polygon(&mut silk_hole, max_error, ErrorLoc::Inside);
                     if self.layers.contains(F_SILKS) {
                         self.holes(F_SILKS).append_set(&silk_hole);
                     }
@@ -383,9 +401,7 @@ impl Collector<'_> {
         let board = self.board;
         let max_error = board.design.max_error;
         let hole = crate::geom::shape_segment::ShapeSegment::new(via.pos, via.pos, via.drill_value(&board.legacy, net));
-        let mut hole_poly = ShapePolySet::new();
-        hole.transform_to_polygon(&mut hole_poly, max_error, ErrorLoc::Inside);
-        hole_poly.deflate(PLATING_THICKNESS / 2, CornerStrategy::RoundAllCorners, max_error);
+        let (silk_hole, hole_poly) = self.hole_polygons(&hole, via.pos);
         let (top, bottom) = via.layer_pair();
         if !skip_copper {
             for layer in self.layers.seq() {
@@ -401,8 +417,6 @@ impl Collector<'_> {
         }
         let hole_open = !self.params.fill_all_vias && via.padstack.drill.is_filled != Some(true) && via.padstack.drill.is_capped != Some(true);
         if (self.layers.contains(F_SILKS) || self.layers.contains(B_SILKS)) && hole_open {
-            let mut silk_hole = ShapePolySet::new();
-            hole.transform_to_polygon(&mut silk_hole, max_error, ErrorLoc::Inside);
             if top == F_CU && self.layers.contains(F_SILKS) {
                 self.holes(F_SILKS).append_set(&silk_hole);
             }
