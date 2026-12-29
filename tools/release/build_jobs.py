@@ -158,6 +158,15 @@ def _windows_run(argv, cwd, env, stdout_path, stderr_path, timeout):
     def to_seconds(ft):
         return (ft.high << 32 | ft.low) / 1e7
 
+    kernel32 = ctypes.windll.kernel32
+    psapi = ctypes.windll.psapi
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(FileTime)] * 4
+    kernel32.GetProcessTimes.restype = wintypes.BOOL
+    psapi.GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(ProcessMemoryCounters), wintypes.DWORD]
+    psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
     start = time.perf_counter()
     with open(stdout_path, "wb") as out, open(stderr_path, "wb") as err:
         process = subprocess.Popen(
@@ -165,6 +174,7 @@ def _windows_run(argv, cwd, env, stdout_path, stderr_path, timeout):
             stdin=subprocess.DEVNULL, stdout=out, stderr=err,
             creationflags=0x08000000,
         )
+        handle = kernel32.OpenProcess(0x0400 | 0x0010, False, process.pid)
         timed_out = False
         try:
             rc = process.wait(timeout=timeout)
@@ -176,16 +186,18 @@ def _windows_run(argv, cwd, env, stdout_path, stderr_path, timeout):
         peak = 0
         cpu = 0.0
         try:
-            handle = wintypes.HANDLE(int(process._handle))
             pmc = ProcessMemoryCounters()
             pmc.cb = ctypes.sizeof(pmc)
-            if ctypes.windll.psapi.GetProcessMemoryInfo(handle, ctypes.byref(pmc), pmc.cb):
+            if handle and psapi.GetProcessMemoryInfo(handle, ctypes.byref(pmc), pmc.cb):
                 peak = int(pmc.PeakWorkingSetSize)
             creation, exit_time, kernel, user = FileTime(), FileTime(), FileTime(), FileTime()
-            if ctypes.windll.kernel32.GetProcessTimes(handle, ctypes.byref(creation), ctypes.byref(exit_time), ctypes.byref(kernel), ctypes.byref(user)):
+            if handle and kernel32.GetProcessTimes(handle, ctypes.byref(creation), ctypes.byref(exit_time), ctypes.byref(kernel), ctypes.byref(user)):
                 cpu = to_seconds(kernel) + to_seconds(user)
         except Exception:
             pass
+        finally:
+            if handle:
+                kernel32.CloseHandle(handle)
     return {"rc": rc, "timed_out": timed_out, "wall_s": wall, "cpu_s": cpu, "peak_bytes": peak}
 
 
@@ -313,6 +325,9 @@ def run_app_snapshot(app_binary: str | Path, board: Board, demo_root: Path, work
             return None
     if not proj.exists():
         return None
+    project_dir = work_dir / "project"
+    copy_project(demo_dir, project_dir)
+    proj = project_dir / proj.name
     stdout_path = work_dir / "stdout.txt"
     stderr_path = work_dir / "stderr.txt"
     argv = [str(app_binary), "--snap", str(out_png), "board", "--at", "3", str(proj)]

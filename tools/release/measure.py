@@ -94,6 +94,7 @@ def command_compare(args):
     compared = 0
     by_job = {}
     base_signatures = {}
+    baseline_failed = []
     for board in boards:
         for job_name in all_jobs_for(board, selected_jobs):
             job = JOBS[job_name]
@@ -103,6 +104,12 @@ def command_compare(args):
                 run_dirs[name] = run_dir
                 result = run_job(binary, job, board, demo_root, run_dir, envs[name], timeout=args.timeout)
                 base_signatures[(board.name, job_name, name)] = signature(result)
+                if name == baseline and (result["rc"] != 0 or result["timed_out"]):
+                    baseline_failed.append({
+                        "board": board.name, "job": job_name,
+                        "rc": result["rc"], "timed_out": result["timed_out"],
+                        "stderr": result["stderr_tail"][-300:],
+                    })
             reference = base_signatures[(board.name, job_name, baseline)]
             for name, _ in binaries:
                 if name == baseline:
@@ -126,7 +133,9 @@ def command_compare(args):
                     diff = differences(reference, current)
                     failures.append({"board": board.name, "job": job_name, "variant": name, "diff": diff})
                     print(f"DIFFERENT {board.name} {job_name} {name}: {diff}", flush=True)
-    print(f"compared {compared} outputs on {len(boards)} boards, DIFFERENT {len(failures)}, noisy {len(noisy)}; per job {by_job}", flush=True)
+    print(f"compared {compared} outputs on {len(boards)} boards, DIFFERENT {len(failures)}, noisy {len(noisy)}, baseline non-zero {len(baseline_failed)}; per job {by_job}", flush=True)
+    for entry in baseline_failed:
+        print(f"base-failed {entry['board']} {entry['job']} rc={entry['rc']} timed_out={entry['timed_out']} {entry['stderr'][-150:]!r}", flush=True)
     payload = {
         "mode": "compare",
         "baseline": baseline,
@@ -135,6 +144,7 @@ def command_compare(args):
         "compared": compared,
         "different": failures,
         "noisy": noisy,
+        "baseline_failed": baseline_failed,
         "by_job": by_job,
     }
     if args.out:
