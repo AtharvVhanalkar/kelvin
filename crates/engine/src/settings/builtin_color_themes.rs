@@ -522,10 +522,6 @@ static COPPER_COLORS: [Color4d; 7] = [
         Color4d::css_rgba(242, 237, 161, 1.0),
 ];
 
-pub fn copper_colors() -> Vec<Color4d> {
-    COPPER_COLORS.to_vec()
-}
-
 pub(crate) fn copper_colors_ref() -> &'static [Color4d] {
     &COPPER_COLORS
 }
@@ -536,10 +532,6 @@ static USER_COLORS: [Color4d; 4] = [
         Color4d::css_rgba(216, 200, 82, 1.0),
         Color4d::css_rgba(194, 194, 194, 1.0),
 ];
-
-pub fn user_colors() -> Vec<Color4d> {
-    USER_COLORS.to_vec()
-}
 
 pub(crate) fn user_colors_ref() -> &'static [Color4d] {
     &USER_COLORS

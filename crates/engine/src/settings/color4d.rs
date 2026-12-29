@@ -221,15 +221,6 @@ impl Color4d {
         color
     }
 
-    pub fn from_css_rgba(&mut self, red: i32, green: i32, blue: i32, alpha: f64) -> &mut Color4d {
-        self.r = f64::from(red.clamp(0, 255)) / 255.0;
-        self.g = f64::from(green.clamp(0, 255)) / 255.0;
-        self.b = f64::from(blue.clamp(0, 255)) / 255.0;
-        self.a = alpha.clamp(0.0, 1.0);
-        self.m_text = None;
-        self
-    }
-
     pub const fn css_rgba(red: i32, green: i32, blue: i32, alpha: f64) -> Color4d {
         Color4d { r: css_channel(red), g: css_channel(green), b: css_channel(blue), a: clamp_alpha(alpha), m_text: None }
     }
