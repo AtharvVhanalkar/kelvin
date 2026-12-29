@@ -1,6 +1,6 @@
 # Progress
 
-[0.4.0 router comparison, 29 December](docs/progress/040-finish.md) · MacBook and PC reproduced 150 Wren gaps with identical copper. Further replays reached 147. The combined Zynq trial saved no gain.
+[0.4.0 router comparison, 29 December](docs/progress/040-finish.md) · Wren reproduced 150 open on the PC and MacBook, down from 621 on main. An independently checked replay of the saved route left 139 with no new KiCad findings.
 
 [Studio rendering, model coverage, frame times and three failed blind trials](docs/progress/024-studio.md)
 

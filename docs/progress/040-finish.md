@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-Wren leaves 150 of 4,651 connections open on the MacBook and PC, down from 621 on main. Both builds made identical copper. The extra supply and signal routes below are experiments on saved drafts.
+Wren left 150 connections open on two machines, down from 621 on main. A replay of the saved board closed 11 more with no new KiCad findings. The full automatic run still has to reproduce those 11.
 
 ## Starting point
 
@@ -921,6 +921,12 @@ Two replays from the 149-gap draft closed MGT_1V8 (`check-pivot41`, 148, `e92793
 
 On the mini, `mini-stack40` spent 481.7 s on the initial Zynq groups, opposite-face pairs and storage trees. The first recovery took a further 216.8 s for 15 inspections. Five trials passed design rules but broke 20, 17, 10, 8 and 5 existing joins. The deadline left no accepted result. A cut from 1,243 to 177 in the provisional mesh is not a routing score.
 
+## Wren supply paths on the saved PC route, 29 December 14:24 UTC
+
+A saved route from `pc-regions-4-v` started with 150 gaps. Replaying that exact copper in `mb-weave42c` on the MacBook with 87b3a6f386's redundant branch removal closed one gap in 26.98 s including reload and refill. Searching paths across the six signal layers closed ten more by 56.61 s. KiCad 10.0.7 refilled the copy in `weave/drc42c` and found 139 gaps. It added and removed zero findings relative to the PC's 14 errors and 249 warnings. No net lost a connection.
+
+The change removed eight tracks and one ground via, then added 119 tracks at 0.1 mm and 12 vias. The nearest new hole cleared its closest pad by 0.104166 mm. All four internal ground pours retained a single connected region. No tracks went onto those reference layers. Neither the board checks nor the clearance measurement establish how much current the new tracks can carry. This is a replay, separate from the full automatic result of 150. A copy of the experiment and proof scripts lives on the PC under `D:/kelvin/bench-runs/040-finish-28/resume29/keep/lab43.tgz`.
+
 ## For the orchestrator
 
 At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` returned 10.0.8. The following `sh C:/kelvin-build/user-files-check` reported a November baseline mismatch. Its two user timestamps were 20 November 01:23:13 and 28 December 08:37:26. Both predate this session. The private settings file at `C:/kelvin-build/kicad-config/10.0/kicad_common.json` changed at 15:04:05. A repeat read at 15:04:12 showed the same user timestamps. Keep the owner's files and baseline untouched.
@@ -1049,6 +1055,7 @@ At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` return
 | Start the first full Zynq check as soon as half the time has passed | The mini's `mini-memory37-full` spent 350 s on three memory groups. The first check interrupted round one with 268 conflicts. It ended at 468 open with 14 pairs in 803.75 s, against 386 and 15 in `mini-memory32-full`. The extra group had no valid path at its second data pad. `memory37-auto` verified 63 fewer length errors, 23 fewer skew errors and no additions. |
 | Let the remaining signals use the uninterrupted inner ground layers | mb-inner39 got down to 141 after a refill, but split the first ground layer into four pieces and lost 58.28 mm² there. Rejected. |
 | Combine the partial Zynq routes without budgeting the first validation | mini-stack40 saved the unchanged board after 787.68 s at a 900 s limit. The first recovery ran out of time before it kept any draft. |
+| Reuse the pre-tuning memory checkpoint to judge changes to later copper | The checkpoint kept the IDs of two A3 tracks but missed their final geometry. KiCad added a width warning even on the unchanged route. Replaying the matching A3 geometry in `42a-exact` and `42c` removed the warning without a rule change. |
 
 ## Next
 
