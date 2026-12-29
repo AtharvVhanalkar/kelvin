@@ -10,9 +10,14 @@ fetch() {
     case $name in $package|SHA256SUMS|SHA256SUMS.sig) gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > "$2/$name" ;; esac
   done
 }
-fetch "$1" feed-new & fetch "$2" feed-old & wait
-python -c "import hashlib;print('package under test', hashlib.sha256(open('feed-new/$package','rb').read()).hexdigest(), '$package')"
+fetch "$1" feed-new & current=$!
+if [ "$CHECK" = update ]; then
+  fetch "$2" feed-old & previous=$!
+fi
 pip install -q pyautogui pillow
+wait "$current"
+if [ "$CHECK" = update ]; then wait "$previous"; fi
+python -c "import hashlib;print('package under test', hashlib.file_digest(open('feed-new/$package','rb'),'sha256').hexdigest(), '$package')"
 if [ "$CHECK" = bots ]; then
   url=https://github.com/anomalyco/opencode/releases/download/v${OPENCODE:-2.2.5}; mkdir -p oc
   case $system in
