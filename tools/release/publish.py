@@ -4,6 +4,8 @@ Publishes the draft release v<version>, and only this script publishes one. It r
 docs/release/<version>-tested.tsv has a passed row for every check on Windows, macOS and Linux, made with the exact
 packages of the draft. --check stops before the publishing.
 
+EXCEPTIONS holds the checks that the owner allowed one named version to skip. Only the owner adds one.
+
 A row: system, check, sha256 of the tested package, "passed", evidence (a run link or the path of a screenshot).
 """
 import json, os, subprocess, sys
@@ -14,6 +16,9 @@ CHECKS = {
     "bots": "the Bots screen finds each agent program, answers one message and opens no other window",
     "update-with-agent": "the previous release updates to this one while an agent session is connected, and opens again",
     "new": "every feature and fix of the What's new list was used once in the packaged app",
+}
+EXCEPTIONS = {
+    ("0.3.1", "macos", "update-with-agent"): "0.3.0's own updater stops when an agent is connected (#229), so no 0.3.1 package can pass; the owner allowed it on 2026-12-29 and the release notes say to close the agents first",
 }
 
 version = sys.argv[1]
@@ -27,6 +32,9 @@ rows = [line.rstrip("\n").split("\t") for line in open(path)] if os.path.exists(
 missing = []
 for system, package in PACKAGES.items():
     for check, meaning in CHECKS.items():
+        if reason := EXCEPTIONS.get((version, system, check)):
+            print(f"{system} {check}: not passed, allowed for {version} only: {reason}")
+            continue
         found = [row for row in rows if len(row) == 5 and row[:2] == [system, check]]
         if not digests.get(package):
             missing.append(f"{system}: the draft has no {package}")
@@ -36,6 +44,7 @@ for system, package in PACKAGES.items():
             missing.append(f"{system} {check}{stale}: {meaning}")
 if missing:
     sys.exit("v" + version + " is not released. Not tested:\n- " + "\n- ".join(missing))
-print(f"v{version}: all {len(PACKAGES) * len(CHECKS)} checks passed on the packages of the draft")
+skipped = sum(key[0] == version for key in EXCEPTIONS)
+print(f"v{version}: {len(PACKAGES) * len(CHECKS) - skipped} checks passed on the packages of the draft, {skipped} allowed by the owner")
 if "--check" not in sys.argv:
     subprocess.run(["gh", "release", "edit", f"v{version}", "-R", "hridaya423/kelvin", "--draft=false", "--latest"], check=True)
