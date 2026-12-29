@@ -3,8 +3,7 @@
 use crate::settings::color4d::{Color4d, EdaColor};
 use crate::settings::layer_ids::*;
 
-pub fn default_theme() -> Vec<(i32, Color4d)> {
-    vec![
+static DEFAULT_THEME: [(i32, Color4d); 246] = [
         (LAYER_SCHEMATIC_ANCHOR, Color4d::css_rgba(0, 0, 255, 1.0)),
         (LAYER_SCHEMATIC_AUX_ITEMS, Color4d::css_rgba(0, 0, 0, 1.0)),
         (LAYER_SCHEMATIC_BACKGROUND, Color4d::css_rgba(245, 244, 239, 1.0)),
@@ -251,11 +250,17 @@ pub fn default_theme() -> Vec<(i32, Color4d)> {
         (LAYER_3D_SOLDERMASK_BOTTOM, Color4d::new(0.08, 0.2, 0.14, 0.83)),
         (LAYER_3D_SOLDERMASK_TOP, Color4d::new(0.08, 0.2, 0.14, 0.83)),
         (LAYER_3D_SOLDERPASTE, Color4d::new(0.5, 0.5, 0.5, 1.0)),
-    ]
+];
+
+pub fn default_theme() -> Vec<(i32, Color4d)> {
+    DEFAULT_THEME.to_vec()
 }
 
-pub fn classic_theme() -> Vec<(i32, Color4d)> {
-    vec![
+pub(crate) fn default_theme_ref() -> &'static [(i32, Color4d)] {
+    &DEFAULT_THEME
+}
+
+static CLASSIC_THEME: [(i32, Color4d); 241] = [
         (LAYER_SCHEMATIC_ANCHOR, Color4d::css_rgba(0, 0, 255, 1.0)),
         (LAYER_SCHEMATIC_AUX_ITEMS, Color4d::from_eda_color(EdaColor::Black)),
         (LAYER_SCHEMATIC_BACKGROUND, Color4d::from_eda_color(EdaColor::White)),
@@ -266,10 +271,10 @@ pub fn classic_theme() -> Vec<(i32, Color4d)> {
         (LAYER_DEVICE_BACKGROUND, Color4d::from_eda_color(EdaColor::LightYellow)),
         (LAYER_DEVICE, Color4d::from_eda_color(EdaColor::Red)),
         (LAYER_SCHEMATIC_CURSOR, Color4d::from_eda_color(EdaColor::Black)),
-        (LAYER_DNP_MARKER, Color4d::from_eda_color(EdaColor::PureRed).with_alpha(0.85)),
-        (LAYER_EXCLUDED_FROM_SIM, Color4d::from_eda_color(EdaColor::LightGray).with_alpha(0.95)),
-        (LAYER_ERC_ERR, Color4d::from_eda_color(EdaColor::PureRed).with_alpha(0.8)),
-        (LAYER_ERC_WARN, Color4d::from_eda_color(EdaColor::PureGreen).with_alpha(0.8)),
+        (LAYER_DNP_MARKER, Color4d::from_eda_color_with_alpha(EdaColor::PureRed, 0.85)),
+        (LAYER_EXCLUDED_FROM_SIM, Color4d::from_eda_color_with_alpha(EdaColor::LightGray, 0.95)),
+        (LAYER_ERC_ERR, Color4d::from_eda_color_with_alpha(EdaColor::PureRed, 0.8)),
+        (LAYER_ERC_WARN, Color4d::from_eda_color_with_alpha(EdaColor::PureGreen, 0.8)),
         (LAYER_ERC_EXCLUSION, Color4d::from_eda_color(EdaColor::LightGray)),
         (LAYER_FIELDS, Color4d::from_eda_color(EdaColor::Magenta)),
         (LAYER_SCHEMATIC_GRID, Color4d::from_eda_color(EdaColor::DarkGray)),
@@ -280,7 +285,7 @@ pub fn classic_theme() -> Vec<(i32, Color4d)> {
         (LAYER_HIERLABEL, Color4d::from_eda_color(EdaColor::Brown)),
         (LAYER_LOCLABEL, Color4d::from_eda_color(EdaColor::Black)),
         (LAYER_NETCLASS_REFS, Color4d::from_eda_color(EdaColor::Black)),
-        (LAYER_DRAG_NET_COLLISION, Color4d::from_eda_color(EdaColor::PureRed).with_alpha(0.8)),
+        (LAYER_DRAG_NET_COLLISION, Color4d::from_eda_color_with_alpha(EdaColor::PureRed, 0.8)),
         (LAYER_RULE_AREAS, Color4d::from_eda_color(EdaColor::Red)),
         (LAYER_NOCONNECT, Color4d::from_eda_color(EdaColor::Blue)),
         (LAYER_NOTES, Color4d::from_eda_color(EdaColor::LightBlue)),
@@ -292,7 +297,7 @@ pub fn classic_theme() -> Vec<(i32, Color4d)> {
         (LAYER_REFERENCEPART, Color4d::from_eda_color(EdaColor::Cyan)),
         (LAYER_SELECTION_SHADOWS, Color4d::new(0.4, 0.7, 1.0, 0.8)),
         (LAYER_SHEET, Color4d::from_eda_color(EdaColor::Magenta)),
-        (LAYER_SHEET_BACKGROUND, Color4d::from_eda_color(EdaColor::White).with_alpha(0.0)),
+        (LAYER_SHEET_BACKGROUND, Color4d::from_eda_color_with_alpha(EdaColor::White, 0.0)),
         (LAYER_SHEETFILENAME, Color4d::from_eda_color(EdaColor::Brown)),
         (LAYER_SHEETFIELDS, Color4d::from_eda_color(EdaColor::Magenta)),
         (LAYER_SHEETLABEL, Color4d::from_eda_color(EdaColor::Cyan)),
@@ -370,13 +375,13 @@ pub fn classic_theme() -> Vec<(i32, Color4d)> {
         (GERBVIEW_LAYER_ID_START + 58, Color4d::from_eda_color(EdaColor::Magenta)),
         (GERBVIEW_LAYER_ID_START + 59, Color4d::from_eda_color(EdaColor::Red)),
         (LAYER_ANCHOR, Color4d::from_eda_color(EdaColor::Blue)),
-        (LAYER_LOCKED_ITEM_SHADOW, Color4d::from_eda_color(EdaColor::Blue).with_alpha(0.6)),
-        (LAYER_CONFLICTS_SHADOW, Color4d::from_eda_color(EdaColor::Red).with_alpha(0.5)),
+        (LAYER_LOCKED_ITEM_SHADOW, Color4d::from_eda_color_with_alpha(EdaColor::Blue, 0.6)),
+        (LAYER_CONFLICTS_SHADOW, Color4d::from_eda_color_with_alpha(EdaColor::Red, 0.5)),
         (LAYER_AUX_ITEMS, Color4d::from_eda_color(EdaColor::White)),
         (LAYER_PCB_BACKGROUND, Color4d::from_eda_color(EdaColor::Black)),
         (LAYER_CURSOR, Color4d::from_eda_color(EdaColor::White)),
-        (LAYER_DRC_ERROR, Color4d::from_eda_color(EdaColor::PureRed).with_alpha(0.8)),
-        (LAYER_DRC_WARNING, Color4d::from_eda_color(EdaColor::PureGreen).with_alpha(0.8)),
+        (LAYER_DRC_ERROR, Color4d::from_eda_color_with_alpha(EdaColor::PureRed, 0.8)),
+        (LAYER_DRC_WARNING, Color4d::from_eda_color_with_alpha(EdaColor::PureGreen, 0.8)),
         (LAYER_DRC_EXCLUSION, Color4d::from_eda_color(EdaColor::White)),
         (LAYER_GRID, Color4d::from_eda_color(EdaColor::DarkGray)),
         (LAYER_GRID_AXES, Color4d::from_eda_color(EdaColor::Blue)),
@@ -497,11 +502,17 @@ pub fn classic_theme() -> Vec<(i32, Color4d)> {
         (LAYER_3D_SOLDERMASK_BOTTOM, Color4d::new(0.08, 0.2, 0.14, 0.83)),
         (LAYER_3D_SOLDERMASK_TOP, Color4d::new(0.08, 0.2, 0.14, 0.83)),
         (LAYER_3D_SOLDERPASTE, Color4d::new(0.5, 0.5, 0.5, 1.0)),
-    ]
+];
+
+pub fn classic_theme() -> Vec<(i32, Color4d)> {
+    CLASSIC_THEME.to_vec()
 }
 
-pub fn copper_colors() -> Vec<Color4d> {
-    vec![
+pub(crate) fn classic_theme_ref() -> &'static [(i32, Color4d)] {
+    &CLASSIC_THEME
+}
+
+static COPPER_COLORS: [Color4d; 7] = [
         Color4d::css_rgba(237, 124, 51, 1.0),
         Color4d::css_rgba(91, 195, 235, 1.0),
         Color4d::css_rgba(247, 111, 142, 1.0),
@@ -509,14 +520,27 @@ pub fn copper_colors() -> Vec<Color4d> {
         Color4d::css_rgba(40, 204, 217, 1.0),
         Color4d::css_rgba(232, 178, 167, 1.0),
         Color4d::css_rgba(242, 237, 161, 1.0),
-    ]
+];
+
+pub fn copper_colors() -> Vec<Color4d> {
+    COPPER_COLORS.to_vec()
 }
 
-pub fn user_colors() -> Vec<Color4d> {
-    vec![
+pub(crate) fn copper_colors_ref() -> &'static [Color4d] {
+    &COPPER_COLORS
+}
+
+static USER_COLORS: [Color4d; 4] = [
         Color4d::css_rgba(89, 148, 220, 1.0),
         Color4d::css_rgba(180, 219, 210, 1.0),
         Color4d::css_rgba(216, 200, 82, 1.0),
         Color4d::css_rgba(194, 194, 194, 1.0),
-    ]
+];
+
+pub fn user_colors() -> Vec<Color4d> {
+    USER_COLORS.to_vec()
+}
+
+pub(crate) fn user_colors_ref() -> &'static [Color4d] {
+    &USER_COLORS
 }

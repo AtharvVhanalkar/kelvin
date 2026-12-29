@@ -1,12 +1,13 @@
 // Port of KiCad 10.0.8 common/settings/color_settings.cpp and include/settings/color_settings.h.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
+use std::sync::LazyLock;
 
 use serde_json::Value;
 
 use crate::project::json;
 
-use super::builtin_color_themes::{classic_theme, copper_colors, default_theme, user_colors};
+use super::builtin_color_themes::{classic_theme_ref, copper_colors_ref, default_theme_ref, user_colors_ref};
 use super::color4d::Color4d;
 use super::color_settings_table::COLOR_PARAMS;
 use super::json_settings::{JsonSettings, SettingsLoc};
@@ -33,28 +34,149 @@ impl Default for ColorSettings {
     }
 }
 
-pub fn color_map_params() -> Vec<(String, i32, Color4d)> {
-    let defaults: HashMap<i32, Color4d> = default_theme().into_iter().collect();
+const GERBVIEW_LAYER_PATHS: [&str; 64] = [
+    "gerbview.layers.0",
+    "gerbview.layers.1",
+    "gerbview.layers.2",
+    "gerbview.layers.3",
+    "gerbview.layers.4",
+    "gerbview.layers.5",
+    "gerbview.layers.6",
+    "gerbview.layers.7",
+    "gerbview.layers.8",
+    "gerbview.layers.9",
+    "gerbview.layers.10",
+    "gerbview.layers.11",
+    "gerbview.layers.12",
+    "gerbview.layers.13",
+    "gerbview.layers.14",
+    "gerbview.layers.15",
+    "gerbview.layers.16",
+    "gerbview.layers.17",
+    "gerbview.layers.18",
+    "gerbview.layers.19",
+    "gerbview.layers.20",
+    "gerbview.layers.21",
+    "gerbview.layers.22",
+    "gerbview.layers.23",
+    "gerbview.layers.24",
+    "gerbview.layers.25",
+    "gerbview.layers.26",
+    "gerbview.layers.27",
+    "gerbview.layers.28",
+    "gerbview.layers.29",
+    "gerbview.layers.30",
+    "gerbview.layers.31",
+    "gerbview.layers.32",
+    "gerbview.layers.33",
+    "gerbview.layers.34",
+    "gerbview.layers.35",
+    "gerbview.layers.36",
+    "gerbview.layers.37",
+    "gerbview.layers.38",
+    "gerbview.layers.39",
+    "gerbview.layers.40",
+    "gerbview.layers.41",
+    "gerbview.layers.42",
+    "gerbview.layers.43",
+    "gerbview.layers.44",
+    "gerbview.layers.45",
+    "gerbview.layers.46",
+    "gerbview.layers.47",
+    "gerbview.layers.48",
+    "gerbview.layers.49",
+    "gerbview.layers.50",
+    "gerbview.layers.51",
+    "gerbview.layers.52",
+    "gerbview.layers.53",
+    "gerbview.layers.54",
+    "gerbview.layers.55",
+    "gerbview.layers.56",
+    "gerbview.layers.57",
+    "gerbview.layers.58",
+    "gerbview.layers.59",
+    "gerbview.layers.60",
+    "gerbview.layers.61",
+    "gerbview.layers.62",
+    "gerbview.layers.63",
+];
+
+const VIEWER_3D_USER_PATHS: [&str; 45] = [
+    "3d_viewer.user_1",
+    "3d_viewer.user_2",
+    "3d_viewer.user_3",
+    "3d_viewer.user_4",
+    "3d_viewer.user_5",
+    "3d_viewer.user_6",
+    "3d_viewer.user_7",
+    "3d_viewer.user_8",
+    "3d_viewer.user_9",
+    "3d_viewer.user_10",
+    "3d_viewer.user_11",
+    "3d_viewer.user_12",
+    "3d_viewer.user_13",
+    "3d_viewer.user_14",
+    "3d_viewer.user_15",
+    "3d_viewer.user_16",
+    "3d_viewer.user_17",
+    "3d_viewer.user_18",
+    "3d_viewer.user_19",
+    "3d_viewer.user_20",
+    "3d_viewer.user_21",
+    "3d_viewer.user_22",
+    "3d_viewer.user_23",
+    "3d_viewer.user_24",
+    "3d_viewer.user_25",
+    "3d_viewer.user_26",
+    "3d_viewer.user_27",
+    "3d_viewer.user_28",
+    "3d_viewer.user_29",
+    "3d_viewer.user_30",
+    "3d_viewer.user_31",
+    "3d_viewer.user_32",
+    "3d_viewer.user_33",
+    "3d_viewer.user_34",
+    "3d_viewer.user_35",
+    "3d_viewer.user_36",
+    "3d_viewer.user_37",
+    "3d_viewer.user_38",
+    "3d_viewer.user_39",
+    "3d_viewer.user_40",
+    "3d_viewer.user_41",
+    "3d_viewer.user_42",
+    "3d_viewer.user_43",
+    "3d_viewer.user_44",
+    "3d_viewer.user_45",
+];
+
+static COLOR_MAP_PARAMS: LazyLock<Vec<(&'static str, i32, Color4d)>> = LazyLock::new(build_color_map_params);
+
+fn build_color_map_params() -> Vec<(&'static str, i32, Color4d)> {
+    let defaults: HashMap<i32, Color4d> = default_theme_ref().iter().map(|(layer, color)| (*layer, color.clone())).collect();
     let board_start = COLOR_PARAMS.iter().position(|(path, _)| *path == "board.anchor").expect("the table has board.anchor");
-    let mut params = Vec::new();
+    let mut params = Vec::with_capacity(COLOR_PARAMS.len() + GERBVIEW_LAYER_PATHS.len() + VIEWER_3D_USER_PATHS.len());
     for (path, layer) in &COLOR_PARAMS[..board_start] {
-        params.push((path.to_string(), *layer, defaults[layer].clone()));
+        params.push((*path, *layer, defaults[layer].clone()));
     }
     for i in 0..GERBER_DRAWLAYERS_COUNT {
         let id = GERBVIEW_LAYER_ID_START + i;
-        if let Some(color) = defaults.get(&id) {
-            params.push((format!("gerbview.layers.{i}"), id, color.clone()));
+        if let (Some(path), Some(color)) = (GERBVIEW_LAYER_PATHS.get(i as usize), defaults.get(&id)) {
+            params.push((*path, id, color.clone()));
         }
     }
     for (path, layer) in &COLOR_PARAMS[board_start..] {
-        params.push((path.to_string(), *layer, defaults[layer].clone()));
+        params.push((*path, *layer, defaults[layer].clone()));
     }
     for layer in LAYER_3D_USER_1..=LAYER_3D_USER_45 {
         let index = layer - LAYER_3D_USER_1;
         let pcb_layer = map_3d_layer_to_pcb_layer(layer);
-        params.push((format!("3d_viewer.user_{}", index + 1), layer, defaults[&pcb_layer].clone()));
+        params.push((VIEWER_3D_USER_PATHS[index as usize], layer, defaults[&pcb_layer].clone()));
     }
     params
+}
+
+pub fn color_map_params() -> &'static [(&'static str, i32, Color4d)] {
+    COLOR_MAP_PARAMS.as_slice()
 }
 
 impl ColorSettings {
@@ -63,14 +185,14 @@ impl ColorSettings {
     }
 
     pub fn get_default_color(&self, layer: i32) -> Color4d {
-        if let Some((_, _, color)) = color_map_params().into_iter().find(|(_, key, _)| *key == layer) {
-            return color;
+        if let Some((_, _, color)) = color_map_params().iter().find(|entry| entry.1 == layer) {
+            return color.clone();
         }
         if is_copper_layer(layer) {
-            let colors = copper_colors();
+            let colors = copper_colors_ref();
             colors[layer as usize % colors.len()].clone()
         } else {
-            let colors = user_colors();
+            let colors = user_colors_ref();
             colors[layer as usize % colors.len()].clone()
         }
     }
@@ -104,12 +226,12 @@ impl Params for ColorSettings {
         name_spec().load(&mut self.display_name, doc, reset_if_missing);
         override_spec().load(&mut self.override_sch_item_colors, doc, reset_if_missing);
         for (path, key, default) in color_map_params() {
-            match json::at(doc, &path).and_then(Color4d::from_json) {
+            match json::at(doc, *path).and_then(Color4d::from_json) {
                 Some(color) => {
-                    self.colors.insert(key, color);
+                    self.colors.insert(*key, color);
                 }
                 None if reset_if_missing => {
-                    self.colors.insert(key, default);
+                    self.colors.insert(*key, default.clone());
                 }
                 None => {}
             }
@@ -125,13 +247,13 @@ impl Params for ColorSettings {
         modified |= !override_spec().matches_file(&self.override_sch_item_colors, doc, resets_params_if_missing);
         override_spec().store(&self.override_sch_item_colors, doc);
         for (path, key, default) in color_map_params() {
-            let matches = match json::at(doc, &path).and_then(Color4d::from_json) {
-                Some(file_color) => self.colors.get(&key).is_some_and(|color| *color == file_color),
-                None if !resets_params_if_missing => !self.colors.contains_key(&key),
-                None => self.colors.get(&key).is_none_or(|color| *color == default),
+            let matches = match json::at(doc, *path).and_then(Color4d::from_json) {
+                Some(file_color) => self.colors.get(key).is_some_and(|color| *color == file_color),
+                None if !resets_params_if_missing => !self.colors.contains_key(key),
+                None => self.colors.get(key).is_none_or(|color| *color == *default),
             };
             modified |= !matches;
-            json::set(doc, &path, self.colors.get(&key).cloned().unwrap_or_default().to_json());
+            json::set(doc, *path, self.colors.get(key).cloned().unwrap_or_default().to_json());
         }
         modified
     }
@@ -143,7 +265,7 @@ impl Params for ColorSettings {
         self.display_name = name_spec().default_value();
         self.override_sch_item_colors = false;
         for (_, key, default) in color_map_params() {
-            self.colors.insert(key, default);
+            self.colors.insert(*key, default.clone());
         }
     }
 
@@ -212,16 +334,24 @@ pub fn split_footprint_theme(theme: &ColorSettingsFile, filename: &str) -> Optio
     Some(footprints)
 }
 
+static BUILTIN_COLOR_SETTINGS: LazyLock<[ColorSettings; 2]> = LazyLock::new(|| {
+    let mut default = ColorSettings::default();
+    default.display_name = "KiCad Default".to_string();
+    default.colors = color_map_params().iter().map(|(_, key, color)| (*key, color.clone())).collect();
+    let mut classic = ColorSettings::default();
+    classic.display_name = "KiCad Classic".to_string();
+    classic.params_enabled = false;
+    classic.colors = classic_theme_ref().iter().map(|(layer, color)| (*layer, color.clone())).collect();
+    [default, classic]
+});
+
 pub fn create_builtin_color_settings() -> Vec<ColorSettingsFile> {
     let mut default = new_color_settings(COLOR_BUILTIN_DEFAULT, false);
-    default.values.set_name("KiCad Default");
+    default.values = BUILTIN_COLOR_SETTINGS[0].clone();
     default.write_file = false;
-    default.load();
 
     let mut classic = new_color_settings(COLOR_BUILTIN_CLASSIC, false);
-    classic.values.set_name("KiCad Classic");
+    classic.values = BUILTIN_COLOR_SETTINGS[1].clone();
     classic.write_file = false;
-    classic.values.params_enabled = false;
-    classic.values.colors = classic_theme().into_iter().collect::<BTreeMap<_, _>>().into_iter().collect();
     vec![default, classic]
 }
