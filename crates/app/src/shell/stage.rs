@@ -289,9 +289,10 @@ impl State {
             _ => (Vec::new(), Vec::new()),
         };
         if shown.len() > 1 {
-            let members: Vec<_> = shown.iter().take(if shown.len() > 10 { 3 } else { 10 }).map(|&id| self.selection_member(id).unwrap_or_else(|| SelectionMember {
+            let mut members: Vec<_> = shown.iter().take(if shown.len() > 10 { 3 } else { 10 }).map(|&id| self.selection_member(id).unwrap_or_else(|| SelectionMember {
                 id, kind: "Item".into(), reference: id.to_string(), value: String::new(),
             })).collect();
+            members.sort_by(|a, b| kelvin_engine::sch::lib_symbol::str_num_cmp(&a.reference, &b.reference).then_with(|| a.id.cmp(&b.id)));
             return Some(Selection {
                 remaining: shown.len() - members.len(), members, kind: String::new(), reference: format!("{} objects selected", shown.len()),
                 value: String::new(), groups, actions, stand_in: None,
