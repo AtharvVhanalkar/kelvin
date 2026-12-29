@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "target": "x86_64-pc-windows-msvc",
+  "rustc": "rustc 1.101.0 (4fe83d837 2026-12-22)\nbinary: rustc\ncommit-hash: 4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25\ncommit-date: 2026-12-22\nhost: x86_64-pc-windows-msvc\nrelease: 1.101.0\nLLVM version: 23.1.8",
+  "source_sha256": "49761d4e027e4699429466b1ba4c5ca7c5c78d4477bd8b97ccc23e7667343eb1",
+  "profile_sha256": "d9dc74849d9a89a79fa4ac8548c17b14e2b50c39e6feefe0b6f2478e7bd796b4",
+  "profile_bytes": 2310280,
+  "functions": 4749,
+  "trained_at": "2026-12-29T17:16:23Z",
+  "training_boards": [
+    "pic_programmer",
+    "video",
+    "kit-dev-coldfire-xilinx_5213",
+    "ecc83",
+    "cm5_minima",
+    "royalblue54L_feather",
+    "complex_hierarchy",
+    "simulation"
+  ],
+  "cli_runs": 112,
+  "cli_ok": 112,
+  "app_snapshots": 3,
+  "app_snapshots_attempted": 3,
+  "instrumented_build_seconds": 9967.2,
+  "instrumented_kelvin_bytes": 203285504,
+  "instrumented_kelvin_app_bytes": 311666176
+}
