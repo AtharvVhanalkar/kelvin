@@ -128,10 +128,18 @@ jobs:
           export PATH="$PATH:$RUNNER_TEMP/tools"
           for tool in CC CXX AR; do export "${tool}_${TARGET//-/_}=$PWD/.github/no-c-compiler"; done
           cargo +stable check --locked --workspace --all-targets --target "$TARGET"
-      - if: github.ref == 'refs/heads/main'
-        run: python3 .github/unchanged_files.py record target/built-from.json
+      - name: Record the inputs only if Cargo rebuilt something
+        id: record
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        run: |
+          if [ -f target/built-from.json ]; then
+            changed=$(find target -type f -path '*/.fingerprint/*' -newer target/built-from.json -print -quit)
+            [ -n "$changed" ] || exit 0
+          fi
+          python3 .github/unchanged_files.py record target/built-from.json
+          echo "save=true" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: github.ref == 'refs/heads/main'
+        if: steps.record.outputs.save == 'true'
         with:
           path: *build
           key: ${{ steps.cache.outputs.cache-primary-key }}
