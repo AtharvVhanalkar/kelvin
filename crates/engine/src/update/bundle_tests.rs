@@ -215,7 +215,7 @@ fn a_helper_that_cannot_start_clears_the_request_and_says_so() {
 fn an_update_whose_old_version_is_still_installed_or_whose_new_version_has_no_leftover_is_cleaned_and_the_request_is_cleared() {
     let fixture = build("recover-clean", NEW);
     let guard = fixture.lock();
-    let txn = fixture.transaction();
+    let txn = Txn::new(NEW, OLD, &fixture.root, Some(Vec::new()));
     std::fs::create_dir_all(txn.stage()).unwrap();
     fake_unit(&txn.staged(), NEW);
     journal::write(&guard, &txn).unwrap();
@@ -223,6 +223,7 @@ fn an_update_whose_old_version_is_still_installed_or_whose_new_version_has_no_le
     drop(guard);
     fixture.recover();
     assert_eq!((txn.stage().exists(), installed_version(&fixture.root).unwrap()), (false, OLD.to_owned()), "a helper that stopped before the exchange leaves the old version whole");
+    assert!(std::fs::read_to_string(fixture.work.stopped()).unwrap().starts_with(NEW), "the user hears that the update they asked for did not finish");
     assert!(!fixture.work.journal().exists());
 
     let guard = fixture.lock();

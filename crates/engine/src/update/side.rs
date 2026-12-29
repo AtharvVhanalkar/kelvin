@@ -197,7 +197,7 @@ pub(super) fn install(install: &Install, work: &Work, running: &str, ready: &Rea
     }
 }
 
-fn start(install: &Install, running: &str, arguments: &[String]) -> Result<(), Failure> {
+pub(super) fn start(install: &Install, running: &str, arguments: &[String]) -> Result<(), Failure> {
     let directory = std::env::current_dir().ok().filter(|directory| directory.is_dir());
     let launcher = layout::gui_launcher(&install.root);
     swap::spawn_detached(&launcher, arguments, directory.as_deref().or(Some(&install.root)), Some((AFTER_VARIABLE, running)))
