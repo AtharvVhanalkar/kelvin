@@ -62,12 +62,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: ${{ matrix.kind == 'test' && github.event_name == 'pull_request' && 2 || 1 }}
+      - name: Check whether the PR can affect the engine tests
+        id: changes
+        if: matrix.kind == 'test' && github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git diff --quiet --no-renames "$BASE" HEAD -- . \
+            ':!crates/app/src/' ':!crates/cli/src/' ':!crates/ax/src/' \
+            ':!crates/plugins/src/' ':!crates/api/src/' ':!crates/render/src/' \
+            ':!xtask/src/' ':!xtask/checks/' ':!xtask/source-checks/'; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
       - id: rust
+        if: &build_needed steps.changes.outputs.skip != 'true'
         run: |
           rustup update stable --no-self-update
           echo "version=$(rustc +stable --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: cache
+        if: *build_needed
         with:
           path: &build |
             target
@@ -78,7 +93,8 @@ jobs:
           restore-keys: |
             ${{ matrix.kind }}-${{ matrix.target || matrix.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}-
             ${{ matrix.kind }}-${{ matrix.target || matrix.os }}-${{ steps.rust.outputs.version }}-
-      - run: python3 .github/unchanged_files.py apply target/built-from.json
+      - if: *build_needed
+        run: python3 .github/unchanged_files.py apply target/built-from.json
       # A new Cargo.lock brings new workspace builds; the old ones would stay in the cache for good.
       - if: steps.cache.outputs.cache-matched-key != '' && !contains(steps.cache.outputs.cache-matched-key, hashFiles('Cargo.lock'))
         run: |
@@ -99,7 +115,7 @@ jobs:
           rustup component add clippy --toolchain stable
           cargo +stable clippy --locked --workspace --all-targets
       - name: Test parsing, file integrity, fonts and text evaluation
-        if: matrix.kind == 'test'
+        if: matrix.kind == 'test' && steps.changes.outputs.skip != 'true'
         run: |
           cargo +stable test --locked -p kelvin-engine \
             --test barcode_load_save --test kill_mid_save --test pcb_text_vars \
