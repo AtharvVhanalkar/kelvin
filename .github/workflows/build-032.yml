@@ -1106,6 +1106,8 @@ jobs:
             --binary v2_apm0=work/bins/mimalloc_v2/kelvin \
             --binary v2_pd1_apm1=work/bins/mimalloc_v2/kelvin \
             --binary v2_pd1_ext0=work/bins/mimalloc_v2/kelvin \
+            --binary v2_apm1=work/bins/mimalloc_v2/kelvin \
+            --binary v2_collect1000=work/bins/mimalloc_v2/kelvin \
             --binary v2_arena16=work/bins/mimalloc_v2/kelvin \
             --binary v2_arena0=work/bins/mimalloc_v2/kelvin \
             --binary v2_abandon=work/bins/mimalloc_v2/kelvin \
@@ -1117,6 +1119,8 @@ jobs:
             --env v2_apm0=MIMALLOC_ARENA_PURGE_MULT=0 \
             --env v2_pd1_apm1=MIMALLOC_PURGE_DELAY=1,MIMALLOC_ARENA_PURGE_MULT=1 \
             --env v2_pd1_ext0=MIMALLOC_PURGE_DELAY=1,MIMALLOC_PURGE_EXTEND_DELAY=0 \
+            --env v2_apm1=MIMALLOC_ARENA_PURGE_MULT=1 \
+            --env v2_collect1000=MIMALLOC_GENERIC_COLLECT=1000 \
             --env v2_arena16=MIMALLOC_ARENA_RESERVE=16M \
             --env v2_arena0=MIMALLOC_ARENA_RESERVE=0 \
             --env v2_abandon=MIMALLOC_ABANDONED_PAGE_PURGE=1 \
