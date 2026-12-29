@@ -10,17 +10,15 @@ static LIMITED: AtomicBool = AtomicBool::new(false);
 
 // Forced by mimalloc 2.3: it crashes where a memory limit refuses it a large block, and the simulation worker must report that limit.
 extern "C" fn choose(count: c_int, words: *const *const c_char, _: *const *const c_char) {
-    if count > 1 {
-        let first = unsafe { CStr::from_ptr(*words.add(1)) }.to_bytes();
-        if first == kelvin_ax::sim_worker::SIM_WORKER.as_bytes()
-            || first == b"--version"
-            || first == b"-v"
-            || first == b"--help"
-            || first == b"-h"
-            || first == b"version"
-        {
-            LIMITED.store(true, Ordering::Relaxed);
+    let mut limited = count <= 1;
+    for index in 1..count.max(0) as usize {
+        let arg = unsafe { CStr::from_ptr(*words.add(index)) }.to_bytes();
+        if arg == b"--help" || arg == b"-h" || (index == 1 && matches!(arg, b"--version" | b"-v" | b"version") || (index == 1 && arg == kelvin_ax::sim_worker::SIM_WORKER.as_bytes())) {
+            limited = true;
         }
+    }
+    if limited {
+        LIMITED.store(true, Ordering::Relaxed);
     }
 }
 
