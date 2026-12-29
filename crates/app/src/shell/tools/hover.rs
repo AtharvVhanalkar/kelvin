@@ -85,7 +85,7 @@ fn board_probe(s: &State, at: V2) -> Option<(Painted, Option<Overlap>)> {
         if let Some(tracks) = ordered.filter(|kept| kept.len() > 1) {
             let revision = super::revision(s)?;
             let overlap = match s.tools.select.hover.as_ref().and_then(|h| h.overlap.as_ref()) {
-                Some(held) if held.revision == revision && held.tracks == tracks => held.clone(),
+                Some(held) if held.revision == revision && held.tracks.len() == tracks.len() && held.tracks.iter().all(|item| tracks.contains(item)) => held.clone(),
                 _ => Overlap { tracks, current: 0, cycled: false, revision },
             };
             return Some((Painted::Track(overlap.tracks[overlap.current].0), Some(overlap)));
@@ -138,6 +138,7 @@ fn sheet_target(s: &State, uuid: Kiid) -> Option<Hovered> {
 }
 
 fn hovered_net(s: &State, item: Option<&Hovered>) -> Option<i32> {
+    if s.ui.view != View::Board { return None; }
     let Key::Board(Painted::Track(i)) = &item?.key else { return None };
     let BoardTrack::Track(track) = s.pcb.as_ref()?.board().tracks.get(*i)? else { return None };
     (track.net > 0).then_some(track.net)
@@ -213,9 +214,15 @@ pub(crate) fn cycle(s: &mut State) -> bool {
     set(s, Some(next))
 }
 
-pub(super) fn chosen(s: &State) -> Option<Kiid> {
-    let stack = overlap(s).filter(|stack| stack.cycled)?;
-    Some(stack.tracks[stack.current].1)
+#[derive(Clone, Copy)]
+pub(super) enum Pick {
+    Ask,
+    Chosen(Kiid),
+}
+
+pub(super) fn previewed(s: &State) -> Option<Pick> {
+    let stack = overlap(s)?;
+    Some(if stack.cycled { Pick::Chosen(stack.tracks[stack.current].1) } else { Pick::Ask })
 }
 
 pub(super) fn track_label(s: &State, id: Kiid) -> Option<String> {

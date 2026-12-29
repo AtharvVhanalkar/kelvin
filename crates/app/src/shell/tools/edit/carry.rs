@@ -110,9 +110,13 @@ pub fn delete(s: &mut State) {
     });
 }
 
-pub(super) fn take_back(s: &mut State, m: &Move) {
+pub(super) fn take_back(s: &mut State, m: &Move, history: Option<super::PlacementHistory>) {
     if on_top(s, m.held) {
-        return s.put_back();
+        s.put_back();
+        if let (Some(engine), Some(history)) = (&mut s.engine, history) {
+            engine.restore_cancelled_placement(history);
+        }
+        return;
     }
     if s.ui.view == View::Symbol {
         s.symbol_edit_parts("lib_item.delete", &m.ids, json!({}));
@@ -157,7 +161,7 @@ fn positioned(s: &State, placing: &Placing, m: &Move, at: V2) -> Call {
             call.args["at"] = json!([i64::from(at.x) * 100, i64::from(at.y) * 100]);
             call
         }
-        Placing::Duplicate(call, _) | Placing::PinWire(call) => {
+        Placing::Duplicate(call, ..) | Placing::PinWire(call) => {
             let (dx, dy) = offset(s, m);
             let mut call = call.clone();
             call.args["dx"] = json!(dx);
@@ -190,9 +194,23 @@ fn after_symbol(s: &mut State, command: &str) {
     }
 }
 
-pub(super) fn place(s: &mut State, m: Move, placing: Placing) {
+pub(super) fn place(s: &mut State, mut m: Move, placing: Placing) {
     if !on_top(s, m.held) {
         return drop_where_shown(s, &m);
+    }
+    if s.ui.view == View::Schematic && let Placing::Duplicate(_, originals, _) = &placing {
+        if m.shown != V2::ZERO {
+            let (dx, dy) = offset(s, &m);
+            let ids: Vec<_> = m.ids.iter().map(Kiid::to_string).collect();
+            let call = Call { command: "item.move".into(), args: json!({ "ids": ids, "dx": dx, "dy": dy }) };
+            if let Err(error) = s.engine_apply_with(call, true) {
+                let history = m.history.take();
+                take_back(s, &m, history);
+                s.set_selection(originals.iter().copied().collect());
+                s.say(Kind::Refusal { near: None }, "Couldn’t place copy", error);
+            }
+        }
+        return;
     }
     if !m.turns.is_empty() {
         return place_turned(s, m, placing);

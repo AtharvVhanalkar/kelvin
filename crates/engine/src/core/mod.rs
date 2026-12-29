@@ -566,7 +566,7 @@ pub use error::{BatchError, CommandError};
 use error::{bad, bad_rows, refused};
 pub use draft::{Draft, DraftMark, Parked, Refill, Stale};
 pub(crate) use draft::holds_pour;
-pub use runs::{Checkpoint, RunUndoError, RunUndone};
+pub use runs::{Checkpoint, PlacementHistory, RunUndoError, RunUndone};
 use runs::Entry;
 pub use sch_project::CREATE_PROJECT_CALL;
 pub use pcb_property::completed as board_property_completed;

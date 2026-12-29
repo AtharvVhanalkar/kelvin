@@ -75,7 +75,7 @@ pub struct Picked {
 }
 
 struct Press {
-    chosen: Option<Kiid>,
+    preview: Option<super::hover::Pick>,
     at: [f32; 2],
     due: f64,
     mods: Modifiers,
@@ -149,6 +149,10 @@ impl Select {
         self.press.as_ref().filter(|p| !p.fired && p.due.is_finite()).map(|p| p.due)
     }
 
+    pub fn picking(&self) -> bool {
+        self.pending.is_some() || self.clarify.is_some()
+    }
+
     pub fn busy(&self, now: f64) -> bool {
         self.pending.as_ref().is_some_and(|pending| now >= pending.since + BUSY_DELAY)
     }
@@ -178,7 +182,7 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut rune::Tx) {
     }
     match d.phase {
         Phase::Down => {
-            let chosen = super::hover::chosen(s);
+            let preview = super::hover::previewed(s);
             super::hover::clear(s);
             s.ui.marquee = None;
             s.tools.select.pending = None;
@@ -188,7 +192,7 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut rune::Tx) {
             }
             let on_handle = !mods.any() && super::point_edit::on_handle(s, [d.x, d.y]);
             let due = if on_handle { f64::INFINITY } else { tx.clock() + DISAMBIGUATION_DELAY };
-            s.tools.select.press = Some(Press { chosen, at: [d.x, d.y], due, mods, fired: false });
+            s.tools.select.press = Some(Press { preview, at: [d.x, d.y], due, mods, fired: false });
             if !on_handle {
                 tx.wake_at(due);
             }
@@ -232,8 +236,11 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut rune::Tx) {
                 _ if pressed.is_some() && mods.highlight_net && toggle_cell(s, [d.x, d.y]) => {}
                 _ if pressed.is_some() && mods.additive && extend_cells(s, [d.x, d.y]) => {}
                 _ if pressed.is_some() && mods.highlight_net => s.highlight_net_at([d.x, d.y]),
-                _ if let Some(id) = pressed.as_ref().and_then(|press| press.chosen) && !mods.any() && !mods.skip_heuristics => {
-                    select_point_where(s, [d.x, d.y], mods, |_, item| item.id == id);
+                _ if let Some(pick) = pressed.as_ref().and_then(|press| press.preview) && !mods.any() && !mods.skip_heuristics => {
+                    match pick {
+                        super::hover::Pick::Chosen(id) => select_point_where(s, [d.x, d.y], mods, |_, item| item.id == id),
+                        super::hover::Pick::Ask => select_point(s, [d.x, d.y], mods),
+                    }
                 }
                 _ if pressed.is_some() => pick(s, [d.x, d.y], mods),
                 _ => {}

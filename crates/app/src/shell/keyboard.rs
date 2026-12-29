@@ -79,7 +79,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let canvas = tx.focused().is_none_or(|key| key.starts_with("canvas"));
     let unmodified = !ev.mods.ctrl && !ev.mods.cmd && !ev.mods.alt && !ev.mods.logo;
     let canvas_key = matches!(ev.key, rune::Key::Text(_) | rune::Key::Left | rune::Key::Right | rune::Key::Up | rune::Key::Down);
-    if !canvas && unmodified && canvas_key && !modal && !s.ui.palette_open && s.palette.menu.is_none() && s.tools.active.is_none() {
+    if !canvas && unmodified && canvas_key && !modal && !s.ui.palette_open && s.palette.menu.is_none() && s.tools.active.is_none() && !s.tools.select.picking() {
         return false;
     }
     let plain_tab = ev.key == rune::Key::Tab && !ev.mods.ctrl && !ev.mods.alt && !ev.mods.cmd;
@@ -119,6 +119,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         _ => a,
     };
     s.run_deferred(action);
+    if action == Action::ShowContextMenu { palette::menu::part::focus_first(s, tx); }
     s.ui.action_by_key = false;
     if idle {
         tools::prime(s, tx);

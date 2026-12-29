@@ -74,16 +74,16 @@ impl Part {
         footprints.get(self.row).filter(|fp| fp.uuid == self.id).or_else(|| footprints.iter().find(|fp| fp.uuid == self.id)).map(|fp| &**fp)
     }
 
-    fn field(&self, s: &State) -> Option<(Target, String, V2, bool)> {
+    fn field(&self, s: &State) -> Option<(Target, String, Anchor)> {
         let id = self.id;
         if s.ui.view == View::Board {
             let fp = self.footprint(s).filter(|fp| !fp.locked)?;
             let field = &fp.field(kelvin_engine::pcb::text::FieldId::Value).text.base;
             let at = if field.visible { field.pos } else { fp.pos };
-            Some((Target::BoardValue { id, reference: fp.reference().to_owned() }, fp.value().to_owned(), at, at.y <= fp.pos.y))
+            Some((Target::BoardValue { id, reference: fp.reference().to_owned() }, fp.value().to_owned(), Anchor::board(s, id, at, at.y <= fp.pos.y)))
         } else {
-            let (value, at, above) = field_row(s, id, "Value")?;
-            Some((Target::Field { id, name: "Value".to_owned() }, value, at, above))
+            let (value, anchor) = field_row(s, id, "Value")?;
+            Some((Target::Field { id, name: "Value".to_owned() }, value, anchor))
         }
     }
 
@@ -101,9 +101,10 @@ impl Part {
 
 fn show(s: &mut State, series: Series) {
     let part = &series.parts[series.index];
-    let Some((target, value, at, above)) = part.field(s) else {
+    let Some((target, value, anchor)) = part.field(s) else {
         return s.say(Kind::Refusal { near: None }, "Value unavailable", format!("Select {} again.", part.name));
     };
+    let at = anchor.bounds.center();
     let nm = super::super::editor(s).nm_per_iu() as i32;
     if super::super::per_point(s) * f64::from(nm) > 127_000.0 {
         let r = 8_000_000 / nm;
@@ -111,7 +112,7 @@ fn show(s: &mut State, series: Series) {
     } else {
         s.focus_on_location([f64::from(at.x), f64::from(at.y)]);
     }
-    open(s, target, (at, above), value);
+    open(s, target, anchor, value);
     if let Some(card) = s.tools.inplace.card.as_mut() {
         card.series = Some(series);
     }

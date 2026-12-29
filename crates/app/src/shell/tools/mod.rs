@@ -344,7 +344,7 @@ fn on_secondary(s: &mut State, e: PointerEvent, tx: &mut Tx) {
 }
 
 pub fn show_context_menu(s: &mut State) {
-    if let Some((local, window)) = s.ui.pointer.zip(s.ui.pointer_window) {
+    if !super::palette::menu::part::open_for_selection(s) && let Some((local, window)) = s.ui.pointer.zip(s.ui.pointer_window) {
         secondary_at(s, local, window, &mut Tx::default());
     }
 }
@@ -705,7 +705,7 @@ pub fn start_move(s: &mut State) {
     let detaching = restart_move(s, false);
     if !s.tools.active.as_ref().is_some_and(|active| same_tool(active, "move"))
         && editing(s)
-        && let Some(point) = s.ui.pointer
+        && let Some(point) = edit::pick_point(s)
     {
         end_active(s);
         s.tools.select.cancel();
@@ -719,7 +719,7 @@ pub fn start_move(s: &mut State) {
 pub fn start_move_individually(s: &mut State) {
     if !s.tools.active.as_ref().is_some_and(|active| same_tool(active, "move"))
         && editing(s)
-        && let Some(point) = s.ui.pointer
+        && let Some(point) = edit::pick_point(s)
     {
         end_active(s);
         s.tools.select.cancel();

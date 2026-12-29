@@ -52,6 +52,12 @@ pub(super) struct Entry {
     pub saved: BTreeSet<PathBuf>,
 }
 
+pub struct PlacementHistory {
+    depth: usize,
+    revision: u64,
+    redo: Vec<Entry>,
+}
+
 #[derive(Debug)]
 pub(super) struct Dirty {
     pub restore: BTreeSet<Kiid>,
@@ -167,6 +173,16 @@ impl Engine {
         self.pending_marks.retain(|mark| mark != name);
         for entry in self.undo.iter_mut().chain(self.redo.iter_mut()) {
             entry.after.retain(|mark| mark != name);
+        }
+    }
+
+    pub fn hold_redo_for_placement(&mut self) -> PlacementHistory {
+        PlacementHistory { depth: self.undo.len(), revision: self.revision, redo: std::mem::take(&mut self.redo) }
+    }
+
+    pub fn restore_cancelled_placement(&mut self, before: PlacementHistory) {
+        if self.undo.len() == before.depth && (self.revision == before.revision || self.redo.len() == 1) {
+            self.redo = before.redo;
         }
     }
 

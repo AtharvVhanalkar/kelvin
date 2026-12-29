@@ -46,6 +46,9 @@ fn has_vertices(s: &State) -> bool {
 pub(super) fn disabled(s: &State, id: &str) -> Option<&'static str> {
     let footprint_view = s.ui.view == View::Footprint;
     let table_selection = matches!(id, "common.InteractiveSelection.SelectColumns" | "common.InteractiveSelection.Rows" | "common.InteractiveSelection.SelectTable");
+    if matches!(s.ui.view, View::Schematic | View::Symbol) && id == "common.Interactive.duplicate" {
+        return None;
+    }
     if s.ui.view == View::Schematic && id == "pcbnew.TableEditor.editTable" {
         return (!selected_schematic_table(s)).then_some("Select a table first.");
     }

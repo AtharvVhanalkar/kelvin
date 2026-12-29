@@ -37,8 +37,12 @@ impl Keymap {
                 if matches!(action, Action::RepeatItem | Action::Command("pcbnew.PointEditor.addCorner")) {
                     keys = keys.on(KeyPlatform::Mac, "f1");
                 }
-                if action == Action::ShowContextMenu {
-                    keys = keys.on(KeyPlatform::Mac, "none");
+                if action == Action::ShowContextMenu && custom.is_none() {
+                    keys = if preset == Preset::Kelvin {
+                        Keybind::new("menu, shift+f10").on(KeyPlatform::Mac, "shift+f10")
+                    } else {
+                        keys.on(KeyPlatform::Mac, "none")
+                    };
                 }
                 let keys = platform::mac_keys(action, keys);
                 Binding { action, id, name, group, scope, keys, seq: Vec::new() }

@@ -98,7 +98,7 @@ fn value(s: &State, p: &Property, ink: Color, c: &Colors) -> El {
         PropValue::Text(t) => plain(t, ink),
         PropValue::Distance { iu, schematic, area } => {
             let iu = match p.name.as_str() {
-                "Position X" | "Position Y" if !*schematic && !*area => {
+                "Position X" | "Position Y" if !*area => {
                     let axis = usize::from(p.name == "Position Y");
                     *iu + super::tools::carried_offset(s).map_or(0, |delta| delta[axis].round() as i64)
                 }

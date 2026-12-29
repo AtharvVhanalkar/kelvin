@@ -1,6 +1,6 @@
 use kelvin_engine::core::Call;
 use kelvin_engine::font::strings::{EscapeContext, escape_string};
-use kelvin_engine::geom::V2;
+use kelvin_engine::geom::{V2, box2::Box2I};
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::sch::bounding_box::symbol_field_bbox;
@@ -37,8 +37,7 @@ struct Card {
     target: Target,
     series: Option<values::Series>,
     names: names::Names,
-    at: V2,
-    above: bool,
+    anchor: Anchor,
     input: TextEdit,
     was: String,
     error: Option<String>,
@@ -95,26 +94,69 @@ pub fn pressed_again(s: &mut State, tx: &mut Tx) -> bool {
     true
 }
 
-fn field_row(s: &State, id: Kiid, name: &str) -> Option<(String, V2, bool)> {
+struct Anchor {
+    bounds: Box2I,
+    above: bool,
+}
+
+impl Anchor {
+    fn point(at: V2, above: bool) -> Self {
+        Self { bounds: Box2I::by_corners(at, at), above }
+    }
+
+    fn board(s: &State, id: Kiid, at: V2, above: bool) -> Self {
+        use kelvin_engine::pcb::expr::item::ItemId;
+        let Some(pcb) = s.pcb.as_ref() else { return Self::point(at, above) };
+        let Some(ItemId::Footprint(i)) = s.engine.as_ref().and_then(|e| e.board_item(&id)) else { return Self::point(at, above) };
+        let Some(f) = pcb.board().footprints.get(i as usize).filter(|fp| fp.uuid == id)
+            .and_then(|fp| fp.fields.iter().position(|field| field.id == kelvin_engine::pcb::text::FieldId::Value))
+        else { return Self::point(at, above) };
+        let handles = pcb.handles(kelvin_render::pcb::ItemId::FpField(i as usize, f));
+        match crate::shell::sheets::box_of(&s.canvases[crate::shell::BOARD].scene, handles) {
+            Some((lo, hi)) => Self { bounds: Box2I::by_corners(lo, hi), above },
+            None => Self::point(at, above),
+        }
+    }
+
+    fn place(&self, canvas: &kelvin_app::canvas::Canvas, width: f32, height: f32) -> [f32; 2] {
+        let [w, h] = canvas.viewport().map(|v| v as f32);
+        let (a, b) = (self.bounds.origin(), self.bounds.end());
+        let corners = [a, V2::new(a.x, b.y), V2::new(b.x, a.y), b].map(|p| canvas.screen_at([f64::from(p.x), f64::from(p.y)]).map(|v| v as f32));
+        let min = |i: usize| corners.iter().map(|p| p[i]).fold(f32::INFINITY, f32::min);
+        let max = |i: usize| corners.iter().map(|p| p[i]).fold(f32::NEG_INFINITY, f32::max);
+        let (left, top, right, bottom) = (min(0), min(1), max(0), max(1));
+        let edge = space::EDGE;
+        let gap = space::ROW_PAD;
+        let floor = (h - crate::shell::frame::ABOVE_PALETTE - height).max(edge);
+        let limit = (w - width - edge).max(edge);
+        let above = top - gap - height;
+        let below = bottom + gap;
+        let x = (left - gap).clamp(edge, limit);
+        if above >= edge && (self.above || below > floor) { return [x, above.min(floor)]; }
+        if below <= floor { return [x, below.max(edge)]; }
+        let y = (top - gap).clamp(edge, floor);
+        if right + gap <= limit { return [(right + gap).max(edge), y]; }
+        if left - gap - width >= edge { return [(left - gap - width).min(limit), y]; }
+        [x, if top > h - bottom { edge } else { floor }]
+    }
+}
+
+fn field_row(s: &State, id: Kiid, name: &str) -> Option<(String, Anchor)> {
     let row = crate::dialogs::sch::field_properties::selected_rows(s, id).into_iter().find(|row| row["name"].as_str() == Some(name))?;
     let at = |key: &str| row[key].as_i64().map(|nm| (nm / 100) as i32);
     let text = row["text"].as_str()?.to_owned();
-    let drawn = beside_text(s, id, name, &text);
-    let (point, above) = drawn.unwrap_or((V2::new(at("x")?, at("y")?), false));
-    Some((text, point, above))
+    let anchor = beside_text(s, id, name, &text).unwrap_or(Anchor::point(V2::new(at("x")?, at("y")?), false));
+    Some((text, anchor))
 }
 
-fn beside_text(s: &State, id: Kiid, name: &str, shown: &str) -> Option<(V2, bool)> {
+fn beside_text(s: &State, id: Kiid, name: &str, shown: &str) -> Option<Anchor> {
     let symbol = s.sheets.as_ref()?.screen(s.schematic()?).items.iter().find_map(|item| match item {
         SchItem::Symbol(symbol) if symbol.uuid == id => Some(symbol),
         _ => None,
     })?;
     let field = symbol.fields.iter().find(|field| field.display_name() == name)?;
-    let bbox = symbol_field_bbox(symbol, field, shown);
-    let (a, b) = (bbox.origin(), bbox.end());
-    let (top, bottom) = (a.y.min(b.y), a.y.max(b.y));
-    let above = top / 2 + bottom / 2 < symbol.position.y;
-    Some((V2::new(a.x.min(b.x), if above { top } else { bottom }), above))
+    let bounds = symbol_field_bbox(symbol, field, shown);
+    Some(Anchor { above: bounds.center().y < symbol.position.y, bounds })
 }
 
 pub fn field(s: &mut State, name: &str) {
@@ -126,7 +168,7 @@ pub fn field(s: &mut State, name: &str) {
         _ => None,
     };
     match found {
-        Some((id, (value, at, above))) if s.ui.view == View::Schematic => open(s, Target::Field { id, name: name.to_owned() }, (at, above), value),
+        Some((id, (value, anchor))) if s.ui.view == View::Schematic => open(s, Target::Field { id, name: name.to_owned() }, anchor, value),
         _ => crate::dialogs::sch::field_properties::open_field(s, name),
     }
 }
@@ -152,20 +194,20 @@ pub(super) fn board_value(s: &mut State, point: [f32; 2]) -> bool {
     let (id, reference, value) = (part.uuid, part.reference().to_owned(), part.value().to_owned());
     if !commit(s) { return true; }
     s.set_selection([id].into_iter().collect());
-    open(s, Target::BoardValue { id, reference }, (at, true), value);
+    open(s, Target::BoardValue { id, reference }, Anchor::board(s, id, at, true), value);
     true
 }
 
 pub fn label(s: &mut State, call: Call, at: V2) {
-    if commit(s) { open(s, Target::Label(call), (at, false), String::new()); }
+    if commit(s) { open(s, Target::Label(call), Anchor::point(at, false), String::new()); }
 }
 
-fn open(s: &mut State, target: Target, (at, above): (V2, bool), value: String) {
+fn open(s: &mut State, target: Target, anchor: Anchor, value: String) {
     let mut input = TextEdit::new(value.clone());
     input.set_selection(0, value.len());
     input.focused = true;
     let names = if matches!(target, Target::Label(_)) { names::Names::load(s) } else { names::Names::default() };
-    s.tools.inplace.card = Some(Box::new(Card { target, series: None, names, at, above, input, was: value, error: None, focus: true }));
+    s.tools.inplace.card = Some(Box::new(Card { target, series: None, names, anchor, input, was: value, error: None, focus: true }));
 }
 
 pub(super) fn new_label(s: &mut State, class: bool, mut args: serde_json::Map<String, Value>, [kind, document]: [String; 2], at: V2, tx: &mut Tx) {
@@ -250,7 +292,8 @@ fn commit(s: &mut State) -> bool {
             if let Some((reference, linked)) = board_edit && let Ok(Some(_)) = applied {
                 let value = call.args["text"].as_str().unwrap_or_default();
                 let detail = if linked { "Board updated. The schematic is unchanged." } else { "Board value updated." };
-                s.say(Kind::HiddenEdit { undo: true }, format!("{reference} · {value}"), detail);
+                let title = if value.is_empty() { format!("{reference} value cleared") } else { format!("{reference} · {value}") };
+                s.say(Kind::HiddenEdit { undo: true }, title, detail);
             } else {
                 s.say_applied(&[name.as_str()], applied);
             }
@@ -278,9 +321,9 @@ fn step(s: &mut State, forward: bool) {
         None => MAIN_FIELDS[0],
     };
     if commit(s)
-        && let Some((value, at, above)) = field_row(s, id, next)
+        && let Some((value, anchor)) = field_row(s, id, next)
     {
-        open(s, Target::Field { id, name: next.to_owned() }, (at, above), value);
+        open(s, Target::Field { id, name: next.to_owned() }, anchor, value);
     }
 }
 
@@ -388,7 +431,7 @@ pub fn view(s: &State) -> Option<El> {
     let invalid = card.error.is_some();
     let names = card.names.matching(&card.input);
     let canvas = super::editor(s).canvas();
-    let [viewport_w, viewport_h] = s.canvases[canvas].viewport();
+    let [viewport_w, _] = s.canvases[canvas].viewport();
     let preferred = if card.series.is_some() { 280.0 } else if footprint { 268.0 } else { CARD_W };
     let width = (card.input.text.chars().count() as f32 * 7.5 + 48.0).clamp(preferred, 460.0)
         .min((viewport_w as f32 - 2.0 * space::EDGE).max(1.0));
@@ -433,15 +476,10 @@ pub fn view(s: &State) -> Option<El> {
         .children(card.error.as_ref().map(|why| col().py(4.0).child(text(why.clone()).font(ty::LABEL).color(c.error).w_full().wrap())))
         .child(el().h(6.0))
         .child(actions);
-    let [at_x, at_y] = s.canvases[canvas].screen_at([f64::from(card.at.x), f64::from(card.at.y)]).map(|v| v as f32);
     let [left, top] = crate::shell::frame::canvas_origin(s, canvas);
     let tall = CARD_H + names.len() as f32 * space::ROW_H + if invalid { ERROR_H } else { 0.0 };
-    let floor = viewport_h as f32 - crate::shell::frame::ABOVE_PALETTE - tall;
-    let x = left + (at_x - 8.0).min(viewport_w as f32 - width - space::EDGE).max(space::EDGE);
-    let fits_above = at_y - 8.0 - tall >= space::EDGE;
-    let beside = if (card.above || at_y + 8.0 > floor) && fits_above { at_y - 8.0 - tall } else { at_y + 8.0 };
-    let y = top + beside.min(floor).max(space::EDGE);
-    Some(panel.pin(Some(x), Some(y), None, None))
+    let [x, y] = card.anchor.place(&s.canvases[canvas], width, tall);
+    Some(panel.pin(Some(left + x), Some(top + y), None, None))
 }
 
 pub fn scene(s: &mut State, kind: &str) {

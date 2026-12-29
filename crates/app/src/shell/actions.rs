@@ -41,6 +41,9 @@ impl State {
         if self.toggle_appearance(a) {
             return;
         }
+        if matches!(a, Action::Delete | Action::Cut) && self.tools.select.picking() {
+            return self.say(feedback::Kind::Refusal { near: None }, "Choose an item first", "Finish the selection or press Esc.");
+        }
         if matches!(a, Action::Properties | Action::Copy | Action::Cut | Action::Delete) {
             tools::edit_keys::target(self);
         }

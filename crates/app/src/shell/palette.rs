@@ -644,6 +644,7 @@ fn item(s: &State, hit: &Hit, index: usize, c: &Colors) -> El {
     });
     let hide_group = s.tour.is_some() && matches!(hit.target, Target::Command(_));
     let line = row().key(format!("hit{index}"))
+        .label(&hit.label)
         .h(ITEM_H)
         .px(12.0)
         .gap(12.0)
