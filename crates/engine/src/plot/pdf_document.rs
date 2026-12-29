@@ -608,7 +608,7 @@ impl PdfPlotter {
                     js.push_str("[\"");
                     escape_string_into(&mut js, &menu_text, EscapeContext::JsStr);
                     js.push_str("\", \"#");
-                    let _ = write!(&mut js, "{index}],\n");
+                    let _ = write!(&mut js, "{index}\"],\n");
                 }
             } else {
                 let mut href = (self.resolve_uri)(url);

@@ -76,7 +76,7 @@ impl Drop for StreamCompressor {
 }
 
 pub fn start(receiver: std::sync::mpsc::Receiver<Vec<u8>>) -> crate::threads::Pending<Vec<u8>> {
-    crate::threads::pooled(move || {
+    crate::threads::detached(move || {
         let mut compressor = StreamCompressor::new();
         for chunk in receiver {
             compressor.feed(&chunk);

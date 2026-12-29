@@ -159,6 +159,17 @@ pub fn pooled<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> P
     Pending(receiver)
 }
 
+pub fn detached<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Pending<T> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let task = move || {
+        let _ = sender.send(work());
+    };
+    if let Err(task) = spawn_or_give_back("kelvin-stream", task) {
+        task();
+    }
+    Pending(receiver)
+}
+
 impl<T> Pending<T> {
     pub fn wait(self) -> T {
         loop {

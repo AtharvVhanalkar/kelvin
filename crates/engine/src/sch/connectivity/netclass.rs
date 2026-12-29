@@ -75,7 +75,7 @@ impl Matcher {
     }
 
     pub fn starts_with(&self, term: &str, term_chars: &[char]) -> bool {
-        self.regex.as_ref().is_some_and(|r| r.is_match(term)) || crate::core::sch_find::wildcard_matches(term_chars, &self.wildcard)
+        self.regex.as_ref().is_some_and(|r| r.find(term).is_some_and(|m| m.start() == 0)) || crate::core::sch_find::wildcard_matches(term_chars, &self.wildcard)
     }
 }
 
