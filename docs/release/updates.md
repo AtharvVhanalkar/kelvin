@@ -97,6 +97,8 @@ If the new version never starts, the user opens the previous version from `~/Lib
 
 ## Release checklist
 
+Publish with `python3 tools/release/publish.py <version>`. It refuses until the draft's packages have passed on Windows, macOS and Linux (AGENTS.md, "Before a release").
+
 Run these with the release, not before. They need the signed and notarized packages, so no lane runs them.
 
 - [ ] macOS: install the notarized `Kelvin-macos-arm64.dmg` of the release before this one, download it through a browser so that it carries the quarantine flag, move it to `/Applications`, publish the new release to a test channel (`KELVIN_UPDATE_SOURCE` with the real signed files and `KELVIN_ALLOW_UPDATE_SOURCE=1`), press "Restart now", and check that `codesign --verify --deep --strict` and `spctl -a -vv` accept the new app, that the old app is in `~/Library/Application Support/Kelvin/previous`, and that the new app opens.

@@ -114,6 +114,17 @@ No scene and no test reaches the network: the engine refuses and records each at
 
 Report a gate result with its real numbers. If a gate fails, say so and list what fails.
 
+## Before a release
+
+The user's order of 2026-12-29, after 0.2.9 flashed console windows on Windows and a Mac update closed Kelvin and never opened it again: "we shouldnt be able to ship broken shit like that ... it must be tested across all 3 os's b4 release".
+
+- Test the packages of the draft release on Windows, macOS and Linux before it is published. A build, a cross-check, a headless snapshot or a passing unit test on another system is not that test. No exception for a hotfix, a small change or a hurry.
+- On each system, use the packaged app the way a user does: open it on a real desktop with an empty settings folder, use the Bots screen with a real agent program, update to it from the previous release while an agent session is connected, and use every new feature and fix once. Read the screenshots yourself.
+- Write each result in `docs/release/<version>-tested.tsv` with the hash of the package that you tested. A rebuilt package needs all its checks again.
+- Publish only with `python3 tools/release/publish.py <version>`. It refuses while a check is missing on any system. Never publish through `gh release edit` or the website, and never write a row for a test that did not run.
+- If a system cannot be tested, the release waits. Tell the user what is missing.
+- A fault that reached users gets an automatic check that fails on the shipped code, in the same pull request as its fix.
+
 ## Pull requests
 
 Greptile reviews every pull request on GitHub by itself, usually within a few minutes (the owner's order of 2026-12-23: "you can use those too instead of doing everything urself"). Use its review as the first reading, not a second one of your own beside it.
