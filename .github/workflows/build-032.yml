@@ -1,0 +1,119 @@
+name: Build experiments 032
+
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Which suite to run
+        type: choice
+        default: recon
+        options:
+          - recon
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  RUSTUP_TOOLCHAIN: stable
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  KELVIN_OFFLINE: "1"
+  KELVIN_COMMIT_HASH: ci
+
+jobs:
+  recon:
+    name: Recon (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux x86-64, os: ubuntu-24.04 }
+          - { name: macOS ARM, os: macos-15 }
+          - { name: Windows x86-64, os: windows-2025 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: System info
+        run: |
+          uname -a
+          nproc 2>/dev/null || sysctl -n hw.ncpu
+          free -m 2>/dev/null || vm_stat | head -5
+          df -h .
+          rustup update stable --no-self-update
+          rustc +stable -vV
+          cargo +stable -V
+          command -v python3 || true
+          command -v python || true
+          python3 --version 2>/dev/null || python --version
+      - name: Add LLVM tools
+        run: |
+          rustup component add llvm-tools-preview --toolchain stable
+          find "$(rustc +stable --print sysroot)" -name 'llvm-profdata*' -o -name 'llvm-cov*' | head
+      - name: Install Linux tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq llvm-bolt lld xvfb time mesa-vulkan-drivers libxkbcommon-x11-0 libxcb-xkb1
+          llvm-bolt --version | head -3
+          ls /usr/share/vulkan/icd.d/
+      - name: Sparse checkout KiCad demos
+        run: |
+          mkdir -p ref
+          git clone --depth 1 --filter=blob:none --sparse https://gitlab.com/kicad/code/kicad.git ref/kicad
+          cd ref/kicad
+          git sparse-checkout set \
+            demos/pic_programmer demos/video demos/kit-dev-coldfire-xilinx_5213 \
+            demos/ecc83 demos/cm5_minima demos/royalblue54L_feather demos/simulation \
+            demos/complex_hierarchy demos/vme-wren demos/jetson-agx-thor-baseboard \
+            demos/interf_u demos/openair-max demos/tiny_tapeout demos/stickhub demos/multichannel
+          du -sh . demos
+          find demos -maxdepth 2 -name '*.kicad_pcb' -o -name '*.kicad_sch' | sort | head -60
+      - name: Build dev binaries
+        env:
+          KELVIN_REF: ${{ github.workspace }}/ref
+        run: |
+          cargo +stable build --locked -p kelvin-cli -p kelvin-app --bin kelvin --bin kelvin-app
+          ls -lh target/debug/kelvin* 2>/dev/null || ls -lh target/debug/kelvin*
+      - name: Test CLI and app
+        env:
+          KELVIN_REF: ${{ github.workspace }}/ref
+          KELVIN_KICAD_CONFIG: ${{ github.workspace }}/tmp/kicad-config
+          KELVIN_CACHE_DIR: ${{ github.workspace }}/tmp/cache
+        run: |
+          set -x
+          suffix=$([ "$RUNNER_OS" = Windows ] && echo .exe || echo "")
+          ./target/debug/kelvin${suffix} version
+          ./target/debug/kelvin-app${suffix} --version
+          mkdir -p tmp out
+          cp -r ref/kicad/demos/tiny_tapeout tmp/project
+          ./target/debug/kelvin${suffix} pcb export svg -o out/board.svg tmp/project/tinytapeout-demo.kicad_pcb || true
+          ls -l out
+          cp -r ref/kicad/demos/pic_programmer tmp/pic
+          python3 - <<'PY' || python - <<'PY'
+          import subprocess, os, glob, sys
+          py = sys.executable
+          exe = './target/debug/kelvin-app' + ('.exe' if os.name == 'nt' else '')
+          proj = 'tmp/pic/pic_programmer.kicad_pro'
+          cmd = [exe, '--snap', 'out/app.png', 'board', '--at', '3', proj]
+          if sys.platform.startswith('linux'):
+              cmd = ['xvfb-run', '-a'] + cmd
+          try:
+              p = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+              print('snap rc', p.returncode)
+              print('stdout', p.stdout[-2000:])
+              print('stderr', p.stderr[-4000:])
+          except Exception as e:
+              print('snap exception', repr(e))
+          print('png exists', os.path.exists('out/app.png'), [os.path.getsize(x) for x in glob.glob('out/*')])
+          PY
+      - name: Output check
+        run: |
+          suffix=$([ "$RUNNER_OS" = Windows ] && echo .exe || echo "")
+          ./target/debug/kelvin${suffix} pcb drc --format json --severity-all -o out/drc.json tmp/pic/pic_programmer.kicad_pcb && head -c 200 out/drc.json || true
