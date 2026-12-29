@@ -139,6 +139,18 @@ impl ItemId {
     }
 
     pub fn layer_set(self, board: &Board) -> Lset {
+        match self {
+            ItemId::Zone(index) => return board.zone(index).layers,
+            ItemId::FpZone { footprint, zone } => return board.footprint(footprint).zones[zone as usize].layers,
+            ItemId::Pad { footprint, pad } => return board.footprint(footprint).pads[pad as usize].padstack.layer_set,
+            ItemId::Track(index) => {
+                return match board.track(index) {
+                    BoardTrack::Track(track) => track.layer_set(),
+                    BoardTrack::Via(via) => via.board_layer_set(board),
+                };
+            }
+            _ => {}
+        }
         match self.view(board) {
             ItemRef::Pad(pad) => pad.padstack.layer_set,
             ItemRef::PcbShape(shape) => shape.layer_set(),

@@ -388,6 +388,15 @@ fn plot_layers(
     if !plot(loaded, &request.plot.variant, &mut plot_opts, out_path, layers, common_layers, request.single_file, &names, reporter) {
         return ERR_UNKNOWN;
     }
+    let directory = if request.single_file {
+        out_path.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new("."))
+    } else {
+        out_path
+    };
+    if let Err(error) = crate::atomic_file::flush_directories([directory]) {
+        reporter.report(format!("Failed to flush output directory: {error}\n"), Severity::Error);
+        return ERR_UNKNOWN;
+    }
     OK
 }
 
@@ -525,8 +534,17 @@ fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
     let page = PlotPage { sheet_name, sheet_path, page_name: "1", page_number: "", page_count: 1 };
     let mut exit_code = OK;
     let mut plans = Vec::new();
+    let mut base_reporter = Reporter::default();
+    let base_plot_opts = if job.use_board_plot_params {
+        board_plot_options.clone()
+    } else {
+        let mut opts = PlotParams::default();
+        plot_job_to_plot_opts(&mut opts, &PlotJob::Gerber(job), &plot_layer_sequence, &plot_on_all_layers_sequence, &mut base_reporter);
+        opts
+    };
+    reporter.messages.extend(base_reporter.messages);
     for layer in ui_order(layers_to_plot) {
-        let mut layer_reporter = Reporter::default();
+        let layer_reporter = Reporter::default();
         let mut plot_sequence = vec![layer];
         for &layer_all in &plot_on_all_layers_sequence {
             if !plot_sequence.contains(&layer_all) {
@@ -537,13 +555,7 @@ fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
             plot_sequence = sequence.clone();
         }
         let mut layer_name = board.layer_name(layer);
-        let plot_opts = if job.use_board_plot_params {
-            board_plot_options.clone()
-        } else {
-            let mut opts = PlotParams::default();
-            plot_job_to_plot_opts(&mut opts, &PlotJob::Gerber(job), &plot_layer_sequence, &plot_on_all_layers_sequence, &mut layer_reporter);
-            opts
-        };
+        let plot_opts = base_plot_opts.clone();
         let file_ext = if plot_opts.use_gerber_protel_extensions { gerber_protel_extension(layer) } else { "gbr".into() };
         let path = build_plot_file_name(&loaded.file.name(), &out_path, &layer_name, &file_ext);
         let full_name = path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
@@ -564,6 +576,7 @@ fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
             None => (false, false),
         })
         .collect();
+    let mut output_paths: Vec<PathBuf> = plans.iter().map(|plan| plan.path.clone()).collect();
     for (plan, (started, written)) in plans.into_iter().zip(results) {
         reporter.messages.extend(plan.reporter.messages);
         if started {
@@ -577,6 +590,11 @@ fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
     if job.create_jobs_file {
         let path = build_plot_file_name(&loaded.file.name(), &out_path, "job", "gbrjob");
         jobfile_writer.create_job_file(&path, &date);
+        output_paths.push(path);
+    }
+    if let Err(error) = crate::atomic_file::flush_parent_directories(output_paths.iter().map(PathBuf::as_path)) {
+        reporter.report(format!("Failed to flush output directory: {error}\n"), Severity::Error);
+        exit_code = ERR_INVALID_OUTPUT_CONFLICT;
     }
     exit_code
 }

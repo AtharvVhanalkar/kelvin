@@ -13,6 +13,7 @@ use crate::geom::{V2, V2D};
 use crate::sch::common::LineStyle;
 use crate::settings::color4d::Color4d;
 
+use super::fmt::push_i32;
 use super::gerber_metadata::{GbrApertureAttrib, GbrMetadata, GbrNetlistMetadata, format_aperture_attribute, format_net_attribute};
 use super::plotter::{self, FillT, PlotData, PlotFormat, Plotter, PlotterBase, TextSpec};
 use super::{DO_NOT_SET_LINE_WIDTH, USE_DEFAULT_LINE_WIDTH};
@@ -130,7 +131,18 @@ impl GerberPlotter {
     }
 
     fn emit_dcode(&mut self, pt: V2D, dcode: i32) {
-        write!(self.base, "X{}Y{}D{:02}*\n", ki_round(pt.x), ki_round(pt.y), dcode);
+        let (x, y) = (ki_round(pt.x), ki_round(pt.y));
+        let out = &mut self.base.out;
+        out.push(b'X');
+        push_i32(out, x);
+        out.push(b'Y');
+        push_i32(out, y);
+        out.extend_from_slice(b"D");
+        if (0..10).contains(&dcode) {
+            out.push(b'0');
+        }
+        push_i32(out, dcode);
+        out.extend_from_slice(b"*\n");
     }
 
     fn td_line(&self) -> &'static str {
@@ -243,7 +255,10 @@ impl GerberPlotter {
             let idx = self.get_or_create_aperture(size, radius, rotation, kind, attribute, custom);
             self.current_aperture_idx = Some(idx);
             let dcode = self.apertures[idx].dcode;
-            write!(self.base, "D{dcode}*\n");
+            let out = &mut self.base.out;
+            out.push(b'D');
+            push_i32(out, dcode);
+            out.extend_from_slice(b"*\n");
         }
     }
 
@@ -263,7 +278,10 @@ impl GerberPlotter {
             let idx = self.get_or_create_aperture_corners(corners, rotation, kind, attribute, custom);
             self.current_aperture_idx = Some(idx);
             let dcode = self.apertures[idx].dcode;
-            write!(self.base, "D{dcode}*\n");
+            let out = &mut self.base.out;
+            out.push(b'D');
+            push_i32(out, dcode);
+            out.extend_from_slice(b"*\n");
         }
     }
 
@@ -379,7 +397,16 @@ impl GerberPlotter {
         let device_arc = ShapeArc::new(truncate(self.device(start)), truncate(self.device(arc.arc_mid())), truncate(dev_end), 0);
         self.write("G75*\n");
         self.write(if device_arc.is_clockwise() { "G02*\n" } else { "G03*\n" });
-        write!(self.base, "X{}Y{}I{}J{}D01*\n", ki_round(dev_end.x), ki_round(dev_end.y), ki_round(dev_rel_center.x), ki_round(dev_rel_center.y));
+        let out = &mut self.base.out;
+        out.push(b'X');
+        push_i32(out, ki_round(dev_end.x));
+        out.push(b'Y');
+        push_i32(out, ki_round(dev_end.y));
+        out.push(b'I');
+        push_i32(out, ki_round(dev_rel_center.x));
+        out.push(b'J');
+        push_i32(out, ki_round(dev_rel_center.y));
+        out.extend_from_slice(b"D01*\n");
         self.write("G01*\n");
     }
 
@@ -391,7 +418,16 @@ impl GerberPlotter {
         let dev_rel_center = self.device(center) - self.device(start);
         self.write("G75*\n");
         self.write(if start_angle > end_angle { "G03*\n" } else { "G02*\n" });
-        write!(self.base, "X{}Y{}I{}J{}D01*\n", ki_round(dev_end.x), ki_round(dev_end.y), ki_round(dev_rel_center.x), ki_round(dev_rel_center.y));
+        let out = &mut self.base.out;
+        out.push(b'X');
+        push_i32(out, ki_round(dev_end.x));
+        out.push(b'Y');
+        push_i32(out, ki_round(dev_end.y));
+        out.push(b'I');
+        push_i32(out, ki_round(dev_rel_center.x));
+        out.push(b'J');
+        push_i32(out, ki_round(dev_rel_center.y));
+        out.extend_from_slice(b"D01*\n");
         self.write("G01*\n");
     }
 

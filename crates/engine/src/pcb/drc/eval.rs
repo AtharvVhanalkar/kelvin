@@ -2,8 +2,6 @@
 // ProcessAssertions, IsNetADiffPair, IsNetTieExclusion, GetCachedOwnClearance). The reporter of EvalRules,
 // EvalZoneConnection and ProcessAssertions is a list of the HTML lines that `REPORTER::Report` receives.
 
-use std::collections::HashMap;
-
 use crate::geom::vector2d::V2;
 use crate::libeval::drc_rule::{
     DrcConstraintType, DrcImplicitSource, ZoneConnection, DRC_DISALLOW_BLIND_VIAS, DRC_DISALLOW_BURIED_VIAS,
@@ -70,7 +68,7 @@ struct Eval<'e, 'b, 'r> {
     proxy: Option<Proxy>,
     a_is_non_copper: bool,
     b_is_non_copper: bool,
-    condition_cache: HashMap<&'e str, bool>,
+    condition_cache: Vec<(&'e str, bool)>,
     constraint: Constraint,
     report: Option<&'r mut Vec<String>>,
 }
@@ -89,11 +87,11 @@ impl<'e> Eval<'e, '_, '_> {
             }
         }
         let expression = condition.expression();
-        if let Some(&matched) = self.condition_cache.get(expression) {
+        if let Some(&(_, matched)) = self.condition_cache.iter().find(|(cached, _)| *cached == expression) {
             return matched;
         }
         let matched = evaluate_for(condition, self.board, self.a, self.b, ty, self.layer, self.proxy.as_ref());
-        self.condition_cache.insert(expression, matched);
+        self.condition_cache.push((expression, matched));
         matched
     }
 
@@ -572,7 +570,7 @@ impl DrcEngine {
             proxy: proxy.clone(),
             a_is_non_copper,
             b_is_non_copper,
-            condition_cache: HashMap::new(),
+            condition_cache: Vec::new(),
             constraint,
             report,
         };

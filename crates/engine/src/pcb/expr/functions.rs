@@ -371,16 +371,17 @@ pub(crate) fn sniff_kiid(candidate: &str) -> bool {
     candidate.chars().count() == 36 && candidate.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
 }
 
-fn search_areas(board: &ExprBoard, selector: &str, ctx: &PcbContext) -> Vec<Option<ItemId>> {
+fn search_areas(board: &ExprBoard, selector: &str, ctx: &PcbContext) -> Vec<ItemId> {
     let zone_in = |slot: usize| ctx.env.item(slot).filter(|item| item.kicad_type(board.board) == PCB_ZONE_T);
     match selector {
-        "A" => vec![zone_in(0)],
-        "B" => vec![zone_in(1)],
-        _ if sniff_kiid(selector) => match Kiid::parse(selector).and_then(|uuid| board.item_by_uuid(&uuid)) {
-            Some(item) if item.kicad_type(board.board) == PCB_ZONE_T => vec![Some(item)],
-            _ => Vec::new(),
-        },
-        _ => board.zones_named(selector).into_iter().map(Some).collect(),
+        "A" => zone_in(0).into_iter().collect(),
+        "B" => zone_in(1).into_iter().collect(),
+        _ if sniff_kiid(selector) => Kiid::parse(selector)
+            .and_then(|uuid| board.item_by_uuid(&uuid))
+            .filter(|item| item.kicad_type(board.board) == PCB_ZONE_T)
+            .into_iter()
+            .collect(),
+        _ => board.zones_named(selector),
     }
 }
 
@@ -389,9 +390,12 @@ fn is_area_of_item(area: ItemId, item: ItemId) -> bool {
 }
 
 fn do_intersects_area(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>, for_keepout: bool) {
-    let name = if for_keepout { "intersectsKeepout()" } else { "intersectsArea()" };
-    let Some(selector) = string_argument(ctx, &format!("Missing rule-area argument (A, B, or rule-area name) to {name}."))
-    else {
+    let message = if for_keepout {
+        "Missing rule-area argument (A, B, or rule-area name) to intersectsKeepout()."
+    } else {
+        "Missing rule-area argument (A, B, or rule-area name) to intersectsArea()."
+    };
+    let Some(selector) = string_argument(ctx, message) else {
         return;
     };
     let Some((board, item)) = board_and_item(ctx, vref) else {
@@ -401,9 +405,9 @@ fn do_intersects_area(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>, 
     let layer = ctx.env.layer;
     let transient = board.is_transient(item) || ctx.env.thin_edge(item).is_some();
     let memoize = !transient && !matches!(&*selector, "A" | "B");
-    let key = (item, selector.to_string(), layer, ctx.env.constraint);
-    if memoize {
-        if let Some(whole) = board.memo.area_results.get(&key) {
+    let key = memoize.then(|| (item, selector.to_string(), layer, ctx.env.constraint));
+    if let Some(key) = &key {
+        if let Some(whole) = board.memo.area_results.get(key) {
             push_number(ctx, whole);
             return;
         }
@@ -413,7 +417,7 @@ fn do_intersects_area(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>, 
         item_bbox.merge(&replaced.as_ref().as_ref().bbox(0));
     }
     let mut result = false;
-    for area in search_areas(board, &selector, ctx).into_iter().flatten() {
+    for area in search_areas(board, &selector, ctx) {
         if is_area_of_item(area, item) {
             continue;
         }
@@ -454,7 +458,7 @@ fn do_intersects_area(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>, 
             break;
         }
     }
-    if memoize {
+    if let Some(key) = key {
         board.memo.area_results.insert(key, result);
     }
     push_number(ctx, result);
@@ -499,7 +503,7 @@ fn enclosed_by_area(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
         item_bbox.merge(&candidate.as_ref().as_ref().bbox(0));
     }
     let item_type = item.kicad_type(board.board);
-    let result = search_areas(board, &selector, ctx).into_iter().flatten().any(|area| {
+    let result = search_areas(board, &selector, ctx).into_iter().any(|area| {
         if is_area_of_item(area, item) {
             return false;
         }

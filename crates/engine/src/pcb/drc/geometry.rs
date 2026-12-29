@@ -3,6 +3,7 @@
 // pcbnew/pcb_point.cpp and pcbnew/footprint.cpp, with FOOTPRINT::BuildCourtyardCaches.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 
 use crate::pcb::board::indices;
 use crate::font::{Metrics, TextItem};
@@ -476,9 +477,11 @@ impl ExprBoard<'_> {
     }
 
     pub fn zones_named(&self, pattern: &str) -> Vec<ItemId> {
-        if let Some(names) = self.zone_names
-            && !pattern.contains(['*', '?'])
-        {
+        let names = match self.zone_names {
+            Some(names) => names,
+            None => self.own_zone_names.get_or_init(|| collect_zone_names(self.board)),
+        };
+        if !pattern.contains(['*', '?']) {
             return names.get(pattern).cloned().unwrap_or_default();
         }
         let board = self.board;
@@ -493,4 +496,17 @@ impl ExprBoard<'_> {
         }
         zones
     }
+}
+
+fn collect_zone_names(board: &Board) -> HashMap<String, Vec<ItemId>> {
+    let mut names: HashMap<String, Vec<ItemId>> = HashMap::new();
+    for (index, zone) in board.zones.iter().enumerate() {
+        names.entry(zone.name.clone()).or_default().push(ItemId::Zone(index as u32));
+    }
+    for (footprint, fp) in board.footprints.iter().enumerate() {
+        for (zone, fp_zone) in fp.zones.iter().enumerate() {
+            names.entry(fp_zone.name.clone()).or_default().push(ItemId::FpZone { footprint: footprint as u32, zone: zone as u32 });
+        }
+    }
+    names
 }

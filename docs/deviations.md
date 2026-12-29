@@ -2060,3 +2060,15 @@ KiCad 10.0.8 rebuilds net classes, stackup and board finish from the dialog cont
 - Outputs: only which documents the import opens. A project whose names match imports as in KiCad.
 - Test: none; `board.v2` and case-changed copies of the eDP project were imported by hand on Linux.
 - Decided: orchestrator, 2026-12-27.
+
+### Plot and export outputs are written without a per-file disk flush
+
+- Lane: performance (big-board Gerber I/O and plotting)
+- Reason class: none of the three; the performance brief of 2026-12-28 orders it.
+- KiCad source: `common/richio.cpp` (`FILE_OUTPUTFORMATTER`), `pcbnew/exporters/*` and `pcbnew/plot_board_layers.cpp` (the plot, drill, netlist, position and export writers open the target in place with `fopen` or `std::ofstream` and never call `FlushToDisk` or `FlushDirectory`).
+- KiCad does: truncates the output file and writes it in place, with no disk flush and no directory flush.
+- Kelvin does: plot and export writers (`crates/engine/src/pcb/plot`, `crates/engine/src/pcb/export`, `crates/engine/src/sch/plot`, `crates/engine/src/jobs/sch_bom.rs`, the DRC report in `crates/engine/src/pcb/drc/job.rs`, and the CLI export writers) write through `atomic_file::write_output` and `richio::write_text_output`: a sibling temporary file is written and renamed over the target, without `FlushToDisk` per file; the output directory is flushed once after the job with `atomic_file::flush_directories`. User files (boards, schematics, projects, local settings, libraries, auto-saves, backups, distance storage, upgrade outputs, and `pcb drc --refill-zones --save-board`) keep `atomic_file::write` and `write_text` with `FlushToDisk` and a directory flush per commit.
+- Why: on macOS `sync_all` uses `F_FULLFSYNC`, about 4 to 5 ms per file on APFS; a big board writes 40 or more Gerbers, and the flush dominates the export time. The outputs are regenerable from the design, and the rename still leaves either the old file or the complete new file after a process crash.
+- Test: none; the parity check compares every output byte for byte with the baseline binary, and `atomic_file::tests` covers the durable path.
+- Outputs: every file Kelvin writes has the same bytes as before. Only the durability of regenerable plot and export outputs against power loss is relaxed; a process crash still leaves whole files.
+- Decided: 2026-12-28, the performance brief.

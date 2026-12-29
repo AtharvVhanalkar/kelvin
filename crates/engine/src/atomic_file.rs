@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 libs/kiplatform/os/common/io.cpp (MakeSiblingTempPath, OpenUniqueSiblingTempFile, ResolveSymlinkTarget, FlushDirectory, AtomicRename, CommitTempFile, AtomicWriteFile), libs/kiplatform/os/unix/io.cpp (DuplicatePermissions, FlushToDisk) and libs/kiplatform/os/apple/io.mm (FlushToDisk).
 
+use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -15,13 +16,13 @@ fn sibling_temp_path(target: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
-fn open_unique_sibling_temp(target: &Path) -> io::Result<(File, PathBuf)> {
+fn open_unique_sibling_temp(target: &Path, _target_is_file: bool) -> io::Result<(File, PathBuf)> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        options.mode(if target.is_file() { 0o600 } else { 0o666 });
+        options.mode(if _target_is_file { 0o600 } else { 0o666 });
     }
     for _ in 0..32 {
         let candidate = sibling_temp_path(target);
@@ -71,15 +72,42 @@ fn flush_directory(_: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn commit_temp(temp: &Path, target: &Path) -> io::Result<()> {
+pub fn flush_directories<'a>(directories: impl IntoIterator<Item = &'a Path>) -> io::Result<()> {
+    let mut seen = BTreeSet::new();
+    for directory in directories {
+        if seen.insert(directory) {
+            flush_directory(directory)?;
+        }
+    }
+    Ok(())
+}
+
+pub fn flush_parent_directories<'a>(paths: impl IntoIterator<Item = &'a Path>) -> io::Result<()> {
+    let directories = paths.into_iter().map(|path| path.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new(".")));
+    flush_directories(directories)
+}
+
+fn commit_temp(temp: &Path, target: &Path, _metadata: Option<&fs::Metadata>, _fresh: bool, flush_dir: bool) -> io::Result<()> {
     // Forced by cloud drives and FAT volumes: they refuse a change of permissions.
     #[cfg(unix)]
-    if let Some(existing) = fs::metadata(target).ok().filter(fs::Metadata::is_file) {
-        let _ = fs::set_permissions(temp, existing.permissions());
+    {
+        let fresh_meta;
+        let existing = if _fresh {
+            fresh_meta = fs::metadata(target).ok();
+            fresh_meta.as_ref().filter(|meta| meta.is_file())
+        } else {
+            _metadata.filter(|meta| meta.is_file())
+        };
+        if let Some(existing) = existing {
+            let _ = fs::set_permissions(temp, existing.permissions());
+        }
     }
     fs::rename(temp, target)?;
-    let directory = target.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    flush_directory(directory)
+    if flush_dir {
+        let directory = target.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        flush_directory(directory)?;
+    }
+    Ok(())
 }
 
 pub fn write(path: &Path, contents: &[u8]) -> io::Result<()> {
@@ -90,9 +118,22 @@ pub fn write_text(path: &Path, text: &str) -> io::Result<()> {
     write_with(path, |file| crate::richio::write_text_mode(file, text.as_bytes()))
 }
 
+pub fn write_output(path: &Path, contents: &[u8]) -> io::Result<()> {
+    write_with_output(path, |file| file.write_all(contents))
+}
+
+pub fn write_text_output(path: &Path, text: &str) -> io::Result<()> {
+    write_with_output(path, |file| crate::richio::write_text_mode(file, text.as_bytes()))
+}
+
 pub(crate) fn write_with(path: &Path, fill: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
     crate::frame_guard::touch("file write", || path.display().to_string());
     write_to(&resolve_symlink_target(path), fill)
+}
+
+pub(crate) fn write_with_output(path: &Path, fill: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
+    crate::frame_guard::touch("file write", || path.display().to_string());
+    write_output_to(&resolve_symlink_target(path), fill)
 }
 
 pub fn replace_entry(path: &Path, contents: &[u8]) -> io::Result<()> {
@@ -101,17 +142,34 @@ pub fn replace_entry(path: &Path, contents: &[u8]) -> io::Result<()> {
 }
 
 fn write_to(target: &Path, fill: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
-    stage(target, fill)?.commit()
+    let (staged, _) = stage(target, fill, true, true)?;
+    staged.commit()
+}
+
+fn write_output_to(target: &Path, fill: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
+    let metadata = fs::metadata(target).ok();
+    refuse_read_only(target, metadata.as_ref())?;
+    let (mut file, temp) = open_unique_sibling_temp(target, metadata.as_ref().is_some_and(fs::Metadata::is_file))?;
+    let mut staged = Staged { temp: Some(temp), target: target.to_owned(), flush_dir: false };
+    let result = fill(&mut file);
+    drop(file);
+    result?;
+    staged.commit_with(metadata.as_ref(), false, false)
 }
 
 pub(crate) struct Staged {
     temp: Option<PathBuf>,
     target: PathBuf,
+    flush_dir: bool,
 }
 
 impl Staged {
     pub(crate) fn commit(mut self) -> io::Result<()> {
-        let result = commit_temp(self.temp.as_ref().unwrap(), &self.target);
+        self.commit_with(None, true, self.flush_dir)
+    }
+
+    fn commit_with(&mut self, metadata: Option<&fs::Metadata>, fresh: bool, flush_dir: bool) -> io::Result<()> {
+        let result = commit_temp(self.temp.as_ref().unwrap(), &self.target, metadata, fresh, flush_dir);
         if result.is_ok() {
             self.temp = None;
         }
@@ -128,16 +186,17 @@ impl Drop for Staged {
 }
 
 pub(crate) fn stage_bytes(path: &Path, bytes: &[u8]) -> io::Result<Staged> {
-    stage(&resolve_symlink_target(path), |file| file.write_all(bytes))
+    stage(&resolve_symlink_target(path), |file| file.write_all(bytes), true, true).map(|(staged, _)| staged)
 }
 
-fn stage(target: &Path, fill: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<Staged> {
-    refuse_read_only(target)?;
-    let (mut file, temp) = open_unique_sibling_temp(target)?;
-    let staged = Staged { temp: Some(temp), target: target.to_owned() };
-    let result = fill(&mut file).and_then(|()| flush_to_disk(&file));
+fn stage(target: &Path, fill: impl FnOnce(&mut File) -> io::Result<()>, flush: bool, flush_dir: bool) -> io::Result<(Staged, Option<fs::Metadata>)> {
+    let metadata = fs::metadata(target).ok();
+    refuse_read_only(target, metadata.as_ref())?;
+    let (mut file, temp) = open_unique_sibling_temp(target, metadata.as_ref().is_some_and(fs::Metadata::is_file))?;
+    let staged = Staged { temp: Some(temp), target: target.to_owned(), flush_dir };
+    let result = fill(&mut file).and_then(|()| if flush { flush_to_disk(&file) } else { Ok(()) });
     drop(file);
-    result.map(|()| staged)
+    result.map(|()| (staged, metadata))
 }
 
 pub fn copy(source: &Path, target: &Path) -> io::Result<()> {
@@ -145,8 +204,9 @@ pub fn copy(source: &Path, target: &Path) -> io::Result<()> {
     write(target, &fs::read(source)?)
 }
 
-fn refuse_read_only(path: &Path) -> io::Result<()> {
-    if !path.is_file() {
+#[cfg_attr(not(unix), allow(unused_variables))]
+fn refuse_read_only(path: &Path, metadata: Option<&fs::Metadata>) -> io::Result<()> {
+    if !metadata.is_some_and(fs::Metadata::is_file) {
         return Ok(());
     }
     #[cfg(unix)]
@@ -159,7 +219,7 @@ fn refuse_read_only(path: &Path) -> io::Result<()> {
         Ok(())
     }
     #[cfg(not(unix))]
-    if fs::metadata(path)?.permissions().readonly() { Err(io::Error::from(io::ErrorKind::PermissionDenied)) } else { Ok(()) }
+    if metadata.is_some_and(|meta| meta.permissions().readonly()) { Err(io::Error::from(io::ErrorKind::PermissionDenied)) } else { Ok(()) }
 }
 
 #[cfg(test)]

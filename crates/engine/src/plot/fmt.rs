@@ -3,6 +3,26 @@
 
 use std::fmt::Write;
 
+pub fn push_i32(out: &mut Vec<u8>, value: i32) {
+    if value == 0 {
+        out.push(b'0');
+        return;
+    }
+    let negative = value < 0;
+    let mut magnitude = value.unsigned_abs();
+    if negative {
+        out.push(b'-');
+    }
+    let mut digits = [0u8; 10];
+    let mut index = digits.len();
+    while magnitude > 0 {
+        index -= 1;
+        digits[index] = b'0' + (magnitude % 10) as u8;
+        magnitude /= 10;
+    }
+    out.extend_from_slice(&digits[index..]);
+}
+
 pub fn fixed(value: f64, precision: usize) -> String {
     let mut text = String::with_capacity(24 + precision);
     write_fixed(&mut text, value, precision);

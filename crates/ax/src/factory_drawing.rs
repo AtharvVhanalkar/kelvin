@@ -297,5 +297,6 @@ pub fn write(engine: &Engine, path: &Path) -> Result<(), String> {
     if !p.end_plot() {
         return Err("Could not finish PDF".into());
     }
-    out.write_output(path).map_err(|e| e.to_string())
+    out.write_output(path).map_err(|e| e.to_string())?;
+    kelvin_engine::atomic_file::flush_parent_directories([path]).map_err(|e| e.to_string())
 }

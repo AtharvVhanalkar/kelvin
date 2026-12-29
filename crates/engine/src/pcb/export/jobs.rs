@@ -195,6 +195,14 @@ fn job_export_drill(job: &ExportPcbDrill, reporter: &mut Reporter) -> i32 {
             }
         }
     }
+    let mut directories = vec![out_path.as_path()];
+    if job.generate_report {
+        directories.push(report_path.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new(".")));
+    }
+    if let Err(error) = crate::atomic_file::flush_directories(directories) {
+        reporter.report(format!("Failed to flush output directory: {error}\n"), Severity::Error);
+        return ERR_INVALID_OUTPUT_CONFLICT;
+    }
     OK
 }
 
@@ -223,6 +231,10 @@ fn job_export_ipcd356(job: &ExportPcbIpcd356, do_not_export_unconnected_pads: bo
     let mut writer = Ipc356dWriter::new(&board, board_file);
     writer.set_do_not_export_unconnected_pads(do_not_export_unconnected_pads);
     if writer.write(&out_path) {
+        if let Err(error) = crate::atomic_file::flush_parent_directories([out_path.as_path()]) {
+            reporter.report(format!("Failed to flush output directory: {error}\n"), Severity::Error);
+            return ERR_INVALID_OUTPUT_CONFLICT;
+        }
         reporter.report("Successfully created IPC-D-356 file\n", Severity::Info);
         OK
     } else {
@@ -250,9 +262,13 @@ fn job_export_gencad(job: &ExportPcbGencad, reporter: &mut Reporter) -> i32 {
         reporter.report("Failed to create output directory\n", Severity::Error);
         return ERR_INVALID_OUTPUT_CONFLICT;
     }
-    if crate::richio::write_text(out_path.as_ref(), write_gencad(&mut board, &connectivity, &job.filename, &options).as_bytes()).is_err() {
+    if crate::richio::write_text_output(out_path.as_ref(), write_gencad(&mut board, &connectivity, &job.filename, &options).as_bytes()).is_err() {
         reporter.report(format!("Failed to create file '{}'.\n", out_path.to_string_lossy()), Severity::Error);
         return ERR_UNKNOWN;
+    }
+    if let Err(error) = crate::atomic_file::flush_parent_directories([out_path.as_path()]) {
+        reporter.report(format!("Failed to flush output directory: {error}\n"), Severity::Error);
+        return ERR_INVALID_OUTPUT_CONFLICT;
     }
     reporter.report("Successfully created genCAD file\n", Severity::Info);
     OK
@@ -272,7 +288,7 @@ fn ipc2581_bom_rev(job: &ExportPcbIpc2581, board_file: &BoardFile) -> String {
 
 fn write_chunks(path: &Path, produce: impl FnOnce(&mut dyn FnMut(Vec<u8>))) -> std::io::Result<()> {
     use std::io::Write;
-    crate::atomic_file::write_with(path, |file| {
+    crate::atomic_file::write_with_output(path, |file| {
         let mut result = Ok(());
         produce(&mut |chunk| {
             if result.is_ok() {
@@ -316,12 +332,16 @@ fn job_export_ipc2581(job: &ExportPcbIpc2581, reporter: &mut Reporter) -> i32 {
         let entry_name = entry.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         archive::zip_stream(&entry_name, &now, |sink| xml.save_chunks(sink))
             .map_err(|error| error.to_string())
-            .and_then(|bytes| crate::atomic_file::write(&out_path, &bytes).map_err(|error| error.to_string()))
+            .and_then(|bytes| crate::atomic_file::write_output(&out_path, &bytes).map_err(|error| error.to_string()))
     } else {
         write_chunks(&out_path, |sink| xml.save_chunks(sink)).map_err(|error| error.to_string())
     };
     if let Err(error) = written {
         reporter.report(format!("Error generating IPC-2581 file '{}'.\n{error}", job.filename), Severity::Error);
+        return ERR_UNKNOWN;
+    }
+    if let Err(error) = crate::atomic_file::flush_parent_directories([out_path.as_path()]) {
+        reporter.report(format!("Failed to flush output directory: {error}\n"), Severity::Error);
         return ERR_UNKNOWN;
     }
     OK
@@ -360,12 +380,12 @@ fn job_export_odb(job: &ExportPcbOdb, reporter: &mut Reporter) -> i32 {
     let written = match job.compression_mode {
         OdbCompression::None => entries.iter().all(|(path, data)| match data {
             None => fs::create_dir_all(out_path.join(path)).is_ok(),
-            Some(data) => crate::atomic_file::write(&out_path.join(path), data).is_ok(),
+            Some(data) => crate::atomic_file::write_output(&out_path.join(path), data).is_ok(),
         }),
         OdbCompression::Zip => {
             let list: Vec<(&str, &[u8])> = entries.iter().map(|(path, data)| (path.as_str(), data.unwrap_or_default())).collect();
             match archive::zip(&list, &now) {
-                Ok(bytes) => crate::atomic_file::write(&out_path, &bytes).is_ok(),
+                Ok(bytes) => crate::atomic_file::write_output(&out_path, &bytes).is_ok(),
                 Err(error) => {
                     reporter.report(format!("{error}\n"), Severity::Error);
                     false
@@ -376,13 +396,28 @@ fn job_export_odb(job: &ExportPcbOdb, reporter: &mut Reporter) -> i32 {
             let names: Vec<String> = entries.iter().map(|(path, _)| format!("odb/{path}")).collect();
             let list: Vec<(&str, &[u8])> = names.iter().zip(&entries).map(|(name, (_, data))| (name.as_str(), data.unwrap_or_default())).collect();
             let mtime = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
-            crate::atomic_file::write(&out_path, &archive::tgz(&list, mtime)).is_ok()
+            crate::atomic_file::write_output(&out_path, &archive::tgz(&list, mtime)).is_ok()
         }
     };
     if !written {
         reporter.report(format!("Error generating ODBPP files '{}'.", out_path.to_string_lossy()), Severity::Error);
     }
     if reporter.messages.iter().any(|(severity, _)| *severity == Severity::Error) {
+        return ERR_UNKNOWN;
+    }
+    let mut directories = Vec::new();
+    if single_file {
+        directories.push(out_path.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new(".")).to_path_buf());
+    } else {
+        directories.push(out_path.clone());
+        for (path, _) in &entries {
+            if let Some(parent) = out_path.join(path).parent() {
+                directories.push(parent.to_path_buf());
+            }
+        }
+    }
+    if let Err(error) = crate::atomic_file::flush_directories(directories.iter().map(PathBuf::as_path)) {
+        reporter.report(format!("Failed to flush output directory: {error}\n"), Severity::Error);
         return ERR_UNKNOWN;
     }
     OK
@@ -428,8 +463,12 @@ fn job_export_stats(job: &ExportPcbStats, reporter: &mut Reporter) -> i32 {
         reporter.report("Failed to create output directory\n", Severity::Error);
         return ERR_INVALID_OUTPUT_CONFLICT;
     }
-    if crate::richio::write_text(&out_path, report.as_bytes()).is_err() {
+    if crate::richio::write_text_output(&out_path, report.as_bytes()).is_err() {
         reporter.report(format!("Failed to create file '{}'.\n", native(&out_path)), Severity::Error);
+        return ERR_INVALID_OUTPUT_CONFLICT;
+    }
+    if let Err(error) = crate::atomic_file::flush_parent_directories([out_path.as_path()]) {
+        reporter.report(format!("Failed to flush output directory: {error}\n"), Severity::Error);
         return ERR_INVALID_OUTPUT_CONFLICT;
     }
     reporter.report(format!("Wrote board statistics to '{}'.\n", native(&out_path)), Severity::Action);
@@ -482,7 +521,7 @@ fn job_export_pos(job: &ExportPcbPos, reporter: &mut Reporter) -> i32 {
             job.negate_bottom_x,
         );
         exporter.set_variant(&job.variant);
-        crate::richio::write_text(path, exporter.gen_position_data().as_bytes()).is_ok()
+        crate::richio::write_text_output(path, exporter.gen_position_data().as_bytes()).is_ok()
     };
     if job.side == PosSide::Both && !job.single_file {
         for (front, back, label) in [(true, false, "front"), (false, true, "back")] {
@@ -511,6 +550,10 @@ fn job_export_pos(job: &ExportPcbPos, reporter: &mut Reporter) -> i32 {
             return ERR_INVALID_OUTPUT_CONFLICT;
         }
         reporter.report(format!("Wrote position data to '{}'.\n", native(&path)), Severity::Action);
+    }
+    if let Err(error) = crate::atomic_file::flush_parent_directories([out_path.as_path()]) {
+        reporter.report(format!("Failed to flush output directory: {error}\n"), Severity::Error);
+        return ERR_INVALID_OUTPUT_CONFLICT;
     }
     OK
 }

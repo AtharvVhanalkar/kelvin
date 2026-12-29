@@ -771,7 +771,8 @@ pub fn run_export_in(job: &ExportSchPlot, dxf_units: DxfUnits) -> Result<(Vec<St
             std::fs::create_dir_all(parent).map_err(|error| SchPlotError::Write { file: parent.to_path_buf(), error })?;
         }
         let data = session.plot_pdf(&file);
-        crate::atomic_file::write(&file, &data).map_err(|error| SchPlotError::Write { file: file.clone(), error })?;
+        crate::atomic_file::write_output(&file, &data).map_err(|error| SchPlotError::Write { file: file.clone(), error })?;
+        crate::atomic_file::flush_parent_directories([file.as_path()]).map_err(|error| SchPlotError::Write { file: file.clone(), error })?;
         return Ok((vec![native(Path::new(&out_path))], session.errors));
     }
     let (extension, plot_one): (&str, fn(&SchPlotSession, usize, &Path) -> Vec<u8>) = match job.plot.plot_format {
@@ -802,9 +803,10 @@ pub fn run_export_in(job: &ExportSchPlot, dxf_units: DxfUnits) -> Result<(Vec<St
             })
             .collect();
         for (file, data) in outputs {
-            crate::richio::write_text(&file, &data).map_err(|error| SchPlotError::Write { file: file.clone(), error })?;
+            crate::richio::write_text_output(&file, &data).map_err(|error| SchPlotError::Write { file: file.clone(), error })?;
             plotted.push(native(&file));
         }
     }
+    crate::atomic_file::flush_directories([output_dir.as_path()]).map_err(|error| SchPlotError::Write { file: output_dir.clone(), error })?;
     Ok((plotted, session.errors))
 }

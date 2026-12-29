@@ -190,9 +190,13 @@ fn build_bom(job: &ExportSchBom, netlist: &Netlist, reporter: &mut Reporter) -> 
             reporter.report("Failed to create output directory\n", Severity::Error);
             return ERR_INVALID_OUTPUT_CONFLICT;
         }
-        if crate::atomic_file::write(Path::new(&out_path), model.export(&format).as_bytes()).is_err() {
+        if crate::atomic_file::write_output(Path::new(&out_path), model.export(&format).as_bytes()).is_err() {
             reporter.report(format!("Unable to open destination '{out_path}'"), Severity::Error);
             return ERR_INVALID_INPUT_FILE;
+        }
+        if let Err(error) = crate::atomic_file::flush_parent_directories([Path::new(&out_path)]) {
+            reporter.report(format!("Failed to flush output directory: {error}"), Severity::Error);
+            return ERR_INVALID_OUTPUT_CONFLICT;
         }
         reporter.report(format!("Wrote bill of materials to '{out_path}'."), Severity::Action);
     }
