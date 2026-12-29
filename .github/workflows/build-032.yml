@@ -1073,9 +1073,7 @@ jobs:
         include:
           - { row: "vme-wren:fill", tag: vme-fill }
           - { row: "pic_programmer:fill", tag: pic-fill }
-          - { row: "vme-wren:bom", tag: vme-bom }
-          - { row: "vme-wren:gerbers", tag: vme-gerbers }
-          - { row: "vme-wren:drc", tag: vme-drc }
+          - { row: "vme-wren:bom,vme-wren:gerbers,vme-wren:drc", tag: vme-misc }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
