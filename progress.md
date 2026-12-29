@@ -1,5 +1,9 @@
 # Progress
 
+## GitHub analytics, 29 December
+
+The daily PostHog job failed from 25 December when the release history outgrew Linux’s argument limit. The workflow now pipes release pages to jq and builds the batch from a file. Six local comparisons produced identical events for 0, 2 and 13 releases with and without traffic data. A 130-release test produced 971 events. The missed runs left no historical download counts to replay.
+
 ## 0.3.2 candidate, 29 December
 
 The speed work stops at two changes. On Windows, VME-Wren saved in 1,395 and 1,368 ms, down from 1,522 and 1,488 ms in alternating runs. Zone fill peaked at 616 MB instead of 657 MB on that board. Other boards varied.
