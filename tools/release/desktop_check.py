@@ -2,7 +2,7 @@
 
 Uses the packaged Kelvin the way a person does, on a real desktop that nobody works on (a GitHub runner): it opens the window,
 clicks and types, and leaves screenshots in ./shots. Read them: the exit code says only that the steps ran.
-Each folder holds the files of a release and release.json, the GitHub API reply about it. Needs pyautogui and pillow.
+Only update needs the previous release. Each release folder holds its files and release.json from GitHub. Needs pyautogui and pillow.
 """
 import glob, http.server, json, os, pathlib, shutil, socket, socketserver, subprocess, sys, tarfile, threading, time, zipfile
 import pyautogui
@@ -11,7 +11,7 @@ from PIL import Image, ImageGrab
 check, new_feed, old_feed = sys.argv[1], os.path.abspath(sys.argv[2]), os.path.abspath(sys.argv[3])
 system = {"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux")
 version_of = lambda feed: json.load(open(f"{feed}/release.json"))["tag_name"].lstrip("v")
-new, old = version_of(new_feed), version_of(old_feed)
+new = version_of(new_feed)
 base = os.path.abspath("run")
 shots, home = os.path.abspath("shots"), f"{base}/home"
 os.makedirs(shots, exist_ok=True)
@@ -145,6 +145,7 @@ def ask(agent, number, method, params):
 
 
 def update():
+    old = version_of(old_feed)
     program, command = unpack(old_feed)
     set_up(update={"checked": 0, "enabled": True, "install": True})
     agents = [] if os.environ.get("NO_AGENT") else [session(command) for _ in range(2)]
