@@ -541,6 +541,9 @@ impl State {
         if let Some((socket, token)) = &live {
             command.env("KICAD_API_SOCKET", socket).env("KICAD_API_TOKEN", token);
         }
+        if let Some(step) = self.ui.grids[super::BOARD].get(self.ui.grid[super::BOARD]).filter(|&&step| step > 0) {
+            command.arg("--grid-nm").arg(step.to_string());
+        }
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;
