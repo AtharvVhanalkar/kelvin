@@ -2789,6 +2789,7 @@ dependencies = [
  "kelvin-launcher",
  "libc",
  "libloading",
+ "libm",
  "libz-sys",
  "miniz_oxide 0.8.9",
  "mozjpeg",
