@@ -39,36 +39,43 @@ jobs:
           name: demos
           path: old/demos
           run-id: 52541251530
+          github-token: ${{ github.token }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: bin-base-linux
           path: old/bin-base-linux
           run-id: 52541251530
+          github-token: ${{ github.token }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: bin-base-windows
           path: old/bin-base-windows
           run-id: 52541251530
+          github-token: ${{ github.token }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: bin-panic-linux
           path: old/bin-panic-linux
           run-id: 52541251530
+          github-token: ${{ github.token }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: bin-panic-windows
           path: old/bin-panic-windows
           run-id: 52541251530
+          github-token: ${{ github.token }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: bin-page-linux
           path: old/bin-page-linux
           run-id: 52541251530
+          github-token: ${{ github.token }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: bin-mimalloc-thp-linux
           path: old/bin-mimalloc-thp-linux
           run-id: 52541251530
+          github-token: ${{ github.token }}
       - name: List imported
         run: du -sh old/*
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
