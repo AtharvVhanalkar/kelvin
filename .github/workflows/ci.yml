@@ -116,8 +116,7 @@ jobs:
         if: matrix.kind == 'test' && steps.changes.outputs.skip != 'true'
         run: |
           cargo +stable test --locked -p kelvin-engine \
-            --test barcode_load_save --test kill_mid_save --test pcb_text_vars \
-            --test 'font_*' --test 'text_eval_*' --test 'weird*'
+            --test fixtures --test kill_mid_save --test weird_fonts
       - name: Check the code of the other system
         if: matrix.kind == 'cross'
         env:
