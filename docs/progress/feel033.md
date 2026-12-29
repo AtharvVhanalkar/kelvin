@@ -11,3 +11,31 @@ The owner approved the 12 before-and-after workflows on 29 December. Integration
 ## Evidence
 
 The released Windows 0.3.1 reference is 490a64003e. The app tree of b670284999 matches the inspected source 031b05b1b2. Reproduce the issues on that candidate before calling them fixed.
+
+## First implementation pass
+
+Rendered 27 of 27 unmodified scenes on Linux. The board and schematic, inspector, narrow context menu, overlapping VCC tracks, Undo across a jump, routing, placement, split Checks and proposal review all have a PNG and a tree. Find them in output/feel-033/implementation/before of the original checkout. The build has 1,513 registered scenes, two more than 0.3.1. The smoke runs use isolated copies of pic_programmer and CM5_MINIMA_3.
+
+The first pass adds the short footprint menu, contextual action search, a track preview with cycling, grid nudges through the router, assignable fine nudges, selection traversal and explicit label completions. The review bar now opens findings before accepting a risky proposal. The first Windows source scan passed nine of eleven gates. Theme spacing, number contrast and two reduced file sizes need a recheck. The first Linux build exposed a schematic field lookup error which has been corrected. Both builds and interaction checks remain in progress.
+
+## Windows replay, first build
+
+The first native build took 8 min 17 s. All 11 source gates passed on the next revision. The first replay of 33 inputs on the Windows DX12 build b82e8eb0 wrote 31 images and accessibility trees in output/feel-033/implementation/pc-work1 of the original checkout. The long fine-nudge palette input timed out after 140 s. The next-issue target was absent. A completed render alone says nothing about whether the action worked.
+
+- C1 moved from 110.4900 to 110.9900 mm and Undo restored 110.4900. Double-clicking the printed board value opened the editor. Enter changed the canvas and both inspector rows to 220uF. Cancel and Undo both showed 100µF on the canvas and in the inspector.
+- The first key of “move” reached the context search. All eight commands fit the small window. The schematic replay committed R1 as 220k, focused R2 and returned to R1 with Shift+Tab. Selecting the third row jumped to R10. The V suggestion only became VCC after an explicit choice.
+- Tab traversed the menu bar at an ambiguous VCC junction. Hover now passes nearby copper through the same candidate filter and order as a click. Review also threw away local findings because whole-board rules were excluded. A scoped report now retains the findings and labels its scope. These corrections need another replay.
+- The 20 pinned archives match the catalog hashes and sizes. Seven include IPC manifests. Each archive references wx somewhere in its Python sources. This is a static observation. A clean install and actual operation must be verified separately.
+
+## Picking, movement and review
+
+Windows DX12 build 5e207ea4 passed all 11 source gates and rendered the 29 inputs in pc-work3. I checked the PNGs and accessibility trees. See the input events and file hashes in index.json in that directory.
+
+- The first hover used the navigator's position during opening. Projecting the pointer into the current pane now shows 5.0800 mm, then 5.7150 mm with Tab. A click selected that segment, from Y 78.7400 to 84.4550 mm. A fresh click still showed both candidates. A second Tab returned to the first.
+- The palette moved C1 from X 110.4900 to 110.5400 mm for a tenth of a step. Two ordinary steps reached 111.4900. A field kept its arrow key. Both 1/16 in and a decimal value showed 1.5875 mm. The long-input replay previously pressed Enter before typing finished. It now waits for all characters.
+- The three selected schematic values finished at 220k, 3.3k and 4.7k. The long value fitted the narrow dark field. An empty label showed an error with the caret retained.
+- Clicking Review 51 issues and using its shortcut each opened the list beside U2. The narrow view kept the board visible and the decision buttons reachable. Show next focused issue 2. The first targeted test run passed 1 of 3. I fixed the keymap conflict check and local report handling, then all 16 targeted tests passed, including stale acceptance and menu reachability. Logs are in implementation/logs.
+- The native Windows package manager installed all 20 pinned archives, listed their versions and removed all 20 in private profiles. Missing and invalid files and cancellation have separate captures. This PC has KiCad and Python. These results do not verify running the plugins on clean systems.
+- Both local Macs lack the free space required for compilation. Offstage refused a standalone Mac because the remaining credit only applies to CI. No sandbox started. Recheck local capacity before the final platform pass.
+
+Next, verify input interruption and focus, cover board value traversal, integrate the other branches, then repeat the interaction checks against the combined build.

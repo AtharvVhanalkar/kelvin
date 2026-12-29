@@ -263,8 +263,8 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
     s.finish_edit();
     if matches!(d.phase, Phase::Down) {
         rotate_card::cancel(s);
-        hover::clear(s);
         if s.tools.active.is_some() {
+            hover::clear(s);
             s.finish_board_rebuild();
         }
         s.tools.press = Some(*d);

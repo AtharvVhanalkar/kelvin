@@ -94,6 +94,7 @@ pub struct Session {
     Window pub report_drafts: std::collections::HashMap<Option<super::feedback::DocId>, report::Saved>,
     Window pub more: bool,
     Window pub menu: Option<menu::Menu>, Window pub text_menu: Option<rune::TextMenu>,
+    Window pub action_search: Option<menu::part::Search>,
     Window pub alt_down: Option<i64>,
     Window pub dialogs: Option<std::collections::HashMap<String, crate::dialogs::Values>>,
     Tab pub import_layers: Option<ImportLayers>,

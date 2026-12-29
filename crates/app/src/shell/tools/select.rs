@@ -75,6 +75,7 @@ pub struct Picked {
 }
 
 struct Press {
+    chosen: Option<Kiid>,
     at: [f32; 2],
     due: f64,
     mods: Modifiers,
@@ -177,6 +178,8 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut rune::Tx) {
     }
     match d.phase {
         Phase::Down => {
+            let chosen = super::hover::chosen(s);
+            super::hover::clear(s);
             s.ui.marquee = None;
             s.tools.select.pending = None;
             if s.tools.select.clarify.take().is_some() {
@@ -185,7 +188,7 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut rune::Tx) {
             }
             let on_handle = !mods.any() && super::point_edit::on_handle(s, [d.x, d.y]);
             let due = if on_handle { f64::INFINITY } else { tx.clock() + DISAMBIGUATION_DELAY };
-            s.tools.select.press = Some(Press { at: [d.x, d.y], due, mods, fired: false });
+            s.tools.select.press = Some(Press { chosen, at: [d.x, d.y], due, mods, fired: false });
             if !on_handle {
                 tx.wake_at(due);
             }
@@ -229,6 +232,9 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut rune::Tx) {
                 _ if pressed.is_some() && mods.highlight_net && toggle_cell(s, [d.x, d.y]) => {}
                 _ if pressed.is_some() && mods.additive && extend_cells(s, [d.x, d.y]) => {}
                 _ if pressed.is_some() && mods.highlight_net => s.highlight_net_at([d.x, d.y]),
+                _ if let Some(id) = pressed.as_ref().and_then(|press| press.chosen) && !mods.any() && !mods.skip_heuristics => {
+                    select_point_where(s, [d.x, d.y], mods, |_, item| item.id == id);
+                }
                 _ if pressed.is_some() => pick(s, [d.x, d.y], mods),
                 _ => {}
             }
@@ -426,6 +432,7 @@ pub fn click(s: &mut State, point: [f32; 2], double: bool) {
 
 fn double_click(s: &mut State, point: [f32; 2], mods: Modifiers) {
     s.finish_board_rebuild();
+    if !mods.any() && super::inplace::board_value(s, point) { return; }
     if s.shown_selection().is_empty() {
         select_point(s, point, mods);
     }
@@ -918,6 +925,7 @@ pub fn overlay(s: &State) -> Vec<El> {
     let Some(lasso) = &s.tools.select.lasso else {
         let mut out = cells_overlay(s);
         out.extend(super::hover::overlay(s));
+        out.extend(super::hover::cue(s));
         out.extend(super::point_edit::overlay(s));
         return out;
     };

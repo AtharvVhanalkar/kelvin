@@ -475,6 +475,8 @@ impl State {
                 };
                 canvas.jump_to(([canvas.center[0] + dx, canvas.center[1] + dy], canvas.points_per_nm));
             }
+            Action::EditValues => tools::inplace::edit_values(self),
+            Action::Nudge(dx, dy, fine) => tools::route::nudge::run(self, dx, dy, fine),
             Action::CursorStep(dx, dy, fast) if self.ui.view != View::Board3d => {
                 let step = self.grid() as f64 / tools::editor(self).nm_per_iu() * if fast { 10.0 } else { 1.0 };
                 let [width, height] = self.canvases[view].viewport();
@@ -591,7 +593,7 @@ impl State {
                 }
             }
             Action::AcceptProposal if self.proposal_stale() => self.say(feedback::Kind::Refusal { near: None }, "This proposal no longer applies", "Dismiss it, or ask the agent to propose it again."),
-            Action::AcceptProposal => self.settle_proposal(true),
+            Action::AcceptProposal => agentbar::accept_or_review(self),
             Action::AgentWorkspace => agentbar::tasks::toggle(self),
             Action::AgentBar => agentbar::toggle(self), Action::AgentMode => agentbar::show_mode_menu(self), Action::WhatsNew => whats_new::open_list(self),
             Action::StopAgent => self.stop_agent(),

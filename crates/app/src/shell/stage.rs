@@ -665,21 +665,28 @@ fn slot_with_cursor(index: usize, cursor: Cursor) -> El {
                 tx.live_only();
                 return;
             }
-            auto_pan(s, index, [e.x, e.y]);
             let window = e.window();
+            let at = if s.tools.active.is_none() && s.tools.select.at_rest() && matches!(s.ui.view, View::Board | View::Schematic) {
+                let [x, y, ..] = super::frame::Frame::of(s, s.ui.window_size).focus_rect(s);
+                [window.x - x, window.y - y]
+            } else {
+                [e.x, e.y]
+            };
+            auto_pan(s, index, at);
             s.ui.pointer_window = Some([window.x, window.y]);
-            tools::moved(s, [e.x, e.y], tx)
+            tools::moved(s, at, tx)
         })
         .on_secondary_press_local(move |s: &mut State, e: PointerEvent, tx: &mut Tx| super::workspace::split::secondary_at(s, index, e, tx))
         .on_hover_change(move |s: &mut State, inside, tx| {
             if !inside {
-                tools::hover::clear(s);
+                let changed = tools::hover::clear(s);
                 s.ui.pointer = None;
                 s.ui.pointer_window = None;
                 if !hold_at_edge(s, index) {
                     s.canvases[index].set_auto_pan([0.0; 2], 0);
                     s.ui.pan_pointer = None;
                 }
+                if changed { return; }
             }
             tx.live_only();
         })

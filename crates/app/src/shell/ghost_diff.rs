@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::mpsc::{Receiver, channel};
 
 use kelvin_engine::ax::{CheckArgs, CheckJob, Report, mm};
@@ -49,9 +49,25 @@ pub struct Piece {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct Risk {
+    pub rule: &'static str,
+    pub items: String,
+    pub detail: String,
+    pub at: V2,
+}
+
+impl Risk {
+    pub fn label(&self) -> String {
+        let mut words = self.rule.replace('_', " ");
+        if let Some(first) = words.get_mut(..1) { first.make_ascii_uppercase(); }
+        if self.items.is_empty() { words } else { format!("{words} · {}", self.items) }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub enum Drc {
     Checking,
-    Delta { new: Vec<String>, cleared: Vec<String> },
+    Delta { new: Vec<Risk>, cleared: usize },
     NotRun,
     Unavailable(String),
 }
@@ -230,7 +246,11 @@ impl Ghost {
     }
 
     pub fn take_drc(&mut self) -> bool {
-        let Some(answer) = self.drc_answer.as_ref().and_then(|answer| answer.try_recv().ok()) else { return false };
+        let answer = match self.drc_answer.as_ref().map(Receiver::try_recv) {
+            Some(Ok(answer)) => answer,
+            Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => Drc::Unavailable("the check stopped before returning a result".to_owned()),
+            _ => return false,
+        };
         self.drc = answer;
         self.drc_answer = None;
         true
@@ -239,16 +259,30 @@ impl Ghost {
     pub fn words(&self) -> Option<String> {
         match &self.drc {
             Drc::Checking => Some("DRC near the change: checking".to_owned()),
-            Drc::Delta { new, cleared } if new.is_empty() && cleared.is_empty() => Some("DRC near the change: no new violations".to_owned()),
-            Drc::Delta { new, cleared } => Some(format!("DRC near the change: {} new, {} cleared", new.len(), cleared.len())),
+            Drc::Delta { new, cleared } if new.is_empty() && *cleared == 0 => Some("DRC near the change: no new violations".to_owned()),
+            Drc::Delta { new, cleared } => Some(format!("DRC near the change: {} new, {} cleared", new.len(), cleared)),
             Drc::Unavailable(cause) => Some(format!("DRC near the change did not run: {cause}")),
             Drc::NotRun => None,
         }
     }
 }
 
-fn identities(report: &Report) -> BTreeSet<String> {
-    report.rules.iter().flat_map(|group| group.violations.iter().map(move |spot| format!("{}: {}", group.rule, spot.items))).collect()
+fn risks(report: &Report) -> BTreeMap<(&'static str, &str), Risk> {
+    report.rules.iter().flat_map(|group| group.violations.iter().map(move |spot| {
+        let at = V2::new((spot.x * 1e6).round() as i32, (spot.y * 1e6).round() as i32);
+        ((group.rule, spot.items.as_str()), Risk { rule: group.rule, items: spot.items.clone(), detail: spot.detail.clone(), at })
+    })).collect()
+}
+
+fn compare_checks(before: &Report, after: &Report) -> Drc {
+    if let Some(reason) = before.incomplete.as_ref().or(after.incomplete.as_ref()) {
+        return Drc::Unavailable(reason.clone());
+    }
+    let was = risks(before);
+    let now = risks(after);
+    let cleared = was.keys().filter(|key| !now.contains_key(*key)).count();
+    let new = now.into_iter().filter(|(key, _)| !was.contains_key(key)).map(|(_, issue)| issue).collect();
+    Drc::Delta { new, cleared }
 }
 
 fn area_args(bounds: Box2I) -> CheckArgs {
@@ -311,10 +345,7 @@ pub fn of_calls(engine: &mut Engine, calls: &[Call], asked: &[Call], waker: Opti
                 Ok((was, now)) => {
                     let (send, answer) = channel();
                     match std::thread::Builder::new().name("kelvin-ghost-drc".into()).spawn(move || {
-                        let (was, now) = (identities(&was.run_aside()), identities(&now.run_aside()));
-                        let new = now.difference(&was).cloned().collect();
-                        let cleared = was.difference(&now).cloned().collect();
-                        let _ = send.send(Drc::Delta { new, cleared });
+                        let _ = send.send(compare_checks(&was.run_aside(), &now.run_aside()));
                         if let Some(wake) = waker {
                             wake();
                         }

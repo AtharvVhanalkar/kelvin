@@ -87,6 +87,8 @@ fn properties(s: &State, height: f32) -> El {
     if s.ui.view == View::Board3d {
         return row().px(space::DIALOG_PAD).pt(step::S3).child(text("Click the other pane to see its properties.").font(ty::LABEL).color(c.ink_muted).wrap());
     }
+    if let Some(review) = crate::shell::agentbar::review_inspector(s) { return review; }
+    if let Some(values) = crate::shell::tools::inplace::value_inspector(s) { return values; }
     match s.doc.selection.as_ref() {
         Some(selection) => inspector::details(s, selection, height),
         None => inspector::document(s),
@@ -95,12 +97,13 @@ fn properties(s: &State, height: f32) -> El {
 
 pub(super) fn column(s: &State, width: f32, height: f32) -> El {
     let checks_shown = layout_of(s).checks;
+    let tab_name = if s.doc.agent.proposal.is_some() { "Review" } else { "Properties" };
     let tabs = row().key("right-tabs")
         .h(space::HEADER_H)
         .px(step::S2)
         .gap(step::HALF)
         .items_center()
-        .child(tab(s, "Properties", !checks_shown, |s| set_open(s, Side::Right, true, via_of(s))))
+        .child(tab(s, tab_name, !checks_shown, |s| set_open(s, Side::Right, true, via_of(s))))
         .child(tab(s, "Checks", checks_shown, |s| s.run(Action::ToggleChecks)))
         .child(spacer())
         .child(hide(s, checks_shown));

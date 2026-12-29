@@ -24,6 +24,7 @@ use crate::shell::feedback::Kind;
 
 mod autoroute;
 mod bodies;
+pub(in crate::shell) mod nudge;
 pub(super) use autoroute::{apply_autoroute, commit_routes};
 mod ghost;
 mod ribbon;

@@ -1,12 +1,9 @@
 mod build; mod binding; pub use binding::Binding;
-mod chord;
-mod dispatch;
-mod import;
-mod lookup;
-mod scope; pub(super) mod sets;
+mod chord; mod dispatch; mod import;
+mod lookup; mod scope; pub(super) mod sets;
 pub(super) mod differs;
 mod platform; pub mod editor;
-use std::collections::HashMap;
+pub use build::Keymap;
 use kelvin_engine::action::{BoundAction, find_action};
 use rune::{KeyPlatform, Keybind};
 pub use self::{chord::kicad_chord, import::command_scope, scope::{Area, Preset, Scope}};
@@ -132,6 +129,7 @@ pub enum Action {
     LayerBottom,
     LayerInner(u8),
     CursorStep(i8, i8, bool),
+    Nudge(i8, i8, bool), EditValues,
     LayerToggle,
     OpacityUp,
     OpacityDown,
@@ -794,6 +792,14 @@ const ROWS: &[Row] = &[
     Row(Action::GridFast1, "common.Control.gridFast1", "", "View", Scope::Everywhere, "alt+1"),
     Row(Action::GridFast2, "common.Control.gridFast2", "", "View", Scope::Everywhere, "alt+2"),
     Row(Action::GridFastCycle, "common.Control.gridFastCycle", "", "View", Scope::Everywhere, "alt+4"),
+    Row(Action::Nudge(0, -1, false), "kelvin.Edit.nudgeUp", "Nudge up by one grid step", "Edit", Scope::Design, ""),
+    Row(Action::Nudge(0, 1, false), "kelvin.Edit.nudgeDown", "Nudge down by one grid step", "Edit", Scope::Design, ""),
+    Row(Action::Nudge(-1, 0, false), "kelvin.Edit.nudgeLeft", "Nudge left by one grid step", "Edit", Scope::Design, ""),
+    Row(Action::Nudge(1, 0, false), "kelvin.Edit.nudgeRight", "Nudge right by one grid step", "Edit", Scope::Design, ""),
+    Row(Action::Nudge(0, -1, true), "kelvin.Edit.fineNudgeUp", "Nudge up by a tenth of a grid step", "Edit", Scope::Design, ""),
+    Row(Action::Nudge(0, 1, true), "kelvin.Edit.fineNudgeDown", "Nudge down by a tenth of a grid step", "Edit", Scope::Design, ""),
+    Row(Action::Nudge(-1, 0, true), "kelvin.Edit.fineNudgeLeft", "Nudge left by a tenth of a grid step", "Edit", Scope::Design, ""),
+    Row(Action::Nudge(1, 0, true), "kelvin.Edit.fineNudgeRight", "Nudge right by a tenth of a grid step", "Edit", Scope::Design, ""),
     Row(Action::CursorStep(0, -1, false), "common.Control.cursorUp", "", "View", Scope::Everywhere, "up"),
     Row(Action::CursorStep(0, 1, false), "common.Control.cursorDown", "", "View", Scope::Everywhere, "down"),
     Row(Action::CursorStep(-1, 0, false), "common.Control.cursorLeft", "", "View", Scope::Everywhere, "left"),
@@ -988,6 +994,7 @@ const ROWS: &[Row] = &[
     Row(Action::SelectLasso, "common.Interactive.selectSetLasso", "", "Select", Scope::Everywhere, ""),
     Row(Action::BoardEdit(Edit::AutoplaceFields), "eeschema.InteractiveEdit.autoplaceFields", "", "Edit", Scope::Sheet, "o"),
     Row(Action::BoardEdit(Edit::EditReference), "eeschema.InteractiveEdit.editReference", "", "Edit", Scope::Sheet, "u"),
+    Row(Action::EditValues, "kelvin.Edit.editValues", "Edit values", "Edit", Scope::Sheet, ""),
     Row(Action::BoardEdit(Edit::EditValue), "eeschema.InteractiveEdit.editValue", "", "Edit", Scope::Sheet, "v"),
     Row(Action::BoardEdit(Edit::EditFootprint), "eeschema.InteractiveEdit.editFootprint", "", "Edit", Scope::Sheet, "f"),
     Row(Action::UpdatePcbFromSchematic, "common.Control.updatePcbFromSchematic", "", "Tools", Scope::Sheet, "f8"),
@@ -1429,12 +1436,5 @@ const ROWS: &[Row] = &[
     Row(Action::AgentMode, "kelvin.Agent.mode", "Choose what the agent may change", "Agent", Scope::Everywhere, ""),
 ];
 
-pub struct Keymap {
-    pub preset: Preset,
-    pub binds: Vec<Binding>,
-    user: Vec<BoundAction<'static>>,
-    by_chord: HashMap<String, Vec<KeyHit>>,
-    pub pending: Option<rune::Chord>, pub previous: Option<Preset>,
-}
 #[cfg(test)]
 mod tests;

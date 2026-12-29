@@ -40,6 +40,8 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
     match action {
         Action::EditAdvancedConfig if !crate::advanced_config_dialog::enabled() => Some("Set the environment variable KICAD_EDIT_ADVANCED_CFG to 1 to turn this command on."),
         Action::KicadImport if !has_carry_over_ledger() => Some("Nothing was brought over."),
+        Action::EditValues => (!tools::inplace::values_available(s)).then_some("Select two or more symbols on this sheet."),
+        Action::Nudge(..) => tools::route::nudge::unavailable(s),
         Action::Undo if tools::undo_ends_gesture(s) => None,
         Action::Undo if s.ui.view == View::Gerber && s.ds.is_none() => (!s.gerbview.can_undo_clear()).then_some("Nothing to undo."),
         Action::Undo | Action::Redo | Action::Save | Action::SelectAll | Action::Delete | Action::RunErc | Action::RunDrc if !open => Some("Open a project first."),

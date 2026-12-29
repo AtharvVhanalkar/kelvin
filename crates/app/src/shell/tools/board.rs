@@ -340,7 +340,11 @@ pub fn warm_later(s: &State, at: V2, accuracy: f64, under: &[(Handle, f64, (V2, 
 }
 
 pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
-    match gather(s, at, accuracy, mods) {
+    resolve(s, gather(s, at, accuracy, mods))
+}
+
+pub(super) fn resolve(s: &State, gathered: Gathered) -> Picked {
+    match gathered {
         Gathered::Picked(picked) => picked,
         Gathered::Guess(guess) => {
             let host = host(s).expect("a guess comes from a board host");

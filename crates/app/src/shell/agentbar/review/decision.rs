@@ -1,0 +1,200 @@
+use super::*;
+use crate::shell::{agentbar, chrome, feedback};
+
+#[derive(Clone, Copy, PartialEq)]
+enum Decision {
+    Ready,
+    Checking,
+    Review(usize),
+    Refresh,
+    Stale,
+}
+
+pub(in crate::shell) fn reset_review(s: &mut State) {
+    s.agent_bar.issue_at = 0;
+    s.agent_bar.preview_off = None;
+    if agentbar::edits_open(s) {
+        s.agent_bar.menu = None;
+    }
+}
+
+fn decision(s: &State) -> Decision {
+    if s.proposal_stale() {
+        return Decision::Stale;
+    }
+    let Some(pending) = &s.agents.pending else { return Decision::Ready };
+    if pending.project != s.project_key() {
+        return Decision::Stale;
+    }
+    if matches!(pending.change, Change::Calls(_) | Change::File(..)) && s.engine.as_ref().is_none_or(|e| e.revision() != pending.revision) {
+        return if s.engine.is_some() && matches!(pending.change, Change::Calls(_)) { Decision::Refresh } else { Decision::Stale };
+    }
+    if kind(s) != Kind::Edits {
+        return Decision::Ready;
+    }
+    if s.agents.ghost_job.is_some() || s.agents.proposing.is_some() {
+        return Decision::Checking;
+    }
+    match s.agents.ghost.as_ref().map(|g| &g.drc) {
+        Some(Drc::Checking) => Decision::Checking,
+        Some(Drc::Delta { new, .. }) if !new.is_empty() => Decision::Review(new.len()),
+        Some(Drc::Unavailable(_)) => Decision::Review(0),
+        _ => Decision::Ready,
+    }
+}
+
+pub(in crate::shell) fn accept_or_review(s: &mut State) {
+    match decision(s) {
+        Decision::Checking => s.say(feedback::Kind::Info, "Checking the proposal", "Review the result before accepting."),
+        Decision::Stale => s.say(feedback::Kind::Refusal { near: None }, "The design changed", "Dismiss this proposal and request a new one."),
+        Decision::Review(_) if !agentbar::edits_open(s) => toggle_menu(s, Menu::Edits),
+        Decision::Refresh | Decision::Ready | Decision::Review(_) => s.settle_proposal(true),
+    }
+}
+
+pub(super) fn primary(s: &State, compact: bool) -> El {
+    let state = decision(s);
+    let button = |key: &'static str, label: &str| chrome::button(&s.theme.kit, key, label, chrome::Weight::Primary).on_press(|s: &mut State| s.run(Action::AcceptProposal));
+    match state {
+        Decision::Review(n) if !agentbar::edits_open(s) => {
+            let words = match n {
+                0 => "Review change".to_owned(),
+                1 => "Review 1 issue".to_owned(),
+                _ => format!("Review {n} issues"),
+            };
+            button("agent-review-issues", &words)
+        }
+        Decision::Refresh => button("agent-refresh", "Refresh preview"),
+        Decision::Checking => action_button_if(s, "agent-checking", "Checking…", Action::AcceptProposal, false, true, false),
+        state => action_button_if(
+            s,
+            "agent-accept",
+            if kind(s) == Kind::Operation { "Allow" } else { "Accept" },
+            Action::AcceptProposal,
+            state == Decision::Ready,
+            compact,
+            state != Decision::Stale,
+        ),
+    }
+}
+
+pub(super) fn byline(s: &State) -> String {
+    let Some(pending) = &s.agents.pending else { return String::new() };
+    let authority = match kind(s) {
+        Kind::Plugin => "Plugin",
+        Kind::Operation => "One-time request",
+        Kind::Edits => agentbar::view::mode_name(s.doc.agent.mode),
+    };
+    format!("{} · {authority} · Rev {}", pending.author, pending.revision)
+}
+
+pub(in crate::shell) fn inspector(s: &State) -> Option<El> {
+    use crate::theme::space;
+    let proposal = s.doc.agent.proposal.as_ref()?;
+    if kind(s) != Kind::Edits || !matches!(s.ui.view, crate::shell::View::Board | crate::shell::View::Schematic) {
+        return None;
+    }
+    if agentbar::edits_open(s) {
+        return details(s, 0.0, 0.0, true);
+    }
+    let c = &s.theme.c;
+    let ghost = s.agents.ghost.as_ref();
+    let title = stale_words(s).or_else(|| ghost.and_then(moved_part)).unwrap_or_else(|| proposal.title.clone());
+    let mut out = col()
+        .key("proposal-inspector")
+        .gap(8.0)
+        .padding(space::DIALOG_PAD)
+        .min_h(0.0)
+        .grow(1.0)
+        .child(text(title).font(ty::CONTACT).color(c.ink).wrap_anywhere())
+        .child(text(byline(s)).font(ty::LABEL).color(c.ink_muted).wrap())
+        .child(text(&proposal.summary).font(ty::LABEL).color(c.ink_muted).wrap());
+    if previewable(s) {
+        let label = if preview_hidden(s) { "Show proposal" } else { "Show original" };
+        out = out.child(
+            row()
+                .gap(4.0)
+                .items_center()
+                .flex_wrap()
+                .child(chrome::button(&s.theme.kit, "review-original", label, chrome::Weight::Secondary).on_press(toggle_preview))
+                .child(chrome::button(&s.theme.kit, "review-focus", "Show change", chrome::Weight::Secondary).on_press(State::reveal_proposal)),
+        );
+    }
+    if let Some((words, tone)) = check(s) {
+        out = out.child(el().h(1.0).fill(c.rule));
+        if ghost.is_some_and(|g| matches!(g.drc, Drc::Delta { .. })) {
+            out = out.child(text("Checks near the change").font(ty::LABEL).color(c.ink_muted).help("Run full board checks for unconnected items and whole-board rules."));
+        }
+        out = out.child(text(words).font(ty::LABEL_STRONG).color(tone_color(c, tone)).wrap());
+    }
+    if matches!(decision(s), Decision::Review(_))
+        && let Some(ghost) = ghost
+    {
+        match &ghost.drc {
+            Drc::Delta { new, .. } if !new.is_empty() => {
+                let mut counts = std::collections::BTreeMap::new();
+                for issue in new {
+                    *counts.entry(issue.rule).or_insert(0usize) += 1;
+                }
+                for (rule, count) in counts {
+                    let mut label = rule.replace('_', " ");
+                    if let Some(first) = label.get_mut(..1) {
+                        first.make_ascii_uppercase();
+                    }
+                    out = out.child(
+                        row()
+                            .gap(4.0)
+                            .items_center()
+                            .child(text(label).font(ty::LABEL).color(c.ink_muted).min_w(0.0).grow(1.0).wrap())
+                            .child(text(count.to_string()).font(ty::FIGURE).color(c.ink)),
+                    );
+                }
+                let index = s.agent_bar.issue_at.min(new.len() - 1);
+                let issue = &new[index];
+                out = out
+                    .child(el().h(1.0).fill(c.rule))
+                    .child(text(format!("Issue {} of {}", index + 1, new.len())).font(ty::LABEL).color(c.ink))
+                    .child(text(issue.label()).font(ty::LABEL_STRONG).color(c.ink).wrap_anywhere())
+                    .child(text(&issue.detail).font(ty::LABEL).color(c.ink_muted).wrap_anywhere())
+                    .child(
+                        row()
+                            .gap(4.0)
+                            .flex_wrap()
+                            .child(chrome::button(&s.theme.kit, "review-locate", "Show issue", chrome::Weight::Secondary).on_press(|s: &mut State| locate(s, false)))
+                            .children(
+                                (new.len() > 1).then(|| chrome::button(&s.theme.kit, "review-next", "Show next", chrome::Weight::Secondary).on_press(|s: &mut State| locate(s, true))),
+                            ),
+                    );
+            }
+            Drc::Unavailable(reason) => out = out.child(text(reason).font(ty::LABEL).color(c.warning).wrap_anywhere()),
+            _ => {}
+        }
+    }
+    Some(chrome::scrolled(out))
+}
+
+fn locate(s: &mut State, advance: bool) {
+    if !matches!(decision(s), Decision::Review(_)) {
+        return;
+    }
+    let Some(Drc::Delta { new, .. }) = s.agents.ghost.as_ref().map(|g| &g.drc) else { return };
+    if new.is_empty() {
+        return;
+    }
+    let index = (s.agent_bar.issue_at + usize::from(advance)) % new.len();
+    show_issue(s, index);
+}
+
+pub(super) fn show_issue(s: &mut State, index: usize) {
+    if !matches!(decision(s), Decision::Review(_)) {
+        return;
+    }
+    let Some(Drc::Delta { new, .. }) = s.agents.ghost.as_ref().map(|g| &g.drc) else { return };
+    let Some(issue) = new.get(index) else { return };
+    let at = issue.at;
+    s.agent_bar.issue_at = index;
+    s.agent_bar.preview_off = None;
+    s.set_view(crate::shell::View::Board);
+    let radius = kelvin_engine::geom::V2::new(2_000_000, 2_000_000);
+    s.go_to(at - radius, at + radius, true);
+}
