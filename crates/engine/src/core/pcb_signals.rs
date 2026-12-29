@@ -252,7 +252,6 @@ impl Route<'_> {
             for at in [t.start, t.end] {
                 nodes.entry((at, t.layer)).or_default().push(t.width);
             }
-            planes.inspect(t, report);
         }
         let stack = copper_stack(report.board.copper_layer_count);
         for via in &self.vias {
@@ -288,6 +287,7 @@ impl Route<'_> {
                 );
             }
         }
+        planes.inspect(&self.tracks, &nodes, report);
         for via in &self.vias {
             let at = via.pos;
             let used: Vec<_> = stack

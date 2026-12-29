@@ -137,6 +137,34 @@ fn via_id(key: &str, via: &Via) -> Kiid {
     Kiid::from_name(&format!("{key}/{}/{}", via.pos.x, via.pos.y))
 }
 
+pub(super) fn rename_nets(commit: &mut Commit, before: &[String], after: &[String]) -> Result<(), CommandError> {
+    let changes: BTreeMap<_, _> = before.iter().zip(after).filter(|(old, new)| old != new).map(|(old, new)| (old.as_str(), new)).collect();
+    commit.edit_board_settings(|settings| {
+        for (key, value) in &mut settings.properties {
+            if key.strip_prefix(PREFIX).and_then(Kiid::parse).is_none() {
+                continue;
+            }
+            let Ok(mut recipe) = serde_json::from_str::<Value>(value) else { continue };
+            let rename = |row: &mut Value| {
+                let Some(Value::String(name)) = row.get_mut("net") else { return false };
+                let Some(new) = changes.get(name.as_str()) else { return false };
+                name.clone_from(*new);
+                true
+            };
+            let mut changed = rename(&mut recipe);
+            if let Some(rows) = recipe.get_mut("keep_away").and_then(Value::as_array_mut) {
+                for row in rows {
+                    changed |= rename(row);
+                }
+            }
+            if changed {
+                *value = recipe.to_string();
+            }
+        }
+        Ok(())
+    })
+}
+
 pub(super) fn refresh(commit: &mut Commit) -> Result<(), CommandError> {
     if !commit.changes_teardrop_inputs() {
         return Ok(());
@@ -153,8 +181,9 @@ pub(super) fn refresh(commit: &mut Commit) -> Result<(), CommandError> {
         let deleted = args.opt_id("trace").is_some_and(|id| !board.tracks.iter().any(|t| t.uuid() == id))
             || args.opt_id("zone").is_some_and(|id| !board.zones.iter().any(|z| z.uuid == id));
         if deleted {
+            let locked = board.group_locked_items();
             let ids: Vec<_> = board.tracks.iter().filter_map(|t| match t {
-                BoardTrack::Via(v) if v.is_free && !v.locked && v.uuid == via_id(&key, v) => Some(v.uuid),
+                BoardTrack::Via(v) if v.is_free && !v.locked && !locked.contains(&v.uuid) && v.uuid == via_id(&key, v) => Some(v.uuid),
                 _ => None,
             }).collect();
             for id in ids { commit.remove(DocId::Board, id)?; }
@@ -190,9 +219,10 @@ fn refill(commit: &mut Commit) -> Result<(), CommandError> {
 fn update(commit: &mut Commit, req: Request, owned: impl Fn(&Via) -> bool, identity: impl Fn(&Via) -> Kiid) -> Result<(), CommandError> {
     let mut base = commit.design().pcb().clone();
     let mut old = std::collections::BTreeSet::new();
+    let locked = base.group_locked_items();
     base.tracks.retain(|item| {
         if let BoardTrack::Via(via) = item {
-            if via.is_free && !via.locked && via.net == req.net && owned(via) {
+            if via.is_free && !via.locked && !locked.contains(&via.uuid) && via.net == req.net && owned(via) {
                 old.insert(via.uuid);
                 return false;
             }
@@ -348,6 +378,28 @@ mod tests {
         assert_eq!(report["violations_after"], report["violations_before"], "{report}");
         engine.undo().unwrap();
         assert_eq!(engine.design().render(DocId::Board), before);
+
+        let trace = "dddddddd-0000-4000-8000-000000000003";
+        let fence = json!({"net":"GND", "along":"trace", "trace":trace, "offset":1000000, "keep_away":[{"net":"SIG","distance":200000}]});
+        let applied = engine.apply_batch(&[call("board.stitch_vias", fence)]).unwrap();
+        let key = applied.output[0]["association"].as_str().unwrap();
+        let original = engine.design().pcb().properties[key].clone();
+        engine.apply_batch(&[call("board.rename_nets", json!({"names":{"GND":"SIG","SIG":"GND"}}))]).unwrap();
+        let recipe: Value = serde_json::from_str(&engine.design().pcb().properties[key]).unwrap();
+        assert_eq!(recipe["net"], "SIG");
+        assert_eq!(recipe["keep_away"][0]["net"], "GND");
+        engine.undo().unwrap();
+        assert_eq!(engine.design().pcb().properties[key], original);
+        let fence = self::vias(&engine);
+        assert!(fence.len() > 2);
+        let ids = [fence[0].uuid.to_string(), fence[1].uuid.to_string()];
+        engine.apply_batch(&[call("board_item.lock", json!({"ids":[ids[0]], "mode":"lock"}))]).unwrap();
+        engine.apply_batch(&[call("board_item.group", json!({"ids":ids}))]).unwrap();
+        assert!(engine.design().pcb().group_locked_items().contains(&fence[1].uuid));
+        assert!(!self::vias(&engine).iter().find(|v| v.uuid == fence[1].uuid).unwrap().locked);
+        engine.apply_batch(&[call("item.delete", json!({"ids":[trace]}))]).unwrap();
+        assert_eq!(self::vias(&engine).iter().map(|v| v.uuid.to_string()).collect::<Vec<_>>(), ids);
+        assert!(!engine.design().pcb().properties.contains_key(key));
     }
 
     #[test]

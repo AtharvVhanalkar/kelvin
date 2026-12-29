@@ -66,6 +66,13 @@ def board(nets, kind, x, y, size, fault):
         via(x, y, 2, kind == "stub" and not fault)
         via(x, y + (size if kind == "return_via" and fault else 1), 1)
         track(x, y, 92, y, "B.Cu" if kind == "return_via" else "In2.Cu")
+    elif kind == "gap" and size == 2:
+        track(12, y, x-1, y)
+        track(x, y, x-0.5, y)
+        track(x+1, y, x+0.5, y)
+        track(x-1, y, x-0.5, y)
+        track(x, y, x+0.5, y)
+        track(x+1, y, 92, y)
     elif kind in ("impedance", "branch"):
         track(12, y, x, y)
         track(x, y, 92, y, width=size if kind == "impedance" and fault else 0.2)

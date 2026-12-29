@@ -88,34 +88,72 @@ impl Planes {
         self.references.get(&layer)?.first().map(|r| r.0)
     }
 
-    pub(super) fn inspect(&self, track: &Track, report: &mut Report) {
-        let layer = track.layer;
-        let Some(height) = self.height(layer) else {
-            report.notes.insert(format!("No ground plane found for {}.", report.board.layer_name(layer)));
-            report.warn("gap", &[track.net], track.start, layer, "No ground plane beneath this trace.".into());
-            return;
-        };
-        let mut run = Vec::new();
-        let mut previous = None;
-        let mut length = 0.0;
-        let mut finish = |samples: &mut Vec<V2>, distance: f64, reference: Option<i32>| {
-            if distance >= 1e6 {
-                let at = samples[samples.len() / 2];
-                if reference.is_none_or(|h| h > height) {
-                    report.warn("gap", &[track.net], at, layer, format!("The nearest ground plane is missing for {:.2} mm.", distance / 1e6));
-                }
-                if let Some(h) = reference.filter(|&h| h > height) {
-                    report.warn(
-                        "impedance",
-                        &[track.net],
-                        samples[0],
-                        layer,
-                        format!("Distance to ground increases from {:.3} to {:.3} mm.", mm(height), mm(h)),
-                    );
+    pub(super) fn inspect(&self, tracks: &[&Track], nodes: &BTreeMap<(V2, PcbLayerId), Vec<i32>>, report: &mut Report) {
+        let mut ends = BTreeMap::new();
+        for (i, t) in tracks.iter().enumerate() {
+            for at in [t.start, t.end] {
+                if nodes[&(at, t.layer)].len() == 2 {
+                    ends.entry((at, t.layer)).or_insert_with(Vec::new).push(i);
                 }
             }
-            samples.clear();
-        };
+        }
+        let mut visited = vec![false; tracks.len()];
+        for closed in [false, true] {
+            for (i, t) in tracks.iter().enumerate() {
+                if visited[i] {
+                    continue;
+                }
+                let layer = t.layer;
+                let start = [t.start, t.end].into_iter().find(|&at| !ends.contains_key(&(at, layer)));
+                if !closed && start.is_none() {
+                    continue;
+                }
+                let Some(height) = self.height(layer) else {
+                    visited[i] = true;
+                    report.notes.insert(format!("No ground plane found for {}.", report.board.layer_name(layer)));
+                    report.warn("gap", &[t.net], t.start, layer, "No ground plane beneath this trace.".into());
+                    continue;
+                };
+                let mut at = start.unwrap_or(t.start);
+                let mut next = Some(i);
+                let mut samples = Vec::new();
+                while let Some(j) = next {
+                    visited[j] = true;
+                    let track = tracks[j];
+                    let end = if at == track.start { track.end } else { track.start };
+                    self.sample(track, at, end, &mut samples);
+                    at = end;
+                    next = ends.get(&(at, layer)).and_then(|ids| ids.iter().copied().find(|&id| !visited[id]));
+                }
+                if closed && let Some(split) = samples.iter().position(|s| s.1 == Some(height)) {
+                    samples.rotate_left(split);
+                }
+                let length = |run: &[(V2, Option<i32>, f64)]| run.iter().map(|s| s.2).sum::<f64>();
+                for run in samples.split(|s| s.1 == Some(height)) {
+                    let distance = length(run);
+                    if distance < 1e6 {
+                        continue;
+                    }
+                    let at = run[run.len() / 2].0;
+                    report.warn("gap", &[t.net], at, layer, format!("The nearest ground plane is missing for {:.2} mm.", distance / 1e6));
+                    for part in run.chunk_by(|a, b| a.1 == b.1) {
+                        if let Some(h) = part[0].1 && length(part) >= 1e6 {
+                            report.warn(
+                                "impedance",
+                                &[t.net],
+                                part[0].0,
+                                layer,
+                                format!("Distance to ground increases from {:.3} to {:.3} mm.", mm(height), mm(h)),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn sample(&self, track: &Track, start: V2, end: V2, samples: &mut Vec<(V2, Option<i32>, f64)>) {
+        let layer = track.layer;
         let mut sample = |a: V2, b: V2| {
             let distance = a.distance(b);
             let steps = (distance / 200_000.0).ceil().max(1.0) as usize;
@@ -124,23 +162,16 @@ impl Planes {
                 let lerp = |a, b| (f64::from(a) * (1.0 - t) + f64::from(b) * t).round() as i32;
                 let p = V2::new(lerp(a.x, b.x), lerp(a.y, b.y));
                 let reference = self.references[&layer].iter().find(|(_, id)| self.fills[id].iter().any(|fill| fill.covers(p))).map(|r| r.0);
-                if previous != reference {
-                    finish(&mut run, length, previous);
-                    previous = reference;
-                    length = 0.0;
-                }
-                run.push(p);
-                length += distance / steps as f64;
+                samples.push((p, reference, distance / steps as f64));
             }
         };
         if let Some(mid) = track.mid {
-            let curve = ShapeArc::new(track.start, mid, track.end, 0).convert_to_polyline(10_000, None);
+            let curve = ShapeArc::new(start, mid, end, 0).convert_to_polyline(10_000, None);
             for edge in curve.cpoints().windows(2) {
                 sample(edge[0], edge[1]);
             }
         } else {
-            sample(track.start, track.end);
+            sample(start, end);
         }
-        finish(&mut run, length, previous);
     }
 }

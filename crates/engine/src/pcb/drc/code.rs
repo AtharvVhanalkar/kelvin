@@ -154,7 +154,7 @@ impl DrcCode {
         NetChainReturnPath,
     ];
 
-    pub const WITH_SEVERITIES: [DrcCode; 62] = [
+    pub const WITH_SEVERITIES: [DrcCode; 64] = [
         ShortingItems,
         TracksCrossing,
         Clearance,
@@ -217,6 +217,8 @@ impl DrcCode {
         LibFootprintMismatch,
         PadThWithNoHole,
         MissingTuningProfile,
+        NetChainStubLength,
+        NetChainReturnPath,
     ];
 
     pub fn from_settings_key(key: &str) -> Option<DrcCode> {
