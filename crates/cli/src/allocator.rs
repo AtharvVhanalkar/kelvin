@@ -10,11 +10,26 @@ static LIMITED: AtomicBool = AtomicBool::new(false);
 
 // Forced by mimalloc 2.3: it crashes where a memory limit refuses it a large block, and the simulation worker must report that limit.
 extern "C" fn choose(count: c_int, words: *const *const c_char, _: *const *const c_char) {
-    if count > 1 && unsafe { CStr::from_ptr(*words.add(1)) }.to_bytes() == kelvin_ax::sim_worker::SIM_WORKER.as_bytes() {
-        LIMITED.store(true, Ordering::Relaxed);
+    if count > 1 {
+        let first = unsafe { CStr::from_ptr(*words.add(1)) }.to_bytes();
+        if first == kelvin_ax::sim_worker::SIM_WORKER.as_bytes()
+            || first == b"--version"
+            || first == b"-v"
+            || first == b"--help"
+            || first == b"-h"
+            || first == b"version"
+        {
+            LIMITED.store(true, Ordering::Relaxed);
+        }
     }
 }
 
+#[cfg(target_os = "macos")]
+#[used]
+#[unsafe(link_section = "__DATA,__mod_init_func")]
+static CHOOSE: extern "C" fn(c_int, *const *const c_char, *const *const c_char) = choose;
+
+#[cfg(not(target_os = "macos"))]
 #[used]
 #[unsafe(link_section = ".init_array")]
 static CHOOSE: extern "C" fn(c_int, *const *const c_char, *const *const c_char) = choose;

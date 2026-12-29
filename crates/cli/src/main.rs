@@ -1,4 +1,4 @@
-#[cfg(all(target_os = "linux", target_env = "gnu", not(feature = "mem-probe")))]
+#[cfg(all(any(all(target_os = "linux", target_env = "gnu"), target_os = "macos"), not(feature = "mem-probe")))]
 mod allocator;
 #[cfg(test)]
 mod board_only_tests;
@@ -27,7 +27,7 @@ use kelvin_ax::crew::Caller;
 #[global_allocator]
 static ALLOCATOR: kelvin_engine::kprobe::Counting = kelvin_engine::kprobe::Counting;
 
-#[cfg(all(target_os = "linux", target_env = "gnu", not(feature = "mem-probe")))]
+#[cfg(all(any(all(target_os = "linux", target_env = "gnu"), target_os = "macos"), not(feature = "mem-probe")))]
 #[global_allocator]
 static ALLOCATOR: allocator::Allocator = allocator::Allocator;
 
