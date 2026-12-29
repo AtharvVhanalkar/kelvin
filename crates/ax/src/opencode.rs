@@ -18,6 +18,8 @@ const MCP_TIMEOUT_MS: u32 = 86_400_000;
 const LOWEST: (u32, u32) = (1, 19);
 const HIGHEST: u32 = 2;
 const MCP_START: Duration = Duration::from_secs(30);
+// Forced by OpenCode 2: it gives a server's tools to the model 100 ms after it calls the server connected.
+const TOOLS_READY: Duration = Duration::from_millis(500);
 const SERVER_START: Duration = Duration::from_secs(60);
 
 #[derive(Debug)]
@@ -96,7 +98,7 @@ struct Held<'a> {
 
 struct Tools {
     command: Vec<String>,
-    task: bool,
+    prompt: String,
     env: Vec<(&'static str, String)>,
 }
 
@@ -115,7 +117,7 @@ fn permission(held: &Held) -> Value {
 fn content(mut settings: Map<String, Value>, held: &Held, major: u32) -> String {
     settings.retain(|key, _| COPIED.contains(&key.as_str()) || (major == 2 && COPIED_2.contains(&key.as_str())));
     let rules = permission(held);
-    let instructions = if held.tools.as_ref().is_some_and(|t| t.task) { crate::attach::TASK } else { crate::attach::BRIEF };
+    let instructions = held.tools.as_ref().map_or(crate::attach::BRIEF, |tools| &tools.prompt);
     let agent: Map<String, Value> = [(held.agent.to_owned(), json!({ "mode": "primary", "prompt": instructions, "permission": rules }))].into_iter().collect();
     let mcp: Map<String, Value> = held
         .tools
@@ -389,11 +391,13 @@ fn serve(program: &Path, env: &[(&str, String)]) -> Result<Server, String> {
 
 fn connected(program: &Path, env: &[(&str, String)], url: &str) -> Result<(), String> {
     let started = Instant::now();
+    let mut ready = None;
     loop {
         let servers = read(said(program, &["api", "--server", url, "get", "/api/mcp"], env)?)?;
         let status = servers["data"].as_array().into_iter().flatten().find(|server| server["name"] == "kelvin").map(|server| &server["status"]);
         match status.and_then(|status| status["status"].as_str()) {
-            Some("connected") => return Ok(()),
+            Some("connected") if ready.get_or_insert_with(Instant::now).elapsed() >= TOOLS_READY => return Ok(()),
+            Some("connected") => std::thread::sleep(TOOLS_READY),
             Some("failed") => return Err(format!("OpenCode could not start Kelvin's tools: {}", status.and_then(|status| status["error"].as_str()).unwrap_or_default())),
             _ if started.elapsed() > MCP_START => return Err("OpenCode did not start Kelvin's tools. Try again.".to_owned()),
             _ => std::thread::sleep(Duration::from_millis(100)),
@@ -412,6 +416,26 @@ fn check_2(program: &Path, env: &[(&str, String)], held: &Held, private: &Path, 
     if held.tools.is_some() { connected(program, env, url) } else { Ok(()) }
 }
 
+pub(crate) fn task_prompt(args: &[String]) -> Result<String, String> {
+    use crate::attach::{BOT, TASK, UNPLACED};
+    let incomplete = || "Incomplete Kelvin task".to_owned();
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    let (instructions, bot) = match &words[..] {
+        ["mcp", "--job", job, "--level", level, project, bot @ ..] if Path::new(project).is_absolute() => {
+            crate::access::Job::parse(job)?;
+            crate::access::Level::parse(level)?;
+            (TASK, bot)
+        }
+        ["mcp", "--level", "read", bot @ ..] if !bot.is_empty() => (UNPLACED, bot),
+        _ => return Err(incomplete()),
+    };
+    match bot {
+        [] => Ok(instructions.to_owned()),
+        ["--crew", crew, "--as", _, "--attempt", attempt] if Path::new(crew).is_absolute() && attempt.parse::<u32>().is_ok() => Ok(format!("{BOT}\n\n{instructions}")),
+        _ => Err(incomplete()),
+    }
+}
+
 fn hold(words: &[String]) -> Result<(Command, Option<Server>), String> {
     let [program, port, search, run, separator, args @ ..] = words else { return Err("kelvin: the OpenCode run is incomplete".to_owned()) };
     if separator != "--" {
@@ -428,20 +452,16 @@ fn hold(words: &[String]) -> Result<(Command, Option<Server>), String> {
         None
     } else {
         let mut command = vec![kelvin];
-        let task = port.starts_with('[');
-        if task {
+        let prompt = if port.starts_with('[') {
             let args: Vec<String> = serde_json::from_str(port).map_err(|error| format!("Invalid Kelvin task. {error}"))?;
-            let [mcp, job, name, level, grant, project] = args.as_slice() else { return Err("Incomplete Kelvin task".into()) };
-            if mcp != "mcp" || job != "--job" || level != "--level" || !Path::new(project).is_absolute() {
-                return Err("Invalid Kelvin task".into());
-            }
-            crate::access::Job::parse(name)?;
-            crate::access::Level::parse(grant)?;
+            let prompt = task_prompt(&args)?;
             command.extend(args);
+            prompt
         } else {
             command.extend(["mcp".to_owned(), "--attach".to_owned(), port.to_owned()]);
-        }
-        Some(Tools { command, task, env: server_env })
+            crate::attach::BRIEF.to_owned()
+        };
+        Some(Tools { command, prompt, env: server_env })
     };
     let held = Held { agent: &agent, tools, search: search == "1" };
     let work = std::env::current_dir().map_err(|error| format!("kelvin: {error}"))?;
