@@ -33,7 +33,7 @@ pub struct Track {
     pub uuid: Kiid,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ViaType {
     Through,
     Blind,

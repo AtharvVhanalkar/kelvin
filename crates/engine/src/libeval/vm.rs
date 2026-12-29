@@ -58,6 +58,10 @@ pub trait Resolver<F: EnvFamily>: Send + Sync {
         false
     }
 
+    fn reads_only_drc_item_classes(&self) -> bool {
+        false
+    }
+
     fn reads_only_places(&self) -> bool {
         false
     }

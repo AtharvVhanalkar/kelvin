@@ -37,13 +37,21 @@ pub type PinNets = HashMap<(usize, Kiid), PinNet>;
 pub fn pin_nets(design: &Design, graph: &ConnectionGraph, net_classes: &NetClasses) -> PinNets {
     let mut class_names: HashMap<String, String> = HashMap::new();
     let mut pins = PinNets::new();
+    let mut sheets_by_screen: Vec<Vec<usize>> = vec![Vec::new(); design.schematic.screens.len()];
     for (sheet, info) in design.sheets.iter().enumerate() {
-        let screen = design.screen(info.screen);
-        for (id, item) in graph.table.items.iter().enumerate() {
-            if item.screen != info.screen || item.ty != ItemType::Pin {
-                continue;
-            }
-            let SchItem::Symbol(symbol) = &screen.items[item.index] else { continue };
+        sheets_by_screen[info.screen].push(sheet);
+    }
+    for (id, item) in graph.table.items.iter().enumerate() {
+        if item.ty != ItemType::Pin {
+            continue;
+        }
+        let sheets = &sheets_by_screen[item.screen];
+        if sheets.is_empty() {
+            continue;
+        }
+        let screen = design.screen(item.screen);
+        let SchItem::Symbol(symbol) = &screen.items[item.index] else { continue };
+        for &sheet in sheets {
             let Some(connection) = graph.connection(id, sheet) else { continue };
             let net = graph.conns.name(connection, false).to_string();
             let net_class_name = class_names.entry(net.clone()).or_insert_with(|| net_classes.effective_constituents(&net).join(",")).clone();

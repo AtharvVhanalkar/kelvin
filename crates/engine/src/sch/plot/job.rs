@@ -168,36 +168,95 @@ fn session_of(job: &ExportSchPlot, root_file: PathBuf, project: Option<Project>,
     session
 }
 
-pub fn screen_load_trees(
-    file: &Path,
-    schematic: &Schematic,
-    top_level_names: Vec<String>,
-    parsed_symbols: Option<&BTreeMap<(usize, usize), Symbol>>,
-) -> (Vec<RTree<usize, i32, 3>>, Vec<String>) {
-    let mut job = ExportSchPlot::new(SchPlotFormat::Svg);
-    job.plot.filename = file.to_string_lossy().into_owned();
-    let root_file = std::path::absolute(file).unwrap_or_else(|_| file.to_path_buf());
-    let project_file = root_file.with_extension("kicad_pro");
-    let project = if project_file.exists() { Project::open(&project_file).ok() } else { None };
-    let files: Vec<(PathBuf, Kiid)> = schematic.top_levels.iter().map(|top| (schematic.screens[top.screen].file.clone(), top.uuid)).collect();
-    let project_name = project.as_ref().map_or("", |project| project.name.as_str());
-    let parsed_symbols = match parsed_symbols {
-        Some(parsed_symbols) => parsed_symbols.clone(),
-        None => load_top_level_sheets(&files, project_name).map_or_else(|_| BTreeMap::new(), |parsed| changed_symbols(SymbolsBefore::of(&parsed), schematic)),
+pub fn screen_load_trees_loaded(loaded: &LoadedSchematic) -> (Vec<RTree<usize, i32, 3>>, Vec<String>) {
+    let schematic = &loaded.schematic;
+    let root_file = &schematic.screens[schematic.top_levels[0].screen].file;
+    let root_file = std::path::absolute(root_file).unwrap_or_else(|_| root_file.clone());
+    let disk_project = if loaded.project.is_none() {
+        let project_file = root_file.with_extension("kicad_pro");
+        if project_file.exists() {
+            std::fs::read_to_string(&project_file).ok().and_then(|text| crate::project::project_file::ProjectFile::load(&text).ok())
+        } else {
+            None
+        }
+    } else {
+        None
     };
-    crate::trace::mark("trees: parsed symbols");
-    let mut session = session_for(&job, root_file, project, schematic.clone(), top_level_names);
-    session.parsed_symbols = parsed_symbols;
-    crate::trace::mark("trees: session");
+    let project = loaded.project.as_ref().or(disk_project.as_ref());
+    let project_name = if project.is_some() {
+        root_file.with_extension("kicad_pro").file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let settings_dir = user_settings_dir();
+    let (app_defaults, app_font) = eeschema_defaults(settings_dir.as_deref());
+    let drawing = project.map(|project| project.schematic_drawing()).unwrap_or_default();
+    let mut settings = SchematicSettings::new(&app_defaults, &drawing);
+    if let Some(project) = project {
+        let templates = crate::sch::field::template_field_names(project.get("schematic.drawing.field_names"));
+        settings.template_field_names = templates.into_iter().map(|(name, _)| name).collect();
+    }
+    let text_vars: BTreeMap<String, String> = project.map(|project| project.text_variables()).unwrap_or_default();
+    let subpart = |key: &str| -> Option<u32> {
+        project.and_then(|project| project.get(&format!("schematic.{key}"))).and_then(|value| value.as_i64()).map(|v| v as u32)
+    };
+    let erc_markers = exclusion_markers(schematic, &ErcSettings::from_project(project).exclusions);
+    let project_info = ProjectInfo {
+        name: project_name.clone(),
+        text_vars,
+        root_file: root_file.clone(),
+        subpart_id_separator: subpart("subpart_id_separator").unwrap_or(0),
+        subpart_first_id: subpart("subpart_first_id").unwrap_or('A' as u32),
+        top_level_names: loaded.top_names.clone(),
+        erc_markers,
+    };
+    let default_net_class = default_net_class_style(&project.map(|project| project.net_settings()).unwrap_or_default());
+    let connectivity = Connectivity { default_net_class, items: HashMap::new() };
+    let render = SchRenderSettings::for_loading(&settings, &app_font);
+    let opts = SchPlotOpts {
+        pdf_property_popups: true,
+        pdf_hierarchical_links: true,
+        pdf_metadata: true,
+        dxf_units: DxfUnits::Mm,
+        ..SchPlotOpts::default()
+    };
+    let parsed_symbols = match loaded.parsed_symbols.as_ref() {
+        Some(parsed_symbols) => parsed_symbols.clone(),
+        None => {
+            let files: Vec<(PathBuf, Kiid)> = schematic.top_levels.iter().map(|top| (schematic.screens[top.screen].file.clone(), top.uuid)).collect();
+            load_top_level_sheets(&files, &project_name).map_or_else(|_| BTreeMap::new(), |parsed| changed_symbols(SymbolsBefore::of(&parsed), schematic))
+        }
+    };
+    let page_refs = BTreeMap::new();
+    let label_text_boxes = BTreeMap::new();
+    let intersheet_ref_boxes = BTreeMap::new();
+    let sheet_list: Vec<usize> = Vec::new();
+    let earlier_sheet_lists: Vec<Vec<usize>> = Vec::new();
     let trees = (0..schematic.screens.len())
         .into_par_iter()
         .map(|screen| {
-            session.schematic.hierarchy.iter().position(|entry| entry.screen == screen).map_or_else(RTree::new, |sheet| {
-                crate::sch::tree::ScreenTree::at_load(&session.context(sheet)).into_rtree()
+            schematic.hierarchy.iter().position(|entry| entry.screen == screen).map_or_else(RTree::new, |sheet| {
+                let ctx = PlotContext {
+                    schematic,
+                    sheet_index: sheet,
+                    settings: &settings,
+                    render: &render,
+                    connectivity: &connectivity,
+                    page_refs: &page_refs,
+                    opts: &opts,
+                    project: &project_info,
+                    sheet_list: &sheet_list,
+                    earlier_sheet_lists: &earlier_sheet_lists,
+                    label_text_boxes: &label_text_boxes,
+                    intersheet_ref_boxes: &intersheet_ref_boxes,
+                    virtual_page_override: None,
+                    parsed_symbols: &parsed_symbols,
+                };
+                crate::sch::tree::ScreenTree::at_load(&ctx).into_rtree()
             })
         })
         .collect();
-    (trees, session.project.erc_markers.into_iter().map(|(_, _, serialized)| serialized).collect())
+    (trees, project_info.erc_markers.into_iter().map(|(_, _, serialized)| serialized).collect())
 }
 
 fn session_for(job: &ExportSchPlot, root_file: PathBuf, project: Option<Project>, schematic: Schematic, top_level_names: Vec<String>) -> SchPlotSession {

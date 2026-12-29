@@ -111,7 +111,7 @@ pub struct DrcEngine {
     pub rules: Vec<DrcRule<PcbExpr>>,
     constraint_map: Vec<Vec<EngineConstraint>>,
     pub(crate) has_explicit_clearance_rules: bool,
-    memoised_types: [Option<Vec<usize>>; 2],
+    memoised_types: Vec<Option<Vec<usize>>>,
     pub(crate) rule_memo: super::super::expr::sharded::ShardedMap<super::eval::RuleMemoKey, Constraint>,
     rule_memo_size: std::sync::atomic::AtomicUsize,
     pub(crate) has_diff_pair_clearance_overrides: bool,
@@ -157,7 +157,7 @@ impl DrcEngine {
             rules: Vec::new(),
             constraint_map: (0..CONSTRAINT_TYPE_COUNT).map(|_| Vec::new()).collect(),
             has_explicit_clearance_rules: false,
-            memoised_types: [None, None],
+            memoised_types: (0..CONSTRAINT_TYPE_COUNT).map(|_| None).collect(),
             rule_memo: Default::default(),
             rule_memo_size: std::sync::atomic::AtomicUsize::new(0),
             has_diff_pair_clearance_overrides: false,
@@ -329,9 +329,29 @@ impl DrcEngine {
         }
         self.rule_memo.clear();
         self.rule_memo_size.store(0, std::sync::atomic::Ordering::Relaxed);
-        for (slot, ty) in [DrcConstraintType::Clearance, DrcConstraintType::HoleClearance].into_iter().enumerate() {
-            let read_items: Vec<usize> = self.constraint_map[ty as usize].iter().enumerate().filter(|(_, c)| self.condition(c).is_some_and(|condition| !condition.reads_only_item_classes())).map(|(index, _)| index).collect();
-            self.memoised_types[slot] = (read_items.len() <= MEMOISED_ANSWERS).then_some(read_items);
+        self.memoised_types = (0..CONSTRAINT_TYPE_COUNT).map(|_| None).collect();
+        for ty in 0..CONSTRAINT_TYPE_COUNT {
+            if ty == DrcConstraintType::Disallow as usize || ty == DrcConstraintType::HoleToHole as usize {
+                continue;
+            }
+            let constraints = &self.constraint_map[ty];
+            if constraints.is_empty() {
+                continue;
+            }
+            let mut has_condition = false;
+            let mut read_items = Vec::new();
+            for (index, c) in constraints.iter().enumerate() {
+                if let Some(condition) = self.condition(c) {
+                    has_condition = true;
+                    if !condition.reads_only_drc_item_classes() {
+                        read_items.push(index);
+                    }
+                }
+            }
+            let clearance = ty == DrcConstraintType::Clearance as usize || ty == DrcConstraintType::HoleClearance as usize;
+            if (clearance || has_condition) && read_items.len() <= MEMOISED_ANSWERS {
+                self.memoised_types[ty] = Some(read_items);
+            }
         }
         self.has_explicit_clearance_rules = false;
         self.has_geometry_dependent_rules = false;
@@ -400,16 +420,12 @@ impl DrcEngine {
 
     #[cfg(test)]
     pub(crate) fn without_memo(mut self) -> DrcEngine {
-        self.memoised_types = [None, None];
+        self.memoised_types = (0..CONSTRAINT_TYPE_COUNT).map(|_| None).collect();
         self
     }
 
     pub(crate) fn conditions_on_items(&self, ty: DrcConstraintType) -> Option<&[usize]> {
-        match ty {
-            DrcConstraintType::Clearance => self.memoised_types[0].as_deref(),
-            DrcConstraintType::HoleClearance => self.memoised_types[1].as_deref(),
-            _ => None,
-        }
+        self.memoised_types.get(ty as usize).and_then(|entry| entry.as_deref())
     }
 
     pub(crate) fn remember(&self, key: super::eval::RuleMemoKey, constraint: &Constraint) {

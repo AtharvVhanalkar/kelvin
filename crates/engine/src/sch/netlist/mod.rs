@@ -27,7 +27,7 @@ use crate::sch::connectivity::xref::pin_nets;
 use crate::sch::eeschema_helpers::{LoadedSchematic, load_schematic};
 use crate::sch::field::FieldParent;
 use crate::project::env_paths::make_relative_path;
-use crate::sch::plot::job::screen_load_trees;
+use crate::sch::plot::job::screen_load_trees_loaded;
 use crate::sch::symbol::Variant;
 use crate::geom::rtree::RTree;
 use crate::geom::V2;
@@ -125,9 +125,7 @@ pub fn new_design(loaded: &LoadedSchematic) -> Design<'_> {
 }
 
 fn load_trees(loaded: &LoadedSchematic) -> (Vec<RTree<usize, i32, 3>>, Vec<String>) {
-    let schematic = &loaded.schematic;
-    let root_file = &schematic.screens[schematic.top_levels[0].screen].file;
-    screen_load_trees(root_file, schematic, loaded.top_names.clone(), loaded.parsed_symbols.as_ref())
+    screen_load_trees_loaded(loaded)
 }
 
 pub fn load_item_orders(loaded: &LoadedSchematic) -> Vec<Vec<usize>> {

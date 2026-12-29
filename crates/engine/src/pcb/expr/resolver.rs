@@ -22,6 +22,7 @@ use super::{LayerChoices, PcbContext, PcbExpr};
 pub struct PcbUcode {
     has_geometry_dependent_functions: bool,
     reads_beyond_item_classes: bool,
+    reads_beyond_drc_item_classes: bool,
     reads_beyond_places: bool,
 }
 
@@ -44,9 +45,13 @@ impl Resolver<PcbExpr> for PcbUcode {
         let is_null = var.eq_ignore_ascii_case("null");
         let known_var = matches!(var, "A" | "B" | "AB" | "L");
         let known_field = field.is_empty() || ITEM_CLASS_FIELDS.iter().any(|name| field.eq_ignore_ascii_case(name));
+        let known_drc_field = known_field || field.eq_ignore_ascii_case("via_type");
         if !is_null && !(known_var && known_field) {
             self.reads_beyond_item_classes = true;
             self.reads_beyond_places |= !(known_var && field.eq_ignore_ascii_case("name"));
+        }
+        if !is_null && !(known_var && known_drc_field) {
+            self.reads_beyond_drc_item_classes = true;
         }
         create_var_ref(var, field).map(|vref| Box::new(vref) as Box<dyn VarRef<PcbExpr>>)
     }
@@ -55,6 +60,7 @@ impl Resolver<PcbExpr> for PcbUcode {
         let lower = name.to_lowercase();
         if !ITEM_CLASS_FUNCTIONS.contains(&lower.as_str()) {
             self.reads_beyond_item_classes = true;
+            self.reads_beyond_drc_item_classes = true;
             self.reads_beyond_places |= !PLACE_FUNCTIONS.contains(&lower.as_str());
         }
         if functions::is_geometry_dependent(&lower) {
@@ -69,6 +75,10 @@ impl Resolver<PcbExpr> for PcbUcode {
 
     fn reads_only_item_classes(&self) -> bool {
         !self.reads_beyond_item_classes
+    }
+
+    fn reads_only_drc_item_classes(&self) -> bool {
+        !self.reads_beyond_drc_item_classes
     }
 
     fn reads_only_places(&self) -> bool {

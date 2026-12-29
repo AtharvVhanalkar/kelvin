@@ -2,7 +2,7 @@
 // ProcessAssertions, IsNetADiffPair, IsNetTieExclusion, GetCachedOwnClearance). The reporter of EvalRules,
 // EvalZoneConnection and ProcessAssertions is a list of the HTML lines that `REPORTER::Report` receives.
 
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use crate::geom::vector2d::V2;
 use crate::libeval::drc_rule::{
@@ -25,7 +25,7 @@ use super::eval_report::{message_text, print_zone_connection};
 use super::super::item::*;
 use super::super::layer::{Lset, PcbLayerId, B_CRTYD, F_CRTYD, PCB_LAYER_ID_COUNT, UNDEFINED_LAYER};
 use super::super::pad::PadAttrib;
-use super::super::track::ViaType;
+use super::super::track::{BoardTrack, ViaType};
 use super::super::units::{ki_round, mm_to_iu};
 use super::dp_suffix::match_dp_suffix;
 use super::engine::{Constraint, DrcEngine, EngineConstraint};
@@ -70,7 +70,7 @@ struct Eval<'e, 'b, 'r> {
     proxy: Option<Proxy>,
     a_is_non_copper: bool,
     b_is_non_copper: bool,
-    condition_cache: HashMap<&'e str, bool>,
+    condition_cache: FxHashMap<&'e str, bool>,
     constraint: Constraint,
     report: Option<&'r mut Vec<String>>,
 }
@@ -325,6 +325,7 @@ struct RuleSide {
     footprint_layer: Option<PcbLayerId>,
     connected: bool,
     non_copper: bool,
+    via_type: Option<ViaType>,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -340,13 +341,23 @@ impl RuleMemoKey {
     fn of(board: &ExprBoard, ty: DrcConstraintType, a: Option<ItemId>, b: Option<ItemId>, layer: PcbLayerId, a_non_copper: bool, b_non_copper: bool, answers: u8) -> RuleMemoKey {
         let pcb = board.board;
         let side = |item: Option<ItemId>, non_copper: bool| {
-            item.map(|item| RuleSide {
-                ty: if item.kicad_type(pcb) == PCB_ZONE_T && is_teardrop_area(pcb, item) { PCB_TRACE_T } else { item.kicad_type(pcb) },
-                net: item.net(pcb),
-                layer: item.layer(pcb),
-                footprint_layer: item.parent_footprint().map(|footprint| pcb.footprints[footprint].layer),
-                connected: is_connected(pcb, item),
-                non_copper,
+            item.map(|item| {
+                let kicad_type = item.kicad_type(pcb);
+                RuleSide {
+                    ty: if kicad_type == PCB_ZONE_T && is_teardrop_area(pcb, item) { PCB_TRACE_T } else { kicad_type },
+                    net: item.net(pcb),
+                    layer: item.layer(pcb),
+                    footprint_layer: item.parent_footprint().map(|footprint| pcb.footprints[footprint].layer),
+                    connected: is_connected(pcb, item),
+                    non_copper,
+                    via_type: match item {
+                        ItemId::Track(index) => match pcb.track(index) {
+                            BoardTrack::Via(via) => Some(via.via_type),
+                            BoardTrack::Track(_) => None,
+                        },
+                        _ => None,
+                    },
+                }
             })
         };
         RuleMemoKey { ty: ty as i32, layer, a: side(a, a_non_copper), b: side(b, b_non_copper), answers }
@@ -572,7 +583,7 @@ impl DrcEngine {
             proxy: proxy.clone(),
             a_is_non_copper,
             b_is_non_copper,
-            condition_cache: HashMap::new(),
+            condition_cache: FxHashMap::default(),
             constraint,
             report,
         };

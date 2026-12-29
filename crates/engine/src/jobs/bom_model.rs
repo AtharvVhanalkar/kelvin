@@ -1,6 +1,8 @@
 // Port of KiCad 10.0.8 eeschema/fields_data_model.cpp (FIELDS_EDITOR_GRID_DATA_MODEL) and eeschema/sch_reference_list.cpp
 // (SCH_REFERENCE, SCH_REFERENCE_LIST::Shorthand and CheckAnnotation).
 
+use std::borrow::Cow;
+use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap};
 
@@ -8,7 +10,6 @@ use regex::Regex;
 
 use crate::font::strings::{ExpandFlags, expand_text_vars, restore_escaped_markers};
 use crate::geom::V2;
-use crate::sch::connectivity::design::Design;
 use crate::sch::field::{Field, FieldId, field_names_are_duplicates, is_generated_field};
 use crate::sch::lib_symbol::str_num_cmp_ignore_case;
 use crate::sch::netlist::Netlist;
@@ -16,236 +17,14 @@ use crate::sch::std_sort;
 use crate::sch::symbol::{Symbol, Variant};
 use crate::settings::bom_settings::{BomField, BomFmtPreset, BomPreset};
 
-use super::bom_strings::{cmp_no_case, value_string_compare};
+use super::bom_strings::value_string_compare;
 
 pub const QUANTITY_VARIABLE: &str = "${QUANTITY}";
 pub const ITEM_NUMBER_VARIABLE: &str = "${ITEM_NUMBER}";
 const INDETERMINATE_STATE: &str = "-- mixed values --";
 
-#[derive(Clone)]
-pub struct Reference<'a> {
-    pub sheet: usize,
-    pub screen: usize,
-    pub symbol: &'a Symbol,
-    pub unit: i32,
-    pub unit_count: i32,
-    pub reference: String,
-    pub num_ref: i32,
-    pub num_ref_str: String,
-    pub is_new: bool,
-    pub value: String,
-    pub sheet_number: i32,
-    pub position: V2,
-}
-
-fn is_digit_byte(byte: u8) -> bool {
-    byte.is_ascii_digit()
-}
-
-fn atoi(text: &str) -> i32 {
-    let digits: String = text.chars().take_while(char::is_ascii_digit).collect();
-    digits.parse().unwrap_or(0)
-}
-
-impl<'a> Reference<'a> {
-    pub fn new(design: &Design<'a>, sheet: usize, screen: usize, symbol: &'a Symbol) -> Reference<'a> {
-        let lib = design.lib_symbol(screen, symbol);
-        let value = symbol.fields.iter().find(|f| f.id == FieldId::Value).map(|f| f.text.text.clone()).unwrap_or_default();
-        let page_number = design.sheets[sheet].page_number.trim().parse::<i32>().unwrap_or(sheet as i32 + 1);
-        Reference {
-            sheet,
-            screen,
-            symbol,
-            unit: design.unit_selection(symbol, sheet),
-            unit_count: lib.map_or(0, |lib| lib.unit_count),
-            reference: design.symbol_ref(screen, symbol, sheet, false),
-            num_ref: -1,
-            num_ref_str: String::new(),
-            is_new: false,
-            value: if value.is_empty() { "~".to_string() } else { value },
-            sheet_number: page_number,
-            position: symbol.position,
-        }
-    }
-
-    pub fn split(&mut self) {
-        self.num_ref = -1;
-        self.num_ref_str.clear();
-        let mut text = self.reference.clone().into_bytes();
-        let Some(&last) = text.last() else { return };
-        if last == b'?' {
-            self.is_new = true;
-            text.pop();
-        } else if !is_digit_byte(last) {
-            self.is_new = true;
-        } else if let Some(prefix_end) = text.iter().rposition(|&byte| byte > b' ' && !is_digit_byte(byte)) {
-            self.num_ref_str = String::from_utf8_lossy(&text.split_off(prefix_end + 1)).into_owned();
-            if self.num_ref_str.starts_with(|c: char| c.is_ascii_digit()) {
-                self.num_ref = atoi(&self.num_ref_str);
-            }
-        }
-        self.reference = String::from_utf8_lossy(&text).into_owned();
-    }
-
-    pub fn ref_number(&self) -> String {
-        if self.num_ref < 0 { "?".to_string() } else { self.num_ref_str.clone() }
-    }
-
-    fn ref_and_number(&self) -> String {
-        format!("{}{}", self.reference, self.ref_number())
-    }
-
-    fn full_ref(&self, design: &Design) -> String {
-        let number = if self.num_ref_str.is_empty() { self.num_ref.to_string() } else { self.num_ref_str.clone() };
-        let unit = if self.unit_count > 1 { design.sub_reference(self.screen, self.symbol, self.unit, true) } else { String::new() };
-        format!("{}{number}{unit}", self.reference)
-    }
-}
-
-fn sorts_before_by_ref_and_value(a: &Reference, b: &Reference) -> bool {
-    let mut order = match cmp_no_case(&a.reference, &b.reference) {
-        Ordering::Less => -1,
-        Ordering::Equal => 0,
-        Ordering::Greater => 1,
-    };
-    if order == 0 {
-        order = match a.value.cmp(&b.value) {
-            Ordering::Less => -1,
-            Ordering::Equal => 0,
-            Ordering::Greater => 1,
-        };
-    }
-    if order == 0 {
-        order = a.unit - b.unit;
-    }
-    if order == 0 {
-        order = a.sheet_number - b.sheet_number;
-    }
-    if order == 0 {
-        order = a.position.x.wrapping_sub(b.position.x);
-    }
-    if order == 0 {
-        order = a.position.y.wrapping_sub(b.position.y);
-    }
-    if order == 0 { a.symbol.uuid < b.symbol.uuid } else { order < 0 }
-}
-
-pub fn check_annotation(references: &[Reference]) -> i32 {
-    let mut list: Vec<Reference> = references.to_vec();
-    std_sort::sort_by(&mut list, sorts_before_by_ref_and_value);
-    list.iter_mut().for_each(Reference::split);
-    let mut error = 0;
-    for item in &list {
-        if item.is_new {
-            error += 1;
-            break;
-        }
-        if item.unit_count.max(1) < item.unit {
-            error += 1;
-            break;
-        }
-    }
-    for [first, second] in list.array_windows() {
-                if cmp_no_case(&first.reference, &second.reference) != Ordering::Equal || first.num_ref != second.num_ref {
-            continue;
-        }
-        if first.unit == second.unit {
-            error += 1;
-            continue;
-        }
-        if first.unit_count != second.unit_count {
-            error += 1;
-            continue;
-        }
-        if first.value != second.value {
-            error += 1;
-        }
-    }
-    error
-}
-
-fn shorthand(list: &[&Reference], ref_delimiter: &str, ref_range_delimiter: &str) -> String {
-    let mut result = String::new();
-    let longest = if ref_range_delimiter.is_empty() { 2 } else { usize::MAX };
-    let mut rest = list;
-    while let [first, following @ ..] = rest {
-        let range = 1 + following.iter().zip(1..).take(longest - 1).take_while(|(next, step)| next.reference == first.reference && next.num_ref == first.num_ref + step).count();
-        if !result.is_empty() {
-            result.push_str(ref_delimiter);
-        }
-        result.push_str(&first.reference);
-        result.push_str(&first.ref_number());
-        let (run, after) = rest.split_at(range);
-        if let [_, .., last] = run {
-            result.push_str(if range == 2 { ref_delimiter } else { ref_range_delimiter });
-            result.push_str(&first.reference);
-            result.push_str(&last.ref_number());
-        }
-        rest = after;
-    }
-    result
-}
-
-pub fn is_attribute(name: &str) -> bool {
-    matches!(name, "${DNP}" | "${EXCLUDE_FROM_BOARD}" | "${EXCLUDE_FROM_BOM}" | "${EXCLUDE_FROM_POS_FILES}" | "${EXCLUDE_FROM_SIM}")
-}
-
-pub fn generated_field_display_name(source: &str) -> String {
-    let name_of = |_: &mut String| true;
-    expand_text_vars(source, Some(&name_of), ExpandFlags::default(), 0)
-}
-
-fn convert_kiids_to_refs(netlist: &Netlist, source: &str) -> String {
-    let mut buffer = String::new();
-    let mut rest = source;
-    while let Some(first) = rest.chars().next() {
-        if let Some(body) = rest.strip_prefix("\\${").or_else(|| rest.strip_prefix("\\@{")) {
-            let mut depth = 1;
-            let closing = body.char_indices().find(|&(_, c)| {
-                match c {
-                    '{' => depth += 1,
-                    '}' => depth -= 1,
-                    _ => {}
-                }
-                depth == 0
-            });
-            let after = closing.map_or("", |(at, _)| &body[at + 1..]);
-            buffer.push_str(&rest[..rest.len() - after.len()]);
-            rest = after;
-        } else if let Some(body) = rest.strip_prefix("${") {
-            let (token, after) = body.split_once('}').unwrap_or((body, ""));
-            let converted = cross_reference_text(netlist, token);
-            buffer.push_str("${");
-            buffer.push_str(converted.as_deref().unwrap_or(token));
-            buffer.push('}');
-            rest = after;
-        } else {
-            buffer.push(first);
-            rest = &rest[first.len_utf8()..];
-        }
-    }
-    buffer
-}
-
-fn cross_reference_text(netlist: &Netlist, token: &str) -> Option<String> {
-    let (reference, remainder) = token.split_once(':')?;
-    let path: Vec<&str> = reference.split('/').filter(|part| !part.is_empty()).collect();
-    let [parents @ .., uuid] = path.as_slice() else { return None };
-    let uuid = uuid.to_lowercase();
-    let design = netlist.design;
-    let found = netlist.hierarchy().find_map(|sheet| {
-        netlist.sheet_symbols(sheet).into_iter().find(|(_, _, symbol)| symbol.uuid.to_string() == uuid).map(|symbol| (sheet, symbol))
-    })?;
-    let (mut sheet, (screen, _, symbol)) = found;
-    if !parents.is_empty() {
-        let parent = parents.join("/");
-        let wanted = |sheet: usize| design.sheets[sheet].path.0.iter().map(|uuid| uuid.to_string()).collect::<Vec<_>>().join("/");
-        if let Some(parent_sheet) = netlist.hierarchy().find(|&candidate| wanted(candidate).trim_start_matches('/') == parent.trim_start_matches('/')) {
-            sheet = parent_sheet;
-        }
-    }
-    Some(format!("{}:{remainder}", design.symbol_ref(screen, symbol, sheet, true)))
-}
+pub use super::bom_reference::{Reference, check_annotation, generated_field_display_name, is_attribute};
+use super::bom_reference::{convert_kiids_to_refs, shorthand};
 
 struct SearchMatcher {
     regex: Option<Regex>,
@@ -282,10 +61,19 @@ impl SearchMatcher {
 
 #[derive(Clone)]
 struct Column {
+    id: usize,
     field_name: String,
     label: String,
     show: bool,
     group: bool,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Flags {
+    dnp: bool,
+    excluded_from_bom: bool,
+    excluded_from_board: bool,
+    excluded_from_sim: bool,
 }
 
 struct Row {
@@ -318,7 +106,15 @@ pub struct DataModel<'n, 'a> {
     references: Vec<Reference<'a>>,
     columns: Vec<Column>,
     rows: Vec<Row>,
-    store: Vec<HashMap<String, String>>,
+    store: Vec<Vec<String>>,
+    next_column_id: usize,
+    ref_and_numbers: Vec<String>,
+    field_indices: Vec<HashMap<Cow<'a, str>, usize>>,
+    item_indices: Vec<Option<usize>>,
+    rule_area_cache: RefCell<Vec<Option<Flags>>>,
+    symbol_box_cache: RefCell<Vec<Option<(V2, V2)>>>,
+    sheet_flags_cache: RefCell<HashMap<usize, Flags>>,
+    store_variant: String,
     current_variant: String,
     variant_names: Vec<String>,
     sort_column: usize,
@@ -334,13 +130,59 @@ pub struct DataModel<'n, 'a> {
 impl<'n, 'a> DataModel<'n, 'a> {
     pub fn new(netlist: &'n Netlist<'a>, mut references: Vec<Reference<'a>>) -> DataModel<'n, 'a> {
         references.iter_mut().for_each(Reference::split);
-        let store = vec![HashMap::new(); references.len()];
+        let reference_count = references.len();
+        let store = vec![Vec::new(); reference_count];
+        let ref_and_numbers = references.iter().map(|reference| format!("{}{}", reference.reference, reference.ref_number_str())).collect();
+        let field_indices: Vec<HashMap<Cow<'a, str>, usize>> = references
+            .iter()
+            .map(|reference| {
+                let mut map: HashMap<Cow<'a, str>, usize> = HashMap::new();
+                for (index, field) in reference.symbol.fields.iter().enumerate() {
+                    let name: Cow<'a, str> = if field.id.is_mandatory() {
+                        Cow::Borrowed(field.id.canonical_name())
+                    } else if field.name.is_empty() {
+                        Cow::Owned(format!("Field{}", field.ordinal))
+                    } else {
+                        Cow::Borrowed(field.name.as_str())
+                    };
+                    map.entry(name).or_insert(index);
+                }
+                map
+            })
+            .collect();
+        let screen_maps: Vec<HashMap<usize, usize>> = (0..netlist.design.schematic.screens.len())
+            .map(|screen| {
+                netlist
+                    .design
+                    .screen(screen)
+                    .items
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, item)| match item {
+                        crate::sch::screen::SchItem::Symbol(symbol) => Some((std::ptr::from_ref(symbol) as usize, index)),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .collect();
+        let item_indices = references
+            .iter()
+            .map(|reference| screen_maps[reference.screen].get(&(std::ptr::from_ref(reference.symbol) as usize)).copied())
+            .collect();
         DataModel {
             netlist,
             references,
             columns: Vec::new(),
             rows: Vec::new(),
             store,
+            next_column_id: 0,
+            ref_and_numbers,
+            field_indices,
+            item_indices,
+            rule_area_cache: RefCell::new(vec![None; reference_count]),
+            symbol_box_cache: RefCell::new(vec![None; reference_count]),
+            sheet_flags_cache: RefCell::new(HashMap::new()),
+            store_variant: String::new(),
             current_variant: String::new(),
             variant_names: Vec::new(),
             sort_column: 0,
@@ -360,7 +202,13 @@ impl<'n, 'a> DataModel<'n, 'a> {
     }
 
     pub fn set_current_variant(&mut self, variant: &str) {
-        self.current_variant = variant.to_string();
+        if self.current_variant != variant {
+            self.current_variant = variant.to_string();
+            self.sheet_flags_cache.get_mut().clear();
+            if self.columns.is_empty() {
+                self.store_variant = self.current_variant.clone();
+            }
+        }
     }
 
     pub fn set_variant_names(&mut self, names: Vec<String>) {
@@ -383,19 +231,25 @@ impl<'n, 'a> DataModel<'n, 'a> {
         if self.get_field_name_col(name).is_some() {
             return;
         }
-        self.columns.push(Column { field_name: name.to_string(), label: label.to_string(), show: false, group: false });
+        let id = self.next_column_id;
+        self.next_column_id += 1;
+        self.columns.push(Column { id, field_name: name.to_string(), label: label.to_string(), show: false, group: false });
         for reference in 0..self.references.len() {
-            self.update_data_store_symbol_field(reference, name);
+            let value = self.symbol_field_value(reference, name);
+            self.store[reference].push(value);
         }
     }
 
     pub fn update_references(&mut self) {
-        let names: Vec<String> = self.columns.iter().map(|c| c.field_name.clone()).collect();
+        if self.store_variant == self.current_variant {
+            return;
+        }
         for reference in 0..self.references.len() {
-            for name in &names {
-                self.update_data_store_symbol_field(reference, name);
+            for column in 0..self.columns.len() {
+                self.update_data_store_symbol_field(reference, column);
             }
         }
+        self.store_variant = self.current_variant.clone();
     }
 
     fn symbol_flag(&self, reference: &Reference, variant: &str, of_variant: impl Fn(&Variant) -> bool, plain: bool) -> bool {
@@ -429,28 +283,97 @@ impl<'n, 'a> DataModel<'n, 'a> {
         self.symbol_flag(reference, variant, |v| v.excluded_from_pos_files, reference.symbol.excluded_from_pos_files)
     }
 
-    fn rule_area_flag(&self, reference: &Reference<'a>, of_area: impl Fn(&crate::sch::items::RuleArea) -> bool) -> bool {
-        let items = &self.netlist.design.screen(reference.screen).items;
-        let Some(index) = items.iter().position(|item| matches!(item, crate::sch::screen::SchItem::Symbol(symbol) if std::ptr::eq(symbol, reference.symbol))) else {
-            return false;
-        };
-        self.netlist.rule_area_flag((reference.screen, index, reference.symbol), reference.sheet, of_area)
+    fn symbol_box(&self, index: usize, item_index: usize) -> (V2, V2) {
+        let cached = self.symbol_box_cache.borrow()[index];
+        if let Some(b) = cached {
+            return b;
+        }
+        let reference = &self.references[index];
+        let b = self.netlist.symbol_box((reference.screen, item_index, reference.symbol), reference.sheet);
+        self.symbol_box_cache.borrow_mut()[index] = Some(b);
+        b
+    }
+
+    fn rule_area_flags(&self, index: usize) -> Flags {
+        let cached = self.rule_area_cache.borrow()[index];
+        if let Some(flags) = cached {
+            return flags;
+        }
+        let reference = &self.references[index];
+        let areas = &self.netlist.rule_areas[reference.screen];
+        let mut flags = Flags::default();
+        if !areas.is_empty() && areas.iter().any(|area| area.area.dnp || area.area.excluded_from_bom || area.area.excluded_from_board || area.area.excluded_from_sim) {
+            if let Some(item_index) = self.item_indices[index] {
+                let (min, max) = self.symbol_box(index, item_index);
+                for area in areas {
+                    if area.collides_box(min, max) {
+                        let a = area.area;
+                        flags.dnp |= a.dnp;
+                        flags.excluded_from_bom |= a.excluded_from_bom;
+                        flags.excluded_from_board |= a.excluded_from_board;
+                        flags.excluded_from_sim |= a.excluded_from_sim;
+                    }
+                }
+            }
+        }
+        self.rule_area_cache.borrow_mut()[index] = Some(flags);
+        flags
+    }
+
+    fn compute_sheet_flags(&self, sheet: usize, variant: &str) -> Flags {
+        let d = self.netlist.design;
+        let path = &d.sheets[sheet].path.0;
+        let mut flags = Flags::default();
+        for (level, &(screen, index)) in d.sheets[sheet].chain.iter().enumerate() {
+            let item = d.sheet_item(screen, index);
+            let parent = crate::sch::common::KiidPath(path[..level + 1].to_vec());
+            match item.instances.iter().find(|i| i.path == parent).and_then(|i| i.variants.get(variant)) {
+                Some(v) => {
+                    flags.dnp |= v.dnp;
+                    flags.excluded_from_bom |= v.excluded_from_bom;
+                    flags.excluded_from_board |= v.excluded_from_board;
+                    flags.excluded_from_sim |= v.excluded_from_sim;
+                }
+                None => {
+                    flags.dnp |= item.dnp;
+                    flags.excluded_from_bom |= item.excluded_from_bom;
+                    flags.excluded_from_board |= item.excluded_from_board;
+                    flags.excluded_from_sim |= item.excluded_from_sim;
+                }
+            }
+        }
+        flags
+    }
+
+    fn sheet_flags_for(&self, sheet: usize, variant: &str) -> Flags {
+        if variant == self.current_variant {
+            let cached = self.sheet_flags_cache.borrow().get(&sheet).copied();
+            if let Some(flags) = cached {
+                return flags;
+            }
+            let flags = self.compute_sheet_flags(sheet, variant);
+            self.sheet_flags_cache.borrow_mut().insert(sheet, flags);
+            flags
+        } else {
+            self.compute_sheet_flags(sheet, variant)
+        }
     }
 
     fn sheet_dnp(&self, reference: &Reference, variant: &str) -> bool {
-        self.netlist.sheet_flag(reference.sheet, variant, |v| v.dnp, |s| s.dnp)
+        self.sheet_flags_for(reference.sheet, variant).dnp
     }
 
     fn sheet_excluded_from_bom(&self, reference: &Reference, variant: &str) -> bool {
-        self.netlist.sheet_flag(reference.sheet, variant, |v| v.excluded_from_bom, |s| s.excluded_from_bom)
+        self.sheet_flags_for(reference.sheet, variant).excluded_from_bom
     }
 
     fn attribute_inherited_from_sheet(&self, reference: &Reference, name: &str, variant: &str) -> bool {
+        let flags = self.sheet_flags_for(reference.sheet, variant);
         match name {
-            "${DNP}" => self.sheet_dnp(reference, variant),
-            "${EXCLUDE_FROM_BOARD}" => self.netlist.sheet_flag(reference.sheet, variant, |v| v.excluded_from_board, |s| s.excluded_from_board),
-            "${EXCLUDE_FROM_BOM}" => self.sheet_excluded_from_bom(reference, variant),
-            "${EXCLUDE_FROM_SIM}" => self.netlist.sheet_flag(reference.sheet, variant, |v| v.excluded_from_sim, |s| s.excluded_from_sim),
+            "${DNP}" => flags.dnp,
+            "${EXCLUDE_FROM_BOARD}" => flags.excluded_from_board,
+            "${EXCLUDE_FROM_BOM}" => flags.excluded_from_bom,
+            "${EXCLUDE_FROM_SIM}" => flags.excluded_from_sim,
             _ => false,
         }
     }
@@ -472,13 +395,27 @@ impl<'n, 'a> DataModel<'n, 'a> {
         if set { "1" } else { "0" }
     }
 
-    fn find_field(symbol: &'a Symbol, name: &str) -> Option<&'a Field> {
-        symbol.fields.iter().find(|field| field.display_name() == name)
+    fn find_field(&self, index: usize, name: &str) -> Option<&'a Field> {
+        self.field_indices[index].get(name).map(|&field| &self.references[index].symbol.fields[field])
     }
 
-    fn field_text(&self, reference: &Reference, field: &Field, variant: &str) -> String {
+    fn field_name_matches_ignore_case(field: &Field, name: &str) -> bool {
+        if field.id.is_mandatory() {
+            let canonical = field.id.canonical_name();
+            if canonical.is_ascii() && name.is_ascii() { canonical.eq_ignore_ascii_case(name) } else { canonical.to_lowercase() == name.to_lowercase() }
+        } else if field.name.is_empty() {
+            let display = format!("Field{}", field.ordinal);
+            if display.is_ascii() && name.is_ascii() { display.eq_ignore_ascii_case(name) } else { display.to_lowercase() == name.to_lowercase() }
+        } else if field.name.is_ascii() && name.is_ascii() {
+            field.name.eq_ignore_ascii_case(name)
+        } else {
+            field.name.to_lowercase() == name.to_lowercase()
+        }
+    }
+
+    fn field_text(&self, reference: &Reference<'a>, field: &'a Field, variant: &str) -> Cow<'a, str> {
         match field.id {
-            FieldId::Reference => self.netlist.design.symbol_ref(reference.screen, reference.symbol, reference.sheet, false),
+            FieldId::Reference => Cow::Owned(self.netlist.design.symbol_ref(reference.screen, reference.symbol, reference.sheet, false)),
             _ => {
                 if !variant.is_empty() {
                     let path = &self.netlist.design.sheets[reference.sheet].path;
@@ -488,45 +425,59 @@ impl<'n, 'a> DataModel<'n, 'a> {
                         .and_then(|instance| instance.variants.get(variant))
                         .and_then(|found| found.field(field.display_name().as_ref()));
                     if let Some(text) = overridden {
-                        return text.clone();
+                        return Cow::Borrowed(text.as_str());
                     }
                 }
-                field.text.text.clone()
+                Cow::Borrowed(field.text.text.as_str())
             }
         }
     }
 
-    fn update_data_store_symbol_field(&mut self, index: usize, name: &str) {
+    fn symbol_field_value(&self, index: usize, name: &str) -> String {
         let reference = &self.references[index];
         let variant = &self.current_variant;
-        let value = if is_attribute(name) {
+        if is_attribute(name) {
             self.attribute_value(reference, name, variant).to_string()
-        } else if let Some(field) = Self::find_field(reference.symbol, name) {
-            if field.private { String::new() } else { convert_kiids_to_refs(self.netlist, &self.field_text(reference, field, variant)) }
+        } else if let Some(field) = self.find_field(index, name) {
+            if field.private {
+                String::new()
+            } else {
+                let text = self.field_text(reference, field, variant);
+                if text.contains("${") || text.contains("\\@{") { convert_kiids_to_refs(self.netlist, &text) } else { text.into_owned() }
+            }
         } else if is_generated_field(name) {
             name.to_string()
         } else {
             String::new()
-        };
-        self.store[index].insert(name.to_string(), value);
+        }
     }
 
-    fn resolve_symbol_token(&self, reference: &Reference, token: &mut String) -> bool {
+    fn update_data_store_symbol_field(&mut self, index: usize, column: usize) {
+        let value = {
+            let name = &self.columns[column].field_name;
+            self.symbol_field_value(index, name)
+        };
+        let id = self.columns[column].id;
+        self.store[index][id] = value;
+    }
+
+    fn resolve_symbol_token(&self, index: usize, token: &mut String) -> bool {
+        let reference = &self.references[index];
         let variant = &self.current_variant;
         let flag = |set: bool, message: &str| if set { message.to_string() } else { String::new() };
-        let has_field = |name: &str| reference.symbol.fields.iter().any(|field| field.display_name().to_lowercase() == name.to_lowercase());
+        let has_field = |name: &str| reference.symbol.fields.iter().any(|field| Self::field_name_matches_ignore_case(field, name));
         let value = match token.as_str() {
-            "DNP" if !has_field("DNP") => flag(self.sheet_dnp(reference, variant) || self.dnp(reference, variant) || self.rule_area_flag(reference, |area| area.dnp), "DNP"),
+            "DNP" if !has_field("DNP") => flag(self.sheet_flags_for(reference.sheet, variant).dnp || self.dnp(reference, variant) || self.rule_area_flags(index).dnp, "DNP"),
             "EXCLUDE_FROM_BOM" if !has_field("EXCLUDE_FROM_BOM") => {
-                flag(self.sheet_excluded_from_bom(reference, variant) || self.excluded_from_bom(reference, variant) || self.rule_area_flag(reference, |area| area.excluded_from_bom), "Excluded from BOM")
+                flag(self.sheet_flags_for(reference.sheet, variant).excluded_from_bom || self.excluded_from_bom(reference, variant) || self.rule_area_flags(index).excluded_from_bom, "Excluded from BOM")
             }
             "EXCLUDE_FROM_BOARD" if !has_field("EXCLUDE_FROM_BOARD") => {
-                let sheet = self.netlist.sheet_flag(reference.sheet, variant, |v| v.excluded_from_board, |s| s.excluded_from_board);
-                flag(sheet || self.excluded_from_board(reference, variant) || self.rule_area_flag(reference, |area| area.excluded_from_board), "Excluded from board")
+                let sheet = self.sheet_flags_for(reference.sheet, variant).excluded_from_board;
+                flag(sheet || self.excluded_from_board(reference, variant) || self.rule_area_flags(index).excluded_from_board, "Excluded from board")
             }
             "EXCLUDE_FROM_SIM" if !has_field("EXCLUDE_FROM_SIM") => {
-                let sheet = self.netlist.sheet_flag(reference.sheet, variant, |v| v.excluded_from_sim, |s| s.excluded_from_sim);
-                flag(sheet || self.excluded_from_sim(reference, variant) || self.rule_area_flag(reference, |area| area.excluded_from_sim), "Excluded from simulation")
+                let sheet = self.sheet_flags_for(reference.sheet, variant).excluded_from_sim;
+                flag(sheet || self.excluded_from_sim(reference, variant) || self.rule_area_flags(index).excluded_from_sim, "Excluded from simulation")
             }
             _ => return self.netlist.design.resolve_symbol_var(reference.screen, reference.symbol, reference.sheet, token, 1),
         };
@@ -536,7 +487,7 @@ impl<'n, 'a> DataModel<'n, 'a> {
 
     fn field_shown_text(&self, index: usize, name: &str) -> String {
         let reference = &self.references[index];
-        if let Some(field) = Self::find_field(reference.symbol, name) {
+        if let Some(field) = self.find_field(index, name) {
             if field.private {
                 return String::new();
             }
@@ -545,10 +496,10 @@ impl<'n, 'a> DataModel<'n, 'a> {
                 return design.symbol_field_text(reference.screen, reference.symbol, field, reference.sheet);
             }
             let text = self.field_text(reference, field, &self.current_variant);
-            return restore_escaped_markers(&design.symbol_text(reference.screen, reference.symbol, &text, reference.sheet, 0));
+            return restore_escaped_markers(&design.symbol_text(reference.screen, reference.symbol, text.as_ref(), reference.sheet, 0));
         }
         if is_generated_field(name) {
-            let resolver = |token: &mut String| self.resolve_symbol_token(reference, token);
+            let resolver = |token: &mut String| self.resolve_symbol_token(index, token);
             return expand_text_vars(name, Some(&resolver), ExpandFlags::default(), 0);
         }
         String::new()
@@ -563,105 +514,116 @@ impl<'n, 'a> DataModel<'n, 'a> {
     }
 
     fn sorted_unique_references(&self, group: &Row) -> Vec<&Reference<'a>> {
-        let mut references: Vec<&Reference> = group.refs.iter().map(|&i| &self.references[i]).collect();
-        std_sort::sort_by(&mut references, |l, r| str_num_cmp_ignore_case(&l.ref_and_number(), &r.ref_and_number()).is_lt());
-        let mut unique: Vec<&Reference> = Vec::new();
-        for reference in references {
-            let duplicate = unique.last().is_some_and(|last| last.ref_number() != "?" && last.ref_and_number() == reference.ref_and_number());
+        if group.refs.len() == 1 {
+            return vec![&self.references[group.refs[0]]];
+        }
+        let mut indices = group.refs.clone();
+        std_sort::sort_by(&mut indices, |&l, &r| str_num_cmp_ignore_case(&self.ref_and_numbers[l], &self.ref_and_numbers[r]).is_lt());
+        let mut unique: Vec<&Reference<'a>> = Vec::new();
+        let mut last: Option<usize> = None;
+        for index in indices {
+            let duplicate = last.is_some_and(|last| self.references[last].num_ref >= 0 && self.ref_and_numbers[last] == self.ref_and_numbers[index]);
             if !duplicate {
-                unique.push(reference);
+                unique.push(&self.references[index]);
+                last = Some(index);
             }
         }
         unique
     }
 
-    fn value(&self, group: &Row, column: usize, ref_delimiter: &str, ref_range_delimiter: &str, resolve_vars: bool, list_mixed_values: bool) -> String {
+    fn resolved_value(&self, index: usize, column: usize, resolve_vars: bool) -> Cow<'_, str> {
         let name = &self.columns[column].field_name;
+        let stored = &self.store[index][self.columns[column].id];
+        let inherited = is_attribute(name) && self.attribute_inherited_from_sheet(&self.references[index], name, &self.current_variant);
+        if resolve_vars && is_generated_field(name) {
+            return Cow::Owned(self.field_shown_text(index, name));
+        }
+        let base: &str = if inherited { "1" } else { stored.as_str() };
+        if resolve_vars && base.contains("${") {
+            let resolver = |token: &mut String| self.resolve_symbol_token(index, token);
+            return Cow::Owned(expand_text_vars(base, Some(&resolver), ExpandFlags::default(), 0));
+        }
+        if inherited { Cow::Borrowed("1") } else { Cow::Borrowed(stored.as_str()) }
+    }
+
+    fn value(&self, group: &Row, column: usize, ref_delimiter: &str, ref_range_delimiter: &str, resolve_vars: bool, list_mixed_values: bool) -> String {
         let derived = self.is_reference_column(column) || self.column_is(column, QUANTITY_VARIABLE) || self.column_is(column, ITEM_NUMBER_VARIABLE);
-        let mut mixed_values: BTreeSet<String> = BTreeSet::new();
-        let mut field_value = String::new();
-        if !derived {
-            for (position, &index) in group.refs.iter().enumerate() {
-                let Some(stored) = self.store[index].get(name) else { return INDETERMINATE_STATE.to_string() };
-                let mut value = stored.clone();
-                if is_attribute(name) && self.attribute_inherited_from_sheet(&self.references[index], name, &self.current_variant) {
-                    value = "1".to_string();
+        if derived {
+            if self.is_reference_column(column) {
+                if group.refs.len() == 1 {
+                    return self.ref_and_numbers[group.refs[0]].clone();
                 }
-                if resolve_vars {
-                    if is_generated_field(name) {
-                        value = self.field_shown_text(index, name);
-                    } else if value.contains("${") {
-                        let reference = &self.references[index];
-                        let resolver = |token: &mut String| self.resolve_symbol_token(reference, token);
-                        value = expand_text_vars(&value, Some(&resolver), ExpandFlags::default(), 0);
-                    }
-                }
-                if list_mixed_values {
-                    mixed_values.insert(value);
-                } else if position == 0 {
-                    field_value = value;
-                } else if field_value != value {
-                    return INDETERMINATE_STATE.to_string();
-                }
+                let references = self.sorted_unique_references(group);
+                return shorthand(&references, ref_delimiter, ref_range_delimiter);
             }
+            if self.column_is(column, QUANTITY_VARIABLE) {
+                if group.refs.len() == 1 {
+                    return "1".to_string();
+                }
+                return self.sorted_unique_references(group).len().to_string();
+            }
+            return group.item_number.to_string();
+        }
+        if group.refs.len() == 1 {
+            return self.resolved_value(group.refs[0], column, resolve_vars).into_owned();
         }
         if list_mixed_values {
-            field_value.clear();
+            let mut mixed_values: BTreeSet<Cow<'_, str>> = BTreeSet::new();
+            for &index in &group.refs {
+                mixed_values.insert(self.resolved_value(index, column, resolve_vars));
+            }
+            let mut field_value = String::new();
             for value in &mixed_values {
                 if value.is_empty() {
                     continue;
                 }
                 if field_value.is_empty() {
-                    field_value = value.clone();
+                    field_value.push_str(value);
                 } else {
                     field_value.push(',');
                     field_value.push_str(value);
                 }
             }
-        }
-        if derived {
-            let references = self.sorted_unique_references(group);
-            if self.is_reference_column(column) {
-                field_value = shorthand(&references, ref_delimiter, ref_range_delimiter);
-            } else if self.column_is(column, QUANTITY_VARIABLE) {
-                field_value = references.len().to_string();
-            } else {
-                field_value = group.item_number.to_string();
+            field_value
+        } else {
+            let first = self.resolved_value(group.refs[0], column, resolve_vars);
+            for &index in &group.refs[1..] {
+                let value = self.resolved_value(index, column, resolve_vars);
+                if value != first {
+                    return INDETERMINATE_STATE.to_string();
+                }
             }
+            first.into_owned()
         }
-        field_value
     }
 
-    fn unit_match(lhs: &Reference, rhs: &Reference) -> bool {
-        if lhs.ref_number() == "?" {
-            return false;
-        }
-        lhs.reference == rhs.reference && lhs.ref_number() == rhs.ref_number()
+    fn unit_key(&self, index: usize) -> Option<(String, String)> {
+        let reference = &self.references[index];
+        (reference.num_ref >= 0).then(|| (reference.reference.clone(), reference.num_ref_str.clone()))
     }
 
-    fn group_match(&self, lhs: usize, rhs: usize) -> bool {
-        let Some(reference_column) = self.get_field_name_col(FieldId::Reference.canonical_name()) else { return false };
+    fn group_key(&self, index: usize, reference_column: Option<usize>) -> Option<Vec<String>> {
+        let reference_column = reference_column?;
+        let mut key = Vec::new();
         let mut match_found = false;
         if self.columns[reference_column].group {
-            if self.references[lhs].reference != self.references[rhs].reference {
-                return false;
-            }
+            key.push(self.references[index].reference.clone());
             match_found = true;
         }
         for (i, column) in self.columns.iter().enumerate() {
             if i == reference_column || !column.group {
                 continue;
             }
-            let side = |index: usize| {
-                let stored = self.store[index].get(&column.field_name).cloned().unwrap_or_default();
-                if is_generated_field(&column.field_name) || is_generated_field(&stored) { self.field_shown_text(index, &column.field_name) } else { stored }
+            let stored = &self.store[index][column.id];
+            let value = if is_generated_field(&column.field_name) || is_generated_field(stored) {
+                self.field_shown_text(index, &column.field_name)
+            } else {
+                stored.clone()
             };
-            if side(lhs) != side(rhs) {
-                return false;
-            }
+            key.push(value);
             match_found = true;
         }
-        match_found
+        match_found.then_some(key)
     }
 
     fn in_any_variant(&self, test: impl Fn(&str) -> bool) -> bool {
@@ -670,7 +632,10 @@ impl<'n, 'a> DataModel<'n, 'a> {
 
     pub fn rebuild_rows(&mut self) {
         let matcher = (!self.filter.is_empty()).then(|| SearchMatcher::new(&self.filter.to_lowercase()));
+        let reference_column = self.get_field_name_col(FieldId::Reference.canonical_name());
         let mut rows: Vec<Row> = Vec::new();
+        let mut unit_map: HashMap<(String, String), usize> = HashMap::new();
+        let mut group_map: HashMap<Vec<String>, usize> = HashMap::new();
         for index in 0..self.references.len() {
             let reference = &self.references[index];
             if let Some(matcher) = &matcher
@@ -678,11 +643,11 @@ impl<'n, 'a> DataModel<'n, 'a> {
             {
                 continue;
             }
-            if self.exclude_dnp && self.in_any_variant(|variant| self.dnp(reference, variant) || self.rule_area_flag(reference, |area| area.dnp) || self.sheet_dnp(reference, variant)) {
+            if self.exclude_dnp && self.in_any_variant(|variant| self.dnp(reference, variant) || self.rule_area_flags(index).dnp || self.sheet_flags_for(reference.sheet, variant).dnp) {
                 continue;
             }
             if !self.include_excluded && self.in_any_variant(|variant| {
-                self.excluded_from_bom(reference, variant) || self.rule_area_flag(reference, |area| area.excluded_from_bom) || self.sheet_excluded_from_bom(reference, variant)
+                self.excluded_from_bom(reference, variant) || self.rule_area_flags(index).excluded_from_bom || self.sheet_flags_for(reference.sheet, variant).excluded_from_bom
             }) {
                 continue;
             }
@@ -696,20 +661,34 @@ impl<'n, 'a> DataModel<'n, 'a> {
                 continue;
             }
             if !self.grouping_enabled && reference.unit_count <= 1 {
+                let row_index = rows.len();
                 rows.push(Row { refs: vec![index], item_number: 0 });
+                if let Some(key) = self.unit_key(index) {
+                    unit_map.entry(key).or_insert(row_index);
+                }
                 continue;
             }
-            let mut matched = false;
-            for row in &mut rows {
-                let row_reference = row.refs[0];
-                if Self::unit_match(reference, &self.references[row_reference]) || (self.grouping_enabled && self.group_match(index, row_reference)) {
-                    matched = true;
-                    row.refs.push(index);
-                    break;
-                }
-            }
-            if !matched {
+            let unit = self.unit_key(index);
+            let group = if self.grouping_enabled { self.group_key(index, reference_column) } else { None };
+            let unit_row = unit.as_ref().and_then(|key| unit_map.get(key).copied());
+            let group_row = group.as_ref().and_then(|key| group_map.get(key).copied());
+            let matched = match (unit_row, group_row) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (Some(a), None) => Some(a),
+                (None, Some(b)) => Some(b),
+                (None, None) => None,
+            };
+            if let Some(row_index) = matched {
+                rows[row_index].refs.push(index);
+            } else {
+                let row_index = rows.len();
                 rows.push(Row { refs: vec![index], item_number: 0 });
+                if let Some(key) = unit {
+                    unit_map.entry(key).or_insert(row_index);
+                }
+                if let Some(key) = group {
+                    group_map.entry(key).or_insert(row_index);
+                }
             }
         }
         self.rows = rows;
@@ -719,27 +698,35 @@ impl<'n, 'a> DataModel<'n, 'a> {
     fn sort(&mut self) {
         let mut rows = std::mem::take(&mut self.rows);
         for row in &mut rows {
-            let references = &self.references;
-            std_sort::sort_by(&mut row.refs, |&l, &r| str_num_cmp_ignore_case(&references[l].ref_and_number(), &references[r].ref_and_number()).is_lt());
+            if row.refs.len() > 1 {
+                let ref_and_numbers = &self.ref_and_numbers;
+                std_sort::sort_by(&mut row.refs, |&l, &r| str_num_cmp_ignore_case(&ref_and_numbers[l], &ref_and_numbers[r]).is_lt());
+            }
         }
         let sort_column = if self.sort_column < self.columns.len() { self.sort_column } else { 0 };
         let by_reference = self.is_reference_column(sort_column);
-        let trim = |text: String| text.trim_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c']).to_string();
-        let mut keyed: Vec<(Row, String)> = rows
-            .into_iter()
-            .map(|row| {
-                let key = trim(self.value(&row, sort_column, ", ", "-", true, false));
-                (row, key)
-            })
-            .collect();
+        let trim = |text: String| -> String {
+            let trimmed = text.trim_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c']);
+            if trimmed.len() == text.len() { text } else { trimmed.to_string() }
+        };
+        let mut keyed: Vec<(Row, String)> = if by_reference {
+            rows.into_iter().map(|row| (row, String::new())).collect()
+        } else {
+            rows.into_iter()
+                .map(|row| {
+                    let key = trim(self.value(&row, sort_column, ", ", "-", true, false));
+                    (row, key)
+                })
+                .collect()
+        };
         let ascending = self.sort_ascending;
-        let references = &self.references;
+        let ref_and_numbers = &self.ref_and_numbers;
         std_sort::sort_by(&mut keyed, |(lhs, lhs_key), (rhs, rhs_key)| {
             let local = |order: i32| if ascending { order < 0 } else { order > 0 };
             if lhs_key == rhs_key || by_reference {
-                let l = references[lhs.refs[0]].ref_and_number();
-                let r = references[rhs.refs[0]].ref_and_number();
-                local(str_num_cmp_ignore_case(&l, &r) as i32)
+                let l = &ref_and_numbers[lhs.refs[0]];
+                let r = &ref_and_numbers[rhs.refs[0]];
+                local(str_num_cmp_ignore_case(l, r) as i32)
             } else {
                 local(value_string_compare(lhs_key, rhs_key))
             }
@@ -815,7 +802,7 @@ impl<'n, 'a> DataModel<'n, 'a> {
                         let reference = &self.references[index];
                         GridSymbol {
                             id: reference.symbol.uuid,
-                            reference: reference.ref_and_number(),
+                            reference: self.ref_and_numbers[index].clone(),
                             unit: reference.unit,
                             sheet: reference.sheet,
                         }
@@ -831,30 +818,30 @@ impl<'n, 'a> DataModel<'n, 'a> {
             return out;
         }
         let Some(last_column) = self.columns.iter().rposition(|column| column.show) else { return out };
-        let format_field = |field: &str, last: bool| {
-            let mut field = field.to_string();
-            if !settings.keep_line_breaks {
-                field = field.replace(['\r', '\n'], "");
+        let shown: Vec<usize> = self.columns.iter().enumerate().filter(|(_, column)| column.show).map(|(i, _)| i).collect();
+        let push_field = |out: &mut String, field: &str, last: bool| {
+            let mut text: Cow<'_, str> = Cow::Borrowed(field);
+            if !settings.keep_line_breaks && (text.contains('\r') || text.contains('\n')) {
+                text = Cow::Owned(text.replace(['\r', '\n'], ""));
             }
-            if !settings.keep_tabs {
-                field = field.replace('\t', "");
+            if !settings.keep_tabs && text.contains('\t') {
+                text = Cow::Owned(text.replace('\t', ""));
             }
-            if !settings.string_delimiter.is_empty() {
-                field = field.replace(&settings.string_delimiter, &format!("{0}{0}", settings.string_delimiter));
+            if !settings.string_delimiter.is_empty() && text.contains(settings.string_delimiter.as_str()) {
+                text = Cow::Owned(text.replace(settings.string_delimiter.as_str(), &format!("{0}{0}", settings.string_delimiter)));
             }
-            format!("{0}{field}{0}{1}", settings.string_delimiter, if last { "\n" } else { settings.field_delimiter.as_str() })
+            out.push_str(&settings.string_delimiter);
+            out.push_str(&text);
+            out.push_str(&settings.string_delimiter);
+            out.push_str(if last { "\n" } else { settings.field_delimiter.as_str() });
         };
-        for (i, column) in self.columns.iter().enumerate() {
-            if column.show {
-                out.push_str(&format_field(&column.label, i == last_column));
-            }
+        for &i in &shown {
+            push_field(&mut out, &self.columns[i].label, i == last_column);
         }
         for row in &self.rows {
-            for (i, column) in self.columns.iter().enumerate() {
-                if column.show {
-                    let value = self.value(row, i, &settings.ref_delimiter, &settings.ref_range_delimiter, true, true);
-                    out.push_str(&format_field(&value, i == last_column));
-                }
+            for &i in &shown {
+                let value = self.value(row, i, &settings.ref_delimiter, &settings.ref_range_delimiter, true, true);
+                push_field(&mut out, &value, i == last_column);
             }
         }
         out

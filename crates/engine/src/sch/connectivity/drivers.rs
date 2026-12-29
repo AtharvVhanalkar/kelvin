@@ -58,14 +58,11 @@ impl ConnectionGraph<'_> {
     }
 
     pub fn name_for_driver(&mut self, sg: SgId, item: ItemId) -> String {
-        let g = &self.table.items[item];
-        if g.is_label() && !g.text.contains("${") {
-            return escape_net_name(&g.text);
-        }
         if let Some(name) = self.subgraphs[sg].name_cache.get(&item) {
             return name.clone();
         }
-        let name = self.driver_name(sg, item);
+        let g = &self.table.items[item];
+        let name = if g.is_label() && !g.text.contains("${") { escape_net_name(&g.text) } else { self.driver_name(sg, item) };
         self.subgraphs[sg].name_cache.insert(item, name.clone());
         name
     }
@@ -147,11 +144,14 @@ impl ConnectionGraph<'_> {
             }
         }
         let name = |item: ItemId| -> Cow<str> {
+            if let Some(name) = self.subgraphs[sg].name_cache.get(&item) {
+                return Cow::Borrowed(name.as_str());
+            }
             let g = &self.table.items[item];
             if g.is_label() && !g.text.contains("${") {
                 escape_net_name(&g.text).into()
             } else {
-                self.subgraphs[sg].name_cache.get(&item).map_or_else(|| self.driver_name(sg, item).into(), |name| name.as_str().into())
+                self.driver_name(sg, item).into()
             }
         };
         let (a_name, b_name) = (name(a), name(b));

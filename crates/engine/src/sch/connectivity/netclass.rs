@@ -2,7 +2,7 @@
 // addMissingDefaults, ForEachBusMember), the CTX_NETCLASS matchers of common/eda_pattern_match.cpp, and the
 // net class assignment of eeschema/connection_graph.cpp (GetNetclassesForDriver, checkNetclassDrivers).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use regex::Regex;
 
@@ -239,20 +239,20 @@ impl NetClasses {
 }
 
 pub fn label_assignments(graph: &ConnectionGraph, rule_areas: &[Vec<RuleArea>]) -> BTreeMap<String, BTreeSet<String>> {
-    let mut net_name_to_subgraphs: BTreeMap<String, Vec<SgId>> = BTreeMap::new();
+    let mut net_name_to_subgraphs: HashMap<String, Vec<SgId>> = HashMap::new();
     for &sg in &graph.driver_subgraphs {
         let conn = graph.subgraphs[sg].driver_connection.expect("a driver subgraph has a driver connection");
         net_name_to_subgraphs.entry(graph.conns.name(conn, false).to_string()).or_default().push(sg);
     }
     let mut assignments: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for (net_name, subgraphs) in &net_name_to_subgraphs {
-        let netclasses: BTreeSet<String> = subgraphs
-            .iter()
-            .flat_map(|&sg| {
-                let sheet = graph.subgraphs[sg].sheet;
-                graph.subgraphs[sg].items.iter().flat_map(|&item| netclasses_for_driver(graph, rule_areas, item, sheet)).collect::<Vec<_>>()
-            })
-            .collect();
+        let mut netclasses: BTreeSet<String> = BTreeSet::new();
+        for &sg in subgraphs {
+            let sheet = graph.subgraphs[sg].sheet;
+            for &item in &graph.subgraphs[sg].items {
+                netclasses_for_driver(graph, rule_areas, item, sheet, &mut netclasses);
+            }
+        }
         if netclasses.is_empty() {
             continue;
         }
@@ -273,23 +273,29 @@ pub fn label_assignments(graph: &ConnectionGraph, rule_areas: &[Vec<RuleArea>]) 
     assignments
 }
 
-fn netclasses_for_driver(graph: &ConnectionGraph, rule_areas: &[Vec<RuleArea>], item: ItemId, sheet: usize) -> Vec<String> {
+fn netclasses_for_driver(graph: &ConnectionGraph, rule_areas: &[Vec<RuleArea>], item: ItemId, sheet: usize, out: &mut BTreeSet<String>) {
     let g = graph.item(item);
     let items = &graph.design.screen(g.screen).items;
-    let mut labels: Vec<&Label> = rule_areas[g.screen].iter().filter(|area| area.contains(g, items)).flat_map(|area| area.directives.iter().copied()).collect();
+    let mut add_label = |label: &Label| {
+        let parent = if label.kind == LabelKind::Global { FieldParent::GlobalLabel } else { FieldParent::Label };
+        for field in label.fields.iter().filter(|field| field.canonical_name(parent) == "Netclass") {
+            let text = graph.design.field_shown_text(&field.text.text, sheet);
+            if !text.is_empty() {
+                out.insert(text);
+            }
+        }
+    };
+    for area in &rule_areas[g.screen] {
+        if area.contains(g, items) {
+            for label in &area.directives {
+                add_label(label);
+            }
+        }
+    }
     if g.is_label() {
         let SchItem::Label(label) = &items[g.index] else {
             panic!("item {} of screen {} is a label", g.index, g.screen);
         };
-        labels.push(label);
+        add_label(label);
     }
-    labels
-        .iter()
-        .flat_map(|label| {
-            let parent = if label.kind == LabelKind::Global { FieldParent::GlobalLabel } else { FieldParent::Label };
-            label.fields.iter().filter(move |field| field.canonical_name(parent) == "Netclass")
-        })
-        .map(|field| graph.design.field_shown_text(&field.text.text, sheet))
-        .filter(|text| !text.is_empty())
-        .collect()
 }

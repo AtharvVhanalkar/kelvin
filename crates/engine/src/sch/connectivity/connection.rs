@@ -231,6 +231,7 @@ impl Connections {
     pub fn clone_from(&mut self, id: ConnId, other: ConnId) {
         let c = &self.list[id];
         let (parent, sheet, orig_type) = (c.parent, self.list[other].sheet, c.kind);
+        let same_parent = c.parent.is_some() == self.list[other].parent.is_some();
         let take_local = c.local_name.is_empty();
         match self.list.get_disjoint_mut([id, other]) {
             Ok([c, o]) => {
@@ -285,7 +286,9 @@ impl Connections {
             self.list[id].members = copies;
         }
         self.list[id].kind = their_kind;
-        self.recache_name(id);
+        if !same_parent {
+            self.recache_name(id);
+        }
     }
 
     fn recache_name(&mut self, id: ConnId) {

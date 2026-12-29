@@ -310,7 +310,6 @@ impl ConnectionGraph<'_> {
         self.sheet_to_subgraphs.clear();
         for &sg in &driver_subgraphs {
             self.sheet_to_subgraphs.entry(self.subgraphs[sg].sheet).or_default().push(sg);
-            self.update_item_connections(sg);
         }
         if !global_subgraphs.is_empty() {
             self.canonicalize_global_names(&global_subgraphs);
@@ -329,7 +328,10 @@ impl ConnectionGraph<'_> {
         }
         self.link_multiple_bus_parents(&driver_subgraphs);
         for &sg in &driver_subgraphs {
-            self.update_item_connections_task(sg);
+            self.update_item_connections_task_prepare(sg);
+        }
+        for &sg in &driver_subgraphs {
+            self.update_item_connections_task_check(sg);
         }
         self.net_name_to_subgraphs.clear();
         let mut keys = Vec::with_capacity(driver_subgraphs.len());
@@ -491,7 +493,7 @@ impl ConnectionGraph<'_> {
         }
     }
 
-    fn update_item_connections_task(&mut self, sg: SgId) {
+    fn update_item_connections_task_prepare(&mut self, sg: SgId) {
         let conn = self.driver_conn(sg);
         let subgraph = &self.subgraphs[sg];
         let (sheet, driver) = (subgraph.sheet, subgraph.driver);
@@ -504,9 +506,15 @@ impl ConnectionGraph<'_> {
         }
         self.subgraphs[sg].dirty = false;
         self.update_item_connections(sg);
+    }
+
+    fn update_item_connections_task_check(&mut self, sg: SgId) {
+        let conn = self.driver_conn(sg);
         if self.conns.is_bus(conn) {
             return;
         }
+        let subgraph = &self.subgraphs[sg];
+        let (sheet, driver) = (subgraph.sheet, subgraph.driver);
         let Some(pin) = driver.map(|d| self.item(d)).filter(|item| item.ty == ItemType::SheetPin) else { return };
         let Some(child) = self.design.child_sheet(sheet, (pin.screen, pin.index)) else { return };
         let pin_text = self.design.field_shown_text(&pin.text, sheet);

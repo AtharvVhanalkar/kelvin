@@ -526,9 +526,9 @@ impl<'a> ConnectionGraph<'a> {
 
     fn update_pin(&mut self, sheet: usize, pin: ItemId, conn: ConnId) {
         self.conns.set_type(conn, ConnectionType::Net);
-        let name = default_net_name(&self.table, self.design, pin, sheet, false);
         self.clear_connected_items(pin, sheet);
         if self.item(pin).pin.as_ref().is_some_and(PinData::is_global_power) {
+            let name = default_net_name(&self.table, self.design, pin, sheet, false);
             self.conns.set_name(conn, &name);
             self.global_power_pins.push((sheet, pin));
         }

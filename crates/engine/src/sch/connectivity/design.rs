@@ -193,11 +193,13 @@ impl<'a> Design<'a> {
     }
 
     pub fn symbol_ref(&self, screen: usize, symbol: &Symbol, sheet: usize, include_unit: bool) -> String {
-        let mut sub_ref = String::new();
+        let mut unit = None;
         let mut reference = String::new();
         if let Some(instance) = symbol.instance(&self.sheets[sheet].path) {
             reference = instance.reference.clone();
-            sub_ref = self.sub_reference(screen, symbol, instance.unit, true);
+            if include_unit && self.lib_symbol(screen, symbol).is_some_and(|lib| lib.unit_count > 1) {
+                unit = Some(instance.unit);
+            }
         }
         if reference.is_empty() {
             reference = symbol.fields.iter().find(|f| f.id == FieldId::Reference).map(|f| f.text.text.clone()).unwrap_or_default();
@@ -205,8 +207,8 @@ impl<'a> Design<'a> {
         if reference.is_empty() {
             reference = format!("{}?", ref_des_prefix(&symbol.prefix));
         }
-        if include_unit && self.lib_symbol(screen, symbol).is_some_and(|lib| lib.unit_count > 1) {
-            reference.push_str(&sub_ref);
+        if let Some(unit) = unit {
+            reference.push_str(&self.sub_reference(screen, symbol, unit, true));
         }
         reference
     }

@@ -29,6 +29,12 @@ pub fn field_names_are_duplicates_in(lhs: &str, rhs: &str, mandatory: &[FieldId]
     if lhs == rhs {
         return true;
     }
+    if lhs.is_ascii() && rhs.is_ascii() {
+        if !lhs.eq_ignore_ascii_case(rhs) {
+            return false;
+        }
+        return mandatory.iter().any(|id| id.canonical_name().eq_ignore_ascii_case(lhs));
+    }
     if lhs.to_lowercase() != rhs.to_lowercase() {
         return false;
     }

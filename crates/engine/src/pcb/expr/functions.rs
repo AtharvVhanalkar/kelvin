@@ -126,6 +126,18 @@ fn string_argument(ctx: &mut PcbContext, message: &str) -> Option<StringArgument
     Some(arg)
 }
 
+fn string_argument_lazy(ctx: &mut PcbContext, message: impl FnOnce() -> String) -> Option<StringArgument> {
+    let arg = StringArgument(ctx.pop());
+    if arg.is_empty() {
+        if ctx.has_error_callback() {
+            ctx.report_error(&message());
+        }
+        push_number(ctx, false);
+        return None;
+    }
+    Some(arg)
+}
+
 fn board_and_item<'b>(ctx: &PcbContext<'b>, vref: Option<&dyn VarRef<PcbExpr>>) -> Option<(&'b ExprBoard<'b>, ItemId)> {
     let item = object_of(ctx, vref)?;
     Some((ctx.env.board?, item))
@@ -249,7 +261,7 @@ fn courtyard_function(
     which: CourtyardSide,
     sides: fn(bool) -> &'static [PcbLayerId],
 ) {
-    let Some(selector) = string_argument(ctx, &format!("Missing footprint argument (A, B, or reference designator) to {name}."))
+    let Some(selector) = string_argument_lazy(ctx, || format!("Missing footprint argument (A, B, or reference designator) to {name}."))
     else {
         return;
     };
@@ -390,7 +402,7 @@ fn is_area_of_item(area: ItemId, item: ItemId) -> bool {
 
 fn do_intersects_area(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>, for_keepout: bool) {
     let name = if for_keepout { "intersectsKeepout()" } else { "intersectsArea()" };
-    let Some(selector) = string_argument(ctx, &format!("Missing rule-area argument (A, B, or rule-area name) to {name}."))
+    let Some(selector) = string_argument_lazy(ctx, || format!("Missing rule-area argument (A, B, or rule-area name) to {name}."))
     else {
         return;
     };
@@ -586,7 +598,7 @@ fn trim_trailing_slash(text: &str) -> &str {
 }
 
 fn sheet_test(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>, name: &str, test: fn(&str, &str) -> bool) {
-    let Some(reference) = string_argument(ctx, &format!("Missing sheet name argument to {name}.")) else { return };
+    let Some(reference) = string_argument_lazy(ctx, || format!("Missing sheet name argument to {name}.")) else { return };
     let result = board_and_item(ctx, vref).is_some_and(|(board, item)| {
         footprint_of(item)
             .is_some_and(|fp| test(trim_trailing_slash(&board.board.footprints[fp].sheetname), trim_trailing_slash(&reference)))

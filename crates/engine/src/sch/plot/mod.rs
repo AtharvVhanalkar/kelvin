@@ -235,6 +235,27 @@ impl SchRenderSettings {
         }
     }
 
+    pub fn for_loading(settings: &SchematicSettings, default_font: &str) -> SchRenderSettings {
+        let mut base = RenderSettings::default();
+        base.default_pen_width = settings.default_line_width;
+        base.dash_length_ratio = settings.dashed_line_dash_ratio;
+        base.gap_length_ratio = settings.dashed_line_gap_ratio;
+        base.default_font = default_font.to_string();
+        base.min_pen_width = 847;
+        SchRenderSettings {
+            background_color: Color4d::UNSPECIFIED,
+            base,
+            show_hidden_pins: false,
+            show_hidden_fields: false,
+            show_pin_alt_icons: false,
+            override_item_colors: false,
+            label_size_ratio: settings.label_size_ratio,
+            text_offset_ratio: settings.text_offset_ratio,
+            pin_symbol_size: settings.pin_symbol_size,
+            symbol_line_width: DEFAULT_LINE_WIDTH_MILS * MILS,
+        }
+    }
+
     pub fn layer_color(&self, layer: i32) -> Color4d {
         self.base.layer_color(layer)
     }
