@@ -351,28 +351,47 @@ fn normalized(path: &str, bytes: &[u8], masks: &mut Masks) -> Vec<u8> {
         bytes
     };
     let Ok(text) = std::str::from_utf8(bytes) else { return bytes.to_vec() };
-    let text = crate::fab_export::canonical_fab_output(text.to_string());
-    let mut lines: Vec<String> = Vec::new();
-    for line in same_run_directory(&text).split('\n') {
-        let line = line.replace(BUILD_VERSION_KELVIN, BUILD_VERSION_KICAD);
-        match MASKED_LINES.iter().find(|(_, marker)| line.contains(marker)) {
-            Some((label, _)) => {
-                let extension = path.rsplit('.').next().unwrap_or_default();
-                *masks.counts.entry(format!("{label} (*.{extension})")).or_default() += 1;
-                lines.push(format!("<{label}>"));
-            }
-            None => lines.push(line),
+    let mut text = crate::fab_export::canonical_fab_output(text.to_string());
+    if text.contains("scratch-") {
+        text = same_run_directory(&text);
+    }
+    if text.contains(BUILD_VERSION_KELVIN) {
+        text = text.replace(BUILD_VERSION_KELVIN, BUILD_VERSION_KICAD);
+    }
+    let markers: Vec<_> = MASKED_LINES.iter().copied().filter(|(_, marker)| text.contains(marker)).collect();
+    if markers.is_empty() {
+        return text.into_bytes();
+    }
+    let mut output = String::with_capacity(text.len());
+    for (index, line) in text.split('\n').enumerate() {
+        if index != 0 {
+            output.push('\n');
+        }
+        if let Some((label, _)) = markers.iter().find(|(_, marker)| line.contains(marker)) {
+            let extension = path.rsplit('.').next().unwrap_or_default();
+            *masks.counts.entry(format!("{label} (*.{extension})")).or_default() += 1;
+            output.push('<');
+            output.push_str(label);
+            output.push('>');
+        } else {
+            output.push_str(line);
         }
     }
-    lines.join("\n").into_bytes()
+    output.into_bytes()
 }
 
 fn first_difference(a: &[u8], b: &[u8]) -> String {
     let (a, b) = (String::from_utf8_lossy(a), String::from_utf8_lossy(b));
-    let (a_lines, b_lines): (Vec<&str>, Vec<&str>) = (a.split('\n').collect(), b.split('\n').collect());
-    let line = a_lines.iter().zip(&b_lines).position(|(x, y)| x != y).unwrap_or(a_lines.len().min(b_lines.len()));
-    let shown = |lines: &[&str]| lines.get(line).map_or("<end>".to_string(), |l| format!("{:?}", l.chars().take(120).collect::<String>()));
-    format!("line {}: kicad {} kelvin {}", line + 1, shown(&a_lines), shown(&b_lines))
+    let (mut left, mut right) = (a.split('\n'), b.split('\n'));
+    let shown = |line: Option<&str>| line.map_or_else(|| "<end>".to_string(), |text| format!("{:?}", text.chars().take(120).collect::<String>()));
+    let mut number = 1;
+    loop {
+        let (x, y) = (left.next(), right.next());
+        if x != y || x.is_none() {
+            return format!("line {number}: kicad {} kelvin {}", shown(x), shown(y));
+        }
+        number += 1;
+    }
 }
 
 fn mask_pointer_order_items(value: &mut serde_json::Value) {
