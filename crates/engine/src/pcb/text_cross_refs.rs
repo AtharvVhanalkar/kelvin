@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/board.cpp (BOARD::ConvertCrossReferencesToKIIDs, BOARD::ConvertKIIDsToCrossReferences).
 
+use crate::drawing_sheet::Clock;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::text_vars::footprint_resolve;
@@ -67,7 +68,7 @@ fn convert(board: &Board, source: &str, resolve: impl Fn(&Board, &str, &str) -> 
 pub fn convert_cross_references_to_kiids(board: &Board, source: &str) -> String {
     convert(board, source, |board, reference, remainder| {
         let footprint = board.footprints.iter().find(|footprint| footprint.reference().to_lowercase() == reference.to_lowercase())?;
-        footprint_resolve(board, footprint, &mut remainder.to_string(), 0).then(|| format!("{}:{remainder}", footprint.uuid))
+        footprint_resolve(board, footprint, &mut remainder.to_string(), 0, &|| Clock::now()).then(|| format!("{}:{remainder}", footprint.uuid))
     })
 }
 

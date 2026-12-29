@@ -2,6 +2,7 @@
 // qa/tests/pcbnew/test_variant.cpp (FootprintFieldShownTextForVariant, BoardVariantTextVars) and of
 // qa/tests/pcbnew/test_footprint.cpp (the VALUE token of a footprint without its mandatory fields).
 
+use kelvin_engine::drawing_sheet::Clock;
 use kelvin_engine::pcb::board::{Board, BoardVariant};
 use kelvin_engine::pcb::footprint::Footprint;
 use kelvin_engine::pcb::text::FieldId;
@@ -17,7 +18,7 @@ fn project_var(board: &mut Board, name: &str, value: &str) {
 
 fn resolve(board: &Board, name: &str) -> Option<String> {
     let mut token = name.to_string();
-    board_resolve(board, &mut token, 0).then_some(token)
+    board_resolve(board, &mut token, 0, &|| Clock::now()).then_some(token)
 }
 
 #[test]

@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::Path;
+use std::sync::OnceLock;
 
 use crate::drawing_sheet::{Clock, PageInfo, ProjectVars};
 use crate::font::get_font;
@@ -152,12 +153,12 @@ pub fn has_cross_references(board: &Board) -> bool {
         })
 }
 
-pub fn board_resolve(board: &Board, token: &mut String, depth: i32) -> bool {
+pub fn board_resolve(board: &Board, token: &mut String, depth: i32, clock: &dyn Fn() -> Clock) -> bool {
     if let Some((reference, remainder)) = token.clone().split_once(':') {
         match Kiid::parse(reference).and_then(|id| board.footprints.iter().find(|fp| fp.uuid == id)) {
             Some(footprint) => {
                 let mut resolved = remainder.to_string();
-                if footprint_resolve(board, footprint, &mut resolved, depth + 1) {
+                if footprint_resolve(board, footprint, &mut resolved, depth + 1, clock) {
                     *token = resolved;
                     return true;
                 }
@@ -167,7 +168,7 @@ pub fn board_resolve(board: &Board, token: &mut String, depth: i32) -> bool {
                 *token = match board.footprints.iter().find(|fp| fp.reference().to_lowercase() == lower) {
                     Some(footprint) => {
                         let mut resolved = remainder.to_string();
-                        if footprint_resolve(board, footprint, &mut resolved, depth + 1) {
+                        if footprint_resolve(board, footprint, &mut resolved, depth + 1, clock) {
                             resolved
                         } else {
                             format!("<Unresolved: {}:{remainder}>", footprint.reference())
@@ -193,12 +194,11 @@ pub fn board_resolve(board: &Board, token: &mut String, depth: i32) -> bool {
         return true;
     }
     let var = token.clone();
-    let clock = || Clock::now();
     let no_project = ProjectVars::default();
-    if board.title_block.text_var_resolver(token, project.unwrap_or(&no_project), &clock, ExpandFlags::default()) {
+    if board.title_block.text_var_resolver(token, project.unwrap_or(&no_project), clock, ExpandFlags::default()) {
         return true;
     }
-    if project.is_some_and(|project| project.text_var_resolver(token, &clock)) {
+    if project.is_some_and(|project| project.text_var_resolver(token, clock)) {
         return true;
     }
     match board.properties.get(&var) {
@@ -210,7 +210,7 @@ pub fn board_resolve(board: &Board, token: &mut String, depth: i32) -> bool {
     }
 }
 
-pub fn footprint_resolve(board: &Board, footprint: &Footprint, token: &mut String, depth: i32) -> bool {
+pub fn footprint_resolve(board: &Board, footprint: &Footprint, token: &mut String, depth: i32, clock: &dyn Fn() -> Clock) -> bool {
     let mandatory = |id: FieldId| footprint.fields.iter().find(|field| field.id == id).map(|field| field_shown_text(board, footprint, field, depth + 1));
     match token.as_str() {
         "REFERENCE" => *token = mandatory(FieldId::Reference).unwrap_or_default(),
@@ -222,7 +222,7 @@ pub fn footprint_resolve(board: &Board, footprint: &Footprint, token: &mut Strin
             let after = pad_token.split_once('(').map_or("", |(_, after)| after);
             let number = after.rsplit_once(')').map_or("", |(before, _)| before);
             let Some(pad) = footprint.pads.iter().find(|pad| pad.number == number) else {
-                return board_resolve(board, token, depth + 1);
+                return board_resolve(board, token, depth + 1, clock);
             };
             let net_name = board.net_name(pad.net);
             *token = if pad_token.starts_with("SHORT_NET_NAME") {
@@ -237,22 +237,24 @@ pub fn footprint_resolve(board: &Board, footprint: &Footprint, token: &mut Strin
         }
         name => match footprint.fields.iter().find(|field| field.name() == name) {
             Some(field) => *token = field_shown_text(board, footprint, field, depth + 1),
-            None => return board_resolve(board, token, depth + 1),
+            None => return board_resolve(board, token, depth + 1, clock),
         },
     }
     true
 }
 
 fn resolve(board: &Board, footprint: Option<&Footprint>, layer: PcbLayerId, text: &str, depth: i32) -> String {
+    let clock = OnceLock::new();
+    let clock = || clock.get_or_init(Clock::now).clone();
     let resolver = |token: &mut String| -> bool {
         if token == "LAYER" {
             *token = board.layer_name(layer);
             return true;
         }
-        if footprint.is_some_and(|footprint| footprint_resolve(board, footprint, token, depth + 1)) {
+        if footprint.is_some_and(|footprint| footprint_resolve(board, footprint, token, depth + 1, &clock)) {
             return true;
         }
-        board_resolve(board, token, depth + 1)
+        board_resolve(board, token, depth + 1, &clock)
     };
     let mut depth = depth;
     resolve_text_vars(text, Some(&resolver), &mut depth)
@@ -305,6 +307,8 @@ pub fn table_cell_shown_text(board: &Board, footprint: Option<&Footprint>, table
     let cell = &table.cells[index].textbox;
     let columns = table.col_count.max(1) as usize;
     let (row, column) = (index / columns, index % columns);
+    let clock = OnceLock::new();
+    let clock = || clock.get_or_init(Clock::now).clone();
     let resolver = |token: &mut String| -> bool {
         match token.as_str() {
             "ROW" => *token = (row + 1).to_string(),
@@ -312,8 +316,8 @@ pub fn table_cell_shown_text(board: &Board, footprint: Option<&Footprint>, table
             "ADDR" => *token = format!("{}{}", char::from(b'A' + (column % 26) as u8), row + 1),
             "LAYER" => *token = board.layer_name(cell.layer),
             _ => {
-                return footprint.is_some_and(|footprint| footprint_resolve(board, footprint, token, depth + 1))
-                    || board_resolve(board, token, depth + 1);
+                return footprint.is_some_and(|footprint| footprint_resolve(board, footprint, token, depth + 1, &clock))
+                    || board_resolve(board, token, depth + 1, &clock);
             }
         }
         true

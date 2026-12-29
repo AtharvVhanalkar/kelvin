@@ -9,6 +9,7 @@ use crate::pcb::export::jobs::native;
 use crate::pcb::export::{DateTime, Reporter, Severity};
 use crate::pcb::footprint_bbox::compute_bounding_box;
 use crate::pcb::layer::*;
+use crate::drawing_sheet::Clock;
 use crate::pcb::text_vars::board_resolve;
 use crate::pcb::units::{IU_PER_MILS, IU_PER_MM};
 use crate::plot::{default_plot_extension, PlotFormat};
@@ -318,15 +319,17 @@ fn plot_layers(
             continue;
         };
         out.p().base_mut().layer = layer.0;
-        let resolver = |token: &mut String| board_resolve(board, token, 0);
+        let clock = std::sync::OnceLock::new();
+        let clock = || clock.get_or_init(Clock::now).clone();
+        let resolver = |token: &mut String| board_resolve(board, token, 0, &clock);
         out.p().set_title(&expand_text_vars(&board.title_block.title, Some(&resolver), ExpandFlags::default(), 0));
         if plot_opts.pdf_metadata {
             let mut author = "AUTHOR".to_string();
-            if board_resolve(board, &mut author, 0) {
+            if board_resolve(board, &mut author, 0, &clock) {
                 out.p().set_author(&author);
             }
             let mut subject = "SUBJECT".to_string();
-            if board_resolve(board, &mut subject, 0) {
+            if board_resolve(board, &mut subject, 0, &clock) {
                 out.p().set_subject(&subject);
             }
         }

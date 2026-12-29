@@ -328,7 +328,7 @@ impl PcbHandler {
             .text
             .iter()
             .map(|source| {
-                let expanded = expand_text_vars(source, Some(&|token| board_resolve(&board, token, 0)), ExpandFlags::default(), 0);
+                let expanded = expand_text_vars(source, Some(&|token| board_resolve(&board, token, 0, &|| clock.clone())), ExpandFlags::default(), 0);
                 if request.expand_env_vars { expand_environment(&expanded, &vars, &clock) } else { expanded }
             })
             .collect();

@@ -4,7 +4,7 @@
 use crate::pcb::board::indices;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::libeval::drc_rule::{
     DrcConstraint, DrcConstraintType, DrcImplicitSource, DrcRule, DrcRuleCondition, MinOptMax, Reporter, Severity,
@@ -720,7 +720,9 @@ fn tuning_profile_rules(rules: &mut Vec<DrcRule<PcbExpr>>, nc: &NetClass, bds: &
 }
 
 pub(crate) fn expand_rules_text(board: &Board, text: &str) -> String {
-    let resolver = |token: &mut String| !is_component_class_selector(token) && board_resolve(board, token, 0);
+    let clock = OnceLock::new();
+    let clock = || clock.get_or_init(crate::drawing_sheet::Clock::now).clone();
+    let resolver = |token: &mut String| !is_component_class_selector(token) && board_resolve(board, token, 0, &clock);
     let mut expanded = String::with_capacity(text.len());
     for line in text.split_inclusive('\n') {
         let converted = convert_cross_references_to_kiids(board, line);

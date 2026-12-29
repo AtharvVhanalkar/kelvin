@@ -139,14 +139,19 @@ struct ProjectTextVariables {
 }
 
 pub fn project_path_variables(project: &Path, overrides: &BTreeMap<String, String>) -> BTreeMap<String, String> {
-    path_variables(project, overrides, true)
+    path_variables(project, overrides, None)
 }
 
 pub fn project_path_variables_for(project: &Path, overrides: &BTreeMap<String, String>, path: &str) -> BTreeMap<String, String> {
-    path_variables(project, overrides, path.contains("CURRENT_"))
+    path_variables(project, overrides, Some(path))
 }
 
-fn path_variables(project: &Path, overrides: &BTreeMap<String, String>, include_clock: bool) -> BTreeMap<String, String> {
+fn needs_clock(path: &str, variables: &BTreeMap<String, String>) -> bool {
+    let marker = |text: &str| text.contains("CURRENT_") || text.contains('$') || text.contains("@{") || (WINDOWS && text.contains('%'));
+    marker(path) || variables.values().any(|value| marker(value))
+}
+
+fn path_variables(project: &Path, overrides: &BTreeMap<String, String>, path: Option<&str>) -> BTreeMap<String, String> {
     let mut variables = BTreeMap::new();
     let text_variables = std::fs::read_to_string(project.with_extension("kicad_pro"))
         .ok()
@@ -160,7 +165,7 @@ fn path_variables(project: &Path, overrides: &BTreeMap<String, String>, include_
     }
     variables.extend(overrides.iter().map(|(name, value)| (name.clone(), value.clone())));
     let name = project.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
-    if include_clock || variables.values().any(|value| value.contains("CURRENT_")) {
+    if path.is_none_or(|path| needs_clock(path, &variables)) {
         let clock = Clock::now();
         for (key, value) in [("CURRENT_DATE", clock.date), ("CURRENT_TIME_HH_MM_SS", clock.time_hh_mm_ss), ("CURRENT_TIME_LOCALE", clock.time_locale)] {
             variables.insert(key.to_string(), value);

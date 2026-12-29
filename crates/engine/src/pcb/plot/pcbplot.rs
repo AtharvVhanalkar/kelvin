@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use crate::drawing_sheet::Clock;
 use crate::font::strings::ExpandFlags;
@@ -94,7 +95,9 @@ pub fn gbr_make_creation_date_attribute_string(x1: bool, date: &DateTime) -> Str
 
 pub(super) fn expanded_revision(board: &Board) -> String {
     let revision = &board.title_block.revision;
-    board.project.as_ref().map_or_else(|| revision.clone(), |project| project.vars.expand(revision, &|| Clock::now(), ExpandFlags::default()))
+    let clock = OnceLock::new();
+    let clock = || clock.get_or_init(Clock::now).clone();
+    board.project.as_ref().map_or_else(|| revision.clone(), |project| project.vars.expand(revision, &clock, ExpandFlags::default()))
 }
 
 pub fn add_gerber_x2_header(plotter: &mut dyn Plotter, board: &Board, board_path: &Path, use_x1_compatibility_mode: bool, date: &DateTime) {
