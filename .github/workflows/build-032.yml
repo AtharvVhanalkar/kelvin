@@ -1,14 +1,8 @@
 name: Build experiments 032
 
 on:
-  workflow_dispatch:
-    inputs:
-      suite:
-        description: Which suite to run
-        type: choice
-        default: recon
-        options:
-          - recon
+  push:
+    branches: [tmp-032-build]
 
 permissions:
   contents: read
@@ -27,6 +21,7 @@ env:
 jobs:
   recon:
     name: Recon (${{ matrix.name }})
+    if: contains(github.event.head_commit.message, '[recon]')
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
