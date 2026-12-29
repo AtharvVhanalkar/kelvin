@@ -206,7 +206,7 @@ fn outside_test_lines(text: &str) -> Vec<&str> {
     kept
 }
 
-fn blank_literals(source: &str) -> String {
+pub(crate) fn blank_literals(source: &str) -> String {
     let bytes = source.as_bytes();
     let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
     let (mut at, mut mode) = (0, 0_u8);
