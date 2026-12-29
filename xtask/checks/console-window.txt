@@ -13,7 +13,6 @@ crates/ax/src/opencode.rs	1	kelvin __opencode hands its own hidden console on to
 crates/engine/src/sim/worker/probe.rs	1	inside the simulation worker's lock test
 crates/engine/src/sim/worker/spawn.rs	1	unix only; the Windows worker starts through CreateProcess
 crates/engine/src/update/swap.rs	1	ditto, macOS only
-crates/engine/src/update/target.rs	1	PlistBuddy, macOS only
 crates/engine/src/update/unpack.rs	9	every program starts through run_with, which hides the console
 crates/engine/src/vcs/secrets.rs	1	macOS and Linux only
 crates/launcher/src/launch.rs	1	starts kelvin-app detached; the command line launcher keeps the user's console
