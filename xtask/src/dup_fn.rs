@@ -3,15 +3,14 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use crate::comments::{block_comment_end, line_end, quote_end, raw_string_end, string_end};
-use crate::source_tree::{is_test_file, report, rust_sources, worktree_root};
+use crate::source_tree::{SourceTree, is_test_file, report};
 
 const MIN_BODY_LINES: usize = 6;
 
-pub fn run() -> ExitCode {
-    let root = worktree_root();
-    let files = rust_sources(&root);
-    let entries = listed_keys(&root);
-    let problems = evaluate(&files, &entries);
+pub fn run(tree: &SourceTree) -> ExitCode {
+    let files = tree.rust();
+    let entries = listed_keys(&tree.root);
+    let problems = evaluate(files, &entries);
     report("dup-fn", &problems, "")
 }
 

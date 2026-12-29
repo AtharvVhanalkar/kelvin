@@ -3,19 +3,18 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use crate::comments::{line_end, string_end, token_end, word_end};
-use crate::source_tree::{report, rust_sources, worktree_root};
+use crate::source_tree::{SourceTree, report};
 
-pub fn run() -> ExitCode {
-    let root = worktree_root();
-    let files = rust_sources(&root);
-    let entries = allow_entries(&root, "test-bar.txt");
-    let mut problems = evaluate(&files, &entries);
-    problems.extend(off_budget(&files, &allow_entries(&root, "test-count.txt")));
-    let good = allow_entries(&root, "good-tests.txt");
+pub fn run(tree: &SourceTree) -> ExitCode {
+    let files = tree.rust();
+    let entries = allow_entries(&tree.root, "test-bar.txt");
+    let mut problems = evaluate(files, &entries);
+    problems.extend(off_budget(files, &allow_entries(&tree.root, "test-count.txt")));
+    let good = allow_entries(&tree.root, "good-tests.txt");
     if good.is_empty() {
         problems.push("xtask/checks/good-tests.txt is missing or empty: it lists the tests that must stay".to_string());
     }
-    problems.extend(lost_catchers(&files, &good));
+    problems.extend(lost_catchers(files, &good));
     report("test-bar", &problems, "")
 }
 

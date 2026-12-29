@@ -24,6 +24,7 @@ use std::{env, fs, thread};
 use kelvin_engine::sexpr::{self, FormatMode};
 
 use fs_util::{kicad_ref, oracle_root};
+use source_tree::SourceTree;
 
 mod board_plot;
 mod package;
@@ -307,19 +308,19 @@ fn run() -> ExitCode {
         ["parity", date] => parity::report(date),
         ["parity-without-oracle"] => parity::without_oracle(),
         ["pcm-live", folder] => pcm_live::run(folder),
-        ["comments", rest @ ..] => comments::run(rest),
-        ["console-window"] => console_window::run(),
+        ["comments", rest @ ..] => comments::run(&SourceTree::new(), rest),
+        ["console-window"] => console_window::run(&SourceTree::new()),
         ["feedback"] => feedback::run(),
-        ["test-bar"] => test_bar::run(),
+        ["test-bar"] => test_bar::run(&SourceTree::new()),
         ["release-tests"] => release_tests::run(),
-        ["file-size"] => file_size::run(),
-        ["swallow"] => swallow::run(),
+        ["file-size"] => file_size::run(&SourceTree::new()),
+        ["swallow"] => swallow::run(&SourceTree::new()),
         ["rune-class-check"] => rune_classes::run(),
         ["readme-claims"] => readme_claims::run(),
         ["scene-honesty", rest @ ..] => scene_honesty::run(rest),
         ["scenes", rest @ ..] => scenes::run(rest),
-        ["dead-pub"] => dead_pub::run(),
-        ["dup-fn"] => dup_fn::run(),
+        ["dead-pub"] => dead_pub::run(&SourceTree::new()),
+        ["dup-fn"] => dup_fn::run(&SourceTree::new()),
         ["empty-hint"] => empty_hint::run(),
         ["theme-check"] => theme_scan::run(),
         ["words"] => words::run(),
