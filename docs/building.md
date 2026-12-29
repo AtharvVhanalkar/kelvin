@@ -26,5 +26,5 @@ Debug builds write no `.pdb`: the build scripts pass `/DEBUG:NONE` to the linker
 - `sh scripts/edit-loop.sh <rounds> <source file> <cargo test arguments>`: times the edit loop. It refuses a file with uncommitted changes.
 - `python scripts/engine-graph.py crates/engine/src`: checks the crate cut in `scripts/engine-cut.txt` against the references in the engine.
 - `cargo build --timings`: per-unit CPU time and what blocks what.
-- `scripts/warm-cargo-home.py` reads cargo's registry index files before cargo takes its package-cache lock. `pc-sh` runs a copy of it.
+- `scripts/warm-cargo-home.py` warms the registry metadata for the versions in `Cargo.lock` before Cargo takes its package-cache lock. Run it from the workspace root with Python 3.11 or later. Older Python versions and runs without a lockfile warm the whole registry. `pc-sh` runs a copy of this script.
 - On the PC, a long run over ssh goes in a foreground command of a background shell, not in `nohup`: a process that outlives its ssh session cannot start new processes (`STATUS_DLL_INIT_FAILED`). A program that starts `cargo` directly passes the build queue.
