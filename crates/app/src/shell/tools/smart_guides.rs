@@ -423,8 +423,12 @@ pub fn overlay(s: &State, guided: &Guided) -> Vec<El> {
         if labelled[axis] || (to[axis] - from[axis]).abs() < SMALLEST_GAP {
             return;
         }
+        let viewport = view_of(s).viewport().map(|v| v as f32);
+        if (0..2).any(|i| from[i].max(to[i]) < 0.0 || from[i].min(to[i]) > viewport[i]) {
+            return;
+        }
         labelled[axis] = true;
-        let middle = [(from[0] + to[0]) / 2.0, (from[1] + to[1]) / 2.0];
+        let middle = [0, 1].map(|i| (from[i].clamp(0.0, viewport[i]) + to[i].clamp(0.0, viewport[i])) / 2.0);
         let said = |word: &str, value: i64| format!("{word} {}", tidy(&length_text(value, s.doc.cursor.units)));
         let lines: Vec<String> = std::iter::once(said("Gap", length)).chain(pitch.map(|pitch| said("Pitch", pitch))).collect();
         labels.push(length_pill(s, format!("guide-gap-{axis}"), middle, axis, lines));
@@ -478,20 +482,22 @@ fn length_pill(s: &State, key: String, at: [f32; 2], axis: usize, lines: Vec<Str
 fn centred_on(s: &State, [x, y]: [f32; 2], axis: usize, glyphs: usize, rows: usize) -> El {
     let [width, height] = view_of(s).viewport();
     let floor = height as f32 - crate::shell::frame::ABOVE_PALETTE;
-    let [room_x, room_y] = [LABEL_ROOM[0], LABEL_ROOM[1] + (rows.max(1) - 1) as f32 * LABEL_LINE];
+    let [room_x, room_y] = [LABEL_ROOM[0].min(width as f32), LABEL_ROOM[1] + (rows.max(1) - 1) as f32 * LABEL_LINE];
     let wide = (glyphs as f32 * 7.2 + 16.0).min(room_x);
+    let left = |x: f32| x.clamp(0.0, width as f32 - room_x).round();
+    let top = |y: f32| y.clamp(0.0, (floor - room_y).max(0.0)).round();
     let holder = row().key(format!("guide-gap-room-{axis}")).transition(motion::at_once()).instant_changes();
     if axis == 0 {
         let below = y + TICK + 4.0;
-        let top = if below + room_y <= floor { below } else { y - TICK - 4.0 - room_y };
-        holder.pin(Some((x - room_x / 2.0).round()), Some(top.max(0.0).round()), None, None).w(room_x).justify_center()
+        let y = if below + room_y <= floor { below } else { y - TICK - 4.0 - room_y };
+        holder.pin(Some(left(x - room_x / 2.0)), Some(top(y)), None, None).w(room_x).justify_center()
     } else {
-        let top = (y - room_y / 2.0).min(floor - room_y).max(0.0).round();
+        let top = top(y - room_y / 2.0);
         let right = x + TICK + 4.0;
         if right + wide <= width as f32 {
-            holder.pin(Some(right.round()), Some(top), None, None).h(room_y).items_center()
+            holder.pin(Some(right.round()), Some(top), None, None).max_w((width as f32 - right).max(0.0)).h(room_y).items_center()
         } else {
-            holder.pin(Some((x - TICK - 4.0 - room_x).round()), Some(top), None, None).w(room_x).h(room_y).items_center().justify_end()
+            holder.pin(Some(left(x - TICK - 4.0 - room_x)), Some(top), None, None).w(room_x).h(room_y).items_center().justify_end()
         }
     }
 }

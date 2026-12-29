@@ -67,3 +67,9 @@ The expanded --pyapi2 comparison on pic_programmer called both interpreters 5,02
 ## For the orchestrator
 
 The PC user-files-check still reports 2026-12-28 08:37:26 for kicad_common.json against its 2026-11-24 22:24:35 baseline. The timestamp predates this session, with the same reading before and after the second comparison. It is a failed guard. There was no direct kicad-cli call or attempt to alter settings. Both comparisons used the private harness through `cargo xtask pcbnew-compare --pyapi2 "$KELVIN_REF/kicad/demos/pic_programmer/pic_programmer.kicad_pcb"`.
+
+## Moving near the dock
+
+Windows DX12 build 2b62fac3 rendered all 55 cases in pc-readout and passed all 11 source checks. C1 at (101.9900, 75.3670) mm and J2 at (22.86, 87.63) mm matched their placement previews. The collision suggestion and distance share one readout outside the part. A cancelled duplicate followed by Redo returned J1 to 31.75 mm or C1 to 110.4900 mm. With an earlier move waiting for Redo, the same sequence returned J1 to 33.02 mm or C1 to 110.9900 mm.
+
+On pc-readout/pcb-lower the vertical gap label extended 36 points past the right edge of the canvas. The guide now omits an offscreen interval and keeps the remaining labels inside the pane. Windows build f854d49c passed 11 source checks and rendered 29 of 29 in pc-guides. check_bounds.py found 0 of 21 labels outside. Inspected pcb-lower, pcb-edge, pcb-rotate and the small, short, long, rows, 45-degree and pins guide captures at 1× and 2×. Recheck after dock and rotation integration. The later scale guard now precedes the inertial step so the prior screen cannot supply one last frame of coasting.
