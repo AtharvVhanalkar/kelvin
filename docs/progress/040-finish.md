@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-Wren now leaves 150 connections open, down from 621 on main, with no new KiCad errors or warnings. All 42 pairs connect and stay together for 95.01% of their length. On Zynq the best full trial leaves 386 open, down from 549 on the same Mac mini.
+Wren leaves 150 of 4,651 connections open on the MacBook and PC, down from 621 on main. Both builds made identical copper. The extra supply and signal routes below are experiments on saved drafts.
 
 ## Starting point
 
@@ -913,6 +913,14 @@ The full MacBook run of e6b04e5f8d left 150 of 4,651 connections open. Kelvin an
 
 On the mini, 20c6ab5cd5 removed a repeated setup during length tuning. The isolated Wren timing pass took 106.53 s before and 99.28 s with both changes, compared with 99.21 s for the setup change alone and 105.06 s for sharing unchanged tracks alone. All four produced the same board and routing record. See logs/mini-time32-*. The 44 focused tests passed. The separate release test tried 44 edits across pic_programmer, ecc83-pp and StickHub. It retained 34, preserved all existing copper and introduced no new findings. See logs/test-regions38 and logs/tune3-regions.
 
+## 29 December. The PC reproduced the 150-gap Wren route
+
+The four-core PC run of e6b04e5f8d (`pc-regions-4-v`, KiCad 10.0.8) kept the MacBook's copper `360f87ef8fe5`. Both counters found 150 gaps. All 42 pairs connected with 95.011% of their length together. No new error, warning or broken join. The PC used 1,805.98 s wall, 3,246.20 s CPU and 5,735 MB peak at a 1,800 s limit. The MacBook had a 1,200 s limit. These runs establish identical copper at those budgets. Use equal limits for speed comparisons.
+
+Two replays from the 149-gap draft closed MGT_1V8 (`check-pivot41`, 148, `e92793e78459`) and P0V85 (`check-micro41`, 147, `1b4c0ff88f74`). KiCad 10.0.7 and the second count agreed. No new findings or broken joins. On separate copies, the supply search closed 15 of the 150 gaps and a signal search closed four of the 147. Both retained four intact ground layers and the 263 source violations. The supply search used 527.54 mm of track and 23 vias. This shows physical access. The automatic router still has to choose the contacts and prove these paths on the complete board. No current capacity or signal integrity claim.
+
+On the mini, `mini-stack40` spent 481.7 s on the initial Zynq groups, opposite-face pairs and storage trees. The first recovery took a further 216.8 s for 15 inspections. Five trials passed design rules but broke 20, 17, 10, 8 and 5 existing joins. The deadline left no accepted result. A cut from 1,243 to 177 in the provisional mesh is not a routing score.
+
 ## For the orchestrator
 
 At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` returned 10.0.8. The following `sh C:/kelvin-build/user-files-check` reported a November baseline mismatch. Its two user timestamps were 20 November 01:23:13 and 28 December 08:37:26. Both predate this session. The private settings file at `C:/kelvin-build/kicad-config/10.0/kicad_common.json` changed at 15:04:05. A repeat read at 15:04:12 showed the same user timestamps. Keep the owner's files and baseline untouched.
@@ -1040,7 +1048,8 @@ At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` return
 | Also move vias with a single approach trace and split long approaches | `mb-ex37` tested 68 candidates on the saved 149-gap Wren board. Seven vias could move. Only one route reached the other end and it made no net gain. Copper unchanged. |
 | Start the first full Zynq check as soon as half the time has passed | The mini's `mini-memory37-full` spent 350 s on three memory groups. The first check interrupted round one with 268 conflicts. It ended at 468 open with 14 pairs in 803.75 s, against 386 and 15 in `mini-memory32-full`. The extra group had no valid path at its second data pad. `memory37-auto` verified 63 fewer length errors, 23 fewer skew errors and no additions. |
 | Let the remaining signals use the uninterrupted inner ground layers | mb-inner39 got down to 141 after a refill, but split the first ground layer into four pieces and lost 58.28 mm² there. Rejected. |
+| Combine the partial Zynq routes without budgeting the first validation | mini-stack40 saved the unchanged board after 787.68 s at a 900 s limit. The first recovery ran out of time before it kept any draft. |
 
 ## Next
 
-Check the 150 result on the PC and compare public controls. Test local track shifts and finer via placement without cutting any reference plane. On Zynq keep the 386-gap control and check all eight memory groups, the opposite-face escape warnings and the first routing checkpoint.
+Finish automatic multilayer links between supply regions and blocked signal groups. Check the Wren prefix with the independent memory branch, then run a fresh complete board and both counters. Keep all four reference planes intact. On Zynq protect the early groups, reduce repeat checks, and compare against the 386-gap route on the mini. Rerun the public controls and record new findings and runtime limits.
