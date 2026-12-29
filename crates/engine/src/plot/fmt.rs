@@ -3,6 +3,39 @@
 
 use std::fmt::Write;
 
+pub fn push_i32(out: &mut Vec<u8>, value: i32) {
+    if value == 0 {
+        out.push(b'0');
+        return;
+    }
+    let mut buf = [0u8; 11];
+    let mut n = 0;
+    let negative = value < 0;
+    let mut v = i64::from(value).unsigned_abs();
+    while v > 0 {
+        buf[n] = b'0' + (v % 10) as u8;
+        v /= 10;
+        n += 1;
+    }
+    if negative {
+        out.push(b'-');
+    }
+    while n > 0 {
+        n -= 1;
+        out.push(buf[n]);
+    }
+}
+
+pub fn push_dcode(out: &mut Vec<u8>, dcode: i32) {
+    out.push(b'D');
+    if (0..10).contains(&dcode) {
+        out.push(b'0');
+        out.push(b'0' + dcode as u8);
+    } else {
+        push_i32(out, dcode);
+    }
+}
+
 pub fn fixed(value: f64, precision: usize) -> String {
     let mut text = String::with_capacity(24 + precision);
     write_fixed(&mut text, value, precision);

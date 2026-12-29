@@ -1,8 +1,57 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/kicad_sexpr footprint model parsing and formatting.
 
 use crate::pcb::lexer::Lexer;
+use crate::pcb::text::{Field, FieldId};
 
 use super::{Out, Parser, Result, Tok, format_double2str, quote};
+
+fn i32_matches_str(value: i32, text: &str) -> bool {
+    let mut buf = [0u8; 11];
+    let mut n = 0;
+    let negative = value < 0;
+    let mut v = i64::from(value).unsigned_abs();
+    if v == 0 {
+        buf[0] = b'0';
+        n = 1;
+    } else {
+        while v > 0 {
+            buf[n] = b'0' + (v % 10) as u8;
+            v /= 10;
+            n += 1;
+        }
+    }
+    let bytes = text.as_bytes();
+    if bytes.len() != n + usize::from(negative) {
+        return false;
+    }
+    let mut at = 0;
+    if negative {
+        if bytes[0] != b'-' {
+            return false;
+        }
+        at = 1;
+    }
+    while n > 0 {
+        n -= 1;
+        if bytes[at] != buf[n] {
+            return false;
+        }
+        at += 1;
+    }
+    true
+}
+
+pub(super) fn field_name_matches(field: &Field, name: &str) -> bool {
+    match field.id {
+        FieldId::Reference => name == "Reference",
+        FieldId::Value => name == "Value",
+        FieldId::Footprint => name == "Footprint",
+        FieldId::Datasheet => name == "Datasheet",
+        FieldId::Description => name == "Description",
+        FieldId::User if field.name.is_empty() => name.strip_prefix("Field").is_some_and(|rest| i32_matches_str(field.ordinal, rest)),
+        FieldId::User => field.name == name,
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Model3d {

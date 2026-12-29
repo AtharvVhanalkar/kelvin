@@ -115,7 +115,8 @@ fn padstack_fingerprint(padstack: &Padstack) -> u64 {
     padstack.solder_paste_margin_ratio.map(f64::to_bits).hash(&mut hasher);
     padstack.back_solder_paste_margin_ratio.map(f64::to_bits).hash(&mut hasher);
     padstack.copper_props.len().hash(&mut hasher);
-    if let Some((_, props)) = padstack.copper_props.iter().next() {
+    for (layer, props) in padstack.copper_props.iter() {
+        layer.0.hash(&mut hasher);
         (props.shape.shape as u8).hash(&mut hasher);
         props.shape.size.x.hash(&mut hasher);
         props.shape.size.y.hash(&mut hasher);

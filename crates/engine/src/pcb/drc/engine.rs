@@ -53,7 +53,7 @@ pub struct EngineConstraint {
 
 fn exact_netclass_name(expression: &str) -> Option<&str> {
     let name = expression.strip_prefix("A.hasExactNetclass('")?.strip_suffix("')")?;
-    (!name.contains('\\')).then_some(name)
+    (!name.contains('\\') && !name.contains('\'') && !name.contains(')')).then_some(name)
 }
 
 #[derive(Debug, Clone, PartialEq)]

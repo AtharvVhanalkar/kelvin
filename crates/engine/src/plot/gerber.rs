@@ -13,6 +13,7 @@ use crate::geom::{V2, V2D};
 use crate::sch::common::LineStyle;
 use crate::settings::color4d::Color4d;
 
+use super::fmt::{push_dcode, push_i32};
 use super::gerber_metadata::{GbrApertureAttrib, GbrMetadata, GbrNetlistMetadata, format_aperture_attribute, format_net_attribute};
 use super::plotter::{self, FillT, PlotData, PlotFormat, Plotter, PlotterBase, TextSpec};
 use super::{DO_NOT_SET_LINE_WIDTH, USE_DEFAULT_LINE_WIDTH};
@@ -28,39 +29,6 @@ const APER_MACRO_OUTLINE8P_HEADER: &str = "%AMOutline8P*\n0 Free polygon, 8 corn
 
 const GBR_MACRO_FOR_CUSTOM_PAD_MAX_CORNER_COUNT: usize = 4990;
 const FIRST_DCODE_VALUE: i32 = 10;
-
-fn push_i32(out: &mut Vec<u8>, value: i32) {
-    if value == 0 {
-        out.push(b'0');
-        return;
-    }
-    let mut buf = [0u8; 11];
-    let mut n = 0;
-    let negative = value < 0;
-    let mut v = i64::from(value).unsigned_abs();
-    while v > 0 {
-        buf[n] = b'0' + (v % 10) as u8;
-        v /= 10;
-        n += 1;
-    }
-    if negative {
-        out.push(b'-');
-    }
-    while n > 0 {
-        n -= 1;
-        out.push(buf[n]);
-    }
-}
-
-fn push_dcode(out: &mut Vec<u8>, dcode: i32) {
-    out.push(b'D');
-    if (0..10).contains(&dcode) {
-        out.push(b'0');
-        out.push(b'0' + dcode as u8);
-    } else {
-        push_i32(out, dcode);
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ApertureType {
