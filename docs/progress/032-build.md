@@ -2,7 +2,7 @@
 
 Branch: `tmp-032-build`. Worktree: `/Users/hridyaagrawal/.t3/worktrees/kelvin/t3-6d04f660-f30026a43df59fed`.
 
-## Status (2026-12-29 15:30 UTC)
+## Status (2026-12-29 17:45 UTC)
 
 - PGO release gate: `tools/release/pgo.py` checks a profile before every release build. `tools/release/linux.sh`, `tools/release/macos.sh` and `tools/release/windows.sh` call `pgo.py flags --target <triple>` and stop on a missing, stale or mismatched profile. The same script trains and merges profiles (`pgo.py train`). Tested locally against a dummy profile: missing, stale, wrong rustc and valid cases.
 - Experiment workflow: `.github/workflows/build-032.yml`, triggered only by commits on `tmp-032-build` with `[recon]`, `[all]` or `[macalloc]` in the message; `permissions: contents: read`; no signing or secrets. Every build and measurement runs on GitHub-hosted runners, never on the Windows PC. Spawned `kelvin-app` snapshots run headless (`xvfb-run` on Linux) with private `HOME`, `KELVIN_CACHE_DIR`, `KELVIN_KICAD_CONFIG` and `KELVIN_OFFLINE=1`.
@@ -12,8 +12,10 @@ Branch: `tmp-032-build`. Worktree: `/Users/hridyaagrawal/.t3/worktrees/kelvin/t3
 ## Runs
 
 - Recon (all three runners succeeded): https://github.com/hridaya423/kelvin/actions/runs/52536715968
-- Full experiment (`[all]`, in progress): https://github.com/hridaya423/kelvin/actions/runs/52541251530
-- macOS allocator variants (cancelled for 0.3.1 release tests): https://github.com/hridaya423/kelvin/actions/runs/52548989444
+- Full experiment `[all]`: https://github.com/hridaya423/kelvin/actions/runs/52541251530 — **cancelled** at 17:29 UTC (I tested the run-cancel endpoint to stop the macOS allocator job and it cancelled the whole run; the macOS panic measurement jobs had just started and no measurement ran). Builds and Windows PGO training that had completed are kept as artifacts.
+- macOS allocator variants (cancelled by the orchestrator for 0.3.1 release tests): https://github.com/hridaya423/kelvin/actions/runs/52548989444
+- Linux/Windows continuation `[linuxwin]` (first attempt cancelled after `import-old` failed: cross-run download needs `github-token`): https://github.com/hridaya423/kelvin/actions/runs/52575861369
+- Linux/Windows continuation `[linuxwin]` (running): https://github.com/hridaya423/kelvin/actions/runs/52576064217
 
 ## Recon (dev profile, debug 0, all three runners)
 
@@ -35,7 +37,11 @@ Branch: `tmp-032-build`. Worktree: `/Users/hridyaagrawal/.t3/worktrees/kelvin/t3
 | base | windows | 3618 s | 112,879,104 B (112.9 MB) | 178,579,968 B (178.6 MB) | job 162559349178 |
 | panic=abort | windows | 3525 s | 80,253,440 B (80.3 MB) | 120,400,384 B (120.4 MB) | job 162559348674 |
 
-The base macOS build and PGO training (macOS and Windows) were still running in run `52541251530` at 16:58 UTC. The macOS `panic=abort` build took 8077 s for `kelvin` + `kelvin-app`, about four times the Linux build time. No timing, output-comparison or peak-memory table has completed yet. All time rows will be reported with peak resident memory beside the time.
+- base macOS: 10870 s for `kelvin` + `kelvin-app`, 88,132,544 B (88.1 MB) `kelvin` and 136,315,632 B (136.3 MB) `kelvin-app`.
+
+The macOS base build took 10870 s (181 min) for the two fat-LTO binaries. The macOS `panic=abort` build took 8077 s. Windows PGO training (job in run `52541251530`): instrumented build 9967.2 s (166 min), instrumented `kelvin.exe` 203,285,504 B, `kelvin-app.exe` 311,666,176 B; 112/112 CLI training jobs, 3/3 app snapshots, 4749 functions, profile 2,310,280 B. The profile and manifest are committed under `tools/release/pgo/x86_64-pc-windows-msvc.{profdata,json}` (source fingerprint `49761d4e027e4699429466b1ba4c5ca7c5c78d4477bd8b97ccc23e7667343eb1`, rustc 1.101.0, LLVM 23.1.8).
+
+Linux PGO training failed in run `52541251530` when the runner received a shutdown signal (exit code 143) during the instrumented build; it is retried in run `52576064217`. No timing, output-comparison or peak-memory table has completed yet. Every time row in the final table will have peak resident memory beside it.
 
 ## Experiment matrix
 
@@ -51,4 +57,5 @@ The base macOS build and PGO training (macOS and Windows) were still running in 
 
 - Keep `lto = "fat"` and `codegen-units = 1`; PGO is applied through `RUSTFLAGS` from a checked-in profile, never silently skipped.
 - The release gate fails when the profile file or manifest is absent, when rustc output differs from training, when the source fingerprint changes, or when the profile hash/bytes do not match the manifest.
+- One workflow for the Linux/Windows continuation: `.github/workflows/build-032-continue.yml`, tag `[linuxwin]`, `permissions: contents: read` plus `actions: read` on `import-old` only. It re-imports the binaries and demos artifacts of run `52541251530` with `actions/download-artifact` (`run-id`, `github-token: ${{ github.token }}`) instead of rebuilding them, and it contains no macOS job. The old `.github/workflows/build-032.yml` stays on the branch; its jobs skip unless the message has `[recon]`, `[all]` or `[macalloc]`.
 - macOS mimalloc on by default is currently out of 0.3.1: `e3b0ca1dc1` on `031-speed` reverted it after zone fill peaked at 988 to 1,008 MB instead of 748 MB. Note that `e3b0ca1dc1` changes `crates/cli/Cargo.toml` and `crates/cli/src/allocator.rs` but leaves `crates/cli/src/main.rs` compiling `mod allocator` on macOS, which removes the `mimalloc` target dependency on macOS and will fail to compile there; the `main.rs` cfg must exclude macOS as well if the revert is kept.
