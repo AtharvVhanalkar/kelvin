@@ -156,7 +156,7 @@ impl NetSettings {
         }
         let mut resolved: Vec<NetClass> = Vec::new();
         let mut resolve = |nc: NetClass| {
-            if !resolved.iter().any(|r| r.name() == nc.name()) {
+            if !resolved.iter().any(|r| r.shared_name() == nc.shared_name()) {
                 resolved.push(nc);
             }
         };
@@ -165,10 +165,12 @@ impl NetSettings {
                 resolve(self.explicit_or_implicit(name));
             }
         }
-        let term: Vec<char> = net_name.chars().collect();
-        for (matcher, name) in &self.patterns {
-            if matcher.starts_with(net_name, &term) {
-                resolve(self.explicit_or_implicit(name));
+        if !self.patterns.is_empty() {
+            let term: Vec<char> = net_name.chars().collect();
+            for (matcher, name) in &self.patterns {
+                if matcher.starts_with(net_name, &term) {
+                    resolve(self.explicit_or_implicit(name));
+                }
             }
         }
         if resolved.is_empty() {
@@ -206,7 +208,7 @@ impl NetSettings {
     }
 
     fn make_effective_net_class(&self, effective: &mut NetClass, constituents: &mut Vec<NetClass>) {
-        constituents.sort_by(|a, b| a.priority.cmp(&b.priority).then_with(|| wx_cmp(&a.name(), &b.name())));
+        constituents.sort_by(|a, b| a.priority.cmp(&b.priority).then_with(|| wx_cmp(&a.shared_name(), &b.shared_name())));
         for nc in constituents.iter().rev() {
             effective.take_set_parameters(nc);
         }

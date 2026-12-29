@@ -17,8 +17,8 @@ const SUPERSCRIPT_BASELINE_OFFSET: f64 = -0.35;
 const NEWSTROKE_FONT: &str = include_str!("newstroke_font.txt");
 
 pub struct StrokeFont {
-    entries: Vec<&'static str>,
-    glyphs: Vec<OnceLock<StrokeGlyph>>,
+    starts: Vec<u32>,
+    glyphs: Vec<OnceLock<Box<StrokeGlyph>>>,
 }
 
 pub struct TextRun {
@@ -60,22 +60,41 @@ impl StrokeFont {
     pub fn default_font() -> &'static StrokeFont {
         static FONT: OnceLock<StrokeFont> = OnceLock::new();
         FONT.get_or_init(|| {
-            let entries: Vec<&'static str> = NEWSTROKE_FONT.lines().collect();
-            let glyphs = entries.iter().map(|_| OnceLock::new()).collect();
-            StrokeFont { entries, glyphs }
+            let bytes = NEWSTROKE_FONT.as_bytes();
+            let mut starts = Vec::with_capacity(65536);
+            if !bytes.is_empty() {
+                starts.push(0);
+                for (index, &byte) in bytes.iter().enumerate() {
+                    if byte == b'\n' && index + 1 < bytes.len() {
+                        starts.push((index + 1) as u32);
+                    }
+                }
+            }
+            let glyphs = (0..starts.len()).map(|_| OnceLock::new()).collect();
+            StrokeFont { starts, glyphs }
         })
     }
 
     pub fn glyph_count(&self) -> usize {
-        self.entries.len()
+        self.starts.len()
     }
 
     pub fn glyph(&self, index: usize) -> Option<&StrokeGlyph> {
-        (index < self.entries.len()).then(|| self.loaded(index))
+        (index < self.starts.len()).then(|| self.loaded(index))
+    }
+
+    fn entry(&self, index: usize) -> &'static str {
+        let start = self.starts[index] as usize;
+        let rest = &NEWSTROKE_FONT[start..];
+        let mut end = rest.find('\n').map_or(NEWSTROKE_FONT.len(), |offset| start + offset);
+        if end > start && NEWSTROKE_FONT.as_bytes()[end - 1] == b'\r' {
+            end -= 1;
+        }
+        &NEWSTROKE_FONT[start..end]
     }
 
     fn loaded(&self, index: usize) -> &StrokeGlyph {
-        self.glyphs[index].get_or_init(|| load_glyph(self.entries[index].as_bytes()))
+        self.glyphs[index].get_or_init(|| Box::new(load_glyph(self.entry(index).as_bytes()))).as_ref()
     }
 
     pub fn interline(&self, glyph_height: f64, metrics: &super::attributes::Metrics) -> f64 {
@@ -122,7 +141,7 @@ impl StrokeFont {
                 cursor.x = cursor.x.wrapping_add(ki_round(glyph_size.x * space_width));
             } else {
                 let mut dd = c as i64 - ' ' as i64;
-                if dd < 0 || dd >= self.entries.len() as i64 {
+                if dd < 0 || dd >= self.starts.len() as i64 {
                     dd = '?' as i64 - ' ' as i64;
                 }
                 let source = self.loaded(dd as usize);

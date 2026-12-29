@@ -8,26 +8,51 @@ use crate::geom::{V2, V2D};
 use crate::sch::common::LineStyle;
 use crate::settings::color4d::Color4d;
 
-use super::fmt::{f6, fixed, write_fixed};
-use super::plotter::{self, FillT, HAlign, PlotData, PlotFormat, PlotImage, PlotTextMode, Plotter, PlotterBase, TextSpec, VAlign};
+use super::fmt::{f6, fixed, write_fixed_bytes};
+use super::plotter::{self, DeviceTransform, FillT, HAlign, PlotData, PlotFormat, PlotImage, PlotTextMode, Plotter, PlotterBase, TextSpec, VAlign};
 use super::pslike::{self, PsLike};
 use super::{DO_NOT_SET_LINE_WIDTH, USE_DEFAULT_LINE_WIDTH};
 
-fn xml_esc(text: &str, is_attribute: bool) -> String {
-    let mut escaped = String::with_capacity(text.len());
+fn write_xml_esc(out: &mut Vec<u8>, text: &str, is_attribute: bool) {
+    if text.bytes().all(|b| b < 0x80 && !matches!(b, b'<' | b'>' | b'&' | b'\r' | b'"' | b'\t' | b'\n')) {
+        out.extend_from_slice(text.as_bytes());
+        return;
+    }
     for c in text.chars() {
         match c {
-            '<' => escaped.push_str("&lt;"),
-            '>' => escaped.push_str("&gt;"),
-            '&' => escaped.push_str("&amp;"),
-            '\r' => escaped.push_str("&#xD;"),
-            '"' if is_attribute => escaped.push_str("&quot;"),
-            '\t' if is_attribute => escaped.push_str("&#x9;"),
-            '\n' if is_attribute => escaped.push_str("&#xA;"),
-            _ => escaped.push(c),
+            '<' => out.extend_from_slice(b"&lt;"),
+            '>' => out.extend_from_slice(b"&gt;"),
+            '&' => out.extend_from_slice(b"&amp;"),
+            '\r' => out.extend_from_slice(b"&#xD;"),
+            '"' if is_attribute => out.extend_from_slice(b"&quot;"),
+            '\t' if is_attribute => out.extend_from_slice(b"&#x9;"),
+            '\n' if is_attribute => out.extend_from_slice(b"&#xA;"),
+            _ => {
+                let mut buf = [0u8; 4];
+                out.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
+            }
         }
     }
-    escaped
+}
+
+fn xml_esc(text: &str, is_attribute: bool) -> String {
+    let mut out = Vec::with_capacity(text.len());
+    write_xml_esc(&mut out, text, is_attribute);
+    String::from_utf8(out).expect("XML escaping keeps UTF-8")
+}
+
+fn write_hex6(out: &mut Vec<u8>, value: u32) {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    if value <= 0xFF_FFFF {
+        out.push(HEX[((value >> 20) & 0xF) as usize]);
+        out.push(HEX[((value >> 16) & 0xF) as usize]);
+        out.push(HEX[((value >> 12) & 0xF) as usize]);
+        out.push(HEX[((value >> 8) & 0xF) as usize]);
+        out.push(HEX[((value >> 4) & 0xF) as usize]);
+        out.push(HEX[(value & 0xF) as usize]);
+    } else {
+        let _ = std::io::Write::write_fmt(out, format_args!("{value:06X}"));
+    }
 }
 
 pub struct SvgPlotter {
@@ -68,62 +93,84 @@ impl SvgPlotter {
 
     fn set_svg_plot_style(&mut self, line_width: i32, is_group: bool, extra_style: &str) {
         let precision = self.precision;
-        let mut s = String::new();
+        let pen_w = self.base.user_to_device_size(f64::from(line_width));
+        let (dash_mark, dash_gap, dot_mark) = (self.base.dash_mark_len_iu(line_width), self.base.dash_gap_len_iu(line_width), self.base.dot_mark_len_iu(line_width));
+        let out = &mut self.base.out;
         if is_group {
-            s.push_str("</g>\n<g ");
+            out.extend_from_slice(b"</g>\n<g ");
         }
-        s.push_str("style=\"");
+        out.extend_from_slice(b"style=\"");
         if self.fill_mode == FillT::NoFill {
-            s.push_str("fill:none; ");
+            out.extend_from_slice(b"fill:none; ");
         } else {
-            s.push_str(&format!("fill:#{:06X}; ", self.brush_rgb_color));
+            out.extend_from_slice(b"fill:#");
+            write_hex6(out, self.brush_rgb_color);
+            out.extend_from_slice(b"; ");
             if matches!(self.fill_mode, FillT::FilledShape | FillT::FilledWithBgBodycolor | FillT::FilledWithColor) {
-                s.push_str(&format!("fill-opacity:{}; ", fixed(self.brush_alpha, precision)));
+                out.extend_from_slice(b"fill-opacity:");
+                write_fixed_bytes(out, self.brush_alpha, precision);
+                out.extend_from_slice(b"; ");
             }
         }
-        let pen_w = self.base.user_to_device_size(f64::from(line_width));
         if pen_w <= 0.0 {
-            s.push_str("stroke:none;");
+            out.extend_from_slice(b"stroke:none;");
         } else {
-            s.push_str(&format!("\nstroke:#{:06X}; stroke-width:{}; stroke-opacity:1; \n", self.pen_rgb_color, fixed(pen_w, precision)));
-            s.push_str("stroke-linecap:round; stroke-linejoin:round;");
-            let b = &self.base;
+            out.extend_from_slice(b"\nstroke:#");
+            write_hex6(out, self.pen_rgb_color);
+            out.extend_from_slice(b"; stroke-width:");
+            write_fixed_bytes(out, pen_w, precision);
+            out.extend_from_slice(b"; stroke-opacity:1; \nstroke-linecap:round; stroke-linejoin:round;");
             match self.dashed {
-                LineStyle::Dash => s.push_str(&format!(
-                    "stroke-dasharray:{},{};",
-                    fixed(b.dash_mark_len_iu(line_width), precision),
-                    fixed(b.dash_gap_len_iu(line_width), precision)
-                )),
-                LineStyle::Dot => {
-                    s.push_str(&format!("stroke-dasharray:{},{};", f6(b.dot_mark_len_iu(line_width)), f6(b.dash_gap_len_iu(line_width))));
+                LineStyle::Dash => {
+                    out.extend_from_slice(b"stroke-dasharray:");
+                    write_fixed_bytes(out, dash_mark, precision);
+                    out.push(b',');
+                    write_fixed_bytes(out, dash_gap, precision);
+                    out.push(b';');
                 }
-                LineStyle::DashDot => s.push_str(&format!(
-                    "stroke-dasharray:{},{},{},{};",
-                    f6(b.dash_mark_len_iu(line_width)),
-                    f6(b.dash_gap_len_iu(line_width)),
-                    f6(b.dot_mark_len_iu(line_width)),
-                    f6(b.dash_gap_len_iu(line_width))
-                )),
-                LineStyle::DashDotDot => s.push_str(&format!(
-                    "stroke-dasharray:{},{},{},{},{},{};",
-                    f6(b.dash_mark_len_iu(line_width)),
-                    f6(b.dash_gap_len_iu(line_width)),
-                    f6(b.dot_mark_len_iu(line_width)),
-                    f6(b.dash_gap_len_iu(line_width)),
-                    f6(b.dot_mark_len_iu(line_width)),
-                    f6(b.dash_gap_len_iu(line_width))
-                )),
+                LineStyle::Dot => {
+                    out.extend_from_slice(b"stroke-dasharray:");
+                    write_fixed_bytes(out, dot_mark, 6);
+                    out.push(b',');
+                    write_fixed_bytes(out, dash_gap, 6);
+                    out.push(b';');
+                }
+                LineStyle::DashDot => {
+                    out.extend_from_slice(b"stroke-dasharray:");
+                    write_fixed_bytes(out, dash_mark, 6);
+                    out.push(b',');
+                    write_fixed_bytes(out, dash_gap, 6);
+                    out.push(b',');
+                    write_fixed_bytes(out, dot_mark, 6);
+                    out.push(b',');
+                    write_fixed_bytes(out, dash_gap, 6);
+                    out.push(b';');
+                }
+                LineStyle::DashDotDot => {
+                    out.extend_from_slice(b"stroke-dasharray:");
+                    write_fixed_bytes(out, dash_mark, 6);
+                    out.push(b',');
+                    write_fixed_bytes(out, dash_gap, 6);
+                    out.push(b',');
+                    write_fixed_bytes(out, dot_mark, 6);
+                    out.push(b',');
+                    write_fixed_bytes(out, dash_gap, 6);
+                    out.push(b',');
+                    write_fixed_bytes(out, dot_mark, 6);
+                    out.push(b',');
+                    write_fixed_bytes(out, dash_gap, 6);
+                    out.push(b';');
+                }
                 LineStyle::Default | LineStyle::Solid => {}
             }
         }
-        s.push_str(extra_style);
-        s.push('"');
+        out.extend_from_slice(extra_style.as_bytes());
+        out.push(b'"');
         if is_group {
-            s.push('>');
+            out.push(b'>');
             self.graphics_changed = false;
         }
-        s.push('\n');
-        self.base.write(&s);
+        out.push(b'\n');
     }
 
     fn flush_style(&mut self) {
@@ -135,7 +182,12 @@ impl SvgPlotter {
 
     pub fn start_layer(&mut self, layer_name: &str) {
         self.flush_style();
-        self.base.write(&format!("<g id=\"{layer_name}\" inkscape:label=\"{layer_name}\" inkscape:groupmode=\"layer\">\n"));
+        let out = &mut self.base.out;
+        out.extend_from_slice(b"<g id=\"");
+        out.extend_from_slice(layer_name.as_bytes());
+        out.extend_from_slice(b"\" inkscape:label=\"");
+        out.extend_from_slice(layer_name.as_bytes());
+        out.extend_from_slice(b"\" inkscape:groupmode=\"layer\">\n");
     }
 
     pub fn end_layer(&mut self) {
@@ -145,13 +197,12 @@ impl SvgPlotter {
     }
 
     fn write_point(&mut self, lead: &str, x: f64, y: f64) {
-        let mut line = String::with_capacity(48);
-        line.push_str(lead);
-        write_fixed(&mut line, x, self.precision);
-        line.push(' ');
-        write_fixed(&mut line, y, self.precision);
-        line.push('\n');
-        self.base.write(&line);
+        let out = &mut self.base.out;
+        out.extend_from_slice(lead.as_bytes());
+        write_fixed_bytes(out, x, self.precision);
+        out.push(b' ');
+        write_fixed_bytes(out, y, self.precision);
+        out.push(b'\n');
     }
 
     fn p(&self, value: f64) -> String {
@@ -251,18 +302,31 @@ impl Plotter for SvgPlotter {
         self.flush_style();
         if rect_dev.size().x == 0.0 || rect_dev.size().y == 0.0 {
             let (pos, end) = (rect_dev.position(), rect_dev.position() + rect_dev.size());
-            let line = format!("<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" />\n", self.p(pos.x), self.p(pos.y), self.p(end.x), self.p(end.y));
-            self.base.write(&line);
+            let precision = self.precision;
+            let out = &mut self.base.out;
+            out.extend_from_slice(b"<line x1=\"");
+            write_fixed_bytes(out, pos.x, precision);
+            out.extend_from_slice(b"\" y1=\"");
+            write_fixed_bytes(out, pos.y, precision);
+            out.extend_from_slice(b"\" x2=\"");
+            write_fixed_bytes(out, end.x, precision);
+            out.extend_from_slice(b"\" y2=\"");
+            write_fixed_bytes(out, end.y, precision);
+            out.extend_from_slice(b"\" />\n");
         } else {
-            let line = format!(
-                "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"{}\" />\n",
-                f6(rect_dev.position().x),
-                f6(rect_dev.position().y),
-                f6(rect_dev.size().x),
-                f6(rect_dev.size().y),
-                f6(self.base.user_to_device_size(f64::from(corner_radius)))
-            );
-            self.base.write(&line);
+            let rx = self.base.user_to_device_size(f64::from(corner_radius));
+            let out = &mut self.base.out;
+            out.extend_from_slice(b"<rect x=\"");
+            write_fixed_bytes(out, rect_dev.position().x, 6);
+            out.extend_from_slice(b"\" y=\"");
+            write_fixed_bytes(out, rect_dev.position().y, 6);
+            out.extend_from_slice(b"\" width=\"");
+            write_fixed_bytes(out, rect_dev.size().x, 6);
+            out.extend_from_slice(b"\" height=\"");
+            write_fixed_bytes(out, rect_dev.size().y, 6);
+            out.extend_from_slice(b"\" rx=\"");
+            write_fixed_bytes(out, rx, 6);
+            out.extend_from_slice(b"\" />\n");
         }
     }
 
@@ -278,8 +342,15 @@ impl Plotter for SvgPlotter {
             self.set_current_line_width(0, None);
             radius = self.base.user_to_device_size(f64::from(diametre) / 2.0 + f64::from(width) / 2.0);
         }
-        let line = format!("<circle cx=\"{}\" cy=\"{}\" r=\"{}\" /> \n", self.p(pos_dev.x), self.p(pos_dev.y), self.p(radius));
-        self.base.write(&line);
+        let precision = self.precision;
+        let out = &mut self.base.out;
+        out.extend_from_slice(b"<circle cx=\"");
+        write_fixed_bytes(out, pos_dev.x, precision);
+        out.extend_from_slice(b"\" cy=\"");
+        write_fixed_bytes(out, pos_dev.y, precision);
+        out.extend_from_slice(b"\" r=\"");
+        write_fixed_bytes(out, radius, precision);
+        out.extend_from_slice(b"\" /> \n");
     }
 
     fn arc(&mut self, center: V2D, start_angle: EdaAngle, angle: EdaAngle, radius: f64, fill: FillT, width: i32) {
@@ -323,40 +394,55 @@ impl Plotter for SvgPlotter {
         }
         let flg_arc = i32::from((theta2 - theta1).abs() > std::f64::consts::PI);
         let flg_sweep = 0;
+        let precision = self.precision;
         if fill != FillT::NoFill {
             self.set_fill_mode(fill);
             self.set_current_line_width(0, None);
             self.flush_style();
-            let line = format!(
-                "<path d=\"M{} {} A{} {} 0.0 {} {} {} {} L {} {} Z\" />\n",
-                self.p(start.x),
-                self.p(start.y),
-                self.p(radius_device),
-                self.p(radius_device),
-                flg_arc,
-                flg_sweep,
-                self.p(end.x),
-                self.p(end.y),
-                self.p(centre_device.x),
-                self.p(centre_device.y)
-            );
-            self.base.write(&line);
+            let out = &mut self.base.out;
+            out.extend_from_slice(b"<path d=\"M");
+            write_fixed_bytes(out, start.x, precision);
+            out.push(b' ');
+            write_fixed_bytes(out, start.y, precision);
+            out.extend_from_slice(b" A");
+            write_fixed_bytes(out, radius_device, precision);
+            out.push(b' ');
+            write_fixed_bytes(out, radius_device, precision);
+            out.extend_from_slice(b" 0.0 ");
+            out.push(b'0' + flg_arc as u8);
+            out.push(b' ');
+            out.push(b'0' + flg_sweep as u8);
+            out.push(b' ');
+            write_fixed_bytes(out, end.x, precision);
+            out.push(b' ');
+            write_fixed_bytes(out, end.y, precision);
+            out.extend_from_slice(b" L ");
+            write_fixed_bytes(out, centre_device.x, precision);
+            out.push(b' ');
+            write_fixed_bytes(out, centre_device.y, precision);
+            out.extend_from_slice(b" Z\" />\n");
         }
         self.set_fill_mode(FillT::NoFill);
         self.set_current_line_width(width, None);
         self.flush_style();
-        let line = format!(
-            "<path d=\"M{} {} A{} {} 0.0 {} {} {} {}\" />\n",
-            self.p(start.x),
-            self.p(start.y),
-            self.p(radius_device),
-            self.p(radius_device),
-            flg_arc,
-            flg_sweep,
-            self.p(end.x),
-            self.p(end.y)
-        );
-        self.base.write(&line);
+        let out = &mut self.base.out;
+        out.extend_from_slice(b"<path d=\"M");
+        write_fixed_bytes(out, start.x, precision);
+        out.push(b' ');
+        write_fixed_bytes(out, start.y, precision);
+        out.extend_from_slice(b" A");
+        write_fixed_bytes(out, radius_device, precision);
+        out.push(b' ');
+        write_fixed_bytes(out, radius_device, precision);
+        out.extend_from_slice(b" 0.0 ");
+        out.push(b'0' + flg_arc as u8);
+        out.push(b' ');
+        out.push(b'0' + flg_sweep as u8);
+        out.push(b' ');
+        write_fixed_bytes(out, end.x, precision);
+        out.push(b' ');
+        write_fixed_bytes(out, end.y, precision);
+        out.extend_from_slice(b"\" />\n");
     }
 
     fn bezier_curve(&mut self, start: V2, control1: V2, control2: V2, end: V2, _tolerance: i32, line_thickness: i32) {
@@ -366,18 +452,25 @@ impl Plotter for SvgPlotter {
         let b = &self.base;
         let (s, c1, c2, e) =
             (b.user_to_device_coordinates(start), b.user_to_device_coordinates(control1), b.user_to_device_coordinates(control2), b.user_to_device_coordinates(end));
-        let line = format!(
-            "<path d=\"M{},{} C{},{} {},{} {},{}\" />\n",
-            self.p(s.x),
-            self.p(s.y),
-            self.p(c1.x),
-            self.p(c1.y),
-            self.p(c2.x),
-            self.p(c2.y),
-            self.p(e.x),
-            self.p(e.y)
-        );
-        self.base.write(&line);
+        let precision = self.precision;
+        let out = &mut self.base.out;
+        out.extend_from_slice(b"<path d=\"M");
+        write_fixed_bytes(out, s.x, precision);
+        out.push(b',');
+        write_fixed_bytes(out, s.y, precision);
+        out.extend_from_slice(b" C");
+        write_fixed_bytes(out, c1.x, precision);
+        out.push(b',');
+        write_fixed_bytes(out, c1.y, precision);
+        out.push(b' ');
+        write_fixed_bytes(out, c2.x, precision);
+        out.push(b',');
+        write_fixed_bytes(out, c2.y, precision);
+        out.push(b' ');
+        write_fixed_bytes(out, e.x, precision);
+        out.push(b',');
+        write_fixed_bytes(out, e.y, precision);
+        out.extend_from_slice(b"\" />\n");
     }
 
     fn plot_poly(&mut self, corner_list: &[V2], fill: FillT, width: i32, _data: PlotData) {
@@ -393,22 +486,31 @@ impl Plotter for SvgPlotter {
                 self.set_svg_plot_style(width, false, "fill-rule:evenodd;");
             }
         }
-        let pos = self.base.user_to_device_coordinates(corner_list[0]);
-        let mut s = format!("d=\"M {},{}\n", self.p(pos.x), self.p(pos.y));
+        let transform = DeviceTransform::new(&self.base);
+        let precision = self.precision;
+        let out = &mut self.base.out;
+        let pos = transform.point(corner_list[0]);
+        out.extend_from_slice(b"d=\"M ");
+        write_fixed_bytes(out, pos.x, precision);
+        out.push(b',');
+        write_fixed_bytes(out, pos.y, precision);
+        out.push(b'\n');
         for corner in &corner_list[1..corner_list.len() - 1] {
-            let pos = self.base.user_to_device_coordinates(*corner);
-            write_fixed(&mut s, pos.x, self.precision);
-            s.push(',');
-            write_fixed(&mut s, pos.y, self.precision);
-            s.push('\n');
+            let pos = transform.point(*corner);
+            write_fixed_bytes(out, pos.x, precision);
+            out.push(b',');
+            write_fixed_bytes(out, pos.y, precision);
+            out.push(b'\n');
         }
         if corner_list.first() == corner_list.last() {
-            s.push_str("Z\" /> \n");
+            out.extend_from_slice(b"Z\" /> \n");
         } else {
-            let pos = self.base.user_to_device_coordinates(*corner_list.last().expect("two corners"));
-            s.push_str(&format!("{},{}\n\" /> \n", self.p(pos.x), self.p(pos.y)));
+            let pos = transform.point(*corner_list.last().expect("two corners"));
+            write_fixed_bytes(out, pos.x, precision);
+            out.push(b',');
+            write_fixed_bytes(out, pos.y, precision);
+            out.extend_from_slice(b"\n\" /> \n");
         }
-        self.base.write(&s);
     }
 
     fn plot_image(&mut self, image: &PlotImage, pos: V2, scale_factor: f64) {
@@ -533,27 +635,44 @@ impl Plotter for SvgPlotter {
         let anchor_pos_dev = self.base.user_to_device_coordinates(pos);
         let text_pos_dev = self.base.user_to_device_coordinates(text_pos);
         let sz_dev = self.base.user_to_device_size_v(text_size);
-        let mut s = String::new();
+        let precision = self.precision;
+        let plot_mirror = self.base.plot_mirror;
+        let out = &mut self.base.out;
         if !spec.orient.is_zero() {
-            let degrees = if self.base.plot_mirror { spec.orient.as_degrees() } else { -spec.orient.as_degrees() };
-            s.push_str(&format!("<g transform=\"rotate({} {} {})\">\n", f6(degrees), self.p(anchor_pos_dev.x), self.p(anchor_pos_dev.y)));
+            let degrees = if plot_mirror { spec.orient.as_degrees() } else { -spec.orient.as_degrees() };
+            out.extend_from_slice(b"<g transform=\"rotate(");
+            write_fixed_bytes(out, degrees, 6);
+            out.push(b' ');
+            write_fixed_bytes(out, anchor_pos_dev.x, precision);
+            out.push(b' ');
+            write_fixed_bytes(out, anchor_pos_dev.y, precision);
+            out.extend_from_slice(b")\">\n");
         }
-        s.push_str(&format!("<text x=\"{}\" y=\"{}\"\n", self.p(text_pos_dev.x), self.p(text_pos_dev.y)));
-        if self.base.plot_mirror != (spec.size.x < 0) {
-            s.push_str(&format!("transform=\"scale(-1 1) translate({} 0)\"\n", f6(-2.0 * text_pos_dev.x)));
+        out.extend_from_slice(b"<text x=\"");
+        write_fixed_bytes(out, text_pos_dev.x, precision);
+        out.extend_from_slice(b"\" y=\"");
+        write_fixed_bytes(out, text_pos_dev.y, precision);
+        out.extend_from_slice(b"\"\n");
+        if plot_mirror != (spec.size.x < 0) {
+            out.extend_from_slice(b"transform=\"scale(-1 1) translate(");
+            write_fixed_bytes(out, -2.0 * text_pos_dev.x, 6);
+            out.extend_from_slice(b" 0)\"\n");
         }
-        s.push_str(&format!(
-            "textLength=\"{}\" font-size=\"{}\" lengthAdjust=\"spacingAndGlyphs\"\ntext-anchor=\"{}\" opacity=\"0\" stroke-opacity=\"0\">{}</text>\n",
-            self.p(sz_dev.x),
-            self.p(sz_dev.y),
-            hjust,
-            xml_esc(text, false)
-        ));
+        out.extend_from_slice(b"textLength=\"");
+        write_fixed_bytes(out, sz_dev.x, precision);
+        out.extend_from_slice(b"\" font-size=\"");
+        write_fixed_bytes(out, sz_dev.y, precision);
+        out.extend_from_slice(b"\" lengthAdjust=\"spacingAndGlyphs\"\ntext-anchor=\"");
+        out.extend_from_slice(hjust.as_bytes());
+        out.extend_from_slice(b"\" opacity=\"0\" stroke-opacity=\"0\">");
+        write_xml_esc(out, text, false);
+        out.extend_from_slice(b"</text>\n");
         if !spec.orient.is_zero() {
-            s.push_str("</g>\n");
+            out.extend_from_slice(b"</g>\n");
         }
-        s.push_str(&format!("<g class=\"stroked-text\"><desc>{}</desc>\n", xml_esc(text, false)));
-        self.base.write(&s);
+        out.extend_from_slice(b"<g class=\"stroked-text\"><desc>");
+        write_xml_esc(out, text, false);
+        out.extend_from_slice(b"</desc>\n");
         let mut inner = spec.clone();
         inner.pen_width = self.current_line_width();
         plotter::base_text(self, pos, color, text, &inner, data);

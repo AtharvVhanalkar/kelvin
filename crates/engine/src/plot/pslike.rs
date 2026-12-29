@@ -67,16 +67,17 @@ pub fn flash_pad_circle<P: Plotter + ?Sized>(p: &mut P, pad_pos: V2, diameter: i
 pub fn flash_pad_rect<P: Plotter + ?Sized>(p: &mut P, pad_pos: V2, size: V2, pad_orient: EdaAngle, data: PlotData) {
     let dx = size.x / 2;
     let dy = size.y / 2;
-    let mut corners = vec![
+    let mut corners = [
         pad_pos + V2::new(-dx, dy),
         pad_pos + V2::new(-dx, -dy),
         pad_pos + V2::new(dx, -dy),
         pad_pos + V2::new(dx, dy),
+        V2::ZERO,
     ];
-    for corner in &mut corners {
+    for corner in &mut corners[..4] {
         rotate_point_around(corner, pad_pos, pad_orient);
     }
-    corners.push(corners[0]);
+    corners[4] = corners[0];
     p.plot_poly(&corners, FillT::FilledShape, 0, data);
 }
 
@@ -84,26 +85,31 @@ pub fn flash_pad_round_rect<P: Plotter + ?Sized>(p: &mut P, pad_pos: V2, size: V
     let mut outline = ShapePolySet::new();
     let error = p.base().plotter_arc_high_def();
     transform_round_chamfered_rect_to_polygon(&mut outline, pad_pos, size, orient, corner_radius, 0.0, 0, 0, error, ErrorLoc::Inside);
-    let mut corners: Vec<V2> = outline.coutline(0).cpoints().to_vec();
-    corners.push(corners[0]);
+    let points = outline.coutline(0).cpoints();
+    let mut corners = Vec::with_capacity(points.len() + 1);
+    corners.extend_from_slice(points);
+    corners.push(points[0]);
     p.plot_poly(&corners, FillT::FilledShape, 0, data);
 }
 
 pub fn flash_pad_custom<P: Plotter + ?Sized>(p: &mut P, polygons: &ShapePolySet, data: PlotData) {
     for index in 0..polygons.outline_count() {
-        let mut corners: Vec<V2> = polygons.coutline(index).cpoints().to_vec();
-        corners.push(corners[0]);
+        let points = polygons.coutline(index).cpoints();
+        let mut corners = Vec::with_capacity(points.len() + 1);
+        corners.extend_from_slice(points);
+        corners.push(points[0]);
         p.plot_poly(&corners, FillT::FilledShape, 0, data);
     }
 }
 
 pub fn flash_pad_trapez<P: Plotter + ?Sized>(p: &mut P, pad_pos: V2, corners: &[V2; 4], pad_orient: EdaAngle, data: PlotData) {
-    let mut list: Vec<V2> = corners.to_vec();
-    for corner in &mut list {
+    let mut list = [V2::ZERO; 5];
+    list[..4].copy_from_slice(corners);
+    for corner in &mut list[..4] {
         rotate_point(corner, pad_orient);
         *corner += pad_pos;
     }
-    list.push(list[0]);
+    list[4] = list[0];
     p.plot_poly(&list, FillT::FilledShape, 0, data);
 }
 

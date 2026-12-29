@@ -1,11 +1,15 @@
 // Port of KiCad 10.0.8 common/plotters/PDF_plotter.cpp (the object, stream, page, outline and resource functions of
 // PDF_PLOTTER).
 
-use crate::font::strings::{EscapeContext, escape_string};
+use std::fmt::Write as _;
+use std::io::Write as _;
+
+use crate::font::strings::{EscapeContext, escape_string_into};
 use crate::geom::box2::Box2I;
 use crate::geom::{V2, V2D};
 
-use super::pdf::{Deferred, OutlineNode, PdfPlotter, UserBox, encode_double, encode_string};
+use super::fmt::write_padded_decimal_bytes;
+use super::pdf::{Deferred, OutlineNode, PdfPlotter, UserBox, encode_double, encode_string, write_double_bytes, write_encoded_string};
 use super::plotter::clamp_to_i32;
 
 const SHOW_MENU_JS: &str = r#"
@@ -50,8 +54,12 @@ fn normalize_file_uri(uri: &str) -> String {
     format!("file://{tmp}")
 }
 
-fn js_entry(name: &str, href: &str) -> String {
-    format!("[\"{}\", \"{}\"],\n", escape_string(name, EscapeContext::JsStr), escape_string(href, EscapeContext::JsStr))
+fn push_js_entry(js: &mut String, name: &str, href: &str) {
+    js.push_str("[\"");
+    escape_string_into(js, name, EscapeContext::JsStr);
+    js.push_str("\", \"");
+    escape_string_into(js, href, EscapeContext::JsStr);
+    js.push_str("\"],\n");
 }
 
 fn is_drive_path(text: &str) -> bool {
@@ -83,8 +91,7 @@ impl PdfPlotter {
     fn start_pdf_object(&mut self, handle: i32) -> i32 {
         let handle = if handle < 0 { self.alloc_pdf_object() } else { handle };
         self.xref_table[handle as usize] = self.output.len();
-        let line = format!("{handle} 0 obj\n");
-        self.out(&line);
+        let _ = write!(&mut self.output, "{handle} 0 obj\n");
         handle
     }
 
@@ -95,9 +102,11 @@ impl PdfPlotter {
     fn start_pdf_stream(&mut self, handle: i32) -> i32 {
         let handle = self.start_pdf_object(handle);
         self.stream_length_handle = self.alloc_pdf_object();
-        let line = format!("<< /Length {} 0 R /Filter /FlateDecode >>\nstream\n", self.stream_length_handle);
-        self.out(&line);
+        let _ = write!(&mut self.output, "<< /Length {} 0 R /Filter /FlateDecode >>\nstream\n", self.stream_length_handle);
         self.base.out.clear();
+        self.base.stream_compress = true;
+        self.base.stream_sender = None;
+        self.base.stream_pending = None;
         self.in_stream = true;
         handle
     }
@@ -105,7 +114,18 @@ impl PdfPlotter {
     fn close_pdf_stream(&mut self) {
         let data = std::mem::take(&mut self.base.out);
         self.in_stream = false;
-        let stream = self.defer_stream(data);
+        self.base.stream_compress = false;
+        let stream = if let Some(sender) = self.base.stream_sender.take() {
+            if !data.is_empty() {
+                let _ = sender.send(data);
+            }
+            drop(sender);
+            let pending = self.base.stream_pending.take().expect("a stream worker exists");
+            self.deferred.push((self.output.len(), Deferred::Stream(pending)));
+            self.deferred.len() - 1
+        } else {
+            self.defer_stream(data)
+        };
         self.out("\nendstream\n");
         self.close_pdf_object();
         self.start_pdf_object(self.stream_length_handle);
@@ -147,7 +167,7 @@ impl PdfPlotter {
                 Ok(bytes) => resolved.extend_from_slice(bytes),
                 Err(stream) => {
                     let length = kinds[*stream].as_ref().map_or(0, Vec::len);
-                    resolved.extend_from_slice(format!("{length}\n").as_bytes());
+                    let _ = write!(&mut resolved, "{length}\n");
                 }
             }
             added.push(resolved.len() - at);
@@ -262,9 +282,14 @@ impl PdfPlotter {
         let mut annot_array_handle = -1;
         if !annot_handles.is_empty() {
             annot_array_handle = self.start_pdf_object(-1);
-            let refs: Vec<String> = annot_handles.iter().map(|handle| format!("{handle} 0 R")).collect();
-            let line = format!("[{}]\n", refs.join(" "));
-            self.out(&line);
+            self.output.push(b'[');
+            for (index, handle) in annot_handles.iter().enumerate() {
+                if index > 0 {
+                    self.output.push(b' ');
+                }
+                let _ = write!(&mut self.output, "{handle} 0 R");
+            }
+            self.output.extend_from_slice(b"]\n");
             self.close_pdf_object();
         }
         let page_handle = self.start_pdf_object(-1);
@@ -338,8 +363,7 @@ impl PdfPlotter {
     fn emit_go_to_rect(&mut self, page_handle: i32, bottom_left: V2, top_right: V2) -> i32 {
         let action_handle = self.alloc_pdf_object();
         self.start_pdf_object(action_handle);
-        let line = format!("<</S /GoTo /D [{} 0 R /FitR {} {} {} {}]\n>>\n", page_handle, bottom_left.x, bottom_left.y, top_right.x, top_right.y);
-        self.out(&line);
+        let _ = write!(&mut self.output, "<</S /GoTo /D [{} 0 R /FitR {} {} {} {}]\n>>\n", page_handle, bottom_left.x, bottom_left.y, top_right.x, top_right.y);
         self.close_pdf_object();
         action_handle
     }
@@ -347,8 +371,7 @@ impl PdfPlotter {
     fn emit_go_to_page(&mut self, page_handle: i32) -> i32 {
         let action_handle = self.alloc_pdf_object();
         self.start_pdf_object(action_handle);
-        let line = format!("<</S /GoTo /D [{page_handle} 0 R /Fit]\n>>\n");
-        self.out(&line);
+        let _ = write!(&mut self.output, "<</S /GoTo /D [{page_handle} 0 R /Fit]\n>>\n");
         self.close_pdf_object();
         action_handle
     }
@@ -374,23 +397,24 @@ impl PdfPlotter {
         if parent_handle != -1 {
             self.start_pdf_object(node_handle);
             let entry = &self.outline_nodes[node];
-            let mut s = format!("<<\n/Title {}\n/Parent {} 0 R\n", encode_string(&entry.title), parent_handle);
+            self.output.extend_from_slice(b"<<\n/Title ");
+            write_encoded_string(&mut self.output, &entry.title);
+            let _ = write!(&mut self.output, "\n/Parent {parent_handle} 0 R\n");
             if next_node > 0 {
-                s.push_str(&format!("/Next {next_node} 0 R\n"));
+                let _ = write!(&mut self.output, "/Next {next_node} 0 R\n");
             }
             if prev_node > 0 {
-                s.push_str(&format!("/Prev {prev_node} 0 R\n"));
+                let _ = write!(&mut self.output, "/Prev {prev_node} 0 R\n");
             }
             if let (Some(&first), Some(&last)) = (entry.children.first(), entry.children.last()) {
-                s.push_str(&format!("/Count {}\n", -(entry.children.len() as i32)));
-                s.push_str(&format!("/First {} 0 R\n", self.outline_nodes[first].entry_handle));
-                s.push_str(&format!("/Last {} 0 R\n", self.outline_nodes[last].entry_handle));
+                let _ = write!(&mut self.output, "/Count {}\n", -(entry.children.len() as i32));
+                let _ = write!(&mut self.output, "/First {} 0 R\n", self.outline_nodes[first].entry_handle);
+                let _ = write!(&mut self.output, "/Last {} 0 R\n", self.outline_nodes[last].entry_handle);
             }
             if entry.action_handle != -1 {
-                s.push_str(&format!("/A {} 0 R\n", entry.action_handle));
+                let _ = write!(&mut self.output, "/A {} 0 R\n", entry.action_handle);
             }
-            s.push_str(">>\n");
-            self.out(&s);
+            self.output.extend_from_slice(b">>\n");
             self.close_pdf_object();
         }
     }
@@ -431,12 +455,11 @@ impl PdfPlotter {
                 glyph.char_proc_handle = handle;
             }
             let dict_handle = self.start_pdf_object(-1);
-            let mut s = String::from("<<\n");
+            self.output.extend_from_slice(b"<<\n");
             for glyph in &subset.glyphs {
-                s.push_str(&format!("    /{} {} 0 R\n", glyph.name, glyph.char_proc_handle));
+                let _ = write!(&mut self.output, "    /{} {} 0 R\n", glyph.name, glyph.char_proc_handle);
             }
-            s.push_str(">>\n");
-            self.out(&s);
+            self.output.extend_from_slice(b">>\n");
             self.close_pdf_object();
             subset.char_procs_handle = dict_handle;
             let to_unicode_handle = self.start_pdf_stream(-1);
@@ -527,14 +550,16 @@ impl PdfPlotter {
         self.image_handles = images;
     }
 
-    fn annot_rect(user_box: &UserBox) -> String {
-        format!(
-            "<<\n/Type /Annot\n/Subtype /Link\n/Rect [{} {} {} {}]\n/Border [16 16 0]\n",
-            encode_double(user_box.left()),
-            encode_double(user_box.bottom()),
-            encode_double(user_box.right()),
-            encode_double(user_box.top())
-        )
+    fn write_annot_rect(out: &mut Vec<u8>, user_box: &UserBox) {
+        out.extend_from_slice(b"<<\n/Type /Annot\n/Subtype /Link\n/Rect [");
+        write_double_bytes(out, user_box.left());
+        out.push(b' ');
+        write_double_bytes(out, user_box.bottom());
+        out.push(b' ');
+        write_double_bytes(out, user_box.right());
+        out.push(b' ');
+        write_double_bytes(out, user_box.top());
+        out.extend_from_slice(b"]\n/Border [16 16 0]\n");
     }
 
     fn menu_js(&self, urls: &[String]) -> String {
@@ -546,11 +571,11 @@ impl PdfPlotter {
                     Some(("file:", at)) => {
                         let href = normalize_file_uri(&(self.resolve_uri)(&property[at..]));
                         let display = format!("{}{}", &property[..at], href);
-                        js.push_str(&js_entry(&display, &href));
+                        push_js_entry(&mut js, &display, &href);
                     }
                     Some((_, at)) => {
                         let href = (self.resolve_uri)(&property[at..]);
-                        js.push_str(&js_entry(property, &href));
+                        push_js_entry(&mut js, property, &href);
                     }
                     None => {
                         let mut converted = None;
@@ -567,15 +592,23 @@ impl PdfPlotter {
                             }
                         }
                         match converted {
-                            Some(href) => js.push_str(&js_entry(property, &href)),
-                            None => js.push_str(&format!("[\"{}\"],\n", escape_string(property, EscapeContext::JsStr))),
+                            Some(href) => push_js_entry(&mut js, property, &href),
+                            None => {
+                                js.push_str("[\"");
+                                escape_string_into(&mut js, property, EscapeContext::JsStr);
+                                js.push_str("\"],\n");
+                            }
                         }
                     }
                 }
             } else if let Some(page_number) = url.strip_prefix('#') {
                 if let Some(index) = self.page_numbers.iter().position(|number| number == page_number) {
-                    let menu_text = format!("Show Page {page_number}");
-                    js.push_str(&format!("[\"{}\", \"#{}\"],\n", escape_string(&menu_text, EscapeContext::JsStr), index));
+                    let mut menu_text = String::from("Show Page ");
+                    menu_text.push_str(page_number);
+                    js.push_str("[\"");
+                    escape_string_into(&mut js, &menu_text, EscapeContext::JsStr);
+                    js.push_str("\", \"#");
+                    let _ = write!(&mut js, "{index}],\n");
                 }
             } else {
                 let mut href = (self.resolve_uri)(url);
@@ -592,7 +625,9 @@ impl PdfPlotter {
                     href = normalize_file_uri(&href);
                 }
                 if href.starts_with("http:") || href.starts_with("https:") || href.starts_with("file:") {
-                    js.push_str(&js_entry(&format!("Open {href}"), &href));
+                    let mut display = String::from("Open ");
+                    display.push_str(&href);
+                    push_js_entry(&mut js, &display, &href);
                 }
             }
         }
@@ -603,33 +638,35 @@ impl PdfPlotter {
     fn emit_links(&mut self) {
         for (handle, (user_box, url)) in std::mem::take(&mut self.hyperlink_handles) {
             self.start_pdf_object(handle);
-            let mut s = Self::annot_rect(&user_box);
+            Self::write_annot_rect(&mut self.output, &user_box);
             if let Some(page_number) = url.strip_prefix('#') {
                 match self.page_numbers.iter().position(|number| number == page_number) {
-                    Some(index) => s.push_str(&format!("/Dest [{} 0 R /FitB]\n>>\n", self.page_handles[index])),
-                    None => s.push_str("/A << /Type /Action /S /NOP >>\n>>\n"),
+                    Some(index) => {
+                        let _ = write!(&mut self.output, "/Dest [{} 0 R /FitB]\n>>\n", self.page_handles[index]);
+                    }
+                    None => self.output.extend_from_slice(b"/A << /Type /Action /S /NOP >>\n>>\n"),
                 }
             } else {
                 let url = (self.resolve_uri)(&url);
-                s.push_str(&format!("/A << /Type /Action /S /URI /URI {} >>\n>>\n", encode_string(&url)));
+                self.output.extend_from_slice(b"/A << /Type /Action /S /URI /URI ");
+                write_encoded_string(&mut self.output, &url);
+                self.output.extend_from_slice(b" >>\n>>\n");
             }
-            self.out(&s);
             self.close_pdf_object();
         }
         for (handle, (user_box, urls)) in std::mem::take(&mut self.hyperlink_menu_handles) {
             let js = self.menu_js(&urls);
             self.start_pdf_object(handle);
-            let mut s = Self::annot_rect(&user_box);
-            s.push_str(&format!("/A << /Type /Action /S /JavaScript /JS {} >>\n>>\n", encode_string(&js)));
-            self.out(&s);
+            Self::write_annot_rect(&mut self.output, &user_box);
+            self.output.extend_from_slice(b"/A << /Type /Action /S /JavaScript /JS ");
+            write_encoded_string(&mut self.output, &js);
+            self.output.extend_from_slice(b" >>\n>>\n");
             self.close_pdf_object();
         }
         self.start_pdf_object(self.js_names_handle);
-        let s = format!(
-            "<< /JavaScript\n << /Names\n    [ (JSInit) << /Type /Action /S /JavaScript /JS {} >> ]\n >>\n>>\n",
-            encode_string(SHOW_MENU_JS)
-        );
-        self.out(&s);
+        self.output.extend_from_slice(b"<< /JavaScript\n << /Names\n    [ (JSInit) << /Type /Action /S /JavaScript /JS ");
+        write_encoded_string(&mut self.output, SHOW_MENU_JS);
+        self.output.extend_from_slice(b" >> ]\n >>\n>>\n");
         self.close_pdf_object();
     }
 
@@ -823,18 +860,19 @@ impl PdfPlotter {
         self.close_pdf_object();
         self.resolve_deferred();
         let xref_start = self.output.len();
-        let mut s = format!("xref\n0 {}\n0000000000 65535 f \n", self.xref_table.len());
-        for offset in &self.xref_table[1..] {
-            s.push_str(&format!("{offset:010} 00000 n \n"));
+        let _ = write!(&mut self.output, "xref\n0 {}\n0000000000 65535 f \n", self.xref_table.len());
+        for &offset in &self.xref_table[1..] {
+            write_padded_decimal_bytes(&mut self.output, offset as u64, 10);
+            self.output.extend_from_slice(b" 00000 n \n");
         }
-        s.push_str(&format!(
+        let _ = write!(
+            &mut self.output,
             "trailer\n<< /Size {} /Root {} 0 R /Info {} 0 R >>\nstartxref\n{}\n%%EOF\n",
             self.xref_table.len(),
             catalog_handle,
             info_dict_handle,
             xref_start
-        ));
-        self.out(&s);
+        );
         true
     }
 }

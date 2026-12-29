@@ -17,113 +17,152 @@ pub enum EscapeContext {
     Csv,
 }
 
-pub fn escape_string(source: &str, context: EscapeContext) -> String {
-    use EscapeContext::*;
-    let mut converted = String::with_capacity(source.len());
-    for c in source.chars() {
-        match (context, c) {
-            (NetName, '/') => converted.push_str("{slash}"),
-            (NetName, '\n' | '\r') => {}
-            (LegacyLibId, '/') => converted.push_str("{slash}"),
-            (LibId | LegacyLibId, '\\') => converted.push_str("{backslash}"),
-            (LibId | LegacyLibId, '<') => converted.push_str("{lt}"),
-            (LibId | LegacyLibId, '>') => converted.push_str("{gt}"),
-            (LibId | LegacyLibId, ':') => converted.push_str("{colon}"),
-            (LibId | LegacyLibId, '"') => converted.push_str("{dblquote}"),
-            (LibId | LegacyLibId, '\n' | '\r') => {}
-            (Ipc, '/') => converted.push_str("{slash}"),
-            (Ipc, ',') => converted.push_str("{comma}"),
-            (Ipc, '"') => converted.push_str("{dblquote}"),
-            (QuotedStr, '"') => converted.push_str("{dblquote}"),
-            (JsStr, c) if c as u32 >= 0x7F || matches!(c, '\'' | '"' | '\\' | '(' | ')') => converted.push_str(&format!("\\u{:04X}", c as u32)),
-            (Line, '\n' | '\r') => converted.push_str("{return}"),
-            (Filename, '/') => converted.push_str("{slash}"),
-            (Filename, '\\') => converted.push_str("{backslash}"),
-            (Filename, '"') => converted.push_str("{dblquote}"),
-            (Filename, '<') => converted.push_str("{lt}"),
-            (Filename, '>') => converted.push_str("{gt}"),
-            (Filename, '|') => converted.push_str("{bar}"),
-            (Filename, ':') => converted.push_str("{colon}"),
-            (Filename, '\t') => converted.push_str("{tab}"),
-            (Filename, '\n' | '\r') => converted.push_str("{return}"),
-            (NoSpace, ' ') => converted.push_str("{space}"),
-            (Csv, ',') => converted.push_str("{comma}"),
-            (Csv, '\n' | '\r') => converted.push_str("{return}"),
-            (_, c) => converted.push(c),
+fn push_hex_upper(out: &mut String, value: u32, min_digits: usize) {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut buf = [0u8; 8];
+    let mut at = buf.len();
+    let mut v = value;
+    loop {
+        at -= 1;
+        buf[at] = HEX[(v & 0xF) as usize];
+        v >>= 4;
+        if v == 0 && buf.len() - at >= min_digits {
+            break;
         }
     }
+    out.push_str(unsafe { std::str::from_utf8_unchecked(&buf[at..]) });
+}
+
+pub fn escape_string_into(out: &mut String, source: &str, context: EscapeContext) {
+    use EscapeContext::*;
+    if matches!(context, JsStr) && source.bytes().all(|b| b < 0x7F && !matches!(b, b'\'' | b'"' | b'\\' | b'(' | b')')) {
+        out.push_str(source);
+        return;
+    }
+    for c in source.chars() {
+        match (context, c) {
+            (NetName, '/') => out.push_str("{slash}"),
+            (NetName, '\n' | '\r') => {}
+            (LegacyLibId, '/') => out.push_str("{slash}"),
+            (LibId | LegacyLibId, '\\') => out.push_str("{backslash}"),
+            (LibId | LegacyLibId, '<') => out.push_str("{lt}"),
+            (LibId | LegacyLibId, '>') => out.push_str("{gt}"),
+            (LibId | LegacyLibId, ':') => out.push_str("{colon}"),
+            (LibId | LegacyLibId, '"') => out.push_str("{dblquote}"),
+            (LibId | LegacyLibId, '\n' | '\r') => {}
+            (Ipc, '/') => out.push_str("{slash}"),
+            (Ipc, ',') => out.push_str("{comma}"),
+            (Ipc, '"') => out.push_str("{dblquote}"),
+            (QuotedStr, '"') => out.push_str("{dblquote}"),
+            (JsStr, c) if c as u32 >= 0x7F || matches!(c, '\'' | '"' | '\\' | '(' | ')') => {
+                out.push_str("\\u");
+                push_hex_upper(out, c as u32, 4);
+            }
+            (Line, '\n' | '\r') => out.push_str("{return}"),
+            (Filename, '/') => out.push_str("{slash}"),
+            (Filename, '\\') => out.push_str("{backslash}"),
+            (Filename, '"') => out.push_str("{dblquote}"),
+            (Filename, '<') => out.push_str("{lt}"),
+            (Filename, '>') => out.push_str("{gt}"),
+            (Filename, '|') => out.push_str("{bar}"),
+            (Filename, ':') => out.push_str("{colon}"),
+            (Filename, '\t') => out.push_str("{tab}"),
+            (Filename, '\n' | '\r') => out.push_str("{return}"),
+            (NoSpace, ' ') => out.push_str("{space}"),
+            (Csv, ',') => out.push_str("{comma}"),
+            (Csv, '\n' | '\r') => out.push_str("{return}"),
+            (_, c) => out.push(c),
+        }
+    }
+}
+
+pub fn escape_string(source: &str, context: EscapeContext) -> String {
+    let mut converted = String::with_capacity(source.len());
+    escape_string_into(&mut converted, source, context);
     converted
+}
+
+fn push_unescaped(out: &mut String, token: &str) {
+    if token.contains('{') {
+        out.push_str(&unescape_string(token));
+    } else {
+        out.push_str(token);
+    }
 }
 
 pub fn unescape_string(source: &str) -> String {
     if !source.contains('{') {
         return source.to_string();
     }
-    let chars: Vec<char> = source.chars().collect();
-    let source_len = chars.len();
-    if source_len <= 2 {
-        return source.to_string();
-    }
     let mut newbuf = String::with_capacity(source.len());
-    let mut prev;
-    let mut ch = '\0';
+    let mut prev = '\0';
     let mut i = 0;
-    while i < source_len {
-        prev = ch;
-        ch = chars[i];
-        if ch == '{' {
-            let mut token = String::new();
-            let mut depth = 1;
-            let mut terminated = false;
-            i += 1;
-            while i < source_len {
-                ch = chars[i];
-                if ch == '{' {
-                    depth += 1;
-                } else if ch == '}' {
-                    depth -= 1;
-                }
-                if depth <= 0 {
-                    terminated = true;
-                    break;
-                }
-                token.push(ch);
-                i += 1;
-            }
-            if !terminated {
-                newbuf.push('{');
-                newbuf.push_str(&unescape_string(&token));
-            } else if matches!(prev, '$' | '~' | '^' | '_') {
-                newbuf.push('{');
-                newbuf.push_str(&unescape_string(&token));
-                newbuf.push('}');
-            } else {
-                match token.as_str() {
-                    "dblquote" => newbuf.push('"'),
-                    "quote" => newbuf.push('\''),
-                    "lt" => newbuf.push('<'),
-                    "gt" => newbuf.push('>'),
-                    "backslash" => newbuf.push('\\'),
-                    "slash" => newbuf.push('/'),
-                    "bar" => newbuf.push('|'),
-                    "comma" => newbuf.push(','),
-                    "colon" => newbuf.push(':'),
-                    "space" => newbuf.push(' '),
-                    "dollar" => newbuf.push('$'),
-                    "tab" => newbuf.push('\t'),
-                    "return" => newbuf.push('\n'),
-                    "brace" => newbuf.push('{'),
-                    _ => {
-                        newbuf.push('{');
-                        newbuf.push_str(&unescape_string(&token));
-                        newbuf.push('}');
-                    }
-                }
+    while i < source.len() {
+        if let Some(rel) = source[i..].find('{') {
+            let brace = i + rel;
+            if brace > i {
+                let plain = &source[i..brace];
+                newbuf.push_str(plain);
+                prev = plain.chars().last().unwrap_or(prev);
+                i = brace;
             }
         } else {
-            newbuf.push(ch);
+            newbuf.push_str(&source[i..]);
+            break;
         }
-        i += 1;
+        let token_start = i + 1;
+        let mut depth = 1;
+        let mut j = token_start;
+        let mut terminated = false;
+        while j < source.len() {
+            match source.as_bytes()[j] {
+                b'{' => depth += 1,
+                b'}' => {
+                    depth -= 1;
+                    if depth <= 0 {
+                        terminated = true;
+                        break;
+                    }
+                }
+                _ => {}
+            }
+            j += 1;
+        }
+        if !terminated {
+            newbuf.push('{');
+            push_unescaped(&mut newbuf, &source[token_start..]);
+            break;
+        }
+        let token = &source[token_start..j];
+        if matches!(prev, '$' | '~' | '^' | '_') {
+            newbuf.push('{');
+            push_unescaped(&mut newbuf, token);
+            newbuf.push('}');
+        } else {
+            match token {
+                "dblquote" => newbuf.push('"'),
+                "quote" => newbuf.push('\''),
+                "lt" => newbuf.push('<'),
+                "gt" => newbuf.push('>'),
+                "backslash" => newbuf.push('\\'),
+                "slash" => newbuf.push('/'),
+                "bar" => newbuf.push('|'),
+                "comma" => newbuf.push(','),
+                "colon" => newbuf.push(':'),
+                "space" => newbuf.push(' '),
+                "dollar" => newbuf.push('$'),
+                "tab" => newbuf.push('\t'),
+                "return" => newbuf.push('\n'),
+                "brace" => newbuf.push('{'),
+                _ => {
+                    newbuf.push('{');
+                    push_unescaped(&mut newbuf, token);
+                    newbuf.push('}');
+                }
+            }
+        }
+        prev = '}';
+        i = j + 1;
     }
     newbuf
 }
@@ -244,8 +283,19 @@ pub fn resolve_text_vars(source: &str, resolver: Option<Resolver>, depth: &mut i
     text
 }
 
+pub fn restore_escaped_markers_owned(text: String) -> String {
+    if !text.contains("<<<ESC_") {
+        return text;
+    }
+    let text = text.replace(ESCAPED_DOLLAR, "${");
+    if text.contains(ESCAPED_AT) { text.replace(ESCAPED_AT, "@{") } else { text }
+}
+
 pub fn restore_escaped_markers(text: &str) -> String {
-    text.replace(ESCAPED_DOLLAR, "${").replace(ESCAPED_AT, "@{")
+    if !text.contains("<<<ESC_") {
+        return text.to_string();
+    }
+    restore_escaped_markers_owned(text.to_string())
 }
 
 pub fn printable_char_count(text: &str) -> i32 {

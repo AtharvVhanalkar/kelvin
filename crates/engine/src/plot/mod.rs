@@ -12,6 +12,7 @@ pub mod pdf_detached;
 pub mod pdf_document;
 pub mod pdf_outline_font;
 pub mod pdf_stroke_font;
+mod pdf_stream;
 mod pdf_text;
 pub mod png;
 pub mod ps;

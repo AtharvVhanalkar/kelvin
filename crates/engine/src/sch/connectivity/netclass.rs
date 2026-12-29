@@ -75,7 +75,7 @@ impl Matcher {
     }
 
     pub fn starts_with(&self, term: &str, term_chars: &[char]) -> bool {
-        self.regex.as_ref().is_some_and(|r| r.find(term).is_some_and(|m| m.start() == 0)) || crate::core::sch_find::wildcard_matches(term_chars, &self.wildcard)
+        self.regex.as_ref().is_some_and(|r| r.is_match(term)) || crate::core::sch_find::wildcard_matches(term_chars, &self.wildcard)
     }
 }
 
@@ -197,10 +197,12 @@ impl NetClasses {
                 resolve(name);
             }
         }
-        let term: Vec<char> = net_name.chars().collect();
-        for (matcher, name) in &self.patterns {
-            if matcher.starts_with(net_name, &term) {
-                resolve(name);
+        if !self.patterns.is_empty() {
+            let term: Vec<char> = net_name.chars().collect();
+            for (matcher, name) in &self.patterns {
+                if matcher.starts_with(net_name, &term) {
+                    resolve(name);
+                }
             }
         }
         if resolved.is_empty() {

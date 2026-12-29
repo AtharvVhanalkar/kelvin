@@ -25,7 +25,7 @@ impl Painter<'_> {
         context.sheet_path = sheet.path_human_readable();
         context.is_first_page = sheet.path.virtual_page_number == 1;
         context.project = sheet.project.clone();
-        context.clock = sheet.clock.clone();
+        context.set_clock(sheet.clock.clone());
         context.kicad_version = Some("10.0.8".to_owned());
         context
     }

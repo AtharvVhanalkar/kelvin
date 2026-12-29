@@ -80,7 +80,7 @@ pub struct TextSpec<'a> {
     pub metrics: &'a Metrics,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct PlotterBase {
     pub plot_scale: f64,
     pub ius_per_decimil: f64,
@@ -105,6 +105,42 @@ pub struct PlotterBase {
     pub render_settings: RenderSettings,
     pub layer: i32,
     pub out: Vec<u8>,
+    pub stream_compress: bool,
+    pub stream_sender: Option<std::sync::mpsc::Sender<Vec<u8>>>,
+    pub stream_pending: Option<crate::threads::Pending<Vec<u8>>>,
+}
+
+impl Clone for PlotterBase {
+    fn clone(&self) -> PlotterBase {
+        PlotterBase {
+            plot_scale: self.plot_scale,
+            ius_per_decimil: self.ius_per_decimil,
+            iu_per_device_unit: self.iu_per_device_unit,
+            plot_offset: self.plot_offset,
+            plot_mirror: self.plot_mirror,
+            mirror_is_horizontal: self.mirror_is_horizontal,
+            yaxis_reversed: self.yaxis_reversed,
+            color_mode: self.color_mode,
+            negative_mode: self.negative_mode,
+            current_pen_width: self.current_pen_width,
+            pen_state: self.pen_state,
+            pen_lastpos: self.pen_lastpos,
+            creator: self.creator.clone(),
+            filename: self.filename.clone(),
+            title: self.title.clone(),
+            author: self.author.clone(),
+            subject: self.subject.clone(),
+            page_info: self.page_info.clone(),
+            paper_size: self.paper_size,
+            header_extra_lines: self.header_extra_lines.clone(),
+            render_settings: self.render_settings.clone(),
+            layer: self.layer,
+            out: self.out.clone(),
+            stream_compress: false,
+            stream_sender: None,
+            stream_pending: None,
+        }
+    }
 }
 
 impl Default for PlotterBase {
@@ -133,20 +169,38 @@ impl Default for PlotterBase {
             render_settings: RenderSettings::default(),
             layer: -1,
             out: Vec::new(),
+            stream_compress: false,
+            stream_sender: None,
+            stream_pending: None,
         }
     }
 }
 
-impl PlotterBase {
-    pub fn write(&mut self, text: &str) {
-        self.out.extend_from_slice(text.as_bytes());
+#[derive(Clone, Copy)]
+pub struct DeviceTransform {
+    plot_offset: V2,
+    plot_scale: f64,
+    paper_size: V2,
+    plot_mirror: bool,
+    mirror_is_horizontal: bool,
+    yaxis_reversed: bool,
+    iu_per_device_unit: f64,
+}
+
+impl DeviceTransform {
+    pub fn new(base: &PlotterBase) -> DeviceTransform {
+        DeviceTransform {
+            plot_offset: base.plot_offset,
+            plot_scale: base.plot_scale,
+            paper_size: base.paper_size,
+            plot_mirror: base.plot_mirror,
+            mirror_is_horizontal: base.mirror_is_horizontal,
+            yaxis_reversed: base.yaxis_reversed,
+            iu_per_device_unit: base.iu_per_device_unit,
+        }
     }
 
-    pub fn write_fmt(&mut self, text: std::fmt::Arguments) {
-        std::io::Write::write_fmt(&mut self.out, text).expect("a Vec takes every byte");
-    }
-
-    pub fn user_to_device_coordinates(&self, coordinate: V2) -> V2D {
+    pub fn point(&self, coordinate: V2) -> V2D {
         let pos = coordinate - self.plot_offset;
         let mut x = f64::from(pos.x) * self.plot_scale;
         let mut y = f64::from(self.paper_size.y) - f64::from(pos.y) * self.plot_scale;
@@ -163,12 +217,52 @@ impl PlotterBase {
         V2D { x: x * self.iu_per_device_unit, y: y * self.iu_per_device_unit }
     }
 
+    pub fn size(&self, size: f64) -> f64 {
+        size * self.plot_scale * self.iu_per_device_unit
+    }
+}
+
+impl PlotterBase {
+    pub fn write(&mut self, text: &str) {
+        self.out.extend_from_slice(text.as_bytes());
+        if self.stream_compress && self.out.len() >= 65536 {
+            self.drain_stream();
+        }
+    }
+
+    pub fn write_fmt(&mut self, text: std::fmt::Arguments) {
+        std::io::Write::write_fmt(&mut self.out, text).expect("a Vec takes every byte");
+        if self.stream_compress && self.out.len() >= 65536 {
+            self.drain_stream();
+        }
+    }
+
+    pub fn drain_stream(&mut self) {
+        if !self.stream_compress || self.out.len() < 65536 {
+            return;
+        }
+        if self.stream_sender.is_none() {
+            let (sender, receiver) = std::sync::mpsc::channel::<Vec<u8>>();
+            self.stream_pending = Some(super::pdf_stream::start(receiver));
+            self.stream_sender = Some(sender);
+        }
+        if let Some(sender) = &self.stream_sender {
+            let chunk = std::mem::take(&mut self.out);
+            let _ = sender.send(chunk);
+            self.out.reserve(65536);
+        }
+    }
+
+    pub fn user_to_device_coordinates(&self, coordinate: V2) -> V2D {
+        DeviceTransform::new(self).point(coordinate)
+    }
+
     pub fn user_to_device_size_v(&self, size: V2) -> V2D {
         V2D { x: f64::from(size.x) * self.plot_scale * self.iu_per_device_unit, y: f64::from(size.y) * self.plot_scale * self.iu_per_device_unit }
     }
 
     pub fn user_to_device_size(&self, size: f64) -> f64 {
-        size * self.plot_scale * self.iu_per_device_unit
+        DeviceTransform::new(self).size(size)
     }
 
     pub fn dot_mark_len_iu(&self, line_width: i32) -> f64 {
@@ -402,6 +496,10 @@ pub trait Plotter {
 
     fn hyperlink_menu(&mut self, _box: crate::geom::box2::Box2I, _dest_urls: &[String]) {}
 
+    fn hyperlink_menu_owned(&mut self, bbox: crate::geom::box2::Box2I, dest_urls: Vec<String>) {
+        self.hyperlink_menu(bbox, &dest_urls);
+    }
+
     fn bookmark(&mut self, _box: crate::geom::box2::Box2I, _name: &str, _group_name: &str) {}
 
     fn marker(&mut self, position: V2, diametre: i32, shape_id: u32) {
@@ -632,11 +730,15 @@ pub fn base_thick_segment<P: Plotter + ?Sized>(p: &mut P, start: V2, end: V2, wi
 }
 
 pub fn base_plot_poly_chain<P: Plotter + ?Sized>(p: &mut P, line_chain: &ShapeLineChain, fill: FillT, width: i32, data: PlotData) {
-    let mut corners: Vec<V2> = line_chain.cpoints().to_vec();
-    if line_chain.is_closed() && corners.first() != corners.last() {
-        corners.push(line_chain.cpoint(0));
+    let points = line_chain.cpoints();
+    if line_chain.is_closed() && points.first() != points.last() {
+        let mut corners = Vec::with_capacity(points.len() + 1);
+        corners.extend_from_slice(points);
+        corners.push(points[0]);
+        p.plot_poly(&corners, fill, width, data);
+    } else {
+        p.plot_poly(points, fill, width, data);
     }
-    p.plot_poly(&corners, fill, width, data);
 }
 
 fn draw_glyphs<P: Plotter + ?Sized>(p: &mut P, glyphs: &[Glyph], mut stroke: impl FnMut(&mut P, V2, V2), data: PlotData) {

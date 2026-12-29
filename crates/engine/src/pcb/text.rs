@@ -236,16 +236,20 @@ impl Field {
         self.id != FieldId::User
     }
 
-    pub fn name(&self) -> String {
+    pub fn name_str(&self) -> std::borrow::Cow<'_, str> {
         match self.id {
-            FieldId::Reference => "Reference".into(),
-            FieldId::Value => "Value".into(),
-            FieldId::Footprint => "Footprint".into(),
-            FieldId::Datasheet => "Datasheet".into(),
-            FieldId::Description => "Description".into(),
-            FieldId::User if self.name.is_empty() => format!("Field{}", self.ordinal),
-            FieldId::User => self.name.clone(),
+            FieldId::Reference => std::borrow::Cow::Borrowed("Reference"),
+            FieldId::Value => std::borrow::Cow::Borrowed("Value"),
+            FieldId::Footprint => std::borrow::Cow::Borrowed("Footprint"),
+            FieldId::Datasheet => std::borrow::Cow::Borrowed("Datasheet"),
+            FieldId::Description => std::borrow::Cow::Borrowed("Description"),
+            FieldId::User if self.name.is_empty() => std::borrow::Cow::Owned(format!("Field{}", self.ordinal)),
+            FieldId::User => std::borrow::Cow::Borrowed(&self.name),
         }
+    }
+
+    pub fn name(&self) -> String {
+        self.name_str().into_owned()
     }
 }
 

@@ -145,6 +145,12 @@ impl<T: Send + 'static> Drop for DropLater<T> {
 
 pub struct Pending<T>(std::sync::mpsc::Receiver<T>);
 
+impl<T> std::fmt::Debug for Pending<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Pending").finish()
+    }
+}
+
 pub fn pooled<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Pending<T> {
     let (sender, receiver) = std::sync::mpsc::channel();
     rayon::spawn(move || {

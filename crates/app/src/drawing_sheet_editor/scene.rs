@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 pagelayout_editor, the scene of the drawing sheet editor: the engine's drawing sheet drawn on its page, and the selection's emphasis.
 
-use kelvin_engine::drawing_sheet::{Clock, SheetContext, build_draw_items};
+use kelvin_engine::drawing_sheet::{SheetContext, build_draw_items};
 use kelvin_engine::geom::V2;
 use kelvin_engine::settings::layer_ids::{LAYER_SCHEMATIC_BACKGROUND, LAYER_SCHEMATIC_DRAWINGSHEET, LAYER_SCHEMATIC_PAGE_LIMITS};
 use kelvin_render::Emphasis;
@@ -26,7 +26,6 @@ pub fn context(s: &State) -> SheetContext {
     let mut context = SheetContext::new(IU_PER_MM);
     context.default_pen_width = DEFAULT_PEN_WIDTH;
     context.kicad_version = Some("10.0.8".to_string());
-    context.clock = Clock::now();
     context.edit_mode = s.ds.as_ref().is_some_and(|ed| ed.edit_mode);
     context
 }

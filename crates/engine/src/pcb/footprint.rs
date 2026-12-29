@@ -210,7 +210,7 @@ impl Footprint {
     }
 
     pub fn field_by_name(&self, name: &str) -> Option<usize> {
-        self.fields.iter().position(|f| f.name() == name)
+        self.fields.iter().position(|f| f.name_str().as_ref() == name)
     }
 
     pub fn next_field_ordinal(&self) -> i32 {

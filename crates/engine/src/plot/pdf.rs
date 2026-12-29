@@ -12,11 +12,11 @@ use crate::geom::{V2, V2D};
 use crate::sch::common::LineStyle;
 use crate::settings::color4d::Color4d;
 
-use super::fmt::{general, write_fixed};
+use super::fmt::{write_fixed_bytes, write_fixed_slice};
 use super::pdf_detached::Recording;
 use super::pdf_outline_font::PdfOutlineFontManager;
 use super::pdf_stroke_font::PdfStrokeFontManager;
-use super::plotter::{FillT, PlotData, PlotFormat, PlotImage, Plotter, PlotterBase, TextSpec};
+use super::plotter::{DeviceTransform, FillT, PlotData, PlotFormat, PlotImage, Plotter, PlotterBase, TextSpec};
 use super::pslike::{self, PsLike};
 use super::{DO_NOT_SET_LINE_WIDTH, USE_DEFAULT_LINE_WIDTH};
 
@@ -95,6 +95,8 @@ pub struct PdfPlotter {
     pub(super) outline_fonts: PdfOutlineFontManager,
     pub export_3d_mode: bool,
     pub(super) model_3d_handle: i32,
+    pub(super) bookmark_key: Vec<u16>,
+    pub(super) path_scratch: Vec<V2D>,
 }
 
 pub fn encode_double(value: f64) -> String {
@@ -103,89 +105,159 @@ pub fn encode_double(value: f64) -> String {
     out
 }
 
-pub fn write_double(out: &mut String, value: f64) {
+fn trimmed_fixed_10(value: f64) -> String {
+    let mut text = format!("{value:.10}");
+    if text.contains('.') {
+        while text.len() > 1 && text.ends_with('0') {
+            text.pop();
+        }
+        if text.ends_with('.') {
+            text.pop();
+        }
+    }
+    if text == "-0" {
+        text = "0".to_string();
+    }
+    text
+}
+
+fn format_double_fast(value: f64, buf: &mut [u8; 64]) -> Option<&[u8]> {
+    if value == 0.0 {
+        buf[0] = b'0';
+        return Some(&buf[..1]);
+    }
+    if !value.is_finite() {
+        let text: &[u8] = if value.is_nan() { b"nan" } else if value > 0.0 { b"inf" } else { b"-inf" };
+        buf[..text.len()].copy_from_slice(text);
+        return Some(&buf[..text.len()]);
+    }
     let magnitude = value.abs();
-    if !(0.0001..100_000.0).contains(&magnitude) {
-        out.push_str(&encode_double_general(value));
-        return;
+    if magnitude >= 0.0001 && magnitude < 100_000.0 {
+        let mut exponent: i32 = match magnitude {
+            m if m >= 10_000.0 => 4,
+            m if m >= 1_000.0 => 3,
+            m if m >= 100.0 => 2,
+            m if m >= 10.0 => 1,
+            m if m >= 1.0 => 0,
+            m if m >= 0.1 => -1,
+            m if m >= 0.01 => -2,
+            m if m >= 0.001 => -3,
+            _ => -4,
+        };
+        loop {
+            let len = write_fixed_slice(buf, value, (5 - exponent) as usize).expect("in-range fixed fits");
+            let text = &buf[..len];
+            let start = usize::from(text[0] == b'-');
+            let body = &text[start..];
+            let (whole_len, fraction) = match body.iter().position(|&b| b == b'.') {
+                Some(dot) => (dot, &body[dot + 1..]),
+                None => (body.len(), &body[body.len()..]),
+            };
+            let rounded_exponent = if whole_len > 1 || body[0] != b'0' {
+                whole_len as i32 - 1
+            } else {
+                -(fraction.iter().take_while(|&&b| b == b'0').count() as i32 + 1)
+            };
+            if rounded_exponent > exponent {
+                exponent += 1;
+                continue;
+            }
+            let mut end = len;
+            if let Some(dot) = body.iter().position(|&b| b == b'.') {
+                let dot = start + dot;
+                while end > dot + 1 && buf[end - 1] == b'0' {
+                    end -= 1;
+                }
+                if end == dot + 1 {
+                    end = dot;
+                }
+            }
+            return Some(&buf[..end]);
+        }
     }
-    let mut exponent: i32 = match magnitude {
-        m if m >= 10_000.0 => 4,
-        m if m >= 1_000.0 => 3,
-        m if m >= 100.0 => 2,
-        m if m >= 10.0 => 1,
-        m if m >= 1.0 => 0,
-        m if m >= 0.1 => -1,
-        m if m >= 0.01 => -2,
-        m if m >= 0.001 => -3,
-        _ => -4,
-    };
-    let start = out.len();
+    if magnitude >= 100_000.0 && magnitude < 999_999.5 {
+        let len = write_fixed_slice(buf, value, 0).expect("large fixed fits");
+        return Some(&buf[..len]);
+    }
+    let len = write_fixed_slice(buf, value, 10)?;
+    let mut end = len;
+    if let Some(dot) = buf[..len].iter().position(|&b| b == b'.') {
+        while end > dot + 1 && buf[end - 1] == b'0' {
+            end -= 1;
+        }
+        if end == dot + 1 {
+            end = dot;
+        }
+    }
+    if &buf[..end] == b"-0" {
+        buf[0] = b'0';
+        end = 1;
+    }
+    Some(&buf[..end])
+}
+
+pub fn write_double(out: &mut String, value: f64) {
+    let mut buf = [0u8; 64];
+    match format_double_fast(value, &mut buf) {
+        Some(bytes) => out.push_str(unsafe { std::str::from_utf8_unchecked(bytes) }),
+        None => out.push_str(&trimmed_fixed_10(value)),
+    }
+}
+
+pub fn write_double_bytes(out: &mut Vec<u8>, value: f64) {
+    let mut buf = [0u8; 64];
+    match format_double_fast(value, &mut buf) {
+        Some(bytes) => out.extend_from_slice(bytes),
+        None => out.extend_from_slice(trimmed_fixed_10(value).as_bytes()),
+    }
+}
+
+fn write_point_bytes(out: &mut Vec<u8>, x: f64, y: f64) {
+    write_double_bytes(out, x);
+    out.push(b' ');
+    write_double_bytes(out, y);
+    out.push(b' ');
+}
+
+fn push_hex4(out: &mut Vec<u8>, value: u32) {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut buf = [0u8; 8];
+    let mut at = buf.len();
+    let mut v = value;
     loop {
-        out.truncate(start);
-        write_fixed(out, value, (5 - exponent) as usize);
-        let text = out[start..].strip_prefix('-').unwrap_or(&out[start..]);
-        let (whole, fraction) = text.split_once('.').unwrap_or((text, ""));
-        let rounded_exponent = if whole != "0" { whole.len() as i32 - 1 } else { -(fraction.bytes().take_while(|&b| b == b'0').count() as i32 + 1) };
-        if rounded_exponent > exponent {
-            exponent += 1;
-            continue;
-        }
-        break;
-    }
-    if out[start..].contains('.') {
-        let kept = start + out[start..].trim_end_matches('0').trim_end_matches('.').len();
-        out.truncate(kept);
-    }
-}
-
-fn write_point(out: &mut String, x: f64, y: f64) {
-    write_double(out, x);
-    out.push(' ');
-    write_double(out, y);
-    out.push(' ');
-}
-
-fn encode_double_general(value: f64) -> String {
-    let mut buf = general(value, 6);
-    if buf.contains(['e', 'E']) {
-        buf = format!("{value:.10}");
-    }
-    if buf.contains('.') {
-        while buf.len() > 1 && buf.ends_with('0') {
-            buf.pop();
-        }
-        if buf.ends_with('.') {
-            buf.pop();
+        at -= 1;
+        buf[at] = HEX[(v & 0xF) as usize];
+        v >>= 4;
+        if v == 0 && buf.len() - at >= 4 {
+            break;
         }
     }
-    if buf == "-0" {
-        buf = "0".to_string();
-    }
-    buf
+    out.extend_from_slice(&buf[at..]);
 }
 
 pub fn encode_string(text: &str) -> String {
-    let units: Vec<u16> = text.encode_utf16().collect();
-    if units.iter().all(|&unit| unit < 0x7F) {
-        let mut result = String::from("(");
-        for &unit in &units {
-            let c = unit as u8 as char;
-            if matches!(c, '(' | ')' | '\\') {
-                result.push('\\');
+    let mut result = Vec::with_capacity(text.len() + 2);
+    write_encoded_string(&mut result, text);
+    String::from_utf8(result).expect("encoded pdf string is ascii")
+}
+
+pub fn write_encoded_string(out: &mut Vec<u8>, text: &str) {
+    if text.bytes().all(|b| b < 0x7F) {
+        out.push(b'(');
+        for b in text.bytes() {
+            if matches!(b, b'(' | b')' | b'\\') {
+                out.push(b'\\');
             }
-            result.push(c);
+            out.push(b);
         }
-        result.push(')');
-        result
-    } else {
-        let mut result = String::from("<FEFF");
-        for unit in units {
-            result.push_str(&format!("{unit:04X}"));
-        }
-        result.push('>');
-        result
+        out.push(b')');
+        return;
     }
+    out.extend_from_slice(b"<FEFF");
+    for unit in text.encode_utf16() {
+        push_hex4(out, u32::from(unit));
+    }
+    out.push(b'>');
 }
 
 pub fn encode_byte_string(bytes: &[u8]) -> String {
@@ -244,6 +316,8 @@ impl PdfPlotter {
             outline_fonts: PdfOutlineFontManager::default(),
             export_3d_mode: false,
             model_3d_handle: -1,
+            bookmark_key: Vec::new(),
+            path_scratch: Vec::new(),
         }
     }
 
@@ -255,25 +329,25 @@ impl PdfPlotter {
         if path.len() <= 1 {
             return;
         }
-        let mut s = String::with_capacity(path.len() * 24 + 8);
-        write_double(&mut s, path[0].x);
-        s.push(' ');
-        write_double(&mut s, path[0].y);
-        s.push_str(" m ");
+        let out = &mut self.base.out;
+        write_double_bytes(out, path[0].x);
+        out.push(b' ');
+        write_double_bytes(out, path[0].y);
+        out.extend_from_slice(b" m ");
         for point in &path[1..] {
-            write_double(&mut s, point.x);
-            s.push(' ');
-            write_double(&mut s, point.y);
-            s.push_str(" l ");
+            write_double_bytes(out, point.x);
+            out.push(b' ');
+            write_double_bytes(out, point.y);
+            out.extend_from_slice(b" l ");
         }
-        s.push_str(if fill == FillT::NoFill {
-            "S\n"
+        out.extend_from_slice(if fill == FillT::NoFill {
+            b"S\n"
         } else if width == 0 {
-            "h f\n"
+            b"h f\n"
         } else {
-            "b\n"
+            b"b\n"
         });
-        self.base.write(&s);
+        self.base.drain_stream();
     }
 
     fn arc_path(&self, center: V2D, start_angle: EdaAngle, angle: EdaAngle, radius: f64) -> Vec<V2D> {
@@ -310,12 +384,18 @@ impl PsLike for PdfPlotter {
             g = (g * a) + (1.0 - a);
             b = (b * a) + (1.0 - a);
         }
-        let mut rgb = String::with_capacity(32);
+        let out = &mut self.base.out;
         for component in [r, g, b] {
-            write_double(&mut rgb, component);
-            rgb.push(' ');
+            write_double_bytes(out, component);
+            out.push(b' ');
         }
-        write!(self.base, "{rgb}rg {rgb}RG\n");
+        out.extend_from_slice(b"rg ");
+        for component in [r, g, b] {
+            write_double_bytes(out, component);
+            out.push(b' ');
+        }
+        out.extend_from_slice(b"RG\n");
+        self.base.drain_stream();
     }
 }
 
@@ -356,8 +436,11 @@ impl Plotter for PdfPlotter {
         };
         let width = if width == 0 { 1 } else { width };
         if width != self.base.current_pen_width {
-            let line = format!("{} w\n", encode_double(self.base.user_to_device_size(f64::from(width))));
-            self.base.write(&line);
+            let pen = self.base.user_to_device_size(f64::from(width));
+            let out = &mut self.base.out;
+            write_double_bytes(out, pen);
+            out.extend_from_slice(b" w\n");
+            self.base.drain_stream();
         }
         self.base.current_pen_width = width;
     }
@@ -418,15 +501,18 @@ impl Plotter for PdfPlotter {
         } else {
             'f'
         };
-        let line = format!(
-            "{} {} {} {} re {}\n",
-            encode_double(p1_dev.x),
-            encode_double(p1_dev.y),
-            encode_double(p2_dev.x - p1_dev.x),
-            encode_double(p2_dev.y - p1_dev.y),
-            paint_op
-        );
-        self.base.write(&line);
+        let out = &mut self.base.out;
+        write_double_bytes(out, p1_dev.x);
+        out.push(b' ');
+        write_double_bytes(out, p1_dev.y);
+        out.push(b' ');
+        write_double_bytes(out, p2_dev.x - p1_dev.x);
+        out.push(b' ');
+        write_double_bytes(out, p2_dev.y - p1_dev.y);
+        out.extend_from_slice(b" re ");
+        out.push(paint_op as u8);
+        out.push(b'\n');
+        self.base.drain_stream();
     }
 
     fn circle(&mut self, pos: V2, diametre: i32, fill: FillT, width: i32) {
@@ -450,9 +536,9 @@ impl Plotter for PdfPlotter {
         }
         let magic = radius * 0.551784;
         let (x, y) = (pos_dev.x, pos_dev.y);
-        let mut line = String::with_capacity(256);
-        write_point(&mut line, x - radius, y);
-        line.push_str("m ");
+        let out = &mut self.base.out;
+        write_point_bytes(out, x - radius, y);
+        out.extend_from_slice(b"m ");
         for curve in [
             [(x - radius, y + magic), (x - magic, y + radius), (x, y + radius)],
             [(x + magic, y + radius), (x + radius, y + magic), (x + radius, y)],
@@ -460,13 +546,13 @@ impl Plotter for PdfPlotter {
             [(x - magic, y - radius), (x - radius, y - magic), (x - radius, y)],
         ] {
             for (x, y) in curve {
-                write_point(&mut line, x, y);
+                write_point_bytes(out, x, y);
             }
-            line.push_str("c ");
+            out.extend_from_slice(b"c ");
         }
-        line.push(paint_op);
-        line.push('\n');
-        self.base.write(&line);
+        out.push(paint_op as u8);
+        out.push(b'\n');
+        self.base.drain_stream();
     }
 
     fn arc(&mut self, center: V2D, start_angle: EdaAngle, angle: EdaAngle, radius: f64, fill: FillT, width: i32) {
@@ -477,23 +563,23 @@ impl Plotter for PdfPlotter {
             return;
         }
         let path = self.arc_path(center, start_angle, angle, radius);
-        let mut s = String::new();
+        let pos_dev = if fill == FillT::NoFill { None } else { Some(self.dev(to_v2i(center))) };
+        let out = &mut self.base.out;
         if path.len() >= 2 {
-            write_point(&mut s, path[0].x, path[0].y);
-            s.push_str("m ");
+            write_point_bytes(out, path[0].x, path[0].y);
+            out.extend_from_slice(b"m ");
             for point in &path[1..] {
-                write_point(&mut s, point.x, point.y);
-                s.push_str("l ");
+                write_point_bytes(out, point.x, point.y);
+                out.extend_from_slice(b"l ");
             }
         }
-        if fill == FillT::NoFill {
-            s.push_str("S\n");
+        if let Some(pos_dev) = pos_dev {
+            write_point_bytes(out, pos_dev.x, pos_dev.y);
+            out.extend_from_slice(b"l b\n");
         } else {
-            let pos_dev = self.dev(to_v2i(center));
-            write_point(&mut s, pos_dev.x, pos_dev.y);
-            s.push_str("l b\n");
+            out.extend_from_slice(b"S\n");
         }
-        self.base.write(&s);
+        self.base.drain_stream();
     }
 
     fn plot_poly(&mut self, corner_list: &[V2], fill: FillT, width: i32, _data: PlotData) {
@@ -504,37 +590,41 @@ impl Plotter for PdfPlotter {
             return;
         }
         self.set_current_line_width(width, None);
-        let pos = self.dev(corner_list[0]);
-        let mut s = String::with_capacity(corner_list.len() * 32 + 8);
-        write_fixed(&mut s, pos.x, 6);
-        s.push(' ');
-        write_fixed(&mut s, pos.y, 6);
-        s.push_str(" m ");
+        let transform = DeviceTransform::new(&self.base);
+        let out = &mut self.base.out;
+        let pos = transform.point(corner_list[0]);
+        write_fixed_bytes(out, pos.x, 6);
+        out.push(b' ');
+        write_fixed_bytes(out, pos.y, 6);
+        out.extend_from_slice(b" m ");
         for corner in &corner_list[1..] {
-            let pos = self.dev(*corner);
-            write_fixed(&mut s, pos.x, 6);
-            s.push(' ');
-            write_fixed(&mut s, pos.y, 6);
-            s.push_str(" l ");
+            let pos = transform.point(*corner);
+            write_fixed_bytes(out, pos.x, 6);
+            out.push(b' ');
+            write_fixed_bytes(out, pos.y, 6);
+            out.extend_from_slice(b" l ");
         }
-        s.push_str(if fill == FillT::NoFill {
-            "S\n"
+        out.extend_from_slice(if fill == FillT::NoFill {
+            b"S\n"
         } else if width == 0 {
-            "h f\n"
+            b"h f\n"
         } else {
-            "b\n"
+            b"b\n"
         });
-        self.base.write(&s);
+        self.base.drain_stream();
     }
 
     fn plot_poly_chain(&mut self, line_chain: &ShapeLineChain, fill: FillT, width: i32, _data: PlotData) {
         self.set_current_line_width(width, None);
-        let mut handled_arcs = std::collections::BTreeSet::new();
-        let mut path = Vec::new();
+        let mut handled_arcs: Vec<isize> = Vec::new();
+        let mut path = std::mem::take(&mut self.path_scratch);
+        path.clear();
+        path.reserve(line_chain.segment_count() as usize * 2);
         for ii in 0..line_chain.segment_count() {
             if line_chain.is_arc_segment(ii as usize) {
                 let arc_index = line_chain.arc_index(ii as usize);
-                if handled_arcs.insert(arc_index) {
+                if !handled_arcs.contains(&arc_index) {
+                    handled_arcs.push(arc_index);
                     let arc = line_chain.arc(arc_index as usize);
                     let arc_path = self.arc_path(V2D::from(arc.center()), arc.start_angle(), arc.central_angle(), arc.radius());
                     path.extend(arc_path.into_iter().rev());
@@ -546,6 +636,7 @@ impl Plotter for PdfPlotter {
             }
         }
         self.emit_path(&path, fill, width);
+        self.path_scratch = path;
     }
 
     fn pen_to(&mut self, pos: V2, plume: u8) {
@@ -559,12 +650,12 @@ impl Plotter for PdfPlotter {
         }
         if self.base.pen_state != plume || pos != self.base.pen_lastpos {
             let pos_dev = self.dev(pos);
-            let mut line = String::with_capacity(32);
-            write_fixed(&mut line, pos_dev.x, 6);
-            line.push(' ');
-            write_fixed(&mut line, pos_dev.y, 6);
-            line.push_str(if plume == b'D' { " l\n" } else { " m\n" });
-            self.base.write(&line);
+            let out = &mut self.base.out;
+            write_fixed_bytes(out, pos_dev.x, 6);
+            out.push(b' ');
+            write_fixed_bytes(out, pos_dev.y, 6);
+            out.extend_from_slice(if plume == b'D' { b" l\n" } else { b" m\n" });
+            self.base.drain_stream();
         }
         self.base.pen_state = plume;
         self.base.pen_lastpos = pos;
@@ -639,8 +730,19 @@ impl Plotter for PdfPlotter {
         self.hyperlink_menus_in_page.push((bbox, dest_urls.to_vec()));
     }
 
+    fn hyperlink_menu_owned(&mut self, bbox: Box2I, dest_urls: Vec<String>) {
+        self.hyperlink_menus_in_page.push((bbox, dest_urls));
+    }
+
     fn bookmark(&mut self, bbox: Box2I, name: &str, group_name: &str) {
-        let key: Vec<u16> = group_name.encode_utf16().collect();
-        self.bookmarks_in_page.entry(key).or_insert_with(|| (group_name.to_string(), Vec::new())).1.push((bbox, name.to_string()));
+        let mut key = std::mem::take(&mut self.bookmark_key);
+        key.clear();
+        key.extend(group_name.encode_utf16());
+        if let Some((_, entries)) = self.bookmarks_in_page.get_mut(key.as_slice()) {
+            entries.push((bbox, name.to_string()));
+        } else {
+            self.bookmarks_in_page.insert(key.clone(), (group_name.to_string(), vec![(bbox, name.to_string())]));
+        }
+        self.bookmark_key = key;
     }
 }

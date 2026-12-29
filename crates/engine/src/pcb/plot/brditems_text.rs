@@ -246,7 +246,6 @@ impl BrdItemsPlotter<'_> {
         let max_error = board.design.max_error;
         let eda = &text.base;
         let font = draw_font(eda);
-        let shown = shown.to_string();
         if shown.is_empty() && knockout_box.is_none() || !self.layer_mask.contains(layer) {
             return;
         }
@@ -265,15 +264,15 @@ impl BrdItemsPlotter<'_> {
         let md = metadata(format, &gbr_metadata);
         if is_knockout {
             let mut final_poly = match knockout_box {
-                Some(textbox) => textbox_text_to_poly_set(board, textbox, &shown, max_error),
-                None => text_to_poly_set(text, &shown, rotation, 0, max_error, ErrorLoc::Inside),
+                Some(textbox) => textbox_text_to_poly_set(board, textbox, shown, max_error),
+                None => text_to_poly_set(text, shown, rotation, 0, max_error, ErrorLoc::Inside),
             };
             final_poly.fracture(true);
             for ii in 0..final_poly.outline_count() {
                 self.out.p().plot_poly_chain(final_poly.coutline(ii), FillT::FilledShape, 0, md);
             }
         } else if font.is_outline() && !board.embedded_fonts {
-            for glyph in outline_glyphs(eda, &font, &shown, rotation) {
+            for glyph in outline_glyphs(eda, &font, shown, rotation) {
                 match glyph {
                     DrawnGlyph::Stroke(segments) => {
                         for (a, b) in segments {
@@ -291,19 +290,19 @@ impl BrdItemsPlotter<'_> {
                 }
             }
         } else if eda.multiline {
-            let lines = split_lines(&shown);
-            let item = TextItem { shown_text: shown.clone(), draw_pos: pos, attributes: attributes(eda, rotation) };
+            let lines = split_lines(shown);
+            let item = TextItem { shown_text: shown.to_string(), draw_pos: pos, attributes: attributes(eda, rotation) };
             let positions = item.line_positions(lines.len() as i32, &Metrics::DEFAULT);
             for (line, position) in lines.iter().zip(positions) {
                 self.out.p().plot_text(position, &color, line, &attrs, Some(font.clone()), &Metrics::DEFAULT, md);
             }
             if strikeout && lines.len() == 1 {
-                self.strikeout_text(text, &shown, rotation, attrs.stroke_width, md);
+                self.strikeout_text(text, shown, rotation, attrs.stroke_width, md);
             }
         } else {
-            self.out.p().plot_text(pos, &color, &shown, &attrs, Some(font), &Metrics::DEFAULT, md);
+            self.out.p().plot_text(pos, &color, shown, &attrs, Some(font), &Metrics::DEFAULT, md);
             if strikeout {
-                self.strikeout_text(text, &shown, rotation, attrs.stroke_width, md);
+                self.strikeout_text(text, shown, rotation, attrs.stroke_width, md);
             }
         }
     }

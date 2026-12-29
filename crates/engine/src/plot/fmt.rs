@@ -15,6 +15,12 @@ pub fn write_fixed(out: &mut String, value: f64, precision: usize) {
     }
 }
 
+pub fn write_fixed_bytes(out: &mut Vec<u8>, value: f64, precision: usize) {
+    if !write_exact_fixed_bytes(out, value, precision) {
+        let _ = std::io::Write::write_fmt(out, format_args!("{value:.precision$}"));
+    }
+}
+
 pub fn f6(value: f64) -> String {
     fixed(value, 6)
 }
@@ -40,35 +46,96 @@ const POWERS: [u64; 18] = [
     100_000_000_000_000_000,
 ];
 
-fn push_decimal(out: &mut String, mut value: u64) {
+const DIGIT_PAIRS: &[u8; 200] = b"00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899";
+
+fn push_decimal(out: &mut String, value: u64) {
     let mut digits = [0u8; 20];
     let mut at = digits.len();
-    loop {
-        at -= 1;
-        digits[at] = b'0' + (value % 10) as u8;
-        value /= 10;
-        if value == 0 {
-            break;
-        }
+    let mut value = value;
+    while value >= 100 {
+        let pair = (value % 100) as usize * 2;
+        value /= 100;
+        at -= 2;
+        digits[at] = DIGIT_PAIRS[pair];
+        digits[at + 1] = DIGIT_PAIRS[pair + 1];
     }
-    out.push_str(std::str::from_utf8(&digits[at..]).expect("ASCII digits"));
+    if value >= 10 {
+        let pair = value as usize * 2;
+        at -= 2;
+        digits[at] = DIGIT_PAIRS[pair];
+        digits[at + 1] = DIGIT_PAIRS[pair + 1];
+    } else {
+        at -= 1;
+        digits[at] = b'0' + value as u8;
+    }
+    out.push_str(unsafe { std::str::from_utf8_unchecked(&digits[at..]) });
 }
 
-fn push_padded_decimal(out: &mut String, mut value: u64, width: usize) {
+fn push_padded_decimal(out: &mut String, value: u64, width: usize) {
     let mut digits = [b'0'; 20];
     let mut at = width;
-    while at > 0 {
-        at -= 1;
-        digits[at] = b'0' + (value % 10) as u8;
-        value /= 10;
+    let mut value = value;
+    while at >= 2 {
+        let pair = (value % 100) as usize * 2;
+        value /= 100;
+        at -= 2;
+        digits[at] = DIGIT_PAIRS[pair];
+        digits[at + 1] = DIGIT_PAIRS[pair + 1];
     }
-    out.push_str(std::str::from_utf8(&digits[..width]).expect("ASCII digits"));
+    if at == 1 {
+        digits[0] = b'0' + (value % 10) as u8;
+    }
+    out.push_str(unsafe { std::str::from_utf8_unchecked(&digits[..width]) });
 }
 
-fn write_exact_fixed(out: &mut String, value: f64, precision: usize) -> bool {
-    let Some(&scale) = POWERS.get(precision) else { return false };
+fn push_decimal_bytes(out: &mut Vec<u8>, value: u64) {
+    let mut digits = [0u8; 20];
+    let mut at = digits.len();
+    let mut value = value;
+    while value >= 100 {
+        let pair = (value % 100) as usize * 2;
+        value /= 100;
+        at -= 2;
+        digits[at] = DIGIT_PAIRS[pair];
+        digits[at + 1] = DIGIT_PAIRS[pair + 1];
+    }
+    if value >= 10 {
+        let pair = value as usize * 2;
+        at -= 2;
+        digits[at] = DIGIT_PAIRS[pair];
+        digits[at + 1] = DIGIT_PAIRS[pair + 1];
+    } else {
+        at -= 1;
+        digits[at] = b'0' + value as u8;
+    }
+    out.extend_from_slice(&digits[at..]);
+}
+
+pub fn write_padded_decimal_bytes(out: &mut Vec<u8>, value: u64, width: usize) {
+    if width > 20 || value >= POWERS.get(width).copied().unwrap_or(u64::MAX) {
+        push_decimal_bytes(out, value);
+        return;
+    }
+    let mut digits = [b'0'; 20];
+    let mut at = width;
+    let mut value = value;
+    while at >= 2 {
+        let pair = (value % 100) as usize * 2;
+        value /= 100;
+        at -= 2;
+        digits[at] = DIGIT_PAIRS[pair];
+        digits[at + 1] = DIGIT_PAIRS[pair + 1];
+    }
+    if at == 1 {
+        digits[0] = b'0' + (value % 10) as u8;
+    }
+    out.extend_from_slice(&digits[..width]);
+}
+
+fn fixed_parts(value: f64, precision: usize) -> Option<(bool, u64, u64)> {
+    let &scale = POWERS.get(precision)?;
     if !value.is_finite() {
-        return false;
+        return None;
     }
     let bits = value.to_bits();
     let biased = ((bits >> 52) & 0x7ff) as i32;
@@ -77,31 +144,103 @@ fn write_exact_fixed(out: &mut String, value: f64, precision: usize) -> bool {
     let product = u128::from(mantissa) * u128::from(scale);
     let scaled = match shift {
         0..=9 => product << shift,
-        10..=i32::MAX => return false,
+        10..=i32::MAX => return None,
         _ if mantissa == 0 => 0,
         -126..=-1 => {
             let down = -shift;
+            if down >= 128 {
+                return None;
+            }
             let quotient = product >> down;
             let remainder = product - (quotient << down);
             let half = 1u128 << (down - 1);
             if remainder > half || (remainder == half && quotient & 1 == 1) { quotient + 1 } else { quotient }
         }
-        _ => return false,
+        _ => return None,
     };
     let (whole, part) = match u64::try_from(scaled) {
         Ok(small) => (small / scale, small % scale),
         Err(_) => match u64::try_from(scaled / u128::from(scale)) {
             Ok(whole) => (whole, (scaled % u128::from(scale)) as u64),
-            Err(_) => return false,
+            Err(_) => return None,
         },
     };
-    if value.is_sign_negative() {
+    Some((value.is_sign_negative(), whole, part))
+}
+
+pub(crate) fn write_fixed_slice(out: &mut [u8], value: f64, precision: usize) -> Option<usize> {
+    let (negative, whole, part) = fixed_parts(value, precision)?;
+    let mut at = 0;
+    if negative {
+        out[at] = b'-';
+        at += 1;
+    }
+    let mut digits = [0u8; 20];
+    let mut d = digits.len();
+    let mut v = whole;
+    while v >= 100 {
+        let pair = (v % 100) as usize * 2;
+        v /= 100;
+        d -= 2;
+        digits[d] = DIGIT_PAIRS[pair];
+        digits[d + 1] = DIGIT_PAIRS[pair + 1];
+    }
+    if v >= 10 {
+        let pair = v as usize * 2;
+        d -= 2;
+        digits[d] = DIGIT_PAIRS[pair];
+        digits[d + 1] = DIGIT_PAIRS[pair + 1];
+    } else {
+        d -= 1;
+        digits[d] = b'0' + v as u8;
+    }
+    let count = digits.len() - d;
+    out[at..at + count].copy_from_slice(&digits[d..]);
+    at += count;
+    if precision > 0 {
+        out[at] = b'.';
+        at += 1;
+        let mut digits = [b'0'; 20];
+        let mut d = precision;
+        let mut v = part;
+        while d >= 2 {
+            let pair = (v % 100) as usize * 2;
+            v /= 100;
+            d -= 2;
+            digits[d] = DIGIT_PAIRS[pair];
+            digits[d + 1] = DIGIT_PAIRS[pair + 1];
+        }
+        if d == 1 {
+            digits[0] = b'0' + (v % 10) as u8;
+        }
+        out[at..at + precision].copy_from_slice(&digits[..precision]);
+        at += precision;
+    }
+    Some(at)
+}
+
+fn write_exact_fixed(out: &mut String, value: f64, precision: usize) -> bool {
+    let Some((negative, whole, part)) = fixed_parts(value, precision) else { return false };
+    if negative {
         out.push('-');
     }
     push_decimal(out, whole);
     if precision > 0 {
         out.push('.');
         push_padded_decimal(out, part, precision);
+    }
+    true
+}
+
+fn write_exact_fixed_bytes(out: &mut Vec<u8>, value: f64, precision: usize) -> bool {
+    let Some((negative, whole, part)) = fixed_parts(value, precision) else { return false };
+    if negative {
+        out.push(b'-');
+    }
+    push_decimal_bytes(out, whole);
+    if precision > 0 {
+        out.push(b'.');
+        write_padded_decimal_bytes(out, part, precision);
     }
     true
 }

@@ -6,6 +6,7 @@ use std::fmt::Write;
 use crate::font::stroke::StrokeFont;
 
 use super::fmt::general;
+use super::pdf::write_double;
 
 const MAX_SIMPLE_FONT_CODES: i32 = 256;
 
@@ -208,7 +209,13 @@ impl PdfStrokeFontSubset {
     pub fn build_widths_array(&self) -> String {
         let mut buffer = String::from("[");
         for code in self.first_char()..=self.last_char() {
-            let _ = write!(buffer, " {}", general(self.widths[code as usize], 6));
+            let width = self.widths[code as usize];
+            buffer.push(' ');
+            if width != 0.0 && width.abs() >= 0.0001 && width.abs() < 100_000.0 {
+                write_double(&mut buffer, width);
+            } else {
+                buffer.push_str(&general(width, 6));
+            }
         }
         buffer.push_str(" ]");
         buffer

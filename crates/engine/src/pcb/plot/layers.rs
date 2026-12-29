@@ -28,7 +28,7 @@ use crate::settings::color4d::Color4d;
 use crate::settings::layer_ids::{LAYER_DNP_MARKER, LAYER_FOOTPRINTS_BK, LAYER_FOOTPRINTS_FR, LAYER_PADS, LAYER_TRACKS, LAYER_VIA_BLIND, LAYER_VIA_BURIED, LAYER_VIA_MICROVIA, LAYER_VIA_THROUGH, LAYER_VIAS, LAYER_ZONES};
 use crate::geom::shape::ErrorLoc;
 
-use crate::pcb::footprint_bbox::footprint_bbox;
+use crate::pcb::footprint_bbox::footprint_bbox_pair;
 use crate::pcb::text::FieldId;
 use crate::pcb::text_vars::shown_text;
 
@@ -396,6 +396,7 @@ pub fn plot_standard_layer(out: &mut BoardPlotter, ctx: &PlotBoard, layer_mask: 
     for footprint in shown_footprints() {
         itemplotter.plot_footprint_graphic_items(footprint);
     }
+    let stackup_layers = seq_stackup_for_plotting(layer_mask);
     for (fp_index, footprint) in board.footprints.iter().enumerate().filter(|(_, footprint)| !ctx.is_footprint_hidden(footprint)) {
         let dnp = footprint.dnp_for_variant(ctx.variant);
         itemplotter.out.p().start_block(None);
@@ -439,7 +440,7 @@ pub fn plot_standard_layer(out: &mut BoardPlotter, ctx: &PlotBoard, layer_mask: 
             if sketch_this && plot_opt.plot_pad_numbers {
                 itemplotter.plot_pad_number(pad, &color);
             }
-            for layer in seq_stackup_for_plotting(layer_mask) {
+            for &layer in &stackup_layers {
                 plot_pad_layer(
                     &mut itemplotter,
                     fp_index,
@@ -613,9 +614,24 @@ pub fn plot_standard_layer(out: &mut BoardPlotter, ctx: &PlotBoard, layer_mask: 
     itemplotter.out.p().end_block(None);
 }
 
+fn property(name: &str, value: &str) -> String {
+    let mut text = String::with_capacity(name.len() + value.len() + 4);
+    text.push('!');
+    text.push_str(name);
+    text.push_str(" = ");
+    text.push_str(value);
+    text
+}
+
 pub fn plot_interactive_layer(out: &mut BoardPlotter, ctx: &PlotBoard, plot_opt: &PlotParams) {
+    if out.format() != PlotFormat::Pdf {
+        return;
+    }
     let board = ctx.board;
-    for (index, fp) in board.footprints.iter().enumerate() {
+    let offset = V2::default() - out.p().base().plot_offset;
+    let indices: Vec<usize> = out.plotted_footprints.iter().copied().collect();
+    for index in indices {
+        let fp = &board.footprints[index];
         let on_back = fp.layer == B_CU;
         if !on_back && !plot_opt.pdf_front_fp_property_popups {
             continue;
@@ -623,25 +639,19 @@ pub fn plot_interactive_layer(out: &mut BoardPlotter, ctx: &PlotBoard, plot_opt:
         if on_back && !plot_opt.pdf_back_fp_property_popups {
             continue;
         }
-        if !out.plotted_footprints.contains(&index) {
-            continue;
-        }
         let field = |id| fp.fields.iter().find(|f| f.id == id).map(|f| shown_text(board, Some(fp), &f.text, 0)).unwrap_or_default();
-        let mut properties = vec![
-            format!("!Reference designator = {}", field(FieldId::Reference)),
-            format!("!Value = {}", field(FieldId::Value)),
-            format!("!Footprint = {}", fp.fpid.item),
-        ];
+        let mut properties = Vec::with_capacity(3 + fp.fields.len());
+        properties.push(property("Reference designator", &field(FieldId::Reference)));
+        properties.push(property("Value", &field(FieldId::Value)));
+        properties.push(property("Footprint", &fp.fpid.item));
         for field in fp.fields.iter().filter(|f| f.id != FieldId::Reference && f.id != FieldId::Value && !f.text.base.text.is_empty()) {
-            properties.push(format!("!{} = {}", field.name(), field.text.base.text));
+            properties.push(property(field.name_str().as_ref(), &field.text.base.text));
         }
-        let offset = V2::default() - out.p().base().plot_offset;
-        let mut bbox = footprint_bbox(board, ctx.visibility, fp, false);
+        let (mut bbox, mut bookmark_bbox) = footprint_bbox_pair(board, ctx.visibility, fp);
         bbox.move_by(offset);
-        out.p().hyperlink_menu(bbox, &properties);
-        let mut bbox = footprint_bbox(board, ctx.visibility, fp, true);
-        bbox.move_by(offset);
-        bbox.inflate((bbox.width() / 2) as i32, (bbox.height() / 2) as i32);
-        out.p().bookmark(bbox, fp.reference(), "Footprints");
+        out.p().hyperlink_menu_owned(bbox, properties);
+        bookmark_bbox.move_by(offset);
+        bookmark_bbox.inflate((bookmark_bbox.width() / 2) as i32, (bookmark_bbox.height() / 2) as i32);
+        out.p().bookmark(bookmark_bbox, fp.reference(), "Footprints");
     }
 }

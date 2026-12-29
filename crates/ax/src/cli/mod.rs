@@ -389,12 +389,20 @@ pub fn finish(mut out: Outcome, job: &Job) -> Outcome {
     if let Some(input) = kelvin_engine::jobs::project_files::input_file(&job).map(str::to_owned) {
         kelvin_engine::jobs::project_files::open_project(&input);
         let project = std::path::absolute(&input).unwrap_or_else(|_| input.into());
-        if let Some(base) = job.base_mut() {
+        if let Some(base) = job.base_mut()
+            && (base.output_path.is_empty() && base.working_output_path.is_empty()
+                || path_uses_variables(&base.output_path)
+                || path_uses_variables(&base.working_output_path))
+        {
             base.path_variables = kelvin_engine::jobs::project_path_variables(&project, &base.var_overrides);
         }
     }
     out.code = run_job(&job, &mut out);
     out
+}
+
+fn path_uses_variables(path: &str) -> bool {
+    path.contains('$') || path.contains('%') || path.contains("@{")
 }
 
 fn run_job(job: &Job, out: &mut Outcome) -> i32 {

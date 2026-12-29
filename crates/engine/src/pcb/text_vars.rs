@@ -9,7 +9,7 @@ use std::path::Path;
 
 use crate::drawing_sheet::{Clock, PageInfo, ProjectVars};
 use crate::font::get_font;
-use crate::font::strings::{resolve_text_vars, restore_escaped_markers, unescape_string, ExpandFlags};
+use crate::font::strings::{resolve_text_vars, restore_escaped_markers_owned, unescape_string, ExpandFlags};
 use crate::kiid::Kiid;
 use crate::project::project_file::ProjectFile;
 use crate::text_eval::vcs;
@@ -51,12 +51,14 @@ pub fn set_project_from(board: &mut Board, path: &Path, open: Option<&ProjectFil
     };
     let project_file = open.or(read.as_ref());
     let net_settings = NetSettings::load(project_file, &board.legacy);
-    let net_classes = board.nets.iter().map(|net| (net.clone(), net_settings.effective_net_class(net).name())).collect();
+    let effective: Vec<crate::pcb::netclass::NetClass> = board.nets.iter().map(|net| net_settings.effective_net_class(net)).collect();
+    let net_classes = board.nets.iter().zip(&effective).map(|(net, class)| (net.clone(), class.name())).collect();
     let drills_of = |class: &crate::pcb::netclass::NetClass| (class.via_drill.value.or(net_settings.default_net_class.via_drill.value), class.uvia_drill.value.or(net_settings.default_net_class.uvia_drill.value));
-    board.legacy.project_via_drills = std::iter::once("").chain(board.nets.iter().map(String::as_str)).filter_map(|net| {
-        let (via, uvia) = drills_of(&net_settings.effective_net_class(net));
-        Some((net.to_string(), (via?, uvia?)))
-    }).collect();
+    let default_drills = drills_of(&net_settings.default_net_class);
+    board.legacy.project_via_drills = std::iter::once(("", default_drills))
+        .chain(board.nets.iter().zip(&effective).map(|(net, class)| (net.as_str(), drills_of(class))))
+        .filter_map(|(net, (via, uvia))| Some((net.to_string(), (via?, uvia?))))
+        .collect();
     let vcs_hash = vcs::current_hash(&project_path, false);
     let vcs_short_hash = if vcs_hash == "no hash" { vcs_hash.clone() } else { vcs_hash[..8].to_string() };
     let vars = ProjectVars {
@@ -235,7 +237,7 @@ pub fn footprint_resolve(board: &Board, footprint: &Footprint, token: &mut Strin
                 pad.pin_function.clone()
             };
         }
-        name => match footprint.fields.iter().find(|field| field.name() == name) {
+        name => match footprint.fields.iter().find(|field| field.name_str().as_ref() == name) {
             Some(field) => *token = field_shown_text(board, footprint, field, depth + 1),
             None => return board_resolve(board, token, depth + 1),
         },
@@ -265,20 +267,20 @@ pub fn shown_text(board: &Board, footprint: Option<&Footprint>, text: &Text, dep
     if has_text_vars(&shown) {
         shown = resolve(board, footprint, text.layer, &shown, depth);
     }
-    restore_escaped_markers(&shown)
+    restore_escaped_markers_owned(shown)
 }
 
 pub fn field_shown_text(board: &Board, footprint: &Footprint, field: &Field, depth: i32) -> String {
-    let name = field.name();
+    let name = field.name_str();
     let variant_value = Some(&board.current_variant)
         .filter(|variant| !super::variants::is_default(variant))
         .and_then(|variant| footprint.variant(variant))
-        .and_then(|variant| variant.fields.get(&name));
+        .and_then(|variant| variant.fields.get(name.as_ref()));
     let mut shown = unescape_string(variant_value.unwrap_or(&field.text.base.text));
     if has_text_vars(&shown) {
         shown = resolve(board, Some(footprint), field.text.layer, &shown, depth);
     }
-    restore_escaped_markers(&shown)
+    restore_escaped_markers_owned(shown)
 }
 
 fn linebreak(board: &Board, textbox: &TextBox, text: &str, pen_width: i32) -> String {
@@ -298,7 +300,7 @@ pub fn textbox_shown_text(board: &Board, footprint: Option<&Footprint>, textbox:
     if has_text_vars(&shown) {
         shown = resolve(board, footprint, textbox.layer, &shown, depth);
     }
-    restore_escaped_markers(&linebreak(board, textbox, &shown, textbox.text.stroke_width))
+    restore_escaped_markers_owned(linebreak(board, textbox, &shown, textbox.text.stroke_width))
 }
 
 pub fn table_cell_shown_text(board: &Board, footprint: Option<&Footprint>, table: &Table, index: usize, depth: i32) -> String {
@@ -323,5 +325,5 @@ pub fn table_cell_shown_text(board: &Board, footprint: Option<&Footprint>, table
         let mut depth = depth;
         shown = resolve_text_vars(&shown, Some(&resolver), &mut depth);
     }
-    restore_escaped_markers(&linebreak(board, cell, &shown, cell.text.effective_pen_width()))
+    restore_escaped_markers_owned(linebreak(board, cell, &shown, cell.text.effective_pen_width()))
 }

@@ -126,11 +126,13 @@ pub fn pcb_text_bbox(board: &Board, footprint: Option<&Footprint>, text: &Text) 
     rect
 }
 
-pub fn footprint_bbox(board: &Board, visibility: &BoardVisibility, footprint: &Footprint, include_text: bool) -> Box2I {
+fn footprint_bboxes(board: &Board, visibility: &BoardVisibility, footprint: &Footprint, want_without: bool, want_with: bool) -> (Box2I, Box2I) {
     let max_error = board.design.max_error;
     let mut texts: Vec<&Text> = Vec::new();
-    let mut bbox = Box2I::new(footprint.pos, V2L::new(0, 0));
-    bbox.inflate_by(mm_to_iu(0.25));
+    let mut base = Box2I::new(footprint.pos, V2L::new(0, 0));
+    base.inflate_by(mm_to_iu(0.25));
+    let mut without = base;
+    let mut with = base;
     let footprint_side = footprint.side();
     for item in &footprint.drawings {
         if footprint.private_layers.contains(item.layer()) {
@@ -143,13 +145,10 @@ pub fn footprint_bbox(board: &Board, visibility: &BoardVisibility, footprint: &F
             texts.push(text);
             continue;
         }
-        if !include_text && footprint_side != UNDEFINED_LAYER {
-            if let Drawing::Dimension(_) = item {
-                continue;
-            }
-            if [CMTS_USER, DWGS_USER, ECO1_USER, ECO2_USER].contains(&item.layer()) {
-                continue;
-            }
+        let skip_without = footprint_side != UNDEFINED_LAYER
+            && (matches!(item, Drawing::Dimension(_)) || [CMTS_USER, DWGS_USER, ECO1_USER, ECO2_USER].contains(&item.layer()));
+        if !want_with && (!want_without || skip_without) {
+            continue;
         }
         let item_box = match item {
             Drawing::Shape(shape) => shape.base.bounding_box(max_error),
@@ -160,26 +159,49 @@ pub fn footprint_bbox(board: &Board, visibility: &BoardVisibility, footprint: &F
             Drawing::Target(target) => target_bbox(target),
             Drawing::Text(_) | Drawing::ReferenceImage(_) => unreachable!("footprint texts and images are skipped above"),
         };
-        bbox.merge(&item_box);
+        if want_with {
+            with.merge(&item_box);
+        }
+        if want_without && !skip_without {
+            without.merge(&item_box);
+        }
     }
     let fields: Vec<&Text> = footprint.fields.iter().filter(|f| f.id != FieldId::Reference && f.id != FieldId::Value).map(|f| &f.text).collect();
     for pad in &footprint.pads {
-        bbox.merge(&pad.build_effective_shapes(max_error).bbox);
+        let pad_box = pad.build_effective_shapes(max_error).bbox;
+        if want_with {
+            with.merge(&pad_box);
+        }
+        if want_without {
+            without.merge(&pad_box);
+        }
     }
     for zone in &footprint.zones {
-        bbox.merge(&zone_bbox(zone));
+        let zone_box = zone_bbox(zone);
+        if want_with {
+            with.merge(&zone_box);
+        }
+        if want_without {
+            without.merge(&zone_box);
+        }
     }
     for point in &footprint.points {
-        bbox.merge(&Box2I::by_center(point.pos, V2L::new(i64::from(point.size), i64::from(point.size))));
+        let point_box = Box2I::by_center(point.pos, V2L::new(i64::from(point.size), i64::from(point.size)));
+        if want_with {
+            with.merge(&point_box);
+        }
+        if want_without {
+            without.merge(&point_box);
+        }
     }
     let no_draw_items = footprint.drawings.is_empty() && footprint.pads.is_empty() && footprint.zones.is_empty();
-    if include_text || no_draw_items {
+    let merge_texts = |bbox: &mut Box2I| {
         for text in texts.iter() {
             if !footprint.private_layers.contains(text.layer) {
                 bbox.merge(&pcb_text_bbox(board, Some(footprint), text));
             }
         }
-        for text in fields {
+        for text in &fields {
             if !footprint.private_layers.contains(text.layer) && text.base.visible {
                 bbox.merge(&pcb_text_bbox(board, Some(footprint), text));
             }
@@ -197,8 +219,23 @@ pub fn footprint_bbox(board: &Board, visibility: &BoardVisibility, footprint: &F
                 bbox.merge(&pcb_text_bbox(board, Some(footprint), reference));
             }
         }
+    };
+    if want_with {
+        merge_texts(&mut with);
     }
-    bbox
+    if want_without && no_draw_items {
+        merge_texts(&mut without);
+    }
+    (without, with)
+}
+
+pub fn footprint_bbox(board: &Board, visibility: &BoardVisibility, footprint: &Footprint, include_text: bool) -> Box2I {
+    let (without, with) = footprint_bboxes(board, visibility, footprint, !include_text, include_text);
+    if include_text { with } else { without }
+}
+
+pub fn footprint_bbox_pair(board: &Board, visibility: &BoardVisibility, footprint: &Footprint) -> (Box2I, Box2I) {
+    footprint_bboxes(board, visibility, footprint, true, true)
 }
 
 pub fn reference_image_bbox(image: &ReferenceImage) -> Box2I {

@@ -55,14 +55,13 @@ pub struct Via {
 }
 
 pub(crate) fn share_via_padstacks(board: &mut super::board::Board) {
-    let mut seen: std::collections::HashMap<String, Shared<Padstack>> = std::collections::HashMap::new();
+    let mut unique: Vec<Shared<Padstack>> = Vec::new();
     for track in &mut board.tracks {
         if let BoardTrack::Via(via) = track {
-            match seen.entry(format!("{:?}", via.padstack)) {
-                std::collections::hash_map::Entry::Occupied(kept) => via.padstack = kept.get().clone(),
-                std::collections::hash_map::Entry::Vacant(slot) => {
-                    slot.insert(via.padstack.clone());
-                }
+            if let Some(kept) = unique.iter().find(|kept| &***kept == &*via.padstack) {
+                via.padstack = kept.clone();
+            } else {
+                unique.push(via.padstack.clone());
             }
         }
     }
