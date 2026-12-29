@@ -95,8 +95,8 @@ jobs:
             ${{ matrix.kind }}-${{ matrix.target || matrix.os }}-${{ steps.rust.outputs.version }}-
       - if: *build_needed
         run: python3 .github/unchanged_files.py apply target/built-from.json
-      # A new Cargo.lock brings new workspace builds; the old ones would stay in the cache for good.
-      - if: steps.cache.outputs.cache-matched-key != '' && !contains(steps.cache.outputs.cache-matched-key, hashFiles('Cargo.lock'))
+      # Only main saves the cache. Keep old workspace builds out of the next upload.
+      - if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-matched-key != '' && !contains(steps.cache.outputs.cache-matched-key, hashFiles('Cargo.lock'))
         run: |
           cargo +stable clean --workspace
           for built in target/*-*-*/; do
