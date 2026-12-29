@@ -1161,7 +1161,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let routed = route::take_moved(s);
     route::keep_warm(s);
     let accepted = settle_extension_snaps(s, tx);
-    let expired = select::poll(s, now) || accepted;
+    let expired = select::poll(s, now) | hover::poll(s, now, tx) | accepted;
     if let Some(due) = s.tools.select.press_due() {
         tx.wake_at(due);
     }

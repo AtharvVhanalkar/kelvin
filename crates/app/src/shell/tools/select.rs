@@ -84,14 +84,21 @@ struct Press {
 
 enum Stage {
     Warm(Receiver<()>),
-    Guess(Receiver<board::Decided>, Arc<PickGeometry>, V2),
+    Guess(Receiver<board::Decided>, Arc<PickGeometry>),
+}
+
+pub(super) struct BoardQuery {
+    point: [f32; 2],
+    at: V2,
+    mods: Modifiers,
+    since: f64,
+    revision: Option<u64>,
+    stage: Option<Stage>,
 }
 
 struct Pending {
-    at: [f32; 2],
-    mods: Modifiers,
-    since: f64,
-    stage: Stage,
+    query: BoardQuery,
+    preview: Option<super::hover::Pick>,
 }
 
 struct CellDrag {
@@ -154,7 +161,7 @@ impl Select {
     }
 
     pub fn busy(&self, now: f64) -> bool {
-        self.pending.as_ref().is_some_and(|pending| now >= pending.since + BUSY_DELAY)
+        self.pending.as_ref().is_some_and(|pending| now >= pending.query.since + BUSY_DELAY)
     }
 }
 
@@ -236,13 +243,10 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut rune::Tx) {
                 _ if pressed.is_some() && mods.highlight_net && toggle_cell(s, [d.x, d.y]) => {}
                 _ if pressed.is_some() && mods.additive && extend_cells(s, [d.x, d.y]) => {}
                 _ if pressed.is_some() && mods.highlight_net => s.highlight_net_at([d.x, d.y]),
-                _ if let Some(pick) = pressed.as_ref().and_then(|press| press.preview) && !mods.any() && !mods.skip_heuristics => {
-                    match pick {
-                        super::hover::Pick::Chosen(id) => select_point_where(s, [d.x, d.y], mods, |_, item| item.id == id),
-                        super::hover::Pick::Ask => select_point(s, [d.x, d.y], mods),
-                    }
+                _ if let Some(press) = pressed => {
+                    let preview = press.preview.filter(|_| !mods.any() && !mods.skip_heuristics);
+                    pick(s, [d.x, d.y], mods, preview);
                 }
-                _ if pressed.is_some() => pick(s, [d.x, d.y], mods),
                 _ => {}
             }
         }
@@ -511,35 +515,80 @@ fn field_at(s: &State, id: Kiid, at: V2) -> Option<String> {
     }
 }
 
-fn pick(s: &mut State, point: [f32; 2], mods: Modifiers) {
-    let now = s.ui.now;
-    pick_since(s, point, mods, now);
-}
+impl BoardQuery {
+    pub(super) fn new(s: &State, point: [f32; 2], mods: Modifiers) -> Self {
+        Self { point, mods, since: s.ui.now, at: world(s, point), revision: super::revision(s), stage: None }
+    }
 
-fn pick_since(s: &mut State, point: [f32; 2], mods: Modifiers, since: f64) {
-    s.tools.select.pending = None;
-    if cfg!(test) || s.ui.view != View::Board {
-        select_point(s, point, mods);
-        return;
+    pub(super) fn valid(&self, s: &State) -> bool {
+        s.ui.view == View::Board && self.revision == super::revision(s) && self.at == world(s, self.point) && s.pcb.is_some()
     }
-    let (at, accuracy) = (world(s, point), ACCURACY_PIXELS * per_point(s));
-    let under = board::under(s, at, accuracy);
-    if let Some(warmed) = board::warm_later(s, at, accuracy, &under) {
-        s.tools.select.pending = Some(Pending { at: point, mods, since, stage: Stage::Warm(warmed) });
-        return;
-    }
-    board::leave_group_outside(s, at);
-    match board::gather_under(s, at, accuracy, mods, &under) {
-        board::Gathered::Picked(picked) => choose(s, point, at, mods, picked, |_, _| true, |_, _, _| {}),
-        board::Gathered::Guess(guess) => {
-            let (decided, geometry) = board::guess_later(s, guess);
-            s.tools.select.pending = Some(Pending { at: point, mods, since, stage: Stage::Guess(decided, geometry, at) });
+
+    pub(super) fn advance(&mut self, s: &State, delay: f64) -> Option<Picked> {
+        let ready = self.since + delay;
+        match &self.stage {
+            Some(Stage::Warm(warmed)) => {
+                if matches!(wait(warmed, ready, s.ui.now), Err(TryRecvError::Empty)) {
+                    return None;
+                }
+            }
+            Some(Stage::Guess(decided, geometry)) => match wait(decided, ready, s.ui.now) {
+                Ok(decision) => {
+                    if let Some(picked) = board::finish_later(s, geometry, decision) {
+                        return Some(picked);
+                    }
+                }
+                Err(TryRecvError::Empty) => return None,
+                Err(TryRecvError::Disconnected) => {}
+            },
+            None => {}
+        }
+        let accuracy = ACCURACY_PIXELS * per_point(s);
+        let under = board::under(s, self.at, accuracy);
+        if let Some(warmed) = board::warm_later(s, self.at, accuracy, &under) {
+            self.stage = Some(Stage::Warm(warmed));
+            return None;
+        }
+        match board::gather_under(s, self.at, accuracy, self.mods, &under) {
+            board::Gathered::Picked(picked) => Some(picked),
+            board::Gathered::Guess(guess) => {
+                let (decided, geometry) = board::guess_later(s, guess);
+                self.stage = Some(Stage::Guess(decided, geometry));
+                None
+            }
         }
     }
 }
 
-fn wait<T>(done: &Receiver<T>, since: f64, now: f64) -> Result<T, TryRecvError> {
-    match (rune::is_headless(), now >= since + HEADLESS_PICK_WAIT) {
+fn pick(s: &mut State, point: [f32; 2], mods: Modifiers, preview: Option<super::hover::Pick>) {
+    s.tools.select.pending = None;
+    if s.ui.view != View::Board {
+        return select_point(s, point, mods);
+    }
+    board::leave_group_outside(s, world(s, point));
+    let pending = Pending { query: BoardQuery::new(s, point, mods), preview };
+    advance_pick(s, pending);
+}
+
+fn advance_pick(s: &mut State, mut pending: Pending) {
+    let delay = if pending.preview.is_some() { BUSY_DELAY } else { HEADLESS_PICK_WAIT };
+    let picked = if cfg!(test) {
+        board::point(s, pending.query.at, ACCURACY_PIXELS * per_point(s), pending.query.mods)
+    } else if let Some(picked) = pending.query.advance(s, delay) {
+        picked
+    } else {
+        s.tools.select.pending = Some(pending);
+        return;
+    };
+    let BoardQuery { point, at, mods, .. } = pending.query;
+    let keep = |_: &State, item: &Candidate| !matches!(pending.preview, Some(super::hover::Pick::Chosen(id)) if item.id != id);
+    if pending.preview.is_none() || picked.kept.iter().any(|item| keep(s, item)) {
+        choose(s, point, at, mods, picked, keep, |_, _, _| {});
+    }
+}
+
+fn wait<T>(done: &Receiver<T>, ready: f64, now: f64) -> Result<T, TryRecvError> {
+    match (rune::is_headless(), now >= ready) {
         (true, false) => Err(TryRecvError::Empty),
         (true, true) => {
             let started = std::time::Instant::now();
@@ -552,24 +601,15 @@ fn wait<T>(done: &Receiver<T>, since: f64, now: f64) -> Result<T, TryRecvError> 
 }
 
 pub fn take_pick(s: &mut State, tx: &mut Tx) -> bool {
-    let Some(pending) = &s.tools.select.pending else { return false };
-    let waited = match &pending.stage {
-        Stage::Warm(warmed) => wait(warmed, pending.since, s.ui.now).map(|()| None),
-        Stage::Guess(decided, ..) => wait(decided, pending.since, s.ui.now).map(Some),
-    };
-    if matches!(waited, Err(TryRecvError::Empty)) {
-        let busy_at = pending.since + BUSY_DELAY;
+    let Some(pending) = s.tools.select.pending.take() else { return false };
+    if !pending.query.valid(s) {
+        return true;
+    }
+    let busy_at = pending.query.since + BUSY_DELAY;
+    advance_pick(s, pending);
+    if s.tools.select.pending.is_some() {
         tx.wake_at(if rune::is_headless() || s.ui.now >= busy_at { s.ui.now + BUSY_DELAY } else { busy_at });
         return s.ui.now >= busy_at;
-    }
-    let Some(Pending { at, mods, stage, since }) = s.tools.select.pending.take() else { return false };
-    let finished = match (waited, stage) {
-        (Ok(Some(decided)), Stage::Guess(_, geometry, world)) => board::finish_later(s, &geometry, decided).map(|picked| (picked, world)),
-        _ => None,
-    };
-    match finished {
-        Some((picked, world)) => choose(s, at, world, mods, picked, |_, _| true, |_, _, _| {}),
-        None => pick_since(s, at, mods, since),
     }
     true
 }
@@ -948,4 +988,3 @@ pub fn overlay(s: &State) -> Vec<El> {
     shape = shape.stroke_with(screen_points, true, 1.0, LineCap::Round, c.accent.alpha(if touching { 0.5 } else { 0.9 }));
     vec![canvas(shape).key("lasso").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))]
 }
-
