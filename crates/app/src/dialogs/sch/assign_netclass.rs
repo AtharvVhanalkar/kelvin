@@ -122,7 +122,7 @@ fn changed(form: &mut Form, name: &str) {
         true => Vec::new(),
         false => {
             let matcher = Matcher::new(pattern);
-            form.pool.iter().filter(|net| matcher.starts_with(net, &net.chars().collect::<Vec<_>>())).map(|net| ("info".to_owned(), net.clone())).collect()
+            form.pool.iter().filter(|net| matcher.starts_with(net)).map(|net| ("info".to_owned(), net.clone())).collect()
         }
     };
 }
