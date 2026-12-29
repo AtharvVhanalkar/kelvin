@@ -277,6 +277,7 @@ fn job_export_pos_gerber(job: &ExportPcbPos, reporter: &mut Reporter) -> i32 {
     let date = DateTime::now();
     let mut exporter = PlacefileGerberWriter::new(&loaded.board, &loaded.file.path);
     exporter.set_variant(&job.variant);
+    let mut paths = Vec::new();
     for (side, layer, label) in [(PosSide::Front, F_CU, "front"), (PosSide::Back, B_CU, "back")] {
         if job.side != side && job.side != PosSide::Both {
             continue;
@@ -289,6 +290,11 @@ fn job_export_pos_gerber(job: &ExportPcbPos, reporter: &mut Reporter) -> i32 {
             return ERR_INVALID_OUTPUT_CONFLICT;
         }
         reporter.report(format!("Wrote {label} position data to '{}'.\n", native(&path)), Severity::Action);
+        paths.push(path);
+    }
+    if let Err(error) = crate::atomic_file::flush_parent_directories(paths.iter().map(PathBuf::as_path)) {
+        reporter.report(format!("Failed to flush output directory: {error}\n"), Severity::Error);
+        return ERR_INVALID_OUTPUT_CONFLICT;
     }
     OK
 }

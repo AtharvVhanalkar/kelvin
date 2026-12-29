@@ -75,6 +75,7 @@ fn flush_directory(_: &Path) -> io::Result<()> {
 pub fn flush_directories<'a>(directories: impl IntoIterator<Item = &'a Path>) -> io::Result<()> {
     let mut seen = BTreeSet::new();
     for directory in directories {
+        let directory = if directory.as_os_str().is_empty() { Path::new(".") } else { directory };
         if seen.insert(directory) {
             flush_directory(directory)?;
         }
@@ -83,8 +84,14 @@ pub fn flush_directories<'a>(directories: impl IntoIterator<Item = &'a Path>) ->
 }
 
 pub fn flush_parent_directories<'a>(paths: impl IntoIterator<Item = &'a Path>) -> io::Result<()> {
-    let directories = paths.into_iter().map(|path| path.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new(".")));
-    flush_directories(directories)
+    let directories: Vec<PathBuf> = paths
+        .into_iter()
+        .map(|path| {
+            let resolved = resolve_symlink_target(path);
+            resolved.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new(".")).to_path_buf()
+        })
+        .collect();
+    flush_directories(directories.iter().map(PathBuf::as_path))
 }
 
 fn commit_temp(temp: &Path, target: &Path, _metadata: Option<&fs::Metadata>, _fresh: bool, flush_dir: bool) -> io::Result<()> {

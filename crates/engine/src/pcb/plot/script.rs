@@ -302,6 +302,7 @@ pub fn run_script(loaded: &LoadedBoard, variant: &str, opts: &PlotParams, reques
     }
     if closed {
         out.write_output(path.as_ref()).map_err(|_| format!("Failed to create file '{}'.", path.display()))?;
+        crate::atomic_file::flush_parent_directories([path.as_ref()]).map_err(|_| format!("Failed to create file '{}'.", path.display()))?;
     }
     Ok(results)
 }

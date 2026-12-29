@@ -96,7 +96,10 @@ pub fn run_jobfile(args: &[String]) -> Outcome {
         writer.add_gbr_file(id, file);
     }
     if writer.create_job_file(Path::new(&output), &DateTime::now()) {
-        Outcome::default()
+        match kelvin_engine::atomic_file::flush_parent_directories([Path::new(&output)]) {
+            Ok(()) => Outcome::default(),
+            Err(error) => Outcome::failed(1, format!("The jobfile {output} could not be flushed: {error}")),
+        }
     } else {
         Outcome::failed(1, format!("The jobfile {output} could not be written. Choose another output path."))
     }
