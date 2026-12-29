@@ -192,7 +192,7 @@ pub(super) fn others_running(lock_file: &Path) -> bool {
 }
 
 pub(super) fn others_beside(own: &File) -> bool {
-    let alone = own.try_lock().is_ok();
+    let alone = own.unlock().and_then(|()| own.try_lock().map_err(std::io::Error::from)).and_then(|()| own.unlock()).is_ok();
     own.try_lock_shared().is_err() || !alone
 }
 

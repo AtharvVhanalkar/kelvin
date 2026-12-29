@@ -184,7 +184,7 @@ fn a_new_request_waits_for_a_young_one_and_for_an_interrupted_stage_and_replaces
     let ready = Ready { version: NEW.to_owned(), root: fixture.root.clone() };
     let first = publish(&guard, &fixture.root, &ready, None).unwrap();
     let Err(Failure::Interrupted(reason)) = publish(&guard, &fixture.root, &ready, None) else { panic!("a request that was just made is not replaced") };
-    assert!(reason.contains("starting in another copy"), "{reason}");
+    assert!(reason.contains("started a moment ago"), "{reason}");
     backdate(&fixture.work);
     std::fs::create_dir_all(first.stage()).unwrap();
     let Err(Failure::Interrupted(reason)) = publish(&guard, &fixture.root, &ready, None) else { panic!("an interrupted stage is repaired first") };

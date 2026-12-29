@@ -1,32 +1,28 @@
-"""usage: mac_update_with_agent.py <built kelvin or "published"> <folder with a release> [blocked]
+"""usage: mac_update_with_agent.py <built kelvin> <folder with a release>
 
 Updates a private copy of Kelvin.app to the signed release in the folder while an agent session (`kelvin mcp`) is connected.
 The folder holds release.json (the GitHub API reply), Kelvin-macos-arm64.dmg, SHA256SUMS and SHA256SUMS.sig.
-"published" keeps the program of old.dmg in the folder; "blocked" expects the update to fail, which is how 0.2.9 behaved.
 """
 import fcntl, json, os, plistlib, shutil, subprocess, sys, tempfile, time
 
 built, release = sys.argv[1], os.path.abspath(sys.argv[2])
-wants_block = sys.argv[3:] == ["blocked"]
 new = json.load(open(f"{release}/release.json"))["tag_name"].lstrip("v")
 base = os.path.realpath(tempfile.mkdtemp(prefix="kelvin-update-"))
 home, app = f"{base}/home", f"{base}/apps/Kelvin.app"
 os.makedirs(home)
 os.makedirs(f"{base}/mount")
-image = "old.dmg" if built == "published" else "Kelvin-macos-arm64.dmg"
-subprocess.run(["hdiutil", "attach", "-nobrowse", "-readonly", "-noautoopen", "-quiet", "-mountpoint", f"{base}/mount", f"{release}/{image}"], check=True)
+subprocess.run(["hdiutil", "attach", "-nobrowse", "-readonly", "-noautoopen", "-quiet", "-mountpoint", f"{base}/mount", f"{release}/Kelvin-macos-arm64.dmg"], check=True)
 subprocess.run(["ditto", f"{base}/mount/Kelvin.app", app], check=True)
 subprocess.run(["hdiutil", "detach", "-quiet", f"{base}/mount"], check=True)
 kelvin = f"{app}/Contents/MacOS/kelvin"
 plist = f"{app}/Contents/Info.plist"
-if built != "published":
-    shutil.copy2(built, kelvin)
-    info = plistlib.load(open(plist, "rb"))
-    info["CFBundleShortVersionString"] = "0.2.0"
-    plistlib.dump(info, open(plist, "wb"))
-    subprocess.run(["codesign", "--force", "--sign", "-", app], check=True)
+shutil.copy2(built, kelvin)
 version = lambda: plistlib.load(open(plist, "rb"))["CFBundleShortVersionString"]
-old = version()
+old = "0.2.0"
+info = plistlib.load(open(plist, "rb"))
+info["CFBundleShortVersionString"] = old
+plistlib.dump(info, open(plist, "wb"))
+subprocess.run(["codesign", "--force", "--sign", "-", app], check=True)
 env = {"HOME": home, "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "TMPDIR": base, "KELVIN_UPDATE_SOURCE": release, "KELVIN_ALLOW_UPDATE_SOURCE": "1", "KELVIN_UPDATE_RUNNING_VERSION": old}
 
 
@@ -67,20 +63,13 @@ try:
     start = {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "update-test", "version": "1"}}
     for agent in agents:
         assert "result" in ask(agent, 1, "initialize", start)
-    if not wants_block:
-        with open(f"{base}/apps/.Kelvin.app.lock", "w") as window:
-            fcntl.flock(window, fcntl.LOCK_SH)
-            refused = update()
-            assert refused.returncode == 1 and "open in another window" in refused.stderr, "a second window is named before anything closes"
-            assert version() == old
+    with open(f"{base}/apps/.Kelvin.app.lock", "w") as window:
+        fcntl.flock(window, fcntl.LOCK_SH)
+        refused = update()
+        assert refused.returncode == 1 and "open in another window" in refused.stderr, "a second window is named before anything closes"
+        assert version() == old
     began = time.time()
-    done = update()
-    if wants_block:
-        time.sleep(0 if done.returncode else 75)
-        print(log())
-        assert version() == old and not opened()
-        sys.exit(f"reproduced: {old} stays with an agent connected, and Kelvin does not open again")
-    assert done.returncode == 0
+    assert update().returncode == 0
     while time.time() - began < 180 and not (version() == new and opened()):
         time.sleep(1)
     print(log(), f"{old} -> {version()} after {time.time() - began:.0f} s, open: {opened()}", sep="\n")

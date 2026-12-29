@@ -41,13 +41,6 @@ jobs:
           mkdir release
           gh api "repos/$GITHUB_REPOSITORY/releases/latest" > release/release.json
           gh release download "$(jq -r .tag_name release/release.json)" -R "$GITHUB_REPOSITORY" -D release -p Kelvin-macos-arm64.dmg -p 'SHA256SUMS*'
-      - name: Reproduce with 0.2.9
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download v0.2.9 -R "$GITHUB_REPOSITORY" -O release/old.dmg -p Kelvin-macos-arm64.dmg
-          python3 tools/release/mac_update_with_agent.py published release blocked || true
-          rm release/old.dmg
       - run: cargo +stable build --locked -p kelvin-cli
       - name: Update a private copy while agents are connected
         run: python3 tools/release/mac_update_with_agent.py target/debug/kelvin release
@@ -55,3 +48,6 @@ jobs:
         env:
           KELVIN_OFFLINE: "1"
         run: 'cargo +stable test --locked -p kelvin-engine --lib update::'
+      - run: cargo +stable build --locked -p kelvin-cli -p kelvin-app
+      - uses: actions/upload-artifact@v4
+        with: {name: mac-programs, path: "target/debug/kelvin*", retention-days: 1}
