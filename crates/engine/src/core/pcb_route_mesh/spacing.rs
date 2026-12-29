@@ -24,6 +24,7 @@ mod bridge;
 mod clusters;
 mod fine;
 mod nearby;
+mod redundant;
 mod supply;
 mod surface;
 mod through;

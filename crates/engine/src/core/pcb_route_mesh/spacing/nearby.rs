@@ -182,6 +182,9 @@ impl Desk<'_> {
         {
             self.accept_links(mesh, pass, checkpoints, &links);
         }
+        if !mesh.job.cancelled() && pass.checked.board_open > 0 {
+            self.redundant_exit(mesh, pass, checkpoints);
+        }
     }
 
     fn accept_links(&self, mesh: &Mesh<'_>, pass: &mut Inspection, checkpoints: &mut Checkpoints, proposals: &[Vec<BoardTrack>]) {
