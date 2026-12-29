@@ -103,7 +103,8 @@ pub(super) fn hold(root: &Path) -> Result<(), String> {
 }
 
 pub(super) fn open_elsewhere(root: &Path) -> bool {
-    PRESENT.get().map_or_else(|| journal::others_running(&target::lock_beside(root)), journal::others_beside)
+    let lock_file = target::lock_beside(root);
+    PRESENT.get().map_or_else(|| journal::others_running(&lock_file), |own| journal::others_beside(own, &lock_file))
 }
 
 fn start_helper(work: &Work, root: &Path, id: &str) -> Result<(), String> {
