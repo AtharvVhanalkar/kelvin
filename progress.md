@@ -1,5 +1,9 @@
 # Progress
 
+## Editor workflow 0.3.3, 29 December
+
+[Approved scope and verification](docs/progress/feel033.md) · In progress on the isolated editor branch from b670284999.
+
 ## GitHub analytics, 29 December
 
 The daily PostHog job failed from 25 December when the release history outgrew Linux’s argument limit. The workflow now pipes release pages to jq and builds the batch from a file. Six local comparisons produced identical events for 0, 2 and 13 releases with and without traffic data. A 130-release test produced 971 events. The missed runs left no historical download counts to replay.
