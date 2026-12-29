@@ -10,6 +10,9 @@ pub fn run() -> ExitCode {
     for ((package, target_args), names) in &groups {
         let mut command = Command::new("cargo");
         command.args(["test", "-p", package]);
+        if package != "kelvin-app" {
+            command.args(["-p", "kelvin-app"]);
+        }
         command.args(target_args);
         command.args(["--", "--ignored", "--exact"]);
         command.args(names);
