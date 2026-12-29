@@ -24,16 +24,20 @@ env:
   CARGO_PROFILE_TEST_DEBUG: "0"
   CARGO_TARGET_DIR: ${{ github.workspace }}/target
   KELVIN_COMMIT_HASH: ci
+  CARGO_INCREMENTAL: "0"
+  RUSTFLAGS: "-Copt-level=0"
 
 jobs:
-  update:
+  programs:
     runs-on: macos-15
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup update stable --no-self-update
+      - &rust
+        run: rustup update stable --no-self-update
       - name: Fetch the newest release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -41,13 +45,26 @@ jobs:
           mkdir release
           gh api "repos/$GITHUB_REPOSITORY/releases/latest" > release/release.json
           gh release download "$(jq -r .tag_name release/release.json)" -R "$GITHUB_REPOSITORY" -D release -p Kelvin-macos-arm64.dmg -p 'SHA256SUMS*'
-      - run: cargo +stable build --locked -p kelvin-cli
+      - run: cargo +stable build --locked -p kelvin-cli -p kelvin-app
       - name: Update a private copy while agents are connected
         run: python3 tools/release/mac_update_with_agent.py target/debug/kelvin release
+      - uses: actions/upload-artifact@v4
+        with: {name: mac-programs, path: "target/debug/kelvin*", retention-days: 1}
+
+  swap:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - *checkout
+      - *rust
       - name: Test the swap on a Mac
         env:
           KELVIN_OFFLINE: "1"
         run: 'cargo +stable test --locked -p kelvin-engine --lib update::'
-      - run: cargo +stable build --locked -p kelvin-cli -p kelvin-app
-      - uses: actions/upload-artifact@v4
-        with: {name: mac-programs, path: "target/debug/kelvin*", retention-days: 1}
+
+  update:
+    needs: [programs, swap]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - run: test "${{ needs.programs.result }}" = success && test "${{ needs.swap.result }}" = success
