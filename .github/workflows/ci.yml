@@ -86,15 +86,13 @@ jobs:
           for built in target/*-*-*/; do
             [ ! -d "$built" ] || cargo +stable clean --workspace --target "$(basename "$built")"
           done
-      - if: matrix.kind == 'check'
-        run: cargo +stable check --locked --workspace --all-targets
       - name: Source checks
         if: matrix.kind == 'check'
         run: |
           echo /.cargo-home/ >> .git/info/exclude
           cargo +stable checks
-      - name: Lints that stay at zero
-        if: matrix.kind == 'check' && runner.os == 'Linux'
+      - name: Check the workspace and enforce Clippy lints
+        if: matrix.kind == 'check'
         run: |
           rustup component add clippy --toolchain stable
           cargo +stable clippy --locked --workspace --all-targets
