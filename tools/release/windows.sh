@@ -3,7 +3,6 @@
 set -euo pipefail
 export CARGO_INCREMENTAL=0
 export KELVIN_REF=D:/kelvin/ref KELVIN_OFFLINE=1
-export RUSTFLAGS="--remap-path-prefix=$USERPROFILE=~"
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
 out=${KELVIN_RELEASE_OUT:-C:/kelvin-build/release-$version}
 scratch=$TMP/release
@@ -14,6 +13,19 @@ t() { local name=$1 s; shift; s=$(date +%s); "$@" || return; echo "== $name: $((
 
 repo=$PWD
 git log --oneline -1
+if [ -n "${PYTHON:-}" ]; then
+  py=$PYTHON
+elif command -v python >/dev/null 2>&1 && python -c 'import sys' >/dev/null 2>&1; then
+  py=python
+elif command -v py >/dev/null 2>&1 && py -3 -c 'import sys' >/dev/null 2>&1; then
+  py='py -3'
+else
+  echo "Python is required to check the PGO profile before a release." >&2
+  exit 1
+fi
+pgo_flag=$($py tools/release/pgo.py flags --target x86_64-pc-windows-msvc) || exit 1
+echo "== pgo: $pgo_flag"
+export RUSTFLAGS="$pgo_flag --remap-path-prefix=$USERPROFILE=~"
 t build cargo build --release --locked --bin kelvin-app --bin kelvin --bin kelvin-launcher --bin kelvin-cli-launcher --bin xtask
 rm -rf "$out/Kelvin" "$out/$exe" "$out/$zip" "$out"/win-*.png "$scratch"
 mkdir -p "$out" "$scratch"

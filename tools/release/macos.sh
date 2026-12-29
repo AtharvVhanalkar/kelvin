@@ -14,13 +14,17 @@ stock=$work/stock
 ngspice=$root/ngspice-47/stage/lib
 final=$out/Kelvin-macos-arm64.dmg
 dmg=$work/Kelvin-macos-arm64.dmg
-export RUSTFLAGS="--remap-path-prefix=$HOME=~" CFLAGS="-ffile-prefix-map=$HOME=~" CXXFLAGS="-ffile-prefix-map=$HOME=~"
+export CFLAGS="-ffile-prefix-map=$HOME=~" CXXFLAGS="-ffile-prefix-map=$HOME=~"
 export KELVIN_KICAD_CONFIG=$work/kicad-config KELVIN_REF=$HOME/kelvin-ref KELVIN_OFFLINE=1
 t() { local name=$1 s; shift; s=$(date +%s); "$@" || return; echo "== $name: $(($(date +%s) - s)) s"; }
 
 git log --oneline -1
 git status --short
 command -v uvx >/dev/null || { echo "Install uv to build the Mac disk image." >&2; exit 1; }
+py=${PYTHON:-python3}
+pgo_flag=$("$py" "$here/pgo.py" flags --target aarch64-apple-darwin) || exit 1
+echo "== pgo: $pgo_flag"
+export RUSTFLAGS="$pgo_flag --remap-path-prefix=$HOME=~"
 [ -n "${SKIP_BUILD:-}" ] || t build "$root/lane-cargo" "$lane" build --release --locked --bin kelvin-app --bin kelvin --bin xtask
 
 [ -f "$ngspice/libngspice.dylib" ] || t ngspice bash "$here/ngspice-macos.sh"

@@ -6,7 +6,7 @@ export PATH=$HOME/.cargo/bin:$PATH
 work=/dev/shm/kelvin-rel
 export CARGO_HOME=$work/cargo-home CARGO_TARGET_DIR=$work/target CARGO_INCREMENTAL=0
 export OPENSSL_STATIC=1 OPENSSL_LIB_DIR=$HOME/kelvin-sysroot/usr/lib/x86_64-linux-gnu OPENSSL_INCLUDE_DIR=$HOME/kelvin-sysroot/usr/include
-export RUSTFLAGS="--remap-path-prefix=$HOME=~" CFLAGS="-ffile-prefix-map=$HOME=~" CXXFLAGS="-ffile-prefix-map=$HOME=~"
+export CFLAGS="-ffile-prefix-map=$HOME=~" CXXFLAGS="-ffile-prefix-map=$HOME=~"
 export KELVIN_OFFLINE=1 KELVIN_REF=/mnt/d/kelvin/ref KELVIN_KICAD_CONFIG=$HOME/kelvin-rel-config
 src=$work/src
 pkg=$work/pkg
@@ -36,6 +36,12 @@ t source git -c safe.directory='*' fetch -q --depth 1 file:///mnt/c/kelvin-build
 git checkout -q -f FETCH_HEAD
 git clean -fdq
 git log --oneline -1
+pgo_flag=""
+if [ "${KELVIN_REL_PROFILE:-release}" = release ]; then
+  pgo_flag=$(python3 tools/release/pgo.py flags --target x86_64-unknown-linux-gnu) || exit 1
+  echo "== pgo: $pgo_flag"
+fi
+export RUSTFLAGS="${pgo_flag:+$pgo_flag }--remap-path-prefix=$HOME=~"
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
 out=${KELVIN_RELEASE_OUT:-/mnt/c/kelvin-build/release-$version}
 mkdir -p "$out"
