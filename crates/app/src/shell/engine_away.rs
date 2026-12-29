@@ -124,6 +124,7 @@ pub(crate) struct Away {
     checked: Option<Checked>,
     shown: Option<Sender<Shown>>,
     first: Option<Receiver<Scene>>,
+    pub(super) view_only: bool,
 }
 
 pub(super) struct Shown {
@@ -409,6 +410,7 @@ impl State {
     fn send_away_inner(&mut self, preview: Preview, then: Option<Then>, checked: Option<Checked>, command: impl FnOnce(&mut Engine) -> Returned + Send + 'static) {
         let Some(mut engine) = self.engine.take() else { return };
         let wake = self.waker.clone();
+        let view_only = engine.view_only();
         let (hand, shown) = channel::<Shown>();
         #[cfg(test)]
         let stack_size = if SPAWN_FAILURE.with(|flag| flag.get()) { usize::MAX >> 1 } else { COMMAND_STACK };
@@ -453,7 +455,7 @@ impl State {
                 Running::Done(Box::new(work()))
             }
         };
-        self.away = Some(Away { running, marks: Vec::new(), since: std::time::Instant::now(), preview, then, checked, shown: Some(hand), first: None });
+        self.away = Some(Away { running, marks: Vec::new(), since: std::time::Instant::now(), preview, then, checked, shown: Some(hand), first: None, view_only });
         if let Some(wake) = &self.waker {
             wake();
         }

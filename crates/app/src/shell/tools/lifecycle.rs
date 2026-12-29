@@ -57,3 +57,18 @@ pub(crate) fn close_cards(s: &mut State) {
 pub(super) fn same_tool(active: &Active, wanted: &str) -> bool {
     matches!((active, wanted), (Active::Move(_), "move") | (Active::Route(_), "route") | (Active::InspectPick(_), "inspect"))
 }
+
+pub(crate) fn edits(s: &State) -> bool {
+    matches!(
+        s.tools.active,
+        Some(
+            Active::Move(_) | Active::Route(_) | Active::Meander(_) | Active::Pad(_) | Active::PlaceFootprint(_) | Active::Draw(_) | Active::SheetDraw(_) | Active::SymbolDraw(_) | Active::MicrowaveLine(_) | Active::Reference(_) | Active::Block(_) | Active::Delete | Active::Tune | Active::Origin(_) | Active::Pick(_) | Active::PointEdit(_)
+        )
+    )
+}
+
+pub(crate) fn hold_view_only(s: &mut State) {
+    if edits(s) && s.refused_view_only("Not done") {
+        end_active(s);
+    }
+}

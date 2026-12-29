@@ -236,6 +236,10 @@ impl Autosave {
         self.writing.take()
     }
 
+    pub(crate) fn writing_project(&self) -> bool {
+        self.unmarked.as_ref().is_some_and(|work| !work.is_finished()) || self.writing.as_ref().is_some_and(|work| !work.is_finished())
+    }
+
     fn writing(&mut self) -> bool {
         if self.writing.as_ref().is_some_and(Job::is_finished) {
             self.finish();

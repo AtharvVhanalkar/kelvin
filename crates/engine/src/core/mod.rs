@@ -258,6 +258,8 @@ mod engine_open;
 pub use engine_open::BoardItems;
 mod engine_route;
 mod error;
+mod view_only;
+pub use view_only::VIEW_ONLY;
 pub(crate) use engine_open::board_item_map;
 use engine_open::{drawing_sheet_engine, no_libraries, read_project_settings, reload_drawing_sheet};
 mod pcb_route_auto;
@@ -683,6 +685,8 @@ pub struct Engine {
     own_parts: crate::parts::OwnParts,
     before_run: runs::BeforeRun,
     identity: Arc<()>,
+    view_only: bool,
+    files_locked: bool,
     interrupt: Option<Arc<crate::progress_reporter::ProgressReporter>>,
 }
 
@@ -708,7 +712,7 @@ impl Engine {
     }
 
     fn beside(&self, design: Design) -> Engine {
-        Engine { project: self.project.clone(), revision: self.revision, newest_revision: self.newest_revision, ..Engine::around(design) }
+        Engine { files_locked: self.view_only || self.files_locked, project: self.project.clone(), revision: self.revision, newest_revision: self.newest_revision, ..Engine::around(design) }
     }
 
     pub fn empty() -> Engine {
@@ -722,6 +726,8 @@ impl Engine {
     fn around(design: Design) -> Engine {
         Engine {
             identity: Arc::default(),
+            view_only: false,
+            files_locked: false,
             design,
             project: None,
             route: route_steps::RouteSession::default(),

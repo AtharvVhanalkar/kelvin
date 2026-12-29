@@ -90,7 +90,7 @@ use kelvin_render::Handle;
 use rune::{Drag, El, KeyEvent, Mods, Phase, PointerEvent, Tx};
 
 use lifecycle::{cancel_variant, same_tool, take_over};
-pub(crate) use lifecycle::{close_cards, end_active};
+pub(crate) use lifecycle::{close_cards, edits, end_active, hold_view_only};
 use super::{State, View, keymap::Action};
 
 pub use board::{BoardEditor, description, engine_item};
@@ -250,7 +250,7 @@ pub fn dispatch(s: &mut State, event: ToolEvent, tx: &mut Tx) -> bool {
             true
         }
     };
-    inline_drag::sync_block(s);
+    inline_drag::sync_block(s); hold_view_only(s);
     handled
 }
 

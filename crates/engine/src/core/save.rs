@@ -18,6 +18,7 @@ pub enum Editor {
 
 impl Engine {
     fn save_allowed(&self) -> Result<(), SaveError> {
+        self.refuse_write()?;
         if self.poisoned.is_some() {
             return Err(SaveError { path: self.design.dir.clone(), error: io::Error::other("Kelvin hit an internal error and the design in memory may be damaged. Save a copy under another name, or reload the project") });
         }

@@ -80,7 +80,7 @@ impl State {
             return;
         }
         let Some(depth) = self.engine.as_ref().map(Engine::undo_depth) else { return };
-        if depth == applied {
+        if depth == applied || self.refused_view_only("History not changed") {
             return;
         }
         if self.may_go_away() && self.history_ready().is_ok() {

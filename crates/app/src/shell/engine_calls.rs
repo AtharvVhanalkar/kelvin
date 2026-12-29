@@ -1,4 +1,5 @@
 use super::*;
+use kelvin_engine::core::VIEW_ONLY;
 
 const FOOTPRINT_EDITS: [&str; 9] = ["explode_pad", "recombine_pad", "renumber_pads", "set_anchor", "place_pad", "set_pad_properties", "paste", "cleanup_graphics", "repair_footprint"];
 
@@ -123,6 +124,9 @@ impl State {
     pub(super) fn history_ready(&mut self) -> Result<(), &'static str> {
         tools::cancel_rotate(self);
         self.finish_edit();
+        if self.view_only() {
+            return Err(VIEW_ONLY);
+        }
         if let Some(why) = self.board_lock() {
             return Err(why);
         }
@@ -145,6 +149,9 @@ impl State {
     }
 
     pub(super) fn revert(&mut self) {
+        if self.refused_view_only("Not reverted") {
+            return;
+        }
         if !self.engine.as_ref().is_some_and(plot::unsaved) {
             self.say(feedback::Kind::Info, "Nothing to revert", "The project has no unsaved changes.");
             return;

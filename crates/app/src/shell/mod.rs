@@ -39,7 +39,7 @@ mod groups;
 mod auto_repeat;
 mod console; mod console_syntax;
 mod find_bar;
-mod zone_fill;
+mod zone_fill; mod view_only;
 pub mod ghost_diff;
 pub mod agentbar;
 pub mod bots;
@@ -977,7 +977,7 @@ impl State {
         self.net_classes = opened.net_classes;
         opened.engine.set_footprint_editor_defaults(&self.ui.footprint_editor);
         opened.engine.set_global_field_templates(&self.ui.eeschema.drawing_field_names);
-        opened.engine.set_ratsnest_later(true);
+        opened.engine.set_ratsnest_later(true); view_only::carry(self.engine.as_ref(), &mut opened.engine);
         self.engine = Some(opened.engine);
         self.pcb_layouts = layouts::siblings(self).into();
         self.autosave.opened(opened.as_opened);

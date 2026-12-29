@@ -9,12 +9,23 @@ impl State {
         self.wake_next_frame();
         let before = self.ui.common.input_hotkey_feedback.then(|| status_flash::shown(self));
         self.ui.feedback.command = keymap::action_id(a); self.run_unflashed(a);
+        tools::hold_view_only(self);
         if let Some(before) = before {
             status_flash::note(self, &before);
         }
     }
 
     pub(super) fn run_unflashed(&mut self, a: Action) {
+        if self.view_only() {
+            if a == Action::Properties {
+                self.show_inspector();
+                return;
+            }
+            if view_only::needs_edit(a) {
+                self.refused_view_only("Editing is off");
+                return;
+            }
+        }
         if tools::rotate_swallows(self, a) {
             return;
         }
@@ -205,6 +216,7 @@ impl State {
                 }
             }
             Action::NewTab | Action::NextTab | Action::PreviousTab | Action::SplitView | Action::FocusLeftHalf | Action::FocusRightHalf | Action::SplitViewModel | Action::SplitSchematic3d | Action::SwapSplitSides | Action::ToggleSplitLink | Action::SplitWithSchematic | Action::SplitWithBoard | Action::SplitWith3d | Action::CloseSplit | Action::FullWidthPane | Action::ToggleBoardCheck | Action::ToggleBom | Action::CopyCircuit | Action::PasteCircuit => workspace::run(self, a),
+            Action::ViewOnly => self.toggle_view_only(),
             Action::ViewBoard => self.set_view(View::Board),
             Action::ViewSchematic => self.set_view(View::Schematic),
             Action::FootprintEditor => self.show_footprint_editor(),
@@ -232,9 +244,8 @@ impl State {
             Action::SelectNode => tools::select_node(self),
             Action::RepeatItem if self.ui.view == View::Symbol => self.symbol_repeat_pin(),
             Action::RepeatItem => repeat::repeat(self),
-            Action::SelectOnSchematic | Action::SelectOnPcb if self.shown_selection().is_empty() => {}
-            Action::SelectOnSchematic => self.set_view(View::Schematic),
-            Action::SelectOnPcb => self.set_view(View::Board),
+            Action::SelectOnSchematic => self.show_counterpart(View::Schematic),
+            Action::SelectOnPcb => self.show_counterpart(View::Board),
             Action::SelectSameSheet => tools::select_same_sheet(self),
             Action::FindSimilar => self.find_similar(),
             Action::DeselectNet => tools::deselect_net(self),

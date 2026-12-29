@@ -59,7 +59,25 @@ pub(super) fn compact(s: &State) -> Option<Vec<Row>> {
         Some(result)
     };
     let properties = item(if sheet { "eeschema.InteractiveEdit.properties" } else { "pcbnew.InteractiveEdit.properties" }, "Properties")?;
+    if s.view_only() {
+        use crate::shell::keymap::Action;
+        let command = |action: Action, title: &'static str| {
+            let target = super::Target::Command(action);
+            Row::Item { label: s.tr(title).to_owned(), keys: s.keymap.caps(action), disabled: super::disabled(s, &target), pick: Pick::Run(target), checked: None }
+        };
+        let mut choices = vec![Row::Heading("View only"), properties, command(Action::Copy, "Copy")];
+        if let Some((action, title)) = s.counterpart() {
+            choices.push(command(action, title));
+        }
+        if !sheet {
+            choices.push(command(Action::Measure, "Measure"));
+        }
+        choices.push(Row::Separator);
+        choices.push(command(Action::ViewOnly, "Edit design"));
+        return Some(choices);
+    }
     let mut choices = if locked {
+
         vec![Row::Heading("Footprint locked"), item("pcbnew.EditorControl.unlock", "Unlock footprint")?, properties]
     } else {
         let mut choices = Vec::new();

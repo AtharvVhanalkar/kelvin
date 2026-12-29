@@ -88,6 +88,7 @@ impl Engine {
             let command = tx.calls.first().map_or(String::new(), |call| call.command.clone());
             return Err(BatchError { index: 0, command, error: CommandError::Refused(draft::BUSY.to_string()) });
         }
+        self.refuse_edit(&tx.calls)?;
         let lend = self.lends_route_tool(&tx.calls);
         if !lend {
             self.end_route();
@@ -151,6 +152,9 @@ impl Engine {
 
     pub(super) fn write_files(&mut self, files: &[crate::design_block::FileOp]) -> Result<(), String> {
         use crate::design_block::FileOp;
+        if !files.is_empty() && (self.view_only || self.files_locked) {
+            return Err(super::VIEW_ONLY.to_string());
+        }
         let parts = files.iter().any(|op| matches!(op, FileOp::Parts(_)));
         if parts && self.parts_library_has_unsaved_edits() {
             return Err(format!("the library {} has unsaved edits; save or revert it first", crate::parts::LIBRARY_NICKNAME));
@@ -195,7 +199,7 @@ impl Engine {
         if self.panic_in_undo {
             panic!("test: undo panics");
         }
-        if self.drafting.is_some() {
+        if self.drafting.is_some() || self.view_only {
             return None;
         }
         self.end_route();
@@ -205,7 +209,7 @@ impl Engine {
     }
 
     pub fn redo(&mut self) -> Option<Applied> {
-        if self.drafting.is_some() {
+        if self.drafting.is_some() || self.view_only {
             return None;
         }
         self.end_route();
@@ -363,6 +367,9 @@ impl Engine {
 
     pub(super) fn draft_settings(&mut self, draft: &mut Draft, settings: Vec<task_merge::Setting>) -> Result<(), String> {
         use task_merge::Setting;
+        if self.view_only && !settings.is_empty() {
+            return Err(super::VIEW_ONLY.to_string());
+        }
         let mut pickers = Vec::new();
         for setting in settings {
             pickers.push(match setting {

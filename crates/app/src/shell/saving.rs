@@ -87,6 +87,9 @@ impl State {
     }
 
     pub(crate) fn request_save(&mut self, editor: Editor) {
+        if self.refused_view_only("Not saved") {
+            return;
+        }
         super::project_less_save::save_then(self, editor, move |s| {
             s.save_from(editor);
         });
@@ -108,7 +111,7 @@ impl State {
 
     fn save_without_waiting(&mut self, editor: Editor) -> bool {
         self.finish_saving();
-        if super::workspace::shared::holds_back_save(self) {
+        if self.refused_view_only("Not saved") || super::workspace::shared::holds_back_save(self) {
             return false;
         }
         let Some(engine) = self.engine.as_mut() else { return false };
@@ -332,6 +335,9 @@ impl State {
     }
 
     pub(super) fn save_all(&mut self) {
+        if self.refused_view_only("Not saved") {
+            return;
+        }
         if self.save_after_the_backup(State::save_all) {
             return;
         }

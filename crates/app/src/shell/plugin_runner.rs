@@ -500,6 +500,9 @@ impl State {
             return;
         }
         let Some(entry) = self.plugins.entries.iter().find(|entry| entry.index == index).cloned() else { return };
+        if self.refused_view_only(&entry.name) {
+            return;
+        }
         if let Some(identifier) = self.plugins.api_actions.get(&index).cloned() {
             self.run_api_plugin(index, &identifier);
             return;

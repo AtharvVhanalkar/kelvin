@@ -203,6 +203,9 @@ pub fn label(s: &mut State, call: Call, at: V2) {
 }
 
 fn open(s: &mut State, target: Target, anchor: Anchor, value: String) {
+    if s.refused_view_only("Editing is off") {
+        return;
+    }
     let mut input = TextEdit::new(value.clone());
     input.set_selection(0, value.len());
     input.focused = true;
@@ -239,6 +242,10 @@ fn focus_form(s: &State, tx: &mut Tx) {
     if let Some(key) = s.palette.form.as_ref().and_then(crate::shell::palette::form::Form::first_focus) {
         tx.focus_when_shown(key, false);
     }
+}
+
+pub(in crate::shell) fn editing(s: &State) -> bool {
+    s.tools.inplace.card.is_some() || s.tools.inplace.pending.is_some()
 }
 
 pub fn close(s: &mut State) {

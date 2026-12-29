@@ -2,6 +2,9 @@ use super::*;
 
 impl Engine {
     pub fn route_step(&mut self, name: &str, args: &Value) -> Result<RouteStep, CommandError> {
+        if self.view_only() {
+            return Err(CommandError::Refused(super::VIEW_ONLY.to_string()));
+        }
         let def = find_route_step(name).ok_or_else(|| CommandError::UnknownCommand(name.to_string()))?;
         if self.drafting.is_some() {
             return Err(CommandError::Refused(draft::BUSY.to_string()));

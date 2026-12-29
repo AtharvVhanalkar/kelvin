@@ -212,6 +212,7 @@ impl Engine {
     }
 
     pub fn extend_draft_until(&mut self, draft: &mut Draft, calls: &[Call], stop: &dyn Fn() -> bool) -> Result<Applied, BatchError> {
+        self.refuse_edit(calls)?;
         let mut calls = calls.to_vec();
         let fills_dirty = calls.iter().any(|call| call.command == "zone.fill_dirty");
         if fills_dirty && !draft.dirty_zones.is_empty() {
@@ -465,6 +466,9 @@ impl Engine {
     pub fn commit_parked(&mut self, parked: Parked, label: &str, author: Author) -> Result<Applied, String> {
         if parked.revision != self.revision {
             return Err(Stale.to_string());
+        }
+        if self.view_only {
+            return Err(super::VIEW_ONLY.to_string());
         }
         let mut draft = parked.draft;
         self.write_draft_files(&mut draft)?;

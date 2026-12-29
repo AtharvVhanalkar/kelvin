@@ -224,7 +224,7 @@ impl State {
     }
 
     pub fn begin_edit(&mut self, name: &str, tx: &mut Tx) {
-        if self.editing_object().is_some() {
+        if self.editing_object().is_some() || self.refused_view_only("Editing is off") {
             return;
         }
         if self.ui.inspect.row.as_deref() == Some(name) && self.ui.inspect.popup.is_none() && self.ui.inspect.field.focused {

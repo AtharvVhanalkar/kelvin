@@ -25,6 +25,8 @@ pub fn reason_for_action(s: &State, action: Action) -> Option<&'static str> {
 pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
     let open = matches!(s.opening, Opening::Ready) && s.engine.is_some();
     let action = match target {
+        Target::Command(action) if s.view_only() && super::super::view_only::needs_edit(*action) => return Some("View only"),
+        Target::Native(_) if s.view_only() => return Some("View only"),
         Target::Command(action) => *action,
         Target::Engine(_) if !open => return Some("Open a project first."),
         Target::Menu("pcbnew.EditorControl.rescueAutosave") => return Some("Kelvin offers to recover a newer autosave when you open the project."),

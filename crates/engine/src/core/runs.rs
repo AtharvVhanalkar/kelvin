@@ -35,6 +35,7 @@ pub struct RunUndone {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RunUndoError {
     Busy,
+    ViewOnly,
     Nothing,
     NotThisRuns { who: String, label: String },
     NoCheckpoint(String),
@@ -247,6 +248,9 @@ impl Engine {
     pub fn undo_run(&mut self, to: Option<&str>) -> Result<RunUndone, RunUndoError> {
         if self.drafting.is_some() {
             return Err(RunUndoError::Busy);
+        }
+        if self.view_only() {
+            return Err(RunUndoError::ViewOnly);
         }
         let run = self.agent_run.ok_or(RunUndoError::Nothing)?;
         let start = match to {

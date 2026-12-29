@@ -254,7 +254,7 @@ impl State {
     }
 
     fn take_view_settings_failure(&mut self) -> Option<String> {
-        let engine = self.engine.as_mut()?;
+        let engine = self.engine.as_mut().filter(|engine| !engine.view_only())?;
         let existed = engine.project.as_ref().is_some_and(|project| project.local_settings.is_some());
         let file_name = engine.project.as_ref().map(|project| format!("{}.kicad_prl", project.name));
         match local_settings(engine, &self.appearance, &self.doc.layers, i32::from(self.doc.active_layer.0)) {

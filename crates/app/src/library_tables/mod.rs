@@ -537,6 +537,9 @@ impl State {
     }
 
     pub fn library_tables_ok(&mut self) {
+        if self.refused_view_only("Library tables not saved") {
+            return;
+        }
         if let Some(tables) = self.library_tables.as_mut() {
             options::flush(tables);
         }

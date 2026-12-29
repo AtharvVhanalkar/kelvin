@@ -897,6 +897,9 @@ impl State {
 
     pub fn settle_proposal(&mut self, accept: bool) {
         self.settle_ended();
+        if accept && self.agents.pending.is_some() && self.refused_view_only("Not applied") {
+            return;
+        }
         if accept && let Some(session) = self.agents.pending.as_ref().map(|pending| pending.session)
             && !super::bots::accept::before_accept(self, session) {
             return self.settle_proposal(false);

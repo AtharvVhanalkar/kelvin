@@ -121,7 +121,13 @@ fn title_button(s: &State, room: f32) -> El {
         .child(Cut::Middle.text(name).font(ty::BODY_STRONG).color(c.ink).min_w(0.0).shrink())
         .children(super::layouts::shared_sheet(s).filter(|sheet| (name_chars + sheet.chars().count()) as f32 * TITLE_CHAR_W + TITLE_CHROME_W * if edited { 2.0 } else { 1.0 } <= room).map(|sheet| Cut::Middle.text(sheet).font(ty::BODY).color(c.ink_muted).min_w(0.0).shrink()))
         .child(chevron)
-        .children(edited.then(|| text("Edited").font(ty::BODY).color(c.ink_muted)));
+        .children(edited.then(|| {
+            if room < TITLE_MIN + TITLE_CHROME_W {
+                el().key("title-edited").size(size::DOT, size::DOT).radius(radius::FULL).fill(c.ink_muted).help("Edited")
+            } else {
+                text("Edited").font(ty::BODY).color(c.ink_muted)
+            }
+        }));
     if list.len() > 1 {
         button = button.help_keys(s.keymap.caps(Action::NextTab));
     }
@@ -292,14 +298,23 @@ pub fn view(s: &State, cx: &Cx<State>, frame: &Frame) -> El {
     let title_x = if editing { (frame.sidebar + 12.0).max(toggle_x + TOGGLE_BESIDE_TITLE) } else if frame.sidebar > 0.0 { frame.sidebar + 12.0 } else { bare_title_x(cx, !home) };
     let right_w = cx.layout_size("bar-right").map_or(RIGHT_UNMEASURED, |[w, _]| w);
     let switch_end = window_w - space::EDGE - right_w - GAP;
-    let switch_start = title_x + TITLE_MIN + GAP;
-    let centred_room = 2.0 * (window_w / 2.0 - switch_start).min(switch_end - window_w / 2.0);
+    let touring = s.tour.is_some();
+    let lock = editing && !touring && (s.engine.is_some() || s.away.is_some());
+    let reserve = if lock { super::view_only::width(s) + GAP } else { 0.0 };
+    let switch_start = title_x + TITLE_MIN + reserve + GAP;
     let full = hud::switch_w(s);
-    let switch_w = if centred_room >= full { full } else { hud::collapsed_w() };
+    let switch_w = if switch_end - switch_start >= full { full } else { hud::collapsed_w() };
     let switch_x = ((window_w - switch_w) / 2.0).clamp(switch_start, (switch_end - switch_w).max(switch_start));
     let room = if home { switch_end - title_x } else { switch_x - GAP - title_x };
-    let touring = s.tour.is_some();
-    let title = if home { home_button(c) } else if touring { super::tour::title(s, room) } else { title_button(s, room) };
+    let title = if home {
+        home_button(c)
+    } else if touring {
+        super::tour::title(s, room)
+    } else {
+        row().gap(GAP).items_center()
+            .child(stop(title_button(s, (room - reserve).max(TITLE_MIN)), 1))
+            .children(lock.then(|| stop(super::view_only::control(s), 1)))
+    };
     let menu = (!cfg!(target_os = "macos") && !home && !touring).then(|| {
         let open = s.palette.menu.as_ref().is_some_and(|menu| menu.anchor == Some(super::palette::menubar::BUTTON));
         let button = row()

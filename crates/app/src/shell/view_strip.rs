@@ -228,7 +228,42 @@ fn action_tool(s: &State, spec: &Palette, action: Action, size: f32) -> El {
         .on_press(move |s: &mut State| s.run(action))
 }
 
+fn inspection(s: &State, spec: &Palette, extras: Extras, room: f32) -> El {
+    let c = &s.theme.c;
+    let size = toolbar_button(s).max(space::ICON_BUTTON);
+    let board = matches!(s.ui.view, View::Board | View::Footprint);
+    let find = s.ui.view != View::Footprint;
+    let fixed = PADDING + 2.0 * SEPARATOR + (2.0 + if extras.agent.is_some() { 1.0 } else { 0.0 }) * (size + SLOT);
+    let label = fixed + if board && find { 172.0 } else { 96.0 } <= room;
+    let button = |action, key: &str, name: &'static str, glyph, width| {
+        let active = spec.running == Some(action);
+        let key = format!("{}-{key}", spec.prefix);
+        let button = if label && width > 0.0 {
+            labeled_tool_button(c, key, glyph, name, width, active)
+        } else {
+            tool_button(c, key, glyph, size, active)
+        };
+        button.label(name).help(name).help_keys(s.keymap.caps(action)).on_press(move |s: &mut State| s.run(action))
+    };
+    let mut items = vec![extras.select, separator(s, format!("{}-gap-select", spec.key))];
+    if find {
+        items.push(button(Action::Find, "find", "Find", &rune_kit::glyphs::SEARCH, 68.0));
+    }
+    if board {
+        items.push(button(Action::Measure, "measure", "Measure", &icons::RULER, 96.0));
+    }
+    items.push(button(Action::ZoomFit, "fit", "Zoom to fit", &icons::ZOOM_FIT, 0.0));
+    if let Some(agent) = extras.agent {
+        items.push(separator(s, format!("{}-gap-agent", spec.key)));
+        items.push(agent);
+    }
+    pill(c).key(spec.key).px(step::S1).gap(SLOT).children(items)
+}
+
 pub(super) fn palette(s: &State, spec: &Palette, extras: Extras, entries: Vec<Entry>, room: f32) -> El {
+    if s.view_only() {
+        return inspection(s, spec, extras, room);
+    }
     let c = &s.theme.c;
     let size = toolbar_button(s).max(space::ICON_BUTTON);
     let agent_w = if extras.agent.is_some() { SEPARATOR + size + SLOT } else { 0.0 };

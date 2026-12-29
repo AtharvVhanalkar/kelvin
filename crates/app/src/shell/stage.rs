@@ -241,6 +241,51 @@ impl State {
         }
     }
 
+    fn linked_parts(&self) -> impl Iterator<Item = &super::model::ComponentEntry> + Clone {
+        let current = self.sheets.as_ref().map(|s| s.current);
+        self.doc.components.iter().filter(move |part| {
+            let Some(id) = part.footprint_id else { return false };
+            match self.ui.view {
+                View::Board => current.is_some() && self.selected.contains(&id) && !part.symbols.is_empty(),
+                View::Schematic => self.pcb.is_some() && part.symbols.iter().any(|sym| Some(sym.sheet) == current && self.selected.contains(&sym.id)),
+                _ => false,
+            }
+        })
+    }
+
+    pub(super) fn counterpart(&self) -> Option<(super::Action, &'static str)> {
+        self.linked_parts().next()?;
+        Some(if self.ui.view == View::Board {
+            (super::Action::SelectOnSchematic, "Show in schematic")
+        } else {
+            (super::Action::SelectOnPcb, "Show on board")
+        })
+    }
+
+    pub(super) fn show_counterpart(&mut self, target: View) {
+        let (sheet, ids) = if target == View::Schematic {
+            let current = self.sheets.as_ref().map(|s| s.current);
+            let symbols = self.linked_parts().flat_map(|part| &part.symbols);
+            let Some(sheet) = symbols.clone().find(|sym| Some(sym.sheet) == current).or_else(|| symbols.clone().next()).map(|sym| sym.sheet) else { return };
+            (Some(sheet), symbols.filter(|sym| sym.sheet == sheet).map(|sym| sym.id).collect::<HashSet<_>>())
+        } else {
+            (None, self.linked_parts().filter_map(|part| part.footprint_id).collect())
+        };
+        if ids.is_empty() {
+            return;
+        }
+        self.probe_other = false;
+        self.set_view(target);
+        if let Some(sheet) = sheet {
+            self.go_to_sheet(sheet);
+        }
+        self.set_selection(ids);
+        self.start_cross_flash();
+        if let Some((lo, hi)) = self.selection_bounds() {
+            self.go_to(lo, hi, false);
+        }
+    }
+
     pub fn shown_selection(&self) -> Vec<Kiid> {
         match (self.ui.view, &self.sheets, &self.pcb) {
             (View::Schematic, Some(sheets), _) => sheets.items.iter().map(|i| i.uuid).filter(|id| self.selected.contains(id)).chain(sheets.sub_selected(&self.selected)).collect(),

@@ -64,6 +64,9 @@ pub(super) fn primary(s: &State, compact: bool) -> El {
             };
             button("agent-review-issues", &words)
         }
+        Decision::Ready | Decision::Review(_) | Decision::Refresh if s.view_only() => {
+            action_button_if(s, "agent-accept", "Accept", Action::AcceptProposal, false, compact, false).help(kelvin_engine::core::VIEW_ONLY)
+        }
         Decision::Refresh => button("agent-refresh", "Refresh preview"),
         Decision::Checking => action_button_if(s, "agent-checking", "Checking…", Action::AcceptProposal, false, true, false),
         state => action_button_if(
