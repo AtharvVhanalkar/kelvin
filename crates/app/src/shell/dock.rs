@@ -1,3 +1,4 @@
+pub(crate) mod files;
 pub(crate) mod properties;
 mod viewport;
 pub(super) use viewport::Offset; pub(crate) use viewport::keeping_still;
@@ -573,6 +574,7 @@ pub fn load(s: &mut State, dir: &Path) {
     if let Some(value) = section.get("chat") {
         chat::restore(s, value);
     }
+    files::restore(s, &section);
     s.workspace.split_dock = section.get("split").filter(|v| v.is_object()).map(|v| Layout::from_value(v, 0));
     reflect(s);
 }
@@ -763,12 +765,14 @@ pub fn left(s: &State, frame: &Frame) -> Option<El> {
         return None;
     }
     let c = &s.theme.c;
-    let content_h = frame.free()[3] + frame.dock;
+    let content_h = frame.free()[3] + frame.dock - files::strip_height(s);
     let width = frame.sidebar;
     let route = super::tools::route::inspector(s);
     let route_h = route.as_ref().map_or(0.0, |(_, height)| *height);
     let body = if let Some(vcs) = crate::vcs::view(s, content_h) {
         col().key("sidebar-vcs").grow(1.0).min_h(96.0).min_w(0.0).child(vcs)
+    } else if files::chosen(s) {
+        files::pane(s, inspector::navigator_room(s, content_h) - route_h)
     } else {
         match s.ui.view {
             View::Board => {
@@ -814,7 +818,7 @@ pub fn left(s: &State, frame: &Frame) -> Option<El> {
             .fill(c.panel)
             .border_sides([0.0, 0.5, 0.0, 0.0], c.rule)
             .clip_rounded(0.0)
-            .child(col().key("sidebar-body").pin(None, Some(0.0), Some(0.0), Some(0.0)).w(width).pt(BAR_H).min_w(0.0).child(body)),
+            .child(col().key("sidebar-body").pin(None, Some(0.0), Some(0.0), Some(0.0)).w(width).pt(BAR_H).min_w(0.0).children(files::tabs(s)).child(body)),
     )
 }
 

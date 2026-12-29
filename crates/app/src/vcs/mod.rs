@@ -509,6 +509,10 @@ impl State {
         self.vcs.busy.is_some()
     }
 
+    pub fn vcs_reading(&self) -> bool {
+        self.vcs.job.is_some()
+    }
+
     pub fn vcs_refresh(&mut self) {
         if self.vcs.job.is_none() {
             self.vcs_spawn(None, |_| (None, After::Nothing));
