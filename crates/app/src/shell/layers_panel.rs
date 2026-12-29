@@ -317,10 +317,10 @@ pub(super) fn header(s: &State) -> El {
         .pl(4.0)
         .pr(4.0)
         .items_center()
+        .children(files::tab(s))
         .child(tab(s, Tab::Layers, s.tr("Layers")))
         .child(tab(s, Tab::Objects, s.tr("Objects")))
         .child(tab(s, Tab::Nets, s.tr("Nets")))
-        .children(files::tab(s))
         .child(spacer())
         .child(hide)
 }
