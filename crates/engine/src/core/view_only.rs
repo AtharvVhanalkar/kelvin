@@ -4,7 +4,7 @@ use super::{BatchError, Call, CommandError, Engine, SaveError};
 
 pub const VIEW_ONLY: &str = "View only is on for this design. Choose Edit beside the file name to change it.";
 
-const READ_COMMANDS: &[&str] = &["footprint.edit", "board.find", "board.find_footprint"];
+const READ_COMMANDS: &[&str] = &["footprint.edit", "board.find", "board.find_footprint", "board.test_points"];
 
 impl Engine {
     pub fn view_only(&self) -> bool {
