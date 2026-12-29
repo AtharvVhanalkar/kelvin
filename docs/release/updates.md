@@ -13,7 +13,7 @@ From 0.2.1 on, Kelvin downloads, checks and installs updates (`crates/engine/src
 | Asset | What Kelvin does with it |
 | --- | --- |
 | `Kelvin-macos-arm64.dmg` | Mounts it, copies `Kelvin.app`, requires a valid signature of team `DV6NC6KRYL`. |
-| `Kelvin-windows-x64.exe` | Unpacks it with the system `tar.exe` (it reads the 7-Zip archive; the self-extractor would open a window). |
+| `Kelvin-windows-x64.zip` | Unpacks it with the system `tar.exe`. It holds the same files as `Kelvin-windows-x64.exe`, which people download and run. The exe is LZMA, because its own extractor has no Deflate; the zip is Deflate, because `tar.exe` on Windows Server 2022 has no LZMA. Copies up to 0.2.8 still take the exe, so keep both; where `tar.exe` has no LZMA, those copies cannot update by themselves and need one download by hand. |
 | `Kelvin-linux-x86_64.tar.xz` | Unpacks it with `tar -xJf`. |
 | `SHA256SUMS` | One line per archive, as `shasum -a 256` writes it. |
 | `SHA256SUMS.sig` | The Ed25519 signature of `SHA256SUMS`, 64 bytes as 128 hex characters and a newline. |
@@ -25,6 +25,8 @@ A release without `SHA256SUMS.sig` is not installed by Kelvin; the card says so 
 `xtask package` writes `Kelvin-linux-x86_64.AppImage` beside the staged install folder, from the same files as the archive, with the official `appimagetool` and the static type 2 runtime (both pinned by version and SHA-256 in `xtask/src/package/appimage.rs`; no FUSE 2). It needs the glibc of the build machine or a later one: `tools/release/linux.sh` builds on Ubuntu 22.04, so glibc 2.35.
 
 The first argument decides which program runs: none, an option, or a path (it has a `/` or a `.`) starts the window; a bare word (`mcp`, `pcb`, `sch`, ...) and `--version`, `--help`, `-h` go to the command line. Agent registrations name the AppImage file, so they keep working while it stays in one place.
+
+The update card shows the first sentence of the first two lines under `## release notes` in the release text, so put the two notes that matter most first.
 
 An AppImage is one read-only file and Kelvin does not replace it. The update card and `kelvin update` say that a new version exists and open or print the release page; the user downloads the new file.
 
@@ -74,9 +76,9 @@ Two copies that install at the same time, with any cache variables, meet in the 
 
 macOS follows Sparkle: the new app replaces the old one in one step and nothing tries to undo it. There is no rollback helper, no supervision of the first start and no state to repair afterwards.
 
-1. Kelvin downloads and checks the disk image (signature of `SHA256SUMS`, hash of the image, a read-only mount to check the version and the signature) and keeps it in `~/Library/Caches/kelvin/updates/<hash of the bundle path>/<version>`.
+1. Kelvin downloads and checks the disk image (signature of `SHA256SUMS`, hash of the image, a read-only mount to check the version and the signature) and keeps it in `~/Library/Caches/kelvin/updates/<hash of the bundle path>/<version>`. It then copies the app out of the image into `unit` in that folder, syncs it and writes `staged-from` with the hash of the image, all while Kelvin is open. If that fails, for example on a full disk, the update is still ready and step 3 unpacks the image.
 2. At "Restart now" Kelvin writes one request record there and starts the helper, `kelvin update --swap <id>`, a copy of the command line program that reads the record it was started for and only that record. Kelvin does not start a helper while another request is young or an earlier stage is waiting to be repaired.
-3. The helper takes the exclusive lock `.<name>.lock` beside the bundle. Every Kelvin process that can write beside the bundle holds that file shared while it runs, so the helper waits until all of them have ended. The file lives in the folder that the swap needs to write to, so it is the same for every user of the Mac. A copy started by a user who cannot write there (a standard user with Kelvin in `/Applications`) takes no lock: it does not hold up an update and the update does not see it. The exchange is still one atomic step, and that copy keeps running from the old bundle, which moves whole to the previous folder. Under the lock the helper checks that the installed app is still exactly the version the request was made for and that the release is newer, copies the verified image into `.<name>-update-<id>` beside the bundle, mounts that copy, copies the app out, requires `codesign --verify --deep --strict` and team `DV6NC6KRYL` on the staged bundle, syncs it to disk, runs the staged `kelvin version` and `kelvin-app --version`, checks the installed version once more and exchanges the two bundles with one `renamex_np(RENAME_SWAP)`. A volume that cannot do that stops the install and changes nothing.
+3. The helper takes the exclusive lock `.<name>.lock` beside the bundle. Every Kelvin process that can write beside the bundle holds that file shared while it runs, so the helper waits until all of them have ended. The file lives in the folder that the swap needs to write to, so it is the same for every user of the Mac. A copy started by a user who cannot write there (a standard user with Kelvin in `/Applications`) takes no lock: it does not hold up an update and the update does not see it. The exchange is still one atomic step, and that copy keeps running from the old bundle, which moves whole to the previous folder. Under the lock the helper checks that the installed app is still exactly the version the request was made for and that the release is newer, checks the signature of `SHA256SUMS` again and moves the app that was unpacked early into `.<name>-update-<id>` beside the bundle. If there is no such app, it is on another volume or it fails a check, the helper copies the verified image there instead, mounts that copy and copies the app out. It requires `codesign --verify --deep --strict` and team `DV6NC6KRYL` on the staged bundle, syncs it to disk, runs the staged `kelvin version` and `kelvin-app --version`, checks the installed version once more and exchanges the two bundles with one `renamex_np(RENAME_SWAP)`. A volume that cannot do that stops the install and changes nothing.
 4. The old app is now in the stage folder. The helper moves it to `~/Library/Application Support/Kelvin/previous/Kelvin-<old version>.app` and deletes the stage. Before that it looks at the older apps in that folder: it deletes one only when `codesign --verify --deep --strict` passes on it, so a file that the user added (which breaks the seal) keeps it. The previous version stays until the next successful update.
 5. The helper starts the new app on a restart, and deletes the download and the request.
 
@@ -108,7 +110,7 @@ Run these with the release, not before. They need the signed and notarized packa
 
 The private key is the vault entry `KELVIN_UPDATE_SIGNING_KEY` (a 32-byte seed as 64 hex characters). The public key is compiled into Kelvin as `PUBLIC_KEY` in `crates/engine/src/update/trust.rs`. The signing step refuses a seed whose public key is not that one.
 
-Run it on the MacBook after `SHA256SUMS` is written (the release script already builds `xtask`), and upload the two files together with the three packages:
+Run it on the MacBook after `SHA256SUMS` is written, with a line for `Kelvin-windows-x64.zip` too: the Windows updater refuses a release without it (the release script already builds `xtask`), and upload the two files together with the packages:
 
 ```sh
 cd ~/kelvin-build/release-<version>

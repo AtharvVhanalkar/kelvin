@@ -77,7 +77,7 @@ fn dock_toggle(s: &State, key: &str, glyph: &'static rune::Icon, name: &str, sid
 fn hidden_reason(s: &State, side: super::dock::Side, width: f32, none: &'static str) -> Option<&'static str> {
     if !super::dock::has_content(s, side) {
         Some(none)
-    } else if super::dock::stored_open(s, side) && width <= 0.0 {
+    } else if super::dock::stored_open(s, side) && width <= 0.0 && !(side == super::dock::Side::Left && super::dock::properties::can_give_way(s)) {
         Some("Hidden while the window is this narrow")
     } else {
         None
@@ -268,13 +268,14 @@ fn split_control(s: &State, frame: &Frame) -> Option<El> {
 
 fn right_cluster(s: &State, window_w: f32, editing: bool, frame: &Frame) -> El {
     let touring = s.tour.is_some();
-    let presence = s.doc.agent.session.as_ref().filter(|_| editing && !touring && !super::agentbar::occupies_palette(s) && window_w >= NARROW).map(|session| agent::presence(s, session));
+    let presence = s.doc.agent.session.as_ref().filter(|_| editing && !touring && !super::agentbar::tasks::shown(s) && !super::agentbar::occupies_palette(s) && window_w >= NARROW).map(|session| agent::presence(s, session));
     stop(row().key("bar-right"), 3)
         .pin(None, Some(ITEM_Y), Some(space::EDGE), None)
         .h(space::ROW_H)
         .gap(4.0)
         .items_center()
         .children(presence)
+        .children(crate::ai_switch::agent_mode(s).then(|| super::agentbar::tasks::switch(s, window_w >= NARROW)))
         .children(split_control(s, frame).filter(|_| !touring))
         .child(hud::search_trigger(s).mr(4.0))
         .children(editing.then(|| checks_button(s, window_w)))

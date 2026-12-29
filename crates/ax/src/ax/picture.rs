@@ -1,7 +1,9 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+mod case;
 mod look;
+mod reply;
 mod save;
 mod sheet;
 #[cfg(test)]
@@ -10,9 +12,10 @@ mod views;
 mod window;
 
 pub(super) use look::Look;
+pub use reply::{ReplyView, reply_view};
 pub use sheet::sheet_scene;
 use sheet::{SheetFrame, render_sheet, sheet_frame};
-use views::{Side, render_3d, render_library};
+use views::{Side, render_3d, render_case, render_library};
 use window::{Target, framed_sheet, mark_inside, not_attached, violation_mark};
 pub use window::Framed;
 
@@ -151,6 +154,7 @@ pub enum View {
     Schematic,
     #[serde(rename = "3d")]
     ThreeD,
+    Case,
     Footprint,
     Symbol,
 }
@@ -282,7 +286,7 @@ fn plan(engine: &Engine, views: &mut Views, mut args: RenderArgs) -> Result<Draw
     }
     let show = args.show.unwrap_or(true);
     let save = args.save.as_deref().map(|rel| resolve_save(engine, rel, args.overwrite)).transpose()?;
-    if matches!(args.view, Some(View::ThreeD | View::Footprint | View::Symbol)) && args.violation.is_some() {
+    if matches!(args.view, Some(View::ThreeD | View::Case | View::Footprint | View::Symbol)) && args.violation.is_some() {
         return Err(AxError::argument("violation", "violation numbers belong to a check picture", "leave violation out for this view"));
     }
     let design = engine.design();
@@ -332,6 +336,7 @@ fn plan(engine: &Engine, views: &mut Views, mut args: RenderArgs) -> Result<Draw
             render_sheet(engine, views, &args, spot, size, marks, save, show, save_size).map(|(picture, png)| Drawing::Done(picture, png))
         }
         View::ThreeD => render_3d(engine, &args, size, save, show).map(|(picture, png)| Drawing::Done(picture, png)),
+        View::Case => render_case(engine, &args, size, save, show).map(|(picture, png)| Drawing::Done(picture, png)),
         View::Footprint => render_library(engine, views, &args, size, save, show, true).map(|(picture, png)| Drawing::Done(picture, png)),
         View::Symbol => render_library(engine, views, &args, size, save, show, false).map(|(picture, png)| Drawing::Done(picture, png)),
     }

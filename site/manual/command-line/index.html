@@ -56,12 +56,12 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: hridaya423/kelvin/.github/actions/board-diff@v0.2.6</code></pre></div>
+      - uses: hridaya423/kelvin/.github/actions/board-diff@board-diff-v1</code></pre></div>
 <ul class="dots">
 <li><code>pull-requests: write</code> posts the comment.</li>
 <li><code>contents: write</code> shows the pictures inside the comment: they go to a branch of their own, <code>kelvin-board-pictures</code>, never to your other branches. You can delete that branch at any time; old comments then lose their pictures. With <code>contents: read</code>, the comment links to the pictures in the run instead.</li>
 <li>A pull request from a fork gets a read-only token, so the result goes to the job summary and the pictures stay with the run. Do not switch to <code>pull_request_target</code> to change that.</li>
-<li>It runs on Linux x86_64 runners and downloads the latest Kelvin release, checked against the release&#39;s checksum. Set <code>with: version: 0.2.5</code> to stay on one release.</li>
+<li>It runs on Linux x86_64 runners, installs a software renderer (<code>mesa-vulkan-drivers</code>) if there is none, and downloads the latest Kelvin release, checked against the release&#39;s checksum. Set <code>with: version: 0.2.6</code> to stay on one release.</li>
 </ul>
 <h3 id="simulate">Simulate</h3>
 <div class="term" data-name="Output" data-copy><div class="term-head"><span>Output</span></div><pre><code>kelvin sch sim schematic.kicad_sch --signal 'V(/out)' --brief
@@ -99,6 +99,17 @@ kelvin pcb stitch board.kicad_pcb --net GND --along edge --spacing 2</code></pre
 <li><code>kelvin pcb stitch BOARD --net NAME</code> places stitching vias along the board edge, along a zone outline or in a grid over the filled copper of a zone (<code>--along edge|zone|area</code>), spaced 2 mm apart by default (<code>--spacing MM</code>). Any via that would break a design rule is skipped. <code>--keep-away NET=MM</code> (repeatable) keeps the vias at least that far from the copper of a net on every layer, for example from an antenna feed.</li>
 </ul>
 <p>These commands exit with <code>1</code> without saving if Kelvin&#39;s checks hold the change back (new DRC or ERC errors, changed rules, or pads off their nets). Pass <code>--force</code> to save anyway.</p>
+<h2 id="circuit-json">Circuit JSON</h2>
+<div class="term" data-name="Output" data-copy><div class="term-head"><span>Output</span></div><pre><code>kelvin circuit-json import design.circuit.json --to board.kicad_pcb
+kelvin circuit-json export board.kicad_pcb --to design.circuit.json</code></pre></div>
+<p><a href="https://github.com/tscircuit/circuit-json" rel="noopener">Circuit JSON</a> is the interchange format of tscircuit. KiCad&#39;s files stay Kelvin&#39;s own format: these commands convert a copy and never write over an existing file.</p>
+<p>Only the board is converted, not the schematic. The two formats do not hold the same things, so each run lists what it left out, which fields it did not carry and what it approximated. Pass <code>--json</code> for the full list with the ID of each element. Read it before you rely on the result:</p>
+<ul class="dots">
+<li>Design rules, net classes, the stack-up and zone settings are not carried. Run DRC with your own rules after an import.</li>
+<li>An export keeps the filled copper of a zone, not its outline and fill rules. Fill the zones first.</li>
+<li>Arc tracks become straight segments. A pad shape that Circuit JSON lacks becomes a polygon, or is listed as not converted.</li>
+<li>Circuit JSON names copper layers up to <code>inner8</code>. Items on further layers are left out and listed.</li>
+</ul>
 <h2 id="update-kelvin">Update Kelvin</h2>
 <p><code>kelvin update [--check] [--install] [--relaunch] [--launch-arg ARG]...</code> looks for a newer release on GitHub, downloads it, checks its signature and checksum, and unpacks it next to this install.</p>
 <ul class="dots">

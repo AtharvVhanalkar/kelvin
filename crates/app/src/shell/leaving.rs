@@ -6,7 +6,7 @@ use rune::{AppHandle, Key, KeyEvent, Tx};
 
 use super::keymap::Action;
 use super::open::Opening;
-use super::{State, bell, confirm, modal_open, palette, plot};
+use super::{State, View, bell, confirm, modal_open, palette, plot};
 use crate::project_manager::jobset;
 use crate::shell::feedback::Kind;
 
@@ -49,8 +49,32 @@ fn a_command_is_not_done(s: &State) -> bool {
     super::holds(s) || super::holds_input(s)
 }
 
+impl State {
+    fn commit_footprint_text_to_leave(&mut self) -> bool {
+        if self.commit_footprint_text() {
+            return true;
+        }
+        if self.ui.view != View::Footprint && self.footprint_editor.draft.as_ref().is_some_and(|draft| draft.refused()) {
+            self.show_footprint_editor();
+            self.show_refused_footprint_text();
+        }
+        false
+    }
+
+    fn commit_symbol_text_to_leave(&mut self) -> bool {
+        if self.commit_symbol_field() {
+            return true;
+        }
+        if self.ui.view != View::Symbol {
+            self.show_symbol_editor();
+            self.commit_symbol_field();
+        }
+        false
+    }
+}
+
 pub fn holds(s: &State) -> bool {
-    s.tour_holds() || a_command_is_not_done(s) || !s.palette.exports.is_empty() || s.saving.is_some() || a_dialog_is_open(s) || s.unsaved_work() || s.waits_for_the_backup() || super::workspace::holds(s)
+    s.tour_holds() || s.order.sending() || a_command_is_not_done(s) || !s.palette.exports.is_empty() || s.saving.is_some() || a_dialog_is_open(s) || s.footprint_editor.draft.is_some() || s.symbol_editor.edit.is_some() || s.title_draft.is_some() || s.unsaved_work() || s.waits_for_the_backup() || super::workspace::holds(s)
 }
 
 pub fn asked(s: &mut State, _: &mut Tx) {
@@ -170,12 +194,24 @@ fn ask_about_dialog_edits(s: &mut State) -> Option<&'static str> {
 }
 
 fn ask(s: &mut State) {
+    if s.order.sending() {
+        s.say(Kind::Refusal { near: None }, "Still sending to PCBWay", "Wait for the upload to finish, then quit again.");
+        return;
+    }
     s.tour_give_up();
     if a_command_is_not_done(s) {
         s.leaving.after_command = true;
         return;
     }
     if s.confirm.is_open() {
+        return;
+    }
+    if !(s.commit_footprint_text_to_leave() && s.commit_symbol_text_to_leave() && s.commit_title_text_to_leave()) {
+        bell::ring();
+        return;
+    }
+    if a_command_is_not_done(s) {
+        s.leaving.after_command = true;
         return;
     }
     if let Some((title, detail)) = close_settings_dialogs(s) {
@@ -190,6 +226,7 @@ fn ask(s: &mut State) {
         return;
     }
     s.manager.shown = false;
+    super::dock::properties::reveal_refused(s);
     super::workspace::ask_before_quit(s, |s| {
         s.leaving.relaunch = s.leaving.restart.take();
         if let Some(quit) = &s.leaving.quit {
@@ -257,7 +294,7 @@ impl State {
     }
 
     pub(crate) fn unsaved_work(&self) -> bool {
-        self.unsaved_project() || self.unsaved_jobset().is_some()
+        self.unsaved_project() || self.unsaved_jobset().is_some() || self.title_text_waits()
     }
 
     pub(super) fn unsaved_jobset(&self) -> Option<&jobset::Editor> {
@@ -287,11 +324,18 @@ impl State {
     }
 
     fn ask_to_save(&mut self, doing: &'static str, save: impl FnOnce(&mut State) -> bool + 'static, leave: impl FnOnce(&mut State, Resolved) + 'static) {
+        super::dock::properties::reveal_refused(self);
         if self.waits_for_the_backup() {
             self.after_the_backup("Backup running", "Kelvin goes on as soon as its backup of the project as it was is ready.", move |s| s.ask_to_save(doing, save, leave));
             return;
         }
         self.finish_saving();
+        if !(self.commit_footprint_text_to_leave() && self.commit_symbol_text_to_leave() && self.commit_title_text_to_leave()) {
+            return;
+        }
+        if super::holds(self) {
+            return self.once_back(move |s| s.ask_to_save(doing, save, leave));
+        }
         if self.symbol_editor.schematic_symbol.is_some() && self.symbol_editor.edited {
             return self.can_close_symbol_from_schematic(move |s| s.ask_to_save(doing, save, leave));
         }
@@ -442,6 +486,16 @@ mod tests {
         assert!(s.preferences.is_none(), "the dialog closes as cancelled");
         assert!(s.confirm.is_open(), "the unsaved-work question follows");
         assert_eq!(quits.get(), 0, "the question decides");
+        let _ = std::fs::remove_dir_all(directory);
+        let (directory, mut s) = board_copy("rv-quit-parked-title");
+        s.set_view(View::Board);
+        s.begin_title_text(crate::shell::inspector::document::TitleText::Title, &mut Tx::default());
+        s.title_draft.as_mut().unwrap().text = rune::TextEdit::new("Parked");
+        crate::shell::workspace::park_and_add(&mut s);
+        let quits = counted(&mut s);
+        asked(&mut s, &mut Tx::default());
+        assert!(s.workspace.active() == 0 && s.confirm.is_open() && quits.get() == 0, "text typed in a parked project holds the quit");
+        assert_eq!(s.engine.as_ref().unwrap().design().pcb().title_block.title, "Parked", "and is written before the question");
         let _ = std::fs::remove_dir_all(directory);
     }
 

@@ -22,7 +22,7 @@ fn corner_label(mode: &str) -> &'static str {
     }
 }
 
-pub fn inspector(s: &State) -> Option<El> {
+pub fn inspector(s: &State) -> Option<(El, f32)> {
     let Some(Active::Route(r)) = &s.tools.active else { return None };
     if !r.routing {
         return None;
@@ -30,8 +30,8 @@ pub fn inspector(s: &State) -> Option<El> {
     let c = &s.theme.c;
     let lines = route_hud::lines(s, &r.hud);
     let docked = lines.as_ref().filter(|_| r.hud.docked() && !r.dragging);
-    let layer = lines.as_ref().map_or_else(|| s.doc.layer(s.doc.active_layer).map(|l| l.name.clone()).unwrap_or_default(), |lines| lines.layer.clone());
-    let layer_id = r.hud.meter().map_or(s.doc.active_layer, |meter| LayerId(meter.layer.0 as u8));
+    let layer = lines.as_ref().map_or_else(|| s.shown_layer(s.active_layer()).map(|l| l.name.clone()).unwrap_or_default(), |lines| lines.layer.clone());
+    let layer_id = r.hud.meter().map_or(s.active_layer(), |meter| LayerId(meter.layer.0 as u8));
     let line = |name: &str, value: El| row().h(ROW).items_center().justify_between().gap(8.0).child(text(name.to_owned()).font(ty::LABEL).color(c.ink_muted)).child(value);
     let value = |words: String| Cut::Middle.text(words).font(ty::FIGURE).color(c.ink);
     let swatch = el().w(8.0).h(8.0).radius(radius::MARK).fill(s.layer_color(layer_id)).a11y_hidden();
@@ -56,5 +56,6 @@ pub fn inspector(s: &State) -> Option<El> {
         }
         rows.push(Cut::Middle.text(lines.model.clone()).font(ty::MICRO).color(c.ink_muted).h(ROW));
     }
-    Some(col().key("route-inspector").px(crate::theme::step::S3).gap(crate::theme::step::HALF).children(rows))
+    let height = (rows.len() - 1) as f32 * (ROW + crate::theme::step::HALF) + crate::shell::signals::WHILE_ROUTING_H;
+    Some((col().key("route-inspector").px(crate::theme::step::S3).gap(crate::theme::step::HALF).children(rows), height))
 }

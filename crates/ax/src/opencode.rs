@@ -83,13 +83,13 @@ fn user_settings(folders: &Folders, own_file: Option<PathBuf>) -> Result<Map<Str
 
 struct Held<'a> {
     agent: &'a str,
-    tools: Option<Tools<'a>>,
+    tools: Option<Tools>,
     search: bool,
 }
 
-struct Tools<'a> {
-    kelvin: &'a str,
-    port: &'a str,
+struct Tools {
+    command: Vec<String>,
+    task: bool,
     env: Vec<(&'static str, String)>,
 }
 
@@ -107,13 +107,14 @@ fn permission(held: &Held) -> Value {
 
 fn content(mut settings: Map<String, Value>, held: &Held) -> String {
     let rules = permission(held);
-    let agent: Map<String, Value> = [(held.agent.to_owned(), json!({ "mode": "primary", "prompt": crate::attach::BRIEF, "permission": rules }))].into_iter().collect();
+    let instructions = if held.tools.as_ref().is_some_and(|t| t.task) { crate::attach::TASK } else { crate::attach::BRIEF };
+    let agent: Map<String, Value> = [(held.agent.to_owned(), json!({ "mode": "primary", "prompt": instructions, "permission": rules }))].into_iter().collect();
     let mcp: Map<String, Value> = held
         .tools
         .iter()
         .map(|tools| {
             let env: Map<String, Value> = tools.env.iter().map(|(key, value)| ((*key).to_owned(), json!(value))).collect();
-            ("kelvin".to_owned(), json!({ "type": "local", "command": [tools.kelvin, "mcp", "--attach", tools.port], "environment": env, "enabled": true, "timeout": MCP_TIMEOUT_MS }))
+            ("kelvin".to_owned(), json!({ "type": "local", "command": tools.command, "environment": env, "enabled": true, "timeout": MCP_TIMEOUT_MS }))
         })
         .collect();
     settings.extend(
@@ -160,11 +161,13 @@ fn lay_out(private: &Path) -> std::io::Result<()> {
     std::fs::write(config.join("package-lock.json"), json!({ "lockfileVersion": 3, "packages": { "": { "dependencies": { "@opencode-ai/plugin": "*" } } } }).to_string())
 }
 
-fn old(version: &str) -> bool {
-    let mut parts = version.trim().split('.').map(|part| part.parse::<u32>().ok());
+fn unfit(version: &str) -> Option<String> {
+    let number = version.split_whitespace().last().unwrap_or_default().trim_start_matches('v');
+    let mut parts = number.split('.').map(|part| part.parse::<u32>().ok());
     match (parts.next().flatten(), parts.next().flatten()) {
-        (Some(major), Some(minor)) => (major, minor) < LOWEST,
-        _ => true,
+        (Some(major), _) if major > LOWEST.0 => Some(format!("Kelvin does not work with OpenCode {major} yet, and you have {number}. Use OpenCode 1.19, or choose another agent.")),
+        (Some(major), Some(minor)) if (major, minor) >= LOWEST => None,
+        _ => Some(format!("OpenCode {number} is older than Kelvin can hold. Run `opencode upgrade 1.19.6`, then try again.")),
     }
 }
 
@@ -179,7 +182,7 @@ fn unheld(config: &Value, held: &Held) -> Result<(), String> {
         return Err(format!("its settings add the MCP server {name}"));
     }
     if let Some(tools) = &held.tools
-        && config["mcp"]["kelvin"]["command"] != json!([tools.kelvin, "mcp", "--attach", tools.port])
+        && config["mcp"]["kelvin"]["command"] != json!(tools.command)
     {
         return Err("its settings replace Kelvin's MCP server".to_owned());
     }
@@ -239,8 +242,8 @@ fn check(program: &Path, env: &[(&str, String)], held: &Held, stamp: &Path) -> R
         (version.join().expect("no panic"), config)
     });
     let version = version?;
-    if old(&version) {
-        return Err(format!("OpenCode {} is older than Kelvin can hold. Run `opencode upgrade`, then try again.", version.trim()));
+    if let Some(why) = unfit(&version) {
+        return Err(why);
     }
     let read = |text: String| serde_json::from_str::<Value>(&text).map_err(|_| "OpenCode did not show its settings, so Kelvin did not start it. Run `opencode upgrade`, then try again.".to_owned());
     let refused = |why: String| format!("Kelvin did not start OpenCode: {why}, so Kelvin cannot hold it to Kelvin's tools. Managed or account settings of OpenCode can do this.");
@@ -262,18 +265,38 @@ fn hold(words: &[String]) -> Result<Command, String> {
     let folders = folders(&var)?;
     let settings = user_settings(&folders, var("OPENCODE_CONFIG").map(PathBuf::from))?;
     let kelvin = std::env::current_exe().map_err(|error| format!("kelvin: {error}"))?.to_string_lossy().into_owned();
-    let mut server_env: Vec<(&'static str, String)> = ["KELVIN_AGENT_NAME", "KELVIN_AGENT_RUN"].into_iter().filter_map(|key| var(key).map(|value| (key, value))).collect();
+    let mut server_env: Vec<(&'static str, String)> = ["KELVIN_AGENT_NAME", "KELVIN_AGENT_RUN", "KICAD_STOCK_DATA_HOME"].into_iter().filter_map(|key| var(key).map(|value| (key, value))).collect();
     server_env.push(("XDG_CONFIG_HOME", folders.config_home.to_string_lossy().into_owned()));
     let agent = format!("kelvin-{run}");
-    let held = Held { agent: &agent, tools: (port != NO_TOOLS).then_some(Tools { kelvin: &kelvin, port, env: server_env }), search: search == "1" };
+    let tools = if port == NO_TOOLS {
+        None
+    } else {
+        let mut command = vec![kelvin];
+        let task = port.starts_with('[');
+        if task {
+            let args: Vec<String> = serde_json::from_str(port).map_err(|error| format!("Invalid Kelvin task. {error}"))?;
+            let [mcp, job, name, level, grant, project] = args.as_slice() else { return Err("Incomplete Kelvin task".into()) };
+            if mcp != "mcp" || job != "--job" || level != "--level" || !Path::new(project).is_absolute() {
+                return Err("Invalid Kelvin task".into());
+            }
+            crate::access::Job::parse(name)?;
+            crate::access::Level::parse(grant)?;
+            command.extend(args);
+        } else {
+            command.extend(["mcp".to_owned(), "--attach".to_owned(), port.to_owned()]);
+        }
+        Some(Tools { command, task, env: server_env })
+    };
+    let held = Held { agent: &agent, tools, search: search == "1" };
     let work = std::env::current_dir().map_err(|error| format!("kelvin: {error}"))?;
     let private = work.join("opencode");
     lay_out(&private).map_err(|error| format!("kelvin: {} could not be prepared: {error}", private.display()))?;
     let env = fence_env(&private, content(settings, &held), held.search);
     let program = Path::new(program);
     check(program, &env, &held, &work.join("opencode-checked"))?;
+    let (program, script) = crate::programs::run::unwrapped(Path::new(program), std::env::var_os("PATH").as_deref()).unwrap_or_else(|| (program.into(), None));
     let mut command = Command::new(program);
-    command.args(args).envs(env.iter().map(|(key, value)| (key, value))).env_remove("OPENCODE_CONFIG");
+    command.args(script).args(args).envs(env.iter().map(|(key, value)| (key, value))).env_remove("OPENCODE_CONFIG");
     if args.first().is_some_and(|word| word == "run") {
         command.args(["--pure", "--agent", &agent]);
     }

@@ -56,13 +56,13 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: hridaya423/kelvin/.github/actions/board-diff@v0.2.6
+      - uses: hridaya423/kelvin/.github/actions/board-diff@board-diff-v1
 ```
 
 - `pull-requests: write` posts the comment.
 - `contents: write` shows the pictures inside the comment: they go to a branch of their own, `kelvin-board-pictures`, never to your other branches. You can delete that branch at any time; old comments then lose their pictures. With `contents: read`, the comment links to the pictures in the run instead.
 - A pull request from a fork gets a read-only token, so the result goes to the job summary and the pictures stay with the run. Do not switch to `pull_request_target` to change that.
-- It runs on Linux x86_64 runners and downloads the latest Kelvin release, checked against the release's checksum. Set `with: version: 0.2.5` to stay on one release.
+- It runs on Linux x86_64 runners, installs a software renderer (`mesa-vulkan-drivers`) if there is none, and downloads the latest Kelvin release, checked against the release's checksum. Set `with: version: 0.2.6` to stay on one release.
 
 ### Simulate
 
@@ -113,6 +113,22 @@ kelvin pcb stitch board.kicad_pcb --net GND --along edge --spacing 2
 - `kelvin pcb stitch BOARD --net NAME` places stitching vias along the board edge, along a zone outline or in a grid over the filled copper of a zone (`--along edge|zone|area`), spaced 2 mm apart by default (`--spacing MM`). Any via that would break a design rule is skipped. `--keep-away NET=MM` (repeatable) keeps the vias at least that far from the copper of a net on every layer, for example from an antenna feed.
 
 These commands exit with `1` without saving if Kelvin's checks hold the change back (new DRC or ERC errors, changed rules, or pads off their nets). Pass `--force` to save anyway.
+
+## Circuit JSON
+
+```text
+kelvin circuit-json import design.circuit.json --to board.kicad_pcb
+kelvin circuit-json export board.kicad_pcb --to design.circuit.json
+```
+
+[Circuit JSON](https://github.com/tscircuit/circuit-json) is the interchange format of tscircuit. KiCad's files stay Kelvin's own format: these commands convert a copy and never write over an existing file.
+
+Only the board is converted, not the schematic. The two formats do not hold the same things, so each run lists what it left out, which fields it did not carry and what it approximated. Pass `--json` for the full list with the ID of each element. Read it before you rely on the result:
+
+- Design rules, net classes, the stack-up and zone settings are not carried. Run DRC with your own rules after an import.
+- An export keeps the filled copper of a zone, not its outline and fill rules. Fill the zones first.
+- Arc tracks become straight segments. A pad shape that Circuit JSON lacks becomes a polygon, or is listed as not converted.
+- Circuit JSON names copper layers up to `inner8`. Items on further layers are left out and listed.
 
 ## Update Kelvin
 

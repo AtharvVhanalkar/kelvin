@@ -272,6 +272,7 @@ interface KelvinExport {
  * Example: return kelvin.parts.search("AMS1117-3.3")
  */
 interface KelvinParts {
+  (filter?: string | string[] | Partial<Record<string, string | string[] | boolean | number>>): KelvinPart[];
   /**
    * LCSC search, exact part numbers first. Needs network.
    * limit is 1 to 50 (default 10). price is USD, null when unknown.
@@ -362,6 +363,149 @@ interface KelvinCheck {
 }
 
 /**
+ * Check the parts of the board before an order: LCSC stock and prices for a number of boards, and replacements to
+ * offer. Kept beside the design; the design does not change and the user picks.
+ * Example: return kelvin.order.check({boards: 30})
+ */
+interface KelvinOrder {
+  /**
+   * Looks up every fitted part with an LCSC number for this many boards. lines puts short and missing parts first, then
+   * the costliest. Prices are USD for the quantity needed; parts_cost adds JLCPCB's $3 for each part type that is not
+   * basic. no_number names the parts without an LCSC number. Refused until the user has allowed lookups for this project.
+   * Example: return kelvin.order.check({boards: 30})
+   */
+  check(options: { boards: number }): { boards: number; parts_cost: number; lines: { parts: string[]; value: string; number: string; need: number; mpn?: string; package?: string; stock?: number; each?: number | null; cost?: number; basic?: boolean; short?: true; not_at_lcsc?: true }[]; no_number: string[]; swaps: { parts: string[]; to: string }[]; next: string; cheaper_lines_left_out?: number };
+  /**
+   * Offer one replacement: parts that share a part number now, to as the LCSC number of the new part, why in one plain
+   * sentence. Kelvin looks the part up and works out the saving. Refused when LCSC has fewer than the boards need. A new
+   * offer for the same parts replaces the earlier one.
+   * Example: return kelvin.order.swap({parts: ["U3"], to: "C2837", why: "Same pins, and LCSC has plenty."})
+   */
+  swap(options: { parts: string[]; to: string; why: string }): { offered: string; package: string; stock: number; saves: number; check?: string };
+}
+
+/**
+ * A place in the case, in mm. The origin is the middle of the board outline, x to the right, y to the back, z = 0 at the
+ * top face of the board. A height is a number or a level with an offset: "top", "rim" (where lid and base meet), "board",
+ * "seat" (board underside), "floor" (inside floor), "bottom", such as "rim-2".
+ */
+type CaseHeight = number | string;
+
+/**
+ * One solid. on: a shape on an outside face; at is [along, height] on left, right, front, back and [x, y] on top, bottom;
+ * a cut goes through the wall unless depth is given, an add stands out by depth. rect, slot and circle are sizes across,
+ * hex is across flats, text is letters of height size (depth 0.6 when not given). A cut through the case gets a softened rim.
+ * box is two corners, r rounds its upright edges. cyl is [x, y] with diameter d (d2 at the upper end makes a cone).
+ * A flat outline with z stands up from z[0] to z[1], taper in degrees leans its sides in. ball is a centre, d per axis
+ * makes an egg or a pebble. hull is the solid around points: any faceted body. path draws the outline along points: tubes,
+ * rims, rings, springs, handles. loft joins outlines at rising heights: wings, keycaps, bodies that swell and narrow. spin
+ * turns [radius, z] points around the upright axis: knobs, wheels, domes. smooth makes the line through the points flow.
+ * piece is a copy of another piece. outline is the board outline grown by that much. mirror flips across x, y or z = 0,
+ * then rotate turns in degrees about the shape's own middle or about, then move shifts.
+ */
+type CaseShape = (CaseFlat & { on: "left" | "right" | "front" | "back" | "top" | "bottom"; at: [number, CaseHeight]; depth?: number }
+  | CaseFlat & { z: [CaseHeight, CaseHeight]; at?: [number, number]; taper?: number }
+  | { box: [number, number, CaseHeight, number, number, CaseHeight]; r?: number }
+  | { cyl: [number, number]; d: number; d2?: number; z: [CaseHeight, CaseHeight] }
+  | { ball: CasePoint; d: number | [number, number, number] }
+  | { hull: CasePoint[] }
+  | CaseFlat & { path: CasePoint[]; smooth?: boolean; closed?: boolean }
+  | { loft: (CaseFlat & { z: CaseHeight; at?: [number, number] })[]; smooth?: boolean }
+  | { spin: [number, CaseHeight][]; smooth?: boolean; angle?: number; at?: [number, number] }
+  | { piece: string }
+  | { outline: number; z: [CaseHeight, CaseHeight] }) & { mirror?: "x" | "y" | "z"; rotate?: [number, number, number]; about?: CasePoint; move?: [number, number, number] };
+type CasePoint = [number, number, CaseHeight];
+/** A flat outline: one of circle, slot, rect, hex, text, poly or curve (a smooth closed line through the points). */
+type CaseFlat = { circle?: number; slot?: [number, number]; rect?: [number, number]; hex?: number; text?: string; poly?: [number, number][]; curve?: [number, number][]; size?: number; r?: number; turn?: number };
+
+/** One step on a piece, done in order. round and bevel take the edges of a face, the upright corners, all edges, or the edges inside a box. hollow leaves a wall of that thickness; open takes the roof or floor away. */
+type CaseStep = { add: CaseShape[] } | { cut: CaseShape[] } | { keep: CaseShape[] } | { hollow: number; open?: "top" | "bottom" } | ({ round: number } | { bevel: number }) & { where: "top" | "bottom" | "upright" | "all" | [number, number, CaseHeight, number, number, CaseHeight] };
+
+/**
+ * How a piece is made. Pick per piece from quantity, look, use and money; none is the default.
+ * fdm: cheap, at home, shows layers; wall 1.2 or more, air 0.3, no wide roofs. resin (SLA): smooth, fine detail, takes paint
+ * best; wall 1, air 0.2, no closed hollows, more brittle. nylon (MJF, SLS): strong, even matte grain, any shape without
+ * supports; wall 1, air 0.4, large flats can warp. cnc: solid plastic or metal, sharp and exact; wall 1 (metal 0.8), inside
+ * corners r 1.5 or more, pockets no deeper than 4 cutter widths, no closed hollows. metal-print (SLM): metal shapes no cutter reaches, rough until
+ * finished. cast: 10 to 50 copies from a silicone mold; even wall 1.5 or more, taper 1. molded: hundreds and up, the real
+ * product look; even wall 1.5 to 3, taper 1 to 2 on every upright face, round inside corners, ribs half as thick as the wall.
+ */
+type CaseProcess = "fdm" | "resin" | "nylon" | "cnc" | "metal-print" | "cast" | "molded";
+
+type CaseMaterial = "plastic" | "satin" | "gloss" | "clear" | "frosted" | "rubber" | "aluminium" | "aluminium-brushed" | "aluminium-polished" | "anodised" | "anodised-gloss" | "brass" | "brass-polished" | "copper" | "copper-polished" | "steel" | "steel-polished";
+
+/**
+ * An opening for a part: its reference, or the reference with changes. Kelvin takes position, plug size and side from the
+ * board. Without part, side, at and size make a free opening. size is [width, height], margin the air around the plug.
+ */
+type CaseOpening = string | { part?: string; side?: "left" | "right" | "front" | "back" | "top"; at?: [number, number]; size?: [number, number]; margin?: number; r?: number };
+
+/** Everything about a case. Each field has a working default; {} builds a base and lid that fit the board. */
+interface CaseRequest {
+  /** Wall thickness (default 2), floor and lid thickness (wall), air between board and wall (1 to 1.8, to suit the corners), air above the tallest part (2), board height above the floor. */
+  wall?: number; floor?: number; gap?: number; headroom?: number; standoff?: number;
+  /** Radius of the outside corners seen from above (default suits the size) and of the top edge (2.2). */
+  corner?: number; edge?: number;
+  /** "#rrggbb" for each piece, in the pictures and the STEP file. Default is a dark base and a light lid. */
+  colors?: Record<string, string>;
+  /** What each piece is made of (default plastic). It sets the look and the weight. anodised, satin, gloss, clear and plastic take colors; the other metals have their own. Metal needs shell with screws, or free pieces. */
+  materials?: Record<string, CaseMaterial>;
+  /** How each piece is made. The reply says in make how to order it. */
+  process?: Record<string, CaseProcess>;
+  /** Where a piece stands, once for each copy: turned about the origin, then moved. One file is printed several times. */
+  place?: Record<string, { rotate?: [number, number, number]; move?: [number, number, number] }[] | null>;
+  /** Pieces that are bought (screws, motors, switches, bearings): shown and checked for overlap, not printed. */
+  bought?: string[];
+  /** Pieces to lift off in the open view. Default is the lid. */
+  apart?: string[];
+  /** screws: from below through the mounting holes. snap: no hardware. Default is screws with two holes or more. */
+  join?: "screws" | "snap";
+  /** Default: every connector at the board edge. */
+  openings?: CaseOpening[];
+  /** Real heights in mm for parts whose 3D model is missing or wrong, by reference. */
+  heights?: Record<string, number>;
+  /** Steps on "base" and "lid" after the shell is made, or new pieces such as a button or a stand. */
+  pieces?: Record<string, CaseStep[] | null>;
+  /** false leaves the base and lid out: pieces make the whole design. */
+  shell?: boolean;
+  /** Start from the saved request; the given fields replace its fields, pieces and heights by name. */
+  keep?: boolean;
+}
+
+/** Parts without a 3D model: their height is only a guess, height_guess mm. more counts flat ones such as resistors. */
+type CaseGuess = { parts: string[]; more: number; height_guess: number };
+
+/**
+ * A case, or any solid design, around the open board: printed, machined, cast or molded. The design does not change. Files go to case/ as STEP and STL.
+ * Example: return kelvin.case.build({join: "snap", corner: 6})
+ */
+interface KelvinCase {
+  /**
+   * What has to fit: size [w, d, t], holes [x, y, d], the space above and below the board, connectors with their side,
+   * and parts as [ref, x0, y0, z0, x1, y1, z1]. refs asks for certain parts. past_edge names other parts that reach over
+   * the board edge. saved.changed lists what moved on the board since the case was built.
+   * Example: return kelvin.case.measure()
+   */
+  measure(options?: { refs?: string | string[] }): { size: [number, number, number] | null; outline: unknown; holes: number[][]; above: number; below: number; connectors: { part: string; side: string; sticks_out: number; plug?: number[] }[]; parts: (string | number)[][]; past_edge?: string[]; more_parts?: number; no_model?: CaseGuess; saved?: { request: CaseRequest; changed: string[] } };
+  /**
+   * Builds the case and checks it: closed solids, no overlap, free plugs, the board can be put in, no part touches the
+   * case. problems must be empty before the case is ready. closed lists connectors without an opening. The first case
+   * downloads the tools once. A call replaces the earlier case.
+   * Example: return kelvin.case.build({openings: ["J1", {part: "D1", side: "top", size: [3, 3]}], pieces: {lid: [{cut: [-10, -5, 0, 5, 10].map(x => ({on: "top", at: [x, 12], slot: [2.5, 14]}))}, {add: [{on: "top", at: [0, -15], text: "SENSOR", size: 5, depth: 0.6}]}]}})
+   * Example of a free design: return kelvin.case.build({shell: false, materials: {ring: "brass-polished"}, pieces: {body: [{add: [{ball: [0, 0, 4], d: [96, 70, 40]}]}, {keep: [{box: [-60, -60, -20, 60, 60, 3]}]}, {hollow: 2.2, open: "top"}], ring: [{add: [{path: [[40, 0, 3], [0, 30, 3], [-40, 0, 3], [0, -30, 3]], smooth: true, closed: true, circle: 3}]}], foot: [{add: [{cyl: [0, 0], d: 9, z: [-18, -14]}]}]}, place: {foot: [{move: [20, 10, 0]}, {move: [-20, 10, 0]}, {move: [0, -14, 0]}]}})
+   * Example after the board changed: return kelvin.case.build({keep: true})
+   */
+  build(request: CaseRequest): { pieces: Record<string, { box: number[]; grams: number; copies?: number; make?: string }>; problems: string[]; outside?: number[]; join?: string; levels?: Record<string, number>; openings?: string[]; closed?: string[]; screws?: string[]; notes?: string[]; no_model?: CaseGuess; files?: string[]; would_write?: string[] };
+  /**
+   * Compares STEP files with the board: hits names the parts that touch the case. Without files it checks the case in
+   * case/ and lists what changed on the board since. For a bought case, box shows where it lies; move [x, y, z] and turn
+   * (degrees, first) bring it to the board. The files keep KiCad's STEP position: x, -y, z = 0 in the middle of the board.
+   * Example: return kelvin.case.check({files: ["bought/case.step"], move: [100, -80, 0]})
+   */
+  check(options?: { files?: string[]; move?: [number, number, number]; turn?: number }): { files: { file: string; box: number[]; hits: string[] }[]; changed?: string[]; no_model?: CaseGuess };
+}
+
+/**
  * ngspice simulation of the open schematic or of netlist text: no shell and no file.
  * Level project runs only text that cannot read files outside the project or run programs; the refusal names the line. Other sim.* operations need level all.
  * A run never changes the design. The reply is bounded: at most 3 KB by default, 12 KB with detail: true, numbers rounded to
@@ -449,6 +593,8 @@ declare namespace kelvin {
    * Globs in ref, value, net, name and text (R*, U1?, /USB*). Returns every match unless limit is given.
    * Pins take ref, net, name, near and box; labels net, near and box; sheets none; fields ref, text and field. Use kind "text" for board text and text boxes by layer or text glob, excluding footprint and schematic fields.
    * Defaults: kind "part", all matches, from 0, radius 5 with near, and a few fields per kind (fields: ["*"] gives all). Positions, sizes, box and radius are in mm.
+   * For kind "field", request fields:["on","field","id","part_id"]. On the board, id now targets the label itself. Scripts that used it to move or query the footprint must use part_id instead.
+   * Standalone text has no part_id. Schematic fields keep the symbol id. Pass the whole row to kelvin.patch to edit a schematic field.
    * find({kind:"hole"}) lists pad and via drills in mm. x and y are drill centres. Slots have drill width, length and two end centres. Use fields:["*"] for ids, plating and layer span. A ref filter omits vias.
    * find("graphic","Edge.Cuts") gives board shapes. Open paths have optional ends [x1,y1,x2,y2]. On Edge.Cuts, loose lists unpaired ends within the 0.01 mm joining tolerance and gap gives the nearest other end's distance in mm. Footprint graphics are excluded.
    * Zones filter by net, layer, near and box; shapes by layer, near and box; symbols and power by ref, value, near and box. Use find("power","GND") for supply symbols with sheet, position and id. A second string selects a net for zone, label or net and a reference for track or via. A UUID or #handle as the first argument returns that one item, as kelvin.item does.
@@ -622,7 +768,7 @@ declare namespace kelvin {
   namespace lib {
     /**
      * Makes a library symbol and its linked footprint together. register: true writes <library>.kicad_sym and <library>.pretty at once and adds them to the project's tables; with no project it writes them into this folder. An existing name is refused.
-     * Pads: give each pin at_mm and size_mm (drill_mm makes it through-hole), or give package with its dimensions in mm: connector rows, columns, pitch, body, pad, drill; dip pins, pitch, row_spacing, body, pad, drill; soic, sot and qfp pins, pitch, body, span, lead_length, lead_width; qfn the same without body; exposed_pad on soic, qfp and qfn; bga rows, columns, pitch, body, ball, depopulated; chip length, width, terminal. A size takes a number or [minimum, maximum]. pad sets the defaults for all pins; pads lists the pads apart from the pins; holes adds plain holes such as locating pegs.
+     * Pads: give each pin at_mm and size_mm (drill_mm makes it through-hole; [width, height] makes a slot), or give package with its dimensions in mm: connector rows, columns, pitch, body, pad, drill; dip pins, pitch, row_spacing, body, pad, drill; soic, sot and qfp pins, pitch, body, span, lead_length, lead_width; qfn the same without body; exposed_pad on soic, qfp and qfn; bga rows, columns, pitch, body, ball, depopulated; chip length, width, terminal. A size takes a number or [minimum, maximum]. pad sets the defaults for all pins; pads lists the pads apart from the pins; holes adds plain holes such as locating pegs.
      * A package numbers its pads from the top left, down and around; a connector across its rows, a BGA by its balls; the exposed pad comes last. Pin types: passive, input, output, bidirectional, tri_state, power_in, power_out, open_collector, open_emitter, no_connect; pin_type sets one for all. ~{NAME} draws a bar. side places a pin on the symbol.
      * body_mm [w, h] draws the body, courtyard_mm is the margin around body and pads (default 0.25), pin1_mark_mm puts a silkscreen dot. The reply lists the pads, body and courtyard as drawn and compares pins with pads. picture: true shows both.
      * paste on a pad sets its solder paste: {coverage: 60, windows: 6} is 60 % of the copper in at least 6 openings, for a ground pad; max_mm2 limits one opening. A no_connect pin is hidden on the symbol as in KiCad's libraries; visible: true shows it.
@@ -630,7 +776,7 @@ declare namespace kelvin {
      * Defaults: reference "U", footprint_library and footprint_name follow library and name.
      * Example: return kelvin.lib.create({register: true, library: "Local", name: "Contact", reference: "J", body_mm: [4, 2], pins: [{number: 1, name: "SIG", type: "passive", side: "left", at_mm: [-1, 0], size_mm: [1, 1]}, {number: 2, name: "GND", type: "passive", side: "right", at_mm: [1, 0], size_mm: [1, 1]}]})
      */
-    function create(spec: { library?: string; register?: boolean; brief?: boolean; picture?: boolean; body_mm?: [number, number]; courtyard_mm?: number; keepouts?: { name: string; box_mm?: [number, number, number, number]; circle_mm?: [number, number, number]; points_mm?: [number, number][]; layers?: string[]; forbids?: ("tracks" | "vias" | "pads" | "copperpour" | "footprints")[] }[]; symbol_file?: string; footprint_folder?: string; pin1_mark_mm?: [number,number]; package?: ({ type: "connector" | "dip" | "chip" | "soic" | "sot" | "qfp" | "qfn" | "bga"; kind?: never } | { kind: "connector" | "dip" | "chip" | "soic" | "sot" | "qfp" | "qfn" | "bga"; type?: never }) & { [dimension: string]: unknown }; pin_type?: string; name: string; reference?: string; description?: string; footprint_library?: string; footprint_name?: string; pad?: { size_mm?: [number,number]; drill_mm?: number; shape?: "rect" | "circle" | "oval" | "roundrect" }; pins: (string | { number?: string | number; name?: string; type?: string; side?: "left" | "right" | "top" | "bottom"; unit?: number; group?: string; visible?: boolean; at_mm?: [number,number]; size_mm?: [number,number]; drill_mm?: number; shape?: string; paste?: number | {coverage: number; windows?: number; max_mm2?: number} })[]; pads?: { number: string | number; at_mm: [number,number]; size_mm?: [number,number]; drill_mm?: number; shape?: string; paste?: number | {coverage: number; windows?: number; max_mm2?: number} }[]; holes?: { at_mm: [number,number]; drill_mm: number }[] }): { symbol: string; footprint: string; pins: number; picture?:string; pads?: number; outline?: string; courtyard_mm?: number; package?: string } | {symbol_id: string; footprint_id: string; verification: object; written: string[]; notes: string[]; library?: string; library_created?: boolean; symbol_file?: string; footprint_folder?: string; drawn?: string};
+    function create(spec: { library?: string; register?: boolean; brief?: boolean; picture?: boolean; body_mm?: [number, number]; courtyard_mm?: number; keepouts?: { name: string; box_mm?: [number, number, number, number]; circle_mm?: [number, number, number]; points_mm?: [number, number][]; layers?: string[]; forbids?: ("tracks" | "vias" | "pads" | "copperpour" | "footprints")[] }[]; symbol_file?: string; footprint_folder?: string; pin1_mark_mm?: [number,number]; package?: ({ type: "connector" | "dip" | "chip" | "soic" | "sot" | "qfp" | "qfn" | "bga"; kind?: never } | { kind: "connector" | "dip" | "chip" | "soic" | "sot" | "qfp" | "qfn" | "bga"; type?: never }) & { [dimension: string]: unknown }; pin_type?: string; name: string; reference?: string; description?: string; footprint_library?: string; footprint_name?: string; pad?: { size_mm?: [number,number]; drill_mm?: number | [number, number]; shape?: "rect" | "circle" | "oval" | "roundrect" }; pins: (string | { number?: string | number; name?: string; type?: string; side?: "left" | "right" | "top" | "bottom"; unit?: number; group?: string; visible?: boolean; at_mm?: [number,number]; size_mm?: [number,number]; drill_mm?: number | [number, number]; shape?: string; paste?: number | {coverage: number; windows?: number; max_mm2?: number} })[]; pads?: { number: string | number; at_mm: [number,number]; size_mm?: [number,number]; drill_mm?: number | [number, number]; shape?: string; paste?: number | {coverage: number; windows?: number; max_mm2?: number} }[]; holes?: { at_mm: [number,number]; drill_mm: number | [number, number] }[] }): { symbol: string; footprint: string; pins: number; picture?:string; pads?: number; outline?: string; courtyard_mm?: number; package?: string } | {symbol_id: string; footprint_id: string; verification: object; written: string[]; notes: string[]; library?: string; library_created?: boolean; symbol_file?: string; footprint_folder?: string; drawn?: string};
 
     /**
      * Library symbols or footprints that match text, best first, with total and hits (id, description, pins or pads, footprint).
@@ -731,7 +877,7 @@ declare namespace kelvin {
    * Example: for (const p of kelvin.parts({value: "10k"})) p.fields.MPN = "RC0603FR-0710KL"
    * Example: return kelvin.parts("U*").map(p => [p.ref, p.x, p.y])
    */
-  function parts(filter?: string | string[] | Partial<Record<string, string | string[] | boolean | number>>): KelvinPart[];
+  const parts: KelvinParts;
 
   /**
    * The bill of materials: one row per part type, without parts that are not fitted or not in the BOM. Columns are Reference, Value, Footprint, Quantity and Symbol, or any field name. With path the rows are also written there.
@@ -774,11 +920,12 @@ declare namespace kelvin {
   function wiring(want: string | [string, string | number, string | null][] | Record<string, any>[] | Record<string, any>, options?: { fix?: boolean }): { checked: number; wrong: { pin: string; has: string; want: string; on?: "board" | "schematic" }[]; missing?: string[]; unlisted?: string[] | string; symbols_moved_apart?: string[]; fixed?: ({ pin: string; has: string; want: string; on?: "board" | "schematic" } | { ref: string; field: string; has: string; want: string })[]; fields?: { ref: string; field: string; has: string; want: string }[]; routes?: Record<string, unknown> };
 
   /**
-   * Draw a sheet the way an engineer does: signals run left to right, parts stand beside the pins they serve, supplies and grounds are power symbols, near pins are wired and far ones labelled. Every pin keeps its net; if one could not, nothing changes. With refs only those symbols move. sheet is left out on a design of one sheet. build already does this for the parts it adds.
+   * Draw a sheet the way an engineer does: signals run left to right, parts stand beside the pins they serve, supplies and grounds are power symbols, near pins are wired and far ones labelled. Every pin keeps its net; if one could not, nothing changes. With refs only those symbols move. sheet is left out on a design of one sheet. build already does this for the parts it adds. sections (whole sheet only) draws each titled group in its own frame and notes prints a numbered list; "auto" makes the groups. A section may be {at, wires} as in build, and look lists what to correct. For a title already on the sheet, at names only the parts that move, in the coordinates of the last schematic_at or at: all other parts and wires stay, and the moved parts are wired again.
+   * Example: return kelvin.tidy_schematic({sections: {"3.3 V supply": {at: {C4: [30, 12], R2: [18, 20, 270]}}}})
    * Example: return kelvin.tidy_schematic()
    * Example: return kelvin.tidy_schematic({sheet: "/Power/", refs: ["U1", "C3", "C4"]})
    */
-  function tidy_schematic(options?: { sheet?: string; refs?: string[] }): { arranged: number; wires?: number; labels?: number; power_symbols?: number; paper?: string; left: string[] };
+  function tidy_schematic(options?: { sheet?: string; refs?: string[]; sections?: "auto" | Record<string, string[] | { at: Record<string, [number, number] | [number, number, 0 | 90 | 180 | 270] | [number, number, 0 | 90 | 180 | 270, "x" | "y"]>; wires?: (string | [number, number])[][] }>; notes?: string[] }): { arranged: number; wires?: number; labels?: number; power_symbols?: number; paper?: string; left: string[]; sections?: string[]; look?: string[]; at?: Record<string, string>; no_sections?: string };
 
   /**
    * Write a data file in the project folder: text as given, a list of rows as CSV or TSV by the name, anything else as JSON. Folders are made. The text of a .kicad_sym library or of a .kicad_mod footprint in a .pretty folder is checked and written as KiCad writes it, and the reply lists its pins or pads. Boards and schematics are refused.
@@ -879,13 +1026,6 @@ declare namespace kelvin {
    * Example: return kelvin.commands()
    */
   function commands(): { commands: number; queries: number; groups: string; hint: string };
-  /**
-   * Imports another tool's design (Eagle, Altium, CADSTAR, PADS, EasyEDA, gEDA, LTspice, Allegro, Fabmaster, P-Cad, legacy KiCad) into a new KiCad project and opens it; file can also be a folder or zip of Gerbers and drills, which gives a board only. No design needs to be open. file is the schematic or the board; the other one is found beside it. to is the new .kicad_pro, default the file's name. sch_id picks one schematic of an EasyEDA Pro project. Source layers with no KiCad layer go to user layers, and notes says which and what could not be carried over. Existing files are kept unless overwrite is true. The new design is open from the next call.
-   * At level project the files must be inside the project folder; gEDA, LTspice and Altium schematics need level all.
-   * Example: return kelvin.import({file: "sensor.brd", to: "sensor-rev-e.kicad_pro"})
-   */
-  function importDesign(options: { file: string; to?: string; sch_id?: string; overwrite?: boolean }): { project: string; files: string[]; notes: string[]; design: any; next: string };
-  export { importDesign as import };
   /**
    * Git merge conflicts of a schematic, board or project file. With file, lists each conflict: the part or item it sits in and the text of both sides. With take, "ours" or "theirs" for all or one entry per conflict in the order of the list, writes the resolved file after checking that it reads. An entry {text} puts other text there. The next call reads the file again.
    * Example: return kelvin.conflicts({file: "amp.kicad_sch", take: ["ours", "theirs", {text: '(property "Value" "47k"'}]})
@@ -1000,12 +1140,12 @@ declare namespace kelvin {
      * footprints that the new outline cuts or leaves outside; kelvin.layout.arrange({parts: parts_outside}) brings them in.
      * Defaults: keep_cutouts false, radius 0.
      * With dxf the edge comes from that layer of a DXF file, arcs and cutouts included, and holes names the layer whose circles become mounting holes. The outline keeps the present top left corner unless at_mm gives one; dxf_origin_mm is where the file's 0,0 landed (its y axis points up). marks_mm lists the circles, points and texts on the other layers of the file in board mm. Parts left outside are listed.
-     * A ground or power pour that covered the old board gets the new outline and keeps its settings (pours_follow).
+     * A ground or power pour that covered the old board gets the new outline and keeps its settings and cutouts (pours_follow). A pour stays as drawn if it has an inward notch, leaves a strip wider than about 2 mm along the old edge or has a cutout that reaches past the new edge (pours_kept).
      * Example: return kelvin.board.setOutline({rect: [100, 100, 130, 145]})
      * Example: return kelvin.board.setOutline({dxf: "case.dxf", layer: "OUTLINE", holes: "HOLES"})
      */
-    function setOutline(spec: { dxf: string; layer?: string; holes?: string; at_mm?: [number, number]; units?: "Millimeters" | "Inches" | "Mils"; width?: number }): { outline_mm: [number, number, number, number]; size_mm: [number, number]; removed: number; dxf_origin_mm: [number, number]; marks_mm?: Record<string, ({ circle: [number, number, number] } | { point: [number, number] } | { text: string; at: [number, number] })[]>; pours_follow?: string[]; holes?: { holes: number; footprint: string; refs: string[]; not_in_the_list?: string[] }; parts_outside?: string[]; next?: string };
-    function setOutline(spec: { rect?: [number, number, number, number]; points?: [number, number][]; width?: number; radius?: number; keep_cutouts?: boolean }): { outline_mm: [number, number, number, number]; size_mm: [number, number]; removed: number; deleted: string[]; added: string | string[]; radius_mm?: number; parts_outside?: string[]; pours_follow?: string[] };
+    function setOutline(spec: { dxf: string; layer?: string; holes?: string; at_mm?: [number, number]; units?: "Millimeters" | "Inches" | "Mils"; width?: number }): { outline_mm: [number, number, number, number]; size_mm: [number, number]; removed: number; dxf_origin_mm: [number, number]; marks_mm?: Record<string, ({ circle: [number, number, number] } | { point: [number, number] } | { text: string; at: [number, number] })[]>; pours_follow?: string[]; pours_kept?: string[]; holes?: { holes: number; footprint: string; refs: string[]; not_in_the_list?: string[] }; parts_outside?: string[]; next?: string };
+    function setOutline(spec: { rect?: [number, number, number, number]; points?: [number, number][]; width?: number; radius?: number; keep_cutouts?: boolean }): { outline_mm: [number, number, number, number]; size_mm: [number, number]; removed: number; deleted: string[]; added: string | string[]; radius_mm?: number; parts_outside?: string[]; pours_follow?: string[]; pours_kept?: string[] };
 
     /**
      * Rule areas that keep things out: a circle [x, y, radius], a box or a polygon in mm, on the copper layers named (default all). forbids defaults to everything: tracks, vias, pads, copperpour, footprints. An area of the same name is replaced. Takes one area or a list.
@@ -1063,8 +1203,6 @@ declare namespace kelvin {
     open(options: { model: string; look?: "porcelain" | "dark" | "warm"; open?: boolean; render?: boolean; samples?: number; resolution?: [number, number]; elevation?: number; azimuth?: number }): { script: string; blender: string | null; picture?: string; rendered?: string; opened?: boolean; note?: string; would_open?: string };
   };
 
-  const parts: KelvinParts;
-
   /**
    * Reads a datasheet PDF in the project folder: with neither page nor find, the outline (headings with page numbers);
    * with find, for each phrase the pages holding it and a snippet of each hit (at most max hits per phrase, default 5);
@@ -1078,6 +1216,9 @@ declare namespace kelvin {
 
   /** The datasheet check of the open design; see KelvinCheck. */
   const check: KelvinCheck;
+
+  /** Stock, prices and replacements for an order of the open board; see KelvinOrder. */
+  const order: KelvinOrder;
 
   /** ngspice simulation of the open schematic; see KelvinSim. */
   const sim: KelvinSim;
@@ -1173,6 +1314,10 @@ declare namespace kelvin {
    * A pin is "REF.PIN", by number, full name or a unique slash-separated segment. "U2.XTAL1" matches "XTAL1/PB6". "U1.GND[*]" joins all pins named exactly GND. A power_in pin in no net is refused unless listed in ignore.
    * A symbol pin numbered as a group, such as [1,15,38,39], is one pin on all those pads: any one of the numbers names it, and two numbers of the group in different nets are refused.
    * On an existing design, list only the new parts and name the pins of parts already there in nets: {parts: {R9: "10k 0603"}, nets: {EN: ["R9.1", "U1.3"], GND: ["R9.2"]}}. A net name of the design is joined, and an unnamed net takes the name given. A pin on another named net moves to the net given; rewired lists each such pin. Without board, the new parts are placed near what they connect to and the changed nets are routed. at_mm: [x, y, rotation] on a part puts it at that point instead.
+   * Always give a new schematic of 8 parts or more sections, titled groups in reading order with each decoupling capacitor beside its chip, and notes, up to five short facts the circuit does not show: {sections: {"USB-C input": ["J1", "R1", "R2"], "3.3 V supply": ["U2", "C1", "C2"], "Indicators": ["R7", "D1"]}, notes: ["Hold BOOT and tap RESET to load firmware."]}. Each group gets its own frame.
+   * A section may be your own drawing: {"Left gain": {at: {C1: [-10, 0, 90], U1A: [0, 1], R2: [0, -8, 90]}, wires: [["C1.2", "U1.3"], ["U1.1", [8, 1], [8, -8], "R2.2"]]}}. at is the symbol origin in 1.27 mm steps, x right, y down, then degrees counter-clockwise (0, 90, 180, 270) and a mirror axis. A unit of a multi-unit part is U1A, U1B. lib.symbol gives pins at x_mm, y_mm with y up, so a pin sits at [x_mm / 1.27, -y_mm / 1.27]. A wire is a path of "REF.PIN" and [x, y]. Wires left out are routed, rails get their symbols, parts left out go beside what they connect to, and nets that cross sections get labels. drawing lists what could not be drawn as asked. schematic_at gives where every part of each section stands, as "R1 6,3 R2 16,9,270". Correct either with tidy_schematic.
+   * board.labels prints words beside a pin or a part, {"J1.1": "5V", J1: "DC IN", D1: "PWR"}; board.title prints the name of the board in a free spot. Corners are rounded by 2 mm unless radius_mm says otherwise.
+   * With finish, exposed pads on the poured net get heat vias, a regulator's output tab gets a pour, and finish.measured gives the track length, the part of it on the back, capacitors over 5 mm from the pin they serve and rails with thin track.
    * Repeating the spec keeps existing parts. Unknown build or part keys and conflicting values or footprints stop the build. Compare current and requested before editing an existing part. A refused spec returns
    * {error: "spec", problems} with up to 20 problems. dry_run checks placement without keeping edits. It skips routing even with finish enabled.
    * With nets and finish, a new part with multiple terminals left entirely unwired stops the build. Check nets before explicitly setting unused to "no_connect" for intentional spares.
@@ -1180,7 +1325,7 @@ declare namespace kelvin {
    * kelvin.build({parts: [{ref: "J1", symbol: "Connector:USB_C_Receptacle_PowerOnly_6P", footprint: "Connector_USB:USB_C_Receptacle_GCT_USB4125-xx-x_6P_TopMnt_Horizontal"}, {ref: "SW1", pick: "button", footprint: "Button_Switch_SMD:SW_SPST_B3U-1000P"}, {ref: "R1", pick: "res 330 0603"}, {ref: "R2", pick: "res 10k 0603"}, {ref: "D1", pick: "led 0603"}, {ref: "C1", pick: "cap 100nF 0603"}], nets: {"+5V": ["J1.A9", "J1.B9", "C1.1", "R1.1", "R2.1"], "GND": ["J1.A12", "J1.B12", "C1.2", "SW1.2"], "LED_A": ["R1.2", "D1.A"], "LED_K": ["D1.K", "SW1.1", "R2.2"]}, board: {place: "auto", size_mm: [30, 45], holes: 4}})
    * With board.place "auto", finish:true also routes and tidies new labels. Pass finish:{pour:{net:"GND",layers:["F.Cu"]}} for copper. On an empty board, finish.repositioned counts parts moved to shorten connections after a checked trial. Anchored and preferred parts stay put. If routing blocks or a thermal is starved, a checked trial may use a lower cost for vias. The chosen route reports that cost in via_cost_mm. Inspect finish.unconnected before saving.
    */
-  function build(spec: { parts: Record<string, string | { symbol?: string; pick?: string; footprint?: string; value?: string | number; at_mm?: [number, number] | [number, number, number] }> | { ref: string; symbol?: string; pick?: string; footprint?: string; value?: string | number; at_mm?: [number, number] | [number, number, number] }[]; nets?: Record<string, string[]>; rails?: string[]; unused?: "no_connect" | "leave"; ignore?: string[]; dry_run?: boolean; finish?: boolean | {max_seconds?: number; pour?: {bridge?: boolean; net: string; layers: string[]; clearance_mm?: number; min_width_mm?: number; thermal_gap_mm?: number; spoke_width_mm?: number; pad_connection?: "full" | "solid" | "thermal" | "tht_thermal" | "none"}}; board?: { place?: "auto"; size_mm?: [number, number]; origin_mm?: [number, number]; radius_mm?: number; holes?: number | {count?: number; size?: string; inset_mm?: number; at_mm?: [number, number][]}; labels?: {text: string; near: string; size_mm?: number}[]; keepouts?: {name: string; box_mm: [number, number, number, number]; layers: string[]; forbids: ("tracks" | "vias" | "pads" | "copperpour" | "footprints")[]}[]; anchors_mm?: Record<string, [number, number] | [number, number, number]>; preferred_mm?: Record<string, [number, number] | [number, number, number]>; preferred_max_shift_mm?: number } }): { parts: number; placed: number; kept: number; labels: number; power_symbols: number; no_connects: number; nets: number; rails: string[]; unresolved: string[]; assumed_footprints?: string[]; board_net_names: Record<string, string>; finish?: {applied: boolean; repositioned?: number; blocked?: string[]; route?: {routed: number; of: number; vias: number; shove: boolean; via_cost_mm?: number; stopped?: string; next?: object} | {nets: number; run: false}; pour?: {net: string; added: string[]; kept: string[]; replaced?: {tracks: number; vias: number}; bridges?: {kind:"track"|"via";pad:string;layer:string}[]; starved_thermal?: {pad:string;layer:string;at_mm:[number,number];cause:string}[]}; labels?: {placed: number; left?: {text: string; why: string}[]}; silk?: {moved: number; turned?: number; left: {reference: string; why: string}[]; left_more?: number}; unconnected?: {total: number; nets: string[]}}; board?: { holes?: {symbols: string[]}; preferred?: {placed: number; exact: number; shifted?: {ref: string; wanted_mm: [number, number]; at_mm: [number, number]; shift_mm: number}[]; shifted_more?: number; kept?: string[]}; keepouts?: {added: string[]; kept: string[]}; footprints: number; outline_mm: [number, number, number, number] | null; placed: string; outside_outline: string[]; unplaced?: {ref:string; size_mm:[number,number]; centre_from_anchor_mm:[number,number]}[]; courtyard_overlaps?: number | null; conflicts?: {rule:string; parts:string[]; at_mm:[number,number]}[] }; next: string[] } | { error: "spec"; problems: { part?: string; net?: string; missing_pad?: string; field?: string; current?: string; requested?: string; why: string; fix: string }[] };
+  function build(spec: { parts: Record<string, string | { symbol?: string; pick?: string; footprint?: string; value?: string | number; at_mm?: [number, number] | [number, number, number] }> | { ref: string; symbol?: string; pick?: string; footprint?: string; value?: string | number; at_mm?: [number, number] | [number, number, number] }[]; nets?: Record<string, string[]>; rails?: string[]; sections?: Record<string, string[] | { at: Record<string, [number, number] | [number, number, 0 | 90 | 180 | 270] | [number, number, 0 | 90 | 180 | 270, "x" | "y"]>; wires?: (string | [number, number])[][] }>; notes?: string[]; unused?: "no_connect" | "leave"; ignore?: string[]; dry_run?: boolean; finish?: boolean | {max_seconds?: number; pour?: {bridge?: boolean; net: string; layers: string[]; clearance_mm?: number; min_width_mm?: number; thermal_gap_mm?: number; spoke_width_mm?: number; pad_connection?: "full" | "solid" | "thermal" | "tht_thermal" | "none"}}; board?: { place?: "auto"; size_mm?: [number, number]; origin_mm?: [number, number]; radius_mm?: number; holes?: number | {count?: number; size?: string; inset_mm?: number; at_mm?: [number, number][]}; labels?: Record<string, string> | {text: string; near: string; size_mm?: number}[]; title?: string; keepouts?: {name: string; box_mm: [number, number, number, number]; layers: string[]; forbids: ("tracks" | "vias" | "pads" | "copperpour" | "footprints")[]}[]; anchors_mm?: Record<string, [number, number] | [number, number, number]>; preferred_mm?: Record<string, [number, number] | [number, number, number]>; preferred_max_shift_mm?: number } }): { parts: number; placed: number; kept: number; labels: number; power_symbols: number; schematic_at?: Record<string, string>; drawing?: string[]; no_connects: number; nets: number; rails: string[]; unresolved: string[]; assumed_footprints?: string[]; board_net_names: Record<string, string>; finish?: {applied: boolean; repositioned?: number; blocked?: string[]; route?: {routed: number; of: number; vias: number; shove: boolean; via_cost_mm?: number; stopped?: string; next?: object} | {nets: number; run: false}; pour?: {net: string; added: string[]; kept: string[]; replaced?: {tracks: number; vias: number}; bridges?: {kind:"track"|"via";pad:string;layer:string}[]; starved_thermal?: {pad:string;layer:string;at_mm:[number,number];cause:string}[]}; labels?: {placed: number; left?: {text: string; why: string}[]}; heat_vias?: number; heat_pours?: number; capacitor_vias?: number; stitched?: number; widened?: number; measured?: {track_mm: number; back_mm: number; far_capacitors: string[]; thin_rails: string[]}; silk?: {moved: number; hidden?: string; turned?: number; left: {reference: string; why: string}[]; left_more?: number}; unconnected?: {total: number; nets: string[]}}; board?: { holes?: {symbols: string[]}; preferred?: {placed: number; exact: number; auto?: string[]; shifted?: {ref: string; wanted_mm: [number, number]; at_mm: [number, number]; shift_mm: number}[]; shifted_more?: number; kept?: string[]}; keepouts?: {added: string[]; kept: string[]}; footprints: number; outline_mm: [number, number, number, number] | null; placed: string; outside_outline: string[]; unplaced?: {ref:string; size_mm:[number,number]; centre_from_anchor_mm:[number,number]}[]; courtyard_overlaps?: number | null; conflicts?: {rule:string; parts:string[]; at_mm:[number,number]}[] }; next: string[] } | { error: "spec"; problems: { part?: string; net?: string; missing_pad?: string; field?: string; current?: string; requested?: string; why: string; fix: string }[] };
 
   /**
    * Draws the schematic of an open board that has none: a lost schematic, a reverse engineered or imported board (Gerber, Eagle, Altium). Every footprint that is a part gets a symbol with its reference, value, footprint, fields and DNP, and every pad is connected as on the board.
@@ -1198,6 +1343,15 @@ declare namespace kelvin {
 }
 
 declare namespace kelvin {
+  /**
+   * Imports another tool's design (Eagle, Altium, CADSTAR, PADS, EasyEDA, gEDA, LTspice, Allegro, Fabmaster, P-Cad, legacy KiCad) into a new KiCad project and opens it; file can also be a folder or zip of Gerbers and drills, which gives a board only. No design needs to be open. file is the schematic or the board; the other one is found beside it. to is the new .kicad_pro, default the file's name. sch_id picks one schematic of an EasyEDA Pro project. Source layers with no KiCad layer go to user layers, and notes says which and what could not be carried over. Existing files are kept unless overwrite is true. The new design is open from the next call.
+   * At level project the files must be inside the project folder; gEDA, LTspice and Altium schematics need level all.
+   * Example: return kelvin.import({file: "sensor.brd", to: "sensor-rev-e.kicad_pro"})
+   */
+  function importDesign(options: { file: string; to?: string; sch_id?: string; overwrite?: boolean }): { project: string; files: string[]; notes: string[]; design: any; next: string };
+  export { importDesign as import };
   const _export: KelvinExport;
   export { _export as export };
+  const _case: KelvinCase;
+  export { _case as case };
 }

@@ -95,6 +95,7 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         }
         Action::FinishInteractive if !super::super::tools::finishing_tool(s) => Some("Start a tool that draws several points first."),
         Action::ToggleBottomDock if !super::super::dock::has_content(s, super::super::dock::Side::Bottom) => Some("This view has no bottom panel."),
+        Action::ProjectFiles if !super::super::dock::files::available(s) => Some("Open the board or the schematic of a project first."),
         Action::ToggleLeftDock if !super::super::dock::has_content(s, super::super::dock::Side::Left) => Some("This view has no sidebar."),
         Action::ToggleInspector if !super::super::dock::has_content(s, super::super::dock::Side::Right) => Some("This view has no inspector."),
         Action::RouteAutoroute if !super::super::workspace::split::shows(s, View::Board) => Some("The board editor routes."),
@@ -183,7 +184,8 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Action::KeepRoutes | Action::DiscardRoutes if !super::super::tools::autoroute_review_open(s) => Some("No autoroute review is open."),
         Action::AcceptProposal | Action::RejectProposal if s.doc.agent.proposal.is_none() => Some("No agent proposal waits."),
         Action::AcceptProposal if s.proposal_stale() => Some("The proposal no longer applies."),
-        Action::StopAgent if s.agent_bar.running.is_none() && s.agent_bar.warm.is_none() && s.agents.sessions.is_empty() && s.agents_at_work().is_none() => Some("No agent runs."),
+        Action::FollowAgent if s.newest_cursor().is_none() => Some("No agent has edited yet."),
+        Action::StopAgent if !s.agent_bar.busy() && s.agent_bar.warm.is_none() && s.agents.sessions.is_empty() && s.agents_at_work().is_none() => Some("No agent runs."),
         Action::KeepAgentRun | Action::UndoAgentRun if s.agents.run_card.is_none() => Some("No agent run to settle."),
         Action::AgentBar | Action::AgentMode if s.engine.is_none() => Some("Open a project first."),
         Action::ZoomSelection if s.ui.view == View::Board3d => Some("The 3D viewer has no selection."),

@@ -2,7 +2,7 @@
 
 This page covers drawing and editing `.kicad_sch` schematic sheets in Kelvin: placing symbols, wiring connections, organizing sub-sheets, running electrical rules checks (ERC), updating the PCB, running SPICE simulations, and generating a bill of materials.
 
-Open the **Schematic** view to edit a project's sheets. Placing tools sit in the tool strip at the bottom of the canvas, the **Sheets** tree sits in the left sidebar, and **Checks** opens on the right for ERC. All of KiCad's schematic menus (**File**, **Edit**, **View**, **Place**, **Inspect**, **Tools**, and **Preferences**) and commands are present, and you can run any command named here from the [command palette](window.md#search-and-the-command-palette).
+Open the **Schematic** view to edit a project's sheets. Placing tools sit in the tool strip at the bottom of the canvas, the **Sheets** tree sits in the left sidebar, and the right panel has two tabs, **Properties** (`Alt+I`) and **Checks** (`Alt+C`) for ERC. With nothing selected, Properties shows the sheet and its title block. All of KiCad's schematic menus (**File**, **Edit**, **View**, **Place**, **Inspect**, **Tools**, and **Preferences**) and commands are present, and you can run any command named here from the [command palette](window.md#search-and-the-command-palette).
 
 ## Place and wire
 
@@ -69,6 +69,14 @@ Kelvin includes KiCad's stock symbol and footprint libraries.
 - Drop a part ZIP from SnapEDA, Ultra Librarian, Samacsys or EasyEDA on the window. Kelvin shows what it found and whether pins and pads match, adds the part to the project library `kelvin-parts` and starts placing it. It asks before it replaces a different part.
 - Type an LCSC number such as `C6186` in the command palette to add that part and place it. Stock and price show with the date they were read.
 
+### Online parts
+
+Open the parts panel with `\` to search LCSC Mall. **All** searches LCSC Mall and PartReel together and alternates their results. **LCEDA** and **PartReel** search one library each.
+
+PartReel is a community registry of KiCad parts. Its rows show "PartReel" in the Number column, have no price or stock, and say "Unverified" when PartReel hasn't checked them. Check such a part against its datasheet.
+
+**Place** imports the selected part into `libs/kelvin-parts` in your project and starts placing its symbol. Save any open edits to that library first.
+
 ## Check the schematic
 
 Before moving to layout, run **Inspect > Electrical Rules Checker** or click **Run ERC** in the **Checks** panel. Use **Next Marker** and **Previous Marker** in the **Inspect** menu to step through findings. See [Checks](checks.md).
@@ -84,6 +92,18 @@ To reuse a circuit together with its PCB layout, select it in the schematic and 
 ## Simulate
 
 Open **Inspect > Simulator** to run SPICE simulations with ngspice. Use **Probe Schematic...** (`Shift+P`) and **Add Tuned Value...** (`Shift+T`) directly on the schematic. The Windows, macOS and Linux packages include ngspice.
+
+The first time the simulator opens, a guide takes you through the setup:
+
+1. **A source.** Place a voltage source (**Add voltage source**) and wire it into the circuit.
+2. **Ground.** Every circuit needs a GND symbol. **Add ground** places one.
+3. **Analysis.** Choose **Over time (transient)**, **Over frequency (AC)**, **Sweep a source (DC)** or **Steady values (operating point)**. AC needs a source with an AC value, such as `ac=1`. If the schematic holds a SPICE directive such as `.tran 5u 5m`, **As the schematic says** uses it.
+4. **Signals.** Pick the net voltages to plot. If you pick none, Kelvin plots the first two.
+5. **Run simulation.**
+
+Press **Guide** in the simulator header to show or hide these steps.
+
+To try a circuit that already works, choose **Open example circuit**. Kelvin copies an RC low-pass filter (1 kΩ, 159 nF, corner at 1 kHz) into `Kelvin demos` in your projects folder, opens it and runs it. The output is about 71 % of the input and 45° behind it.
 
 ## Bill of materials
 

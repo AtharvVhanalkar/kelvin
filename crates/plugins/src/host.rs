@@ -5,8 +5,7 @@ use kelvin_engine::pcb::board_outline::board_polygon_outlines;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 use kelvin_engine::progress_reporter::ProgressReporter;
 
 use crate::clock::{Clock, Limits};
@@ -19,9 +18,8 @@ use crate::outputs::{Outputs, Reach};
 use crate::outside;
 use crate::panel;
 use crate::policy::{self, Caller, Level, Permission, Permissions};
-use crate::parts;
 use crate::reads::{self, Check, PartKind};
-use crate::reference;
+use crate::{parts, reference};
 use crate::registry::Plugin;
 use crate::run::{Mode, Script};
 use crate::stitch;
@@ -116,6 +114,22 @@ impl HostState {
             return None;
         }
         writes_or_starts(op)
+    }
+
+    pub(crate) fn gate(&self, op: &str) -> Result<(), Failure> {
+        let Some(target) = writes_or_starts(op) else { return Ok(()) };
+        if self.mode == Mode::Preview {
+            return if op == "part_import" { Err(no_preview_download(target)) } else { Ok(()) };
+        }
+        if self.for_agent() && self.draft.edited_since(&self.clean) {
+            return Err(Failure::new(
+                "the design changes of this run are not accepted",
+                target,
+                "a file written now would show a design the user has not accepted",
+                "leave this call out of the run; when the user has accepted the proposal, call execute again with only this call",
+            ));
+        }
+        Ok(())
     }
 
     pub(crate) fn simulates_apart(&self, op: &str) -> bool {
@@ -259,6 +273,7 @@ fn writes_or_starts(op: &str) -> Option<&'static str> {
         "part_zip" => "kelvin.parts.importZip",
         "part_create" => "kelvin.parts.create",
         "blender_open" => "kelvin.blender.open",
+        "case_build" => "kelvin.case.build",
         _ => return None,
     })
 }
@@ -319,6 +334,7 @@ const NEEDS: &[(&str, &str, &[Need])] = &[
     ("sim_run", "kelvin.sim.run", &[READS_SCHEMATIC, OPENS_PROGRAMS]),
     ("blender_open", "kelvin.blender.open", &[OPENS_PROGRAMS, WRITES_FILES]),
     ("zones_at", "kelvin.board.zonesAt", &[READS_BOARD]),
+    ("stale_pours", "kelvin.board.setOutline", &[READS_BOARD]),
     ("checkpoint", "kelvin.checkpoint", &[Need::AnyRead]),
 ];
 
@@ -409,26 +425,10 @@ fn unknown(name: &str, kind: &str) -> Failure {
 }
 
 impl Host<'_> {
-    fn gate(&self, op: &str) -> Result<(), Failure> {
-        let Some(target) = writes_or_starts(op) else { return Ok(()) };
-        if self.state.mode == Mode::Preview {
-            return if op == "part_import" { Err(no_preview_download(target)) } else { Ok(()) };
-        }
-        if self.state.for_agent() && self.state.draft.edited_since(&self.state.clean) {
-            return Err(Failure::new(
-                "the design changes of this run are not accepted",
-                target,
-                "a file written now would show a design the user has not accepted",
-                "leave this call out of the run; when the user has accepted the proposal, call execute again with only this call",
-            ));
-        }
-        Ok(())
-    }
-
     pub fn call(&mut self, op: &str, args: Value) -> Result<Value, Failure> {
         let name = reference::kelvin_name(op);
         let operation = if name.is_empty() { op } else { name };
-        self.gate(op).map_err(|failure| failure.detailed(operation, Effects::UNTOUCHED))?;
+        self.state.gate(op).map_err(|failure| failure.detailed(operation, Effects::UNTOUCHED))?;
         let effects = if writes_or_starts(op).is_some() { Effects::UNKNOWN_OUTPUT } else { Effects::UNTOUCHED };
         self.dispatch(op, args).map_err(|failure| {
             let failure = failure.detailed(operation, effects);
@@ -439,6 +439,16 @@ impl Host<'_> {
 
     fn dispatch(&mut self, op: &str, args: Value) -> Result<Value, Failure> {
         let permissions = &self.state.permissions;
+        if let Some(job) = permissions.task {
+            let kept = |folder: &str| args["path"].as_str().is_some_and(|path| path.trim_start_matches("./").starts_with(folder));
+            if op == "file_write" && let Some(folder) = permissions.task_output.filter(|folder| kept(folder) || !permissions.has(Permission::FilesWrite)) {
+                permissions.level().expect("task level").require(if job.sets_project() { Level::Design } else { Level::Project }, "kelvin.write")?;
+                return crate::files::task_write(self.engine, &self.state.reach, &mut self.state.outputs, folder, parse(op, args)?);
+            }
+            if matches!(op, "sim_run" | "import" | "part_import" | "plugins" | "plugin" | "editor_sheet") {
+                return Err(Failure::new("unsupported in a task", op, job.name(), "use the open task design"));
+            }
+        }
         if let Some((_, target, needed)) = NEEDS.iter().find(|(name, ..)| *name == op) {
             for needed in *needed {
                 if op == "sim_run" && *needed == OPENS_PROGRAMS && permissions.simulates_strictly() {
@@ -462,7 +472,7 @@ impl Host<'_> {
             let here = Engine::in_folder(folder);
             return match op {
                 "file_list" => crate::files::list(&here, parse(op, args)?),
-                "file_read" => crate::files::read(&here, parse(op, args)?),
+                "file_read" => crate::files::read(&here, None, parse(op, args)?),
                 "conflicts" => crate::conflicts::conflicts(&here, permissions, &self.state.reach, &mut self.state.outputs, parse(op, args)?),
                 _ => datasheet::datasheet(&here, &self.state.reach, &mut self.state.datasheets.pages, permissions, parse(op, args)?),
             };
@@ -551,7 +561,7 @@ impl Host<'_> {
                 stitch::pours(self.engine, &net)
             }
             "file_write" => crate::files::write(self.engine, &self.state.reach, &mut self.state.outputs, parse(op, args)?),
-            "file_read" => crate::files::read(self.engine, parse(op, args)?),
+            "file_read" => crate::files::read(self.engine, permissions.task.and_then(policy::Job::folder), parse(op, args)?),
             "file_list" => crate::files::list(self.engine, parse(op, args)?),
             "conflicts" => crate::conflicts::conflicts(self.engine, permissions, &self.state.reach, &mut self.state.outputs, parse(op, args)?),
             "diff" => crate::insight::diff(self.engine, parse(op, args)?),
@@ -599,6 +609,7 @@ impl Host<'_> {
             "commands" => Ok(self.commands(args["filter"].as_str().unwrap_or_default(), args["api"] == true)),
             "help" => help(args["name"].as_str().unwrap_or_default(), self.state),
             "outline" => self.outline(),
+            "stale_pours" => Ok(json!(self.state.draft.stale_pours(self.engine.design()).collect::<Vec<_>>())),
             "selection" => Ok(json!(self.state.selection)),
             "plugins" => Ok(json!(self.state.callable.iter().map(|plugin| json!({ "id": plugin.manifest.id, "name": plugin.manifest.name, "description": plugin.manifest.description, "params": plugin.manifest.params })).collect::<Vec<_>>())),
             "zones_at" => {

@@ -13,13 +13,14 @@ use kelvin_render::pcb::HighContrastMode;
 use rune::{Color, Cursor, El, col, el, icon, row, spacer, text};
 use rune_kit::{Checkbox, glyphs};
 
+use super::dock::files;
 use super::chrome::{RowState, caps, disabled_with, face, glide, hovered, icon_button, panel, row_state, swap, weighted};
 use super::keymap::Action;
 use super::model::{LayerId, LayerRow};
-use super::{List, State, icons};
+use super::{List, State, View, icons};
 use crate::theme::{Colors, motion, radius, space, text as ty};
-use appearance::Tab;
-use objects::{OBJECT_SETTINGS, SPACER_H, object_row};
+pub(super) use appearance::Tab;
+use objects::{SPACER_H, object_row, shown_settings};
 
 pub use appearance::{Appearance, local_settings, sync_visible_items};
 #[cfg(test)]
@@ -37,7 +38,7 @@ fn swatch(color: Color, copper: bool, visible: bool) -> El {
 }
 
 fn core(s: &State) -> std::ops::RangeInclusive<usize> {
-    let stackup = &s.doc.layers[..s.doc.stackup];
+    let stackup = &s.shown_layers()[..s.shown_stackup()];
     let first = stackup.iter().position(|l| l.id.is_copper()).unwrap_or(0);
     let last = stackup.iter().rposition(|l| l.id.is_copper()).unwrap_or(0);
     first..=last
@@ -58,7 +59,7 @@ fn section(c: &Colors, color: Color, index: usize, core: &std::ops::RangeInclusi
 fn layer_row(s: &State, l: &LayerRow, index: usize) -> El {
     let c = &s.theme.c;
     let id = l.id;
-    let active = s.doc.active_layer == id;
+    let active = s.active_layer() == id;
     let ink = if l.visible { c.ink } else { c.ink_muted };
     let eye = el().key(format!("eye{}", id.0))
         .size(space::FIELD_H, space::FIELD_H)
@@ -70,12 +71,29 @@ fn layer_row(s: &State, l: &LayerRow, index: usize) -> El {
         .role("button")
         .label(format!("{} {}", if l.visible { "Hide" } else { "Show" }, l.name))
         .on_press(move |s: &mut State| {
-            if let Some(l) = s.doc.layers.iter_mut().find(|l| l.id == id) {
+            if let Some(l) = s.shown_layers_mut().iter_mut().find(|l| l.id == id) {
                 l.visible = !l.visible;
             }
-            s.show_layers();
+            s.redraw_layers();
         })
         .child(swap(&glyphs::EYE, &glyphs::EYE_OFF, !l.visible, 16.0, if l.visible { c.ink_muted } else { c.ink_muted.alpha(0.7) }));
+    let color_mark = if index < s.shown_stackup() && id != LayerId::EDGE_CUTS {
+        section(c, s.layer_color(id), index, &core(s), id.is_copper(), l.visible)
+    } else {
+        el().size(SECTION_W, space::ROW_H).center().child(swatch(s.layer_color(id), false, l.visible))
+    }
+    .key(colors::swatch_key(i32::from(id.0)))
+    .role("button")
+    .label(format!("Color of {}", l.name))
+    .on_press(move |s: &mut State| activate(s, id));
+    let color_mark = if s.ui.view == View::Board {
+        color_mark
+            .help("Double click or middle click for color change")
+            .on_double_press(move |s: &mut State| s.press_swatch(i32::from(id.0)))
+            .on_middle_press(move |s: &mut State, _| s.press_swatch(i32::from(id.0)))
+    } else {
+        color_mark
+    };
     row().key(format!("layer{}", id.0))
         .h(space::ROW_H)
         .pl(8.0)
@@ -90,20 +108,7 @@ fn layer_row(s: &State, l: &LayerRow, index: usize) -> El {
         .role("button")
         .label(format!("Make {} the active layer", l.name))
         .on_press(move |s: &mut State| activate(s, id))
-        .child(
-            if index < s.doc.stackup && id != LayerId::EDGE_CUTS {
-                section(c, s.layer_color(id), index, &core(s), id.is_copper(), l.visible)
-            } else {
-                el().size(SECTION_W, space::ROW_H).center().child(swatch(s.layer_color(id), false, l.visible))
-            }
-            .key(colors::swatch_key(i32::from(id.0)))
-            .help("Double click or middle click for color change")
-            .role("button")
-            .label(format!("Color of {}", l.name))
-            .on_press(move |s: &mut State| activate(s, id))
-            .on_double_press(move |s: &mut State| s.press_swatch(i32::from(id.0)))
-            .on_middle_press(move |s: &mut State, _| s.press_swatch(i32::from(id.0))),
-        )
+        .child(color_mark)
         .child(weighted(&l.name, ty::LABEL, ty::LABEL_STRONG, active, ink))
         .child(spacer())
         .children((l.opacity != 100).then(|| {
@@ -113,8 +118,8 @@ fn layer_row(s: &State, l: &LayerRow, index: usize) -> El {
 }
 
 fn activate(s: &mut State, id: LayerId) {
-    s.doc.active_layer = id;
-    s.show_layers();
+    s.set_active_layer(id);
+    s.redraw_layers();
 }
 
 pub fn disclosure(s: &State, key: &str, title: &str, count: Option<usize>, open: bool, toggle: fn(&mut State)) -> El {
@@ -198,7 +203,7 @@ pub fn radio_row(s: &State, key: &str, label: &str, on: bool, right: &str, enabl
 
 fn display_options(s: &State) -> Vec<El> {
     let c = &s.theme.c;
-    let chosen = match s.appearance.high_contrast {
+    let chosen = match s.shown_appearance().high_contrast {
         HighContrastMode::Normal => 0,
         HighContrastMode::Dimmed => 1,
         HighContrastMode::Hidden => 2,
@@ -247,24 +252,38 @@ fn display_options(s: &State) -> Vec<El> {
         .help("Open the folder of the color themes")
         .on_press(State::open_theme_folder)
         .child(text("Open Theme Folder").font(ty::LABEL).color(c.ink));
-    vec![
+    let mut shared = vec![
         label,
         row().px(8.0).pb(4.0).child(choice(s, "inactive", &modes, chosen, |s, i| {
-            s.appearance.high_contrast = appearance::mode_from_index(i as i64);
-            s.show_appearance();
+            s.shown_appearance_mut().high_contrast = appearance::mode_from_index(i as i64);
+            s.show_shown_appearance();
         })),
-        check_row(s, "flip-board", "Flip board view", s.appearance.flipped, s.keymap.caps(Action::FlipBoard), |s| s.run(Action::FlipBoard)),
-        palette,
-    ]
-    .into_iter()
-    .chain(new_theme)
-    .chain(std::iter::once(open_folder))
-    .collect()
+        check_row(s, "flip-board", "Flip board view", s.shown_appearance().flipped, s.keymap.caps(Action::FlipBoard), |s| s.run(Action::FlipBoard)),
+    ];
+    if s.ui.view != View::Footprint {
+        shared.push(palette);
+        shared.extend(new_theme);
+        shared.push(open_folder);
+    }
+    shared
 }
 
-fn tab(s: &State, which: Tab, label: &str) -> El {
+pub fn tab(s: &State, which: Tab, label: &str) -> El {
+    let files = files::chosen(s);
+    let on = !files && s.shown_appearance().tab == which;
+    tab_button(s, label, on, move |s| {
+        s.shown_appearance_mut().tab = which;
+        if files {
+            files::choose(s, false);
+            if s.design_blocks.is_some() {
+                super::design_blocks::toggle(s);
+            }
+        }
+    })
+}
+
+pub fn tab_button(s: &State, label: &str, on: bool, choose: impl Fn(&mut State) + 'static) -> El {
     let c = &s.theme.c;
-    let on = s.appearance.tab == which;
     let face = el().key(format!("tab-{label}"))
         .h(space::ROW_H)
         .px(8.0)
@@ -277,49 +296,60 @@ fn tab(s: &State, which: Tab, label: &str) -> El {
         .label(label)
         .on_press_tx(move |s: &mut State, tx| {
             tx.instant();
-            s.appearance.tab = which;
+            choose(s);
         })
         .child(weighted(label, ty::LABEL, ty::LABEL_STRONG, on, if on { c.ink } else { c.ink_muted }));
     row_state(face, c, if on { RowState::SelectedBar } else { RowState::Rest })
 }
 
-fn header(s: &State) -> El {
+pub(super) fn header(s: &State) -> El {
     let c = &s.theme.c;
+    let hide = if files::chosen(s) {
+        files::hide(s)
+    } else {
+        icon_button(c, "layers-hide".into(), &icons::PANEL_HIDE, space::ROW_H, false)
+            .label("Hide Layers")
+            .help("Hide Layers")
+            .help_keys(s.keymap.caps(Action::ToggleLayers))
+            .on_press(|s: &mut State| s.run(Action::ToggleLayers))
+    };
     row().h(space::CONTROL)
         .pl(4.0)
         .pr(4.0)
         .items_center()
-        .gap(2.0)
+        .children(files::tab(s))
         .child(tab(s, Tab::Layers, s.tr("Layers")))
         .child(tab(s, Tab::Objects, s.tr("Objects")))
         .child(tab(s, Tab::Nets, s.tr("Nets")))
         .child(spacer())
-        .child(
-            icon_button(c, "layers-hide".into(), &icons::PANEL_HIDE, space::ROW_H, false)
-                .label("Hide Layers")
-                .help("Hide Layers")
-                .help_keys(s.keymap.caps(Action::ToggleLayers))
-                .on_press(|s: &mut State| s.run(Action::ToggleLayers)),
-        )
+        .child(hide)
 }
 
 fn layer_rows(s: &State, hover: Option<usize>) -> El {
     let c = &s.theme.c;
-    let stackup = s.doc.stackup;
-    let mut rows: Vec<El> = s.doc.layers[..stackup].iter().enumerate().map(|(i, l)| layer_row(s, l, i)).collect();
-    if stackup < s.doc.layers.len() {
-        let count = s.doc.layers.len() - stackup;
+    let stackup = s.shown_stackup();
+    let mut rows: Vec<El> = s.shown_layers()[..stackup].iter().enumerate().map(|(i, l)| layer_row(s, l, i)).collect();
+    if stackup < s.shown_layers().len() {
+        let count = s.shown_layers().len() - stackup;
         rows.push(disclosure(s, "technical", "Technical", Some(count), s.ui.technical_open, |s| s.ui.technical_open = !s.ui.technical_open));
     }
     if s.ui.technical_open {
-        rows.extend(s.doc.layers[stackup..].iter().enumerate().map(|(i, l)| layer_row(s, l, stackup + i)));
+        rows.extend(s.shown_layers()[stackup..].iter().enumerate().map(|(i, l)| layer_row(s, l, stackup + i)));
     }
     let count = rows.len();
     col().child(glide(List::Layers, hover, space::ROW_H, count, rows, c))
 }
 
-fn object_rows(s: &State) -> El {
-    col().children(OBJECT_SETTINGS.iter().map(|o| match o {
+pub fn flat_rows(s: &State) -> El {
+    col().children(s.shown_layers().iter().enumerate().map(|(i, l)| layer_row(s, l, i)))
+}
+
+pub fn object_rows_height(s: &State) -> f32 {
+    shown_settings(s).map(|o| if o.is_some() { space::ROW_H } else { SPACER_H }).sum()
+}
+
+pub fn object_rows(s: &State) -> El {
+    col().children(shown_settings(s).map(|o| match o {
         Some(o) => object_row(s, o),
         None => el().h(SPACER_H),
     }))
@@ -328,8 +358,12 @@ fn object_rows(s: &State) -> El {
 const FOOT_PAD: f32 = 8.0;
 const FOOT_ROWS_CLOSED: f32 = 3.0;
 const LIST_ROWS_MIN: f32 = 4.0;
+const LIST_H_MIN: f32 = 96.0;
 
 fn display_options_height(s: &State) -> f32 {
+    if s.ui.view == View::Footprint {
+        return 2.0 * space::ROW_H + 4.0 + CHECK_ROW_H;
+    }
     let new_theme = f32::from(u8::from(s.ui.user_theme.is_none()));
     (4.0 + new_theme) * space::ROW_H + 4.0 + CHECK_ROW_H
 }
@@ -338,23 +372,23 @@ const CHECK_ROW_H: f32 = space::ROW_H + 4.0;
 
 pub fn foot_height(s: &State) -> f32 {
     let rows = |open: bool, count: usize| if open { count as f32 * space::ROW_H } else { 0.0 };
-    let presets = space::ROW_H + rows(s.appearance.presets_open, presets::count(s) + 1);
-    let options = space::ROW_H + if s.appearance.options_open { display_options_height(s) } else { 0.0 };
-    FOOT_PAD + presets + viewports::height(s) + options
+    let presets = space::ROW_H + rows(s.shown_appearance().presets_open, presets::count(s) + 1);
+    let options = space::ROW_H + if s.shown_appearance().options_open { display_options_height(s) } else { 0.0 };
+    FOOT_PAD + presets + if s.ui.view == View::Footprint { 0.0 } else { viewports::height(s) } + options
 }
 
 pub fn split(s: &State, upper: f32) -> (f32, f32) {
     let closed = FOOT_PAD + FOOT_ROWS_CLOSED * space::ROW_H;
     let list_min = space::CONTROL + LIST_ROWS_MIN * space::ROW_H + 4.0;
     let shown = foot_height(s).min((upper - list_min).max(closed));
-    ((upper - shown).max(list_min), shown)
+    ((upper - shown).max(LIST_H_MIN), shown)
 }
 
 pub fn foot(s: &State, cap: f32) -> El {
     let c = &s.theme.c;
-    let presets = disclosure(s, "layer-presets", "Layer Presets", Some(presets::count(s)), s.appearance.presets_open, |s| s.appearance.presets_open = !s.appearance.presets_open);
-    let options = disclosure(s, "display-options", "Layer Display Options", None, s.appearance.options_open, |s| {
-        s.appearance.options_open = !s.appearance.options_open
+    let presets = disclosure(s, "layer-presets", "Layer Presets", Some(presets::count(s)), s.shown_appearance().presets_open, |s| s.shown_appearance_mut().presets_open ^= true);
+    let options = disclosure(s, "display-options", "Layer Display Options", None, s.shown_appearance().options_open, |s| {
+        s.shown_appearance_mut().options_open ^= true
     });
     let body = col()
         .key("layers-foot")
@@ -363,10 +397,10 @@ pub fn foot(s: &State, cap: f32) -> El {
         .pb(4.0)
         .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
         .child(presets)
-        .children(s.appearance.presets_open.then(|| col().key("layer-presets-body").transition(motion::fade(motion::FAST, motion::FAST_EXIT)).children(presets::rows(s))))
-        .child(viewports::section(s))
+        .children(s.shown_appearance().presets_open.then(|| col().key("layer-presets-body").transition(motion::fade(motion::FAST, motion::FAST_EXIT)).children(presets::rows(s))))
+        .children((s.ui.view != View::Footprint).then(|| viewports::section(s)))
         .child(options)
-        .children(s.appearance.options_open.then(|| col().key("display-options-body").transition(motion::fade(motion::FAST, motion::FAST_EXIT)).children(display_options(s))));
+        .children(s.shown_appearance().options_open.then(|| col().key("display-options-body").transition(motion::fade(motion::FAST, motion::FAST_EXIT)).children(display_options(s))));
     if foot_height(s) > cap { crate::shell::chrome::scrolled(body.h(cap)) } else { body }
 }
 
@@ -375,13 +409,10 @@ pub fn view(s: &State, room: f32) -> El {
     let hover = hovered(s, List::Layers);
     let (body, rows_h) = match s.appearance.tab {
         Tab::Layers => {
-            let shown = s.doc.stackup + usize::from(s.doc.stackup < s.doc.layers.len()) + if s.ui.technical_open { s.doc.layers.len() - s.doc.stackup } else { 0 };
+            let shown = s.shown_stackup() + usize::from(s.shown_stackup() < s.shown_layers().len()) + if s.ui.technical_open { s.shown_layers().len() - s.shown_stackup() } else { 0 };
             (layer_rows(s, hover), (shown + 1) as f32 * space::ROW_H)
         }
-        Tab::Objects => {
-            let spacers = OBJECT_SETTINGS.iter().filter(|o| o.is_none()).count();
-            (object_rows(s), (OBJECT_SETTINGS.len() - spacers) as f32 * space::ROW_H + spacers as f32 * SPACER_H)
-        }
+        Tab::Objects => (object_rows(s), object_rows_height(s)),
         Tab::Nets => (nets::body(s, room - space::CONTROL), nets::body_height(s, room - space::CONTROL)),
     };
     let room = room - space::CONTROL;
@@ -430,18 +461,18 @@ impl State {
     }
 
     pub fn toggle_high_contrast(&mut self) {
-        let normal = self.appearance.high_contrast == HighContrastMode::Normal;
-        self.appearance.high_contrast = if normal { HighContrastMode::Dimmed } else { HighContrastMode::Normal };
-        self.show_appearance();
+        let normal = self.shown_appearance().high_contrast == HighContrastMode::Normal;
+        self.shown_appearance_mut().high_contrast = if normal { HighContrastMode::Dimmed } else { HighContrastMode::Normal };
+        self.show_shown_appearance();
     }
 
     pub fn cycle_high_contrast(&mut self) {
-        self.appearance.high_contrast = match self.appearance.high_contrast {
+        self.shown_appearance_mut().high_contrast = match self.shown_appearance().high_contrast {
             HighContrastMode::Normal => HighContrastMode::Dimmed,
             HighContrastMode::Dimmed => HighContrastMode::Hidden,
             HighContrastMode::Hidden => HighContrastMode::Normal,
         };
-        self.show_appearance();
+        self.show_shown_appearance();
     }
 
     pub fn flip_board(&mut self) {

@@ -20,7 +20,7 @@ use crate::pcb::text::FieldId;
 use super::super::args::{ArgDef, ArgKind, Args};
 use super::super::commands::CommandDef;
 use super::super::commit::Commit;
-use super::super::design::{Design, DocId, LibraryTarget};
+use super::super::design::{Design, DocId, LibraryFootprint, LibraryTarget};
 use super::super::queries::QueryDef;
 use super::super::{CommandError, Engine};
 use super::{footprint_document, modify_footprint};
@@ -37,7 +37,7 @@ pub(in super::super) const NEW: CommandDef = CommandDef {
     args: &[
         ArgDef::new("library", ArgKind::Text, "The nickname of a footprint library of the library tables.").required(),
         ArgDef::new("name", ArgKind::Text, "The footprint name; empty gives Untitled.").default("\"\""),
-        ArgDef::new("pads", ArgKind::Json, "Explicit SMD or plated pads: [{\"number\":\"1\",\"at_mm\":[-1,0],\"size_mm\":[1.2,1.4]},{\"number\":\"2\",\"at_mm\":[1,0],\"size_mm\":[1.2,1.4]}], with optional drill_mm (plated through hole; {at_mm, drill_mm} alone is a plain unplated hole) and shape (rect, roundrect, circle or oval). Millimetres. Refuses an existing name; Fab outline and courtyard follow pad bounds. Not with package. Omit both to create a footprint without pads."),
+        ArgDef::new("pads", ArgKind::Json, "Explicit SMD or plated pads: [{\"number\":\"1\",\"at_mm\":[-1,0],\"size_mm\":[1.2,1.4]},{\"number\":\"2\",\"at_mm\":[1,0],\"size_mm\":[1.2,1.4]}], with optional drill_mm (plated through hole, or [width,height] for a slot; {at_mm, drill_mm} alone is a plain unplated hole) and shape (rect, roundrect, circle or oval). Millimetres. Refuses an existing name; Fab outline and courtyard follow pad bounds. Not with package. Omit both to create a footprint without pads."),
         ArgDef::new("package", ArgKind::Json, "Instead of pads, a land pattern from datasheet sizes in mm, such as {\"type\":\"connector\",\"rows\":4,\"columns\":1,\"pitch\":2.54,\"body\":[2.54,10.16],\"pad\":[1.7,1.7],\"drill\":1.0}. Types: chip (length, width, terminal; each a number or [min,max]), soic, sot (pins, pitch, body and span, lead_length, lead_width, or land {pad:[w,h],spacing}), qfp (pins, pitch, span, body, lead_length, lead_width), qfn (the same without body), bga (rows, columns, pitch, body, ball), dip (pins, pitch, row_spacing, body, pad, drill), connector (rows, columns, pitch, body, pad, row_pitch?, drill?; pads count row by row from the top left, pin 1 at the origin). Not with pads; omit both to create a footprint without pads."),
         ArgDef::new("description", ArgKind::Text, "Footprint description.").default("\"\""),
         ArgDef::new("pin1_mark_mm", ArgKind::Json, "With pads only: [x,y], the centre of a filled 0.3 mm pin 1 dot on the front silkscreen. Omitted: beside pad 1 of three or more surface pads. Refused without a pad numbered 1, or nearer than 0.1 mm to a pad mask opening."),
@@ -252,6 +252,25 @@ fn lib_id(design: &Design, text: &str) -> Result<(String, PathBuf, String), Comm
     Ok((id.library.clone(), library_dir(design, &id.library)?, id.item))
 }
 
+fn as_opened(saved: &Footprint) -> Footprint {
+    let mut footprint = saved.clone();
+    if footprint.reference().is_empty() {
+        set_field_text(&mut footprint, FieldId::Reference, "Ref**");
+    }
+    if footprint.value().is_empty() {
+        set_field_text(&mut footprint, FieldId::Value, "Val**");
+    }
+    footprint
+}
+
+pub(in super::super) fn unchanged(entry: &LibraryFootprint) -> bool {
+    match (&entry.footprint, &entry.on_disk) {
+        (None, _) => entry.target.in_library,
+        (Some(footprint), Some((file, saved))) => entry.target.in_library && *file == entry.file() && as_opened(saved) == *footprint,
+        (Some(_), None) => false,
+    }
+}
+
 fn open_or_load(commit: &mut Commit, nickname: &str, dir: &Path, name: &str) -> Result<DocId, CommandError> {
     if let Some(doc) = open_document(commit.design(), nickname, name) {
         return Ok(doc);
@@ -260,14 +279,8 @@ fn open_or_load(commit: &mut Commit, nickname: &str, dir: &Path, name: &str) -> 
     if !footprint_exists(commit.design(), nickname, dir, name) {
         return Err(CommandError::argument("footprint", format!("library {nickname:?} holds no footprint {name:?}")));
     }
-    let mut footprint = read_footprint(&file, nickname, name)?;
-    let saved = footprint.clone();
-    if footprint.reference().is_empty() {
-        set_field_text(&mut footprint, FieldId::Reference, "Ref**");
-    }
-    if footprint.value().is_empty() {
-        set_field_text(&mut footprint, FieldId::Value, "Val**");
-    }
+    let saved = read_footprint(&file, nickname, name)?;
+    let footprint = as_opened(&saved);
     let target = LibraryTarget { nickname: nickname.to_string(), name: name.to_string(), dir: dir.to_path_buf(), in_library: true };
     commit.open_library_footprint(target, footprint, Some((file, saved)), None)
 }

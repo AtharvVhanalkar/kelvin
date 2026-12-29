@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use crate::apart;
 use crate::clock::Clock;
 use crate::datasheet;
+use crate::enclosure::script;
 use crate::error::Failure;
 use crate::host::{HostState, parse};
 use crate::policy::{Permission, Permissions};
@@ -57,11 +58,33 @@ pub(crate) struct Datasheets {
     pub(crate) pages: HashMap<PathBuf, Vec<Page>>,
     pub(crate) fetch: Fetch,
     pub(crate) fetched: Option<Downloaded>,
+    pub(crate) made: Option<Result<Made, Failure>>,
 }
 
 impl Default for Datasheets {
     fn default() -> Datasheets {
-        Datasheets { pages: HashMap::new(), fetch: sheets::fetch, fetched: None }
+        Datasheets { pages: HashMap::new(), fetch: sheets::fetch, fetched: None, made: None }
+    }
+}
+
+pub(crate) struct Made {
+    pub(crate) reply: Value,
+    pub(crate) files: Vec<(String, Vec<u8>)>,
+    pub(crate) gone: Vec<String>,
+}
+
+impl Made {
+    pub(crate) fn said(reply: Value) -> Made {
+        Made { reply, files: Vec::new(), gone: Vec::new() }
+    }
+}
+
+pub(crate) type Work = Box<dyn FnOnce(&AtomicBool) -> Result<Made, Failure> + Send>;
+
+fn begin(op: &str, engine: &Engine, state: &HostState, args: Value) -> Option<Result<Work, Failure>> {
+    match crate::order::begin(op, engine, &state.permissions, args.clone()) {
+        Some(begun) => Some(begun.map(|work| Box::new(move |stop: &AtomicBool| work(stop).map(Made::said)) as Work)),
+        None => script::begin(op, engine, state, args),
     }
 }
 
@@ -69,6 +92,7 @@ pub(crate) enum Prepared {
     Fetched(Downloaded),
     Read(PathBuf, Option<Vec<Page>>),
     Simulated(Result<Value, Failure>),
+    Made(Result<Made, Failure>),
 }
 
 pub(crate) struct Aside {
@@ -144,6 +168,9 @@ pub(crate) fn aside(engine: &Engine, state: &HostState, clocks: [Arc<Clock>; 2],
         let (project, urls) = download_asked(engine, &state.permissions, op, args)?;
         let fetch = state.datasheets.fetch;
         return Aside::start(move |stop| Prepared::Fetched(fetch(&project, &urls, stop)));
+    }
+    if let Some(begun) = begin(op, engine, state, serde_json::from_str(args).ok()?) {
+        return Aside::start(move |stop| Prepared::Made(begun.and_then(|work| work(stop))));
     }
     let path = pdf_asked(engine, state, op, args)?;
     Aside::start(move |_| {
@@ -239,6 +266,10 @@ fn datasheets(engine: &Engine, permissions: &Permissions, fetched: Option<Downlo
 }
 
 pub(crate) fn call(op: &str, engine: &Engine, state: &mut HostState, args: Value) -> Option<Result<Value, Failure>> {
+    let made = state.datasheets.made.take().or_else(|| begin(op, engine, state, args.clone()).map(|begun| begun.and_then(|work| work(&AtomicBool::new(false)))));
+    if let Some(made) = made {
+        return Some(made.and_then(|made| script::keep(engine, state.reach.dry, &mut state.outputs, made)));
+    }
     let (fetched, fetch) = (state.datasheets.fetched.take(), state.datasheets.fetch);
     let permissions = &state.permissions;
     Some(match op {

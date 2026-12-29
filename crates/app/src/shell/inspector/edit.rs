@@ -86,6 +86,7 @@ impl State {
                 props::screen_items(sheets.screen(schematic), ids, &schematic.hierarchy[sheets.current].path)
             }
             (View::Board, _, _, Some((_, board))) => props::board_items(board, &ids.iter().copied().collect()),
+            (View::Footprint, ..) => self.footprint_editor.board.as_ref().map(|board| props::board_items(board, &ids.iter().copied().collect())).unwrap_or_default(),
             _ => Vec::new(),
         }
     }
@@ -175,6 +176,9 @@ impl State {
     }
 
     fn send(&mut self, tx: Transaction) -> Result<(), String> {
+        if self.footprint_3d_shown() {
+            return Err("Switch to 2D to edit the footprint.".to_owned());
+        }
         let Some(engine) = self.engine.as_mut() else { return Ok(()) };
         engine.set_free_pads(self.ui.pcbnew.editing_allow_free_pads);
         engine.set_autoplace_options(self.ui.eeschema.autoplace_fields_allow_rejustify, self.ui.eeschema.autoplace_fields_align_to_grid);
@@ -406,7 +410,31 @@ impl State {
         self.ui.inspect.ids.iter().all(|id| self.selected.contains(id))
     }
 
+    fn commit_behind_checks(&mut self, tx: &mut Tx) -> bool {
+        if self.park_stale_draft() {
+            return true;
+        }
+        let followed = self.follow_inspector_drafts();
+        let d = &self.ui.inspect;
+        let Some(name) = d.row.as_deref() else { return followed };
+        if !self.draft_live() || d.popup.is_some() || self.inspected(name).is_some_and(|p| p.edit != Edit::Field) {
+            return followed;
+        }
+        let unsent = d.error.is_none();
+        if unsent {
+            self.commit_edit(tx);
+        }
+        if self.ui.inspect.row.is_some() {
+            self.ui.inspect.field.focused = true;
+            self.ui.inspect.reveal = true;
+        }
+        unsent || followed
+    }
+
     pub fn commit_blurred(&mut self, tx: &mut Tx) -> bool {
+        if super::super::dock::properties::behind_checks(self) {
+            return self.commit_behind_checks(tx);
+        }
         if let Some(name) = self.ui.inspect.row.clone().filter(|_| std::mem::take(&mut self.ui.inspect.reveal)) {
             tx.scroll_into_view(row_key(&name));
         }

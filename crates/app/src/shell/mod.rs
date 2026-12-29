@@ -9,7 +9,7 @@ mod board_outputs;
 pub mod job_specs;
 pub mod scene_dir;
 mod netlist;
-mod selection_prune;
+mod selection_prune; mod order;
 pub(crate) mod habits;
 mod quit_editor;
 mod zoom_keys;
@@ -23,12 +23,9 @@ mod job_run;
 mod mode_chip;
 pub mod net_name;
 pub(crate) mod progress;
-mod plot;
-mod plot_board;
-mod print_board;
-mod print_sch;
-mod agent;
-mod attach;
+mod plot; mod plot_board;
+mod print_board; mod print_sch;
+mod agent; mod attach;
 pub(crate) use attach::{benchmark::serve as benchmark_host, owner::End};
 pub(crate) mod checks;
 pub(crate) mod chrome;
@@ -40,14 +37,15 @@ mod api_actions;
 mod api_host;
 mod groups;
 mod auto_repeat;
-mod console;
-mod console_syntax;
+mod console; mod console_syntax;
 mod find_bar;
 mod zone_fill;
 pub mod ghost_diff;
 pub mod agentbar;
+pub mod bots;
 mod number_step;
 mod states_scene;
+mod overlays;
 mod scene_table;
 mod actions;
 mod engine_calls;
@@ -74,7 +72,7 @@ pub(crate) mod explain;
 pub(crate) mod workspace; pub(crate) mod tour;
 pub use engine_away::{holds, holds_input};
 mod history;
-mod hud; mod rail; mod sequence; mod whats_new;
+mod hud; mod rail; mod sequence; mod tutorial; mod whats_new; mod work;
 pub(crate) mod dock;
 pub(crate) mod frame;
 pub(crate) mod titlebar;
@@ -133,7 +131,7 @@ mod props;
 pub(crate) mod chooser;
 pub(crate) mod library_load;
 mod chooser_columns;
-mod chooser_online;
+mod chooser_online; mod parts_panel;
 #[cfg(test)]
 mod chooser_online_tests;
 mod append_board;
@@ -176,6 +174,8 @@ mod footprint_draw_tests;
 mod fields_table_tests;
 #[cfg(test)]
 mod footprint_iterate_tests;
+#[cfg(test)]
+mod footprint_layers_tests;
 #[cfg(test)]
 mod net_inspector_tests;
 #[cfg(test)]
@@ -262,7 +262,7 @@ use serde_json::json;
 
 pub use model::LayerId;
 pub(crate) use model::BoardChange;
-pub use stage::canvases;
+pub use {palette::menu::text_menu::{field_keeps_focus as text_menu_keeps_focus, open as on_text_menu}, stage::canvases};
 pub use viewer3d::{Viewer3dGpu, preview::slot as footprint_3d_slot};
 
 use classified::{Class, classified};
@@ -284,7 +284,7 @@ pub const GERBER: usize = 2;
 pub const FOOTPRINT: usize = 3;
 pub const SYMBOL: usize = 4;
 pub const PREVIEW: usize = 5;
-pub const PREVIEW_FOOTPRINT: usize = 6;
+pub const PREVIEW_FOOTPRINT: usize = 6; const PARTS_SYMBOL: usize = 10; const PARTS_FOOTPRINT: usize = 11;
 const HEADLESS_OPEN_AT: f64 = 0.3;
 const COVER_PICTURE_SECONDS: f64 = 1.0;
 const HEADLESS_REBUILD_WAIT: f64 = 0.5;
@@ -362,7 +362,7 @@ pub struct Ui {
     Window pub layers_open: bool,
     Window pub inspector_open: bool,
     Window pub show_empty_fields: bool,
-    Window pub docks: Box<[dock::Layout; 6]>,
+    Window pub docks: Box<[dock::Layout; 6]>, Window pub files_tab: bool,
     Tab pub dock_offsets: [Option<dock::Offset>; 5],
     Window pub action_by_key: bool,
     Window pub window_size: [f32; 2],
@@ -411,7 +411,7 @@ pub struct Ui {
     Window pub common: Box<CommonSettings>,
     Window pub toolbars: Box<toolbar_config::Toolbars>,
     Window pub eeschema: Box<EeschemaSettings>,
-    Window pub ai: bool,
+    Window pub ai: bool, Window pub agent_mode: bool, Window pub talk: kelvin_ax::talk::Talk, Window pub outside_review: model::AgentMode,
     Window pub hints_on: bool,
     Window pub move_keeps_wires: bool,
     Window pub pcbnew: Box<PcbnewSettings>,
@@ -428,14 +428,14 @@ pub struct State {
     Handed pub ui: Ui,
     Window pub keymap: Keymap,
     Tab pub doc: Document,
-    Tab doc_board: Option<std::sync::Arc<kelvin_engine::pcb::board::Board>>,
+    Tab doc_board: Option<std::sync::Arc<kelvin_engine::pcb::board::Board>>, Tab title_draft: Option<Box<inspector::TitleDraft>>, Tab board_facts: Option<(pcb::Facts, usize)>,
     Tab net_classes: Option<model::NetClassCache>,
     Tab pub engine: Option<Engine>,
     Tab pub engine_nonce: u64,
     Tab pub sheets: Option<Sheets>,
     Tab pub net_navigator: Option<Box<net_navigator::NetNavigator>>,
     Tab pub net_inspector: Option<Box<net_inspector::NetInspector>>,
-    Tab pub search_pane: Option<Box<search_pane::SearchPane>>,
+    Tab pub search_pane: Option<Box<search_pane::SearchPane>>, Tab pub parts_panel: Option<Box<parts_panel::PartsPanel>>,
     Tab pub pcb: Option<Box<Pcb>>,
     Tab pub canvases: Vec<Canvas>,
     Tab pub opening: Opening,
@@ -473,7 +473,7 @@ pub struct State {
     Tab saving: Option<saving::Saving>,
     Tab after_backup: Option<saving::Deferred>,
     Tab library_load: Option<library_load::LibraryLoad>,
-    Tab parts_job: Option<chooser_online::PartsJob>,
+    Tab parts_job: Option<chooser_online::PartsJob>, Window order: order::Order,
     Handed pub waker: Option<Waker>,
     Handed pub(crate) leaving: leaving::Leaving,
     Window pub(crate) native_menu: native_menu::Refresh,
@@ -545,7 +545,7 @@ pub struct State {
     Tab pub remote_symbols: Option<Box<crate::remote_symbols::RemoteSymbols>>,
     Tab pub remote_panel: Option<Box<crate::remote_panel::RemotePanel>>,
     Tab pub connect_agents: Option<Box<crate::connect_agents::ConnectAgents>>,
-    Window pub first_run: Option<Box<crate::first_run::FirstRun>>, Window pub tour: Option<Box<tour::Tour>>, Window pub tour_entry: Option<tour::Entry>,
+    Window pub first_run: Option<Box<crate::first_run::FirstRun>>, Window pub tour: Option<Box<tour::Tour>>, Window pub tour_entry: Option<tour::Entry>, Window pub(crate) tutorial: tutorial::Tutorial,
     Window pub retiring_listener: Option<std::sync::Weak<std::sync::atomic::AtomicBool>>,
     Window pub follow_system: bool,
     Window pub system_dark: std::cell::Cell<Option<bool>>,
@@ -572,7 +572,7 @@ pub struct State {
     Tab pub vcs: Box<crate::vcs::Vcs>,
     Tab pub autosave: crate::autosave::Autosave,
     Tab pub find_bar: Option<Box<find_bar::FindBar>>,
-    Tab pub agent_bar: Box<agentbar::Bar>,
+    Tab pub agent_bar: Box<agentbar::Bar>, Carried pub bots: Box<bots::Desk>,
     Tab pub console: Option<Box<console::Console>>,
     Tab pub auto_repeat: Box<auto_repeat::AutoRepeat>,
     Tab pub local_origins: [V2; 5],
@@ -643,7 +643,7 @@ pub fn init() -> State {
     }
     let Some(path) = path else {
         if s.calculator.is_none() {
-            crate::project_manager::launch(&mut s);
+            agentbar::tasks::home(&mut s, args.headless());
         }
         return s;
     };
@@ -690,7 +690,7 @@ impl State {
                 layers_open: true,
                 inspector_open: true,
                 show_empty_fields: false,
-                docks: Box::new(dock::Layout::all_defaults()),
+                docks: Box::new(dock::Layout::all_defaults()), files_tab: false,
                 dock_offsets: [None; 5],
                 action_by_key: false,
                 window_size: [1440.0, 900.0],
@@ -739,7 +739,7 @@ impl State {
                 common: Box::default(),
                 toolbars: Box::default(),
                 eeschema: Box::default(),
-                ai: true,
+                ai: true, agent_mode: true, talk: Default::default(), outside_review: model::AgentMode::Review,
                 hints_on: true,
                 move_keeps_wires: crate::preferences::wires::at_start(),
                 pcbnew: Box::default(),
@@ -749,16 +749,16 @@ impl State {
                 habits: habits::Habits::load(None),
             },
             doc: Document::default(),
-            doc_board: None,
+            doc_board: None, title_draft: None, board_facts: None,
             net_classes: None,
             engine: None,
             engine_nonce: 0,
             sheets: None,
             net_navigator: None,
             net_inspector: None,
-            search_pane: None,
+            search_pane: None, parts_panel: None,
             pcb: None,
-            canvases: vec![empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas()],
+            canvases: std::iter::repeat_with(empty_canvas).take(12).collect(),
             opening: Opening::Empty,
             selected: Default::default(),
             selection_order: Vec::new(),
@@ -817,7 +817,7 @@ impl State {
             loads_wait: rune::is_headless(),
             cover_picture: None,
             timed: false,
-            palette: palette::Session::default(),
+            palette: palette::Session::default(), order: order::Order::default(),
             translations: language::load(),
             plugins: plugin_runner::Plugins::default(),
             native: plugins::Native::default(),
@@ -864,7 +864,7 @@ impl State {
             remote_symbols: None,
             remote_panel: None,
             connect_agents: None,
-            first_run: None, tour: None, tour_entry: None,
+            first_run: None, tour: None, tour_entry: None, tutorial: Default::default(),
             retiring_listener: None,
             follow_system: false,
             system_dark: std::cell::Cell::new(None),
@@ -893,7 +893,7 @@ impl State {
             leaving: Default::default(),
             native_menu: Default::default(),
             find_bar: None,
-            agent_bar: Box::default(),
+            agent_bar: Box::default(), bots: Box::default(),
             console: None,
             auto_repeat: Default::default(),
             local_origins: [V2::ZERO; 5],
@@ -1015,7 +1015,7 @@ impl State {
         self.start_first_save_backup();
         workspace::sync::baseline(self);
         workspace::split_memory::restore(self);
-        self.clear_checks_for_a_new_document(); self.remember_what_was_opened(); self.repaint_if_opened_in(opened.appearance);
+        self.clear_checks_for_a_new_document(); self.remember_what_was_opened(); self.repaint_if_opened_in(opened.appearance); self.simulator_run_if_example(); old_files::report_converted(self);
         kelvin_engine::trace::mark("install: done");
     }
 
@@ -1094,19 +1094,6 @@ impl State {
         tools::tuning(self)
     }
 
-    fn copper(&self) -> Vec<LayerId> {
-        self.doc.layers.iter().map(|l| l.id).filter(|id| id.is_copper()).collect()
-    }
-
-    fn step_layer(&mut self, delta: isize) {
-        let copper = self.copper();
-        if copper.is_empty() {
-            return;
-        }
-        let i = copper.iter().position(|&l| l == self.doc.active_layer).unwrap_or(0) as isize;
-        self.doc.active_layer = copper[(i + delta).rem_euclid(copper.len() as isize) as usize];
-    }
-
     fn travel_to_component(&mut self, index: usize, animate: bool) {
         let Some(component) = self.doc.components.get(index) else { return };
         let ids: HashSet<Kiid> = component.symbols.iter().map(|r| r.id).chain(component.footprint_id).collect();
@@ -1147,7 +1134,7 @@ impl State {
         if self.ui.view == view {
             return;
         }
-        let split_open = self.split.on; whats_new::withdraw(self);
+        let split_open = self.split.on; whats_new::withdraw(self); self.remember_footprint_preset();
         workspace::split::on_view_chosen(self, view);
         tools::close_cards(self);
         tools::selection_tool(self);
@@ -1262,7 +1249,7 @@ impl State {
         let cursor = match (self.ui.pointer, &self.opening) {
             (Some(p), opening) if matches!(opening, Opening::Ready) || self.ui.view == View::Gerber => {
                 let [wx, wy] = canvas.world_at(p.map(f64::from));
-                let mirror = if index == BOARD && self.appearance.flipped { -1.0 } else { 1.0 };
+                let mirror = if matches!(index, BOARD | FOOTPRINT) && self.shown_appearance().flipped { -1.0 } else { 1.0 };
                 let shown = self.display_origin_transforms();
                 let [shown_x, shown_y] = shown.to_display_abs([wx * unit_nm * mirror, wy * unit_nm]);
                 let (x, unit) = length(shown_x.round() as i64, units);
@@ -1404,6 +1391,8 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.first_run.is_some() {
         return crate::first_run::on_key(s, ev, tx);
     }
+    if s.bots.shown && !s.ui.palette_open && !modal_open(s) && !s.confirm.is_open() { return bots::on_key(s, ev, tx); }
+    if agentbar::tasks::shown(s) && !modal_open(s) && !s.confirm.is_open() { return agentbar::tasks::on_key(s, ev, tx); }
     if s.ui.feedback.history_open && ev.key == rune::Key::Escape {
         history::close(s);
         return true;
@@ -1431,7 +1420,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     let plain_tab = ev.key == rune::Key::Tab && !ev.mods.ctrl && !ev.mods.alt && !ev.mods.cmd;
     let tab_is_a_tool_key = s.tools.active.is_some()
-        || s.appearance.switcher.is_some()
+        || s.shown_appearance().switcher.is_some()
         || (s.ui.view == View::Schematic && s.net_navigator.is_some())
         || (ev.mods.shift && s.ui.view == View::Board && !layers_panel::viewports::mru(s).is_empty());
     if plain_tab && (!tab_is_a_tool_key || tx.focused().is_some_and(|key| !key.starts_with("canvas"))) {
@@ -1498,7 +1487,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if opened {
         tx.animated();
     }
-    let connected = s.take_rebuilt() | s.take_connected() | s.take_libraries() | s.take_part() | tools::select::take_pick(s, tx) | tools::take_courtyards(s);
+    let connected = s.take_rebuilt() | s.take_connected() | s.take_libraries() | s.take_part() | parts_panel::take(s, now) | tools::select::take_pick(s, tx) | tools::take_courtyards(s);
     s.take_preferences_reveal(tx);
     if let Some(point) = s.pointer_warp.take() {
         tx.warp_pointer(point);
@@ -1507,16 +1496,17 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         s.say(feedback::Kind::Info, "Layer too large to draw", format!("Layer {} holds {} primitives; the GPU draws the first {}.", clipped.layer, clipped.primitives, clipped.room));
     }
     let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_footprint_view_png(tx) | s.take_append_board(tx) | s.take_migrate_3d_file(tx) | s.take_datasheet_choice(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx) | drawing_sheet_editor::take_save_as(s, tx);
-    let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx) | s.take_autoplace(tx);
-    let versioned = s.take_saved() | s.poll_backup() | s.vcs_take() | s.vcs_tick() | s.autosave_tick(now) | find_bar::poll(s) | s.take_zone_fill() | s.poll_after_edit() | s.catch_up_sheet_emphasis() | tools::take_autoroute(s) | s.poll_stand_in_note() | s.poll_lens() | s.poll_xray() | s.poll_crosstalk() | s.poll_versions() | checks::signals::poll(s) | workspace::poll(s, now) | tour::poll(s, now, tx);
-    let asked = crate::project_manager::poll(s, now, tx) | s.take_python_check() | palette::form_export::poll(s) | print_board::take_printers(s) | crate::pcm_dialog::poll(s) | crate::update_notice::poll(&mut s.updates) | crate::update_notice::announce(s) | whats_new::poll(s, tx) | crate::connect_agents::poll(s) | first_run | restyled | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
+    let checked = s.take_check(tx) | s.take_simulation(tx) | s.simulator_guide_refresh() | s.take_footprints(tx) | s.take_autoplace(tx);
+    let versioned = s.take_saved() | s.poll_backup() | s.vcs_take() | s.vcs_tick() | s.autosave_tick(now) | find_bar::poll(s) | s.take_zone_fill() | s.poll_after_edit() | s.catch_up_sheet_emphasis() | tools::take_autoroute(s) | s.poll_stand_in_note() | s.poll_lens() | s.poll_xray() | s.poll_crosstalk() | s.poll_versions() | checks::signals::poll(s) | workspace::poll(s, now) | tour::poll(s, now, tx) | tutorial::poll(s);
+    crate::update_notice::check_again(&mut s.updates, now, tx);
+    let asked = crate::project_manager::poll(s, now, tx) | s.take_python_check() | palette::form_export::poll(s) | print_board::take_printers(s) | crate::pcm_dialog::poll(s) | crate::update_notice::poll(&mut s.updates) | crate::update_notice::announce(s) | whats_new::poll(s, tx) | crate::connect_agents::poll(s) | first_run | restyled | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s) | order::poll(s);
     let built = s.take_3d_build(now) | s.take_3d_failure() | s.take_studio_capture() | s.take_stock_models() | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.step_3d_camera(now, tx);
     let gerbers = s.take_gerbers(tx) | s.track_measure() | crate::navlib::poll(s);
-    let spoke = s.agent_events() | agentbar::poll(s) | agentbar::tick(s, before, tx) | palette::report::poll(s) | s.plugins_poll() | s.take_plugin_run(); let called = spoke | checks::datasheets::poll(s, spoke | finished) | s.take_api() | s.take_console_output();
+    let spoke = s.agent_events() | agentbar::poll(s) | agentbar::tick(s, before, tx) | bots::replay(s, tx) | palette::report::poll(s) | s.plugins_poll() | s.take_plugin_run(); let called = spoke | checks::datasheets::poll(s, spoke | finished) | s.take_api() | s.take_console_output();
     let toasts_expired = feedback::poll(s, now, tx) | crate::receipt::poll(s, now, tx);
     s.update_readouts();
     let panned = stage::step_auto_pan(s, now, tx);
-    let flashed = s.tick_cross_flash(now) | status_flash::tick(s, now, tx);
+    let flashed = s.tick_cross_flash(now) | status_flash::tick(s, now, tx) | s.tick_agent_cursor(now, tx);
     let detailed = s.sync_vertex_pane() | s.repaint_board_detail() | s.repaint_gerber_detail() | s.repaint_sheet_detail();
     let tooled = tools::poll(s, now, tx);
     let ticked = match s.doc.agent.session.as_mut().and_then(|session| s.agents.sessions.iter().find(|known| known.0 == session.id).map(|known| (session, known.2))) {
@@ -1526,7 +1516,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         }
         _ => false,
     };
-    let inspected = s.commit_blurred(tx) | s.simulator_commit_blurred();
+    s.note_board_facts(); let inspected = !palette::menu::text_menu::field_keeps_focus(s) && (s.commit_blurred(tx) | s.follow_title_text(tx) | s.simulator_commit_blurred());
     chooser::reveal(s, tx);
     s.reveal_footprint(tx);
     s.reveal_symbol(tx);
@@ -1572,7 +1562,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     cx.web_focus();
     cx.focus_ring(2.0, 1.0, s.theme.c.focus_ring);
     if !modal_open(s) && !s.confirm.is_open() && let Some(compare) = crate::vcs::compare::view(s, cx) {
-        return compare;
+        return compare.children(palette::menu::text_menu::layer(s, cx.layout_size("compare").unwrap_or([1440.0, 900.0])));
     }
     let [window_w, window_h] = cx.layout_size("shell").unwrap_or([1440.0, 900.0]);
     if s.first_run.is_some() {
@@ -1580,6 +1570,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     let (width, height) = cx.viewport();
     let frame = frame::Frame::of(s, [width, height]);
+    if s.bots.shown {
+        let root = bots::root(s, cx, &frame).children(crate::update_notice::card(s).map(|card| col().pin(None, None, Some(space::EDGE), Some(90.0)).child(card)));
+        return overlays::over(root, s, cx, [window_w, window_h], false);
+    }
+    if agentbar::tasks::shown(s) && !modal_open(s) {
+        return agentbar::tasks::root(s, cx, &frame);
+    }
     let e = space::EDGE;
     let simulator_over = s.simulator.as_ref().is_some_and(|simulator| simulator.expanded);
     let mut root = el().key("shell").w_full().h_full().fill(s.theme.c.ground).accepts_files(os_open::accepts_drop).on_drop_files(|s: &mut State, files, _| s.dropped_files(files)).on_window_focus(stage::window_focus).children((!s.manager.shown).then(|| stage::view(s, &frame, cx.env().scale)));
@@ -1624,72 +1621,18 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         has_notice = true;
     }
     let strips = strips && !agentbar::occupies_palette(s);
-    root.children(strips.then(|| symbol_editor::tool_strip(s, &frame)).flatten().map(|strip| chrome_stop(strip, 2)))
+    let root = root.children(strips.then(|| symbol_editor::tool_strip(s, &frame)).flatten().map(|strip| chrome_stop(strip, 2)))
         .children(strips.then(|| sheet_strip::row_of(s, &frame)).flatten().map(|strip| chrome_stop(strip, 2)))
         .children(strips.then(|| board_strip::row_of(s, &frame)).flatten().map(|strip| chrome_stop(strip, 2)))
         .children(strips.then(|| gerbview::strip::row_of(s, &frame)).flatten().map(|strip| chrome_stop(strip, 2)))
         .children(strips.then(|| viewer3d::strip::row_of(s, &frame)).flatten().map(|strip| chrome_stop(strip, 2)))
-        .children(has_notice.then(|| frame.pin_in_focus(s, free_notices, Some(workspace::split::pane_top(s)), Some(0.0), None, Some(0.0)))).children(tour::margin(s, &frame))
+        .children(has_notice.then(|| frame.pin_in_focus(s, free_notices, Some(workspace::split::pane_top(s)), Some(0.0), None, Some(0.0)))).children(tour::margin(s, &frame)).children(tutorial::line(s, &frame))
         .children(agentbar::layer(s, &frame, cx.layout_size("free-notices").filter(|_| has_notice)))
         .children(history::popover(s, &frame).map(|p| chrome_stop(p, 7))).children(whats_new::line(s, &frame)).children(whats_new::list(s, frame.free())).children(workspace::tab_strip::view(s, &frame).map(|strip| chrome_stop(strip, 1)))
-        .child(frame.pin_in_free(col().key("notices").gap(8.0).items_end().children(crate::crash::card(s).or_else(|| crate::support::card(s))).child(toasts::view(s)), None, Some(e), Some(frame::ABOVE_PALETTE), None))
+        .child(frame.pin_in_free(col().key("notices").gap(8.0).items_end().children(crate::update_notice::card(s)).children(crate::crash::card(s).or_else(|| crate::support::card(s).filter(|_| !s.updates.card))).child(toasts::view(s)), None, Some(e), Some(frame::ABOVE_PALETTE), None))
         .children((!welcome).then(|| chrome_stop(rail::view(s, &frame), 8)))
-        .children(tools::layer(s)).children(sequence::view(s, &frame))
-        .children(s.calculator.as_ref().map(|calculator| crate::calculator::view(s, calculator, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(s.ui.palette_open.then(|| palette::view(s, window_h))).children(tour::leave_over(s))
-        .children(chooser::view(s, window_h))
-        .children(sheet_pin::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h])))
-        .children(sheet_sync::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h])))
-        .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h]), s.palette.menu.as_ref().and_then(|menu| menu.anchor).and_then(|key| cx.layout(key))).filter(|_| !simulator_over))
-        .children(inspector::overlay(s))
-        .children(checks::overlay(s))
-        .children(layers_panel::colors::overlay(s))
-        .children(viewer3d::appearance::overlay(s))
-        .children(background_jobs::overlay(s))
-        .children(crate::update_notice::card(s))
-        .children(s.setup.as_ref().filter(|_| !s.confirm.is_open()).map(|d| crate::setup::view(s, d, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(crate::project_manager::prompt(s))
-        .children(s.rule_editor.as_ref().map(|e| crate::setup::rule_editor::view(s, e, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(s.fields_table.as_ref().map(|t| crate::fields_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(s.pin_table.as_ref().map(|t| crate::pin_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(s.symbol_checker.as_ref().map(|t| crate::symbol_checker::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(s.lib_properties.as_ref().map(|p| crate::lib_properties::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(s.pad_table.as_ref().map(|t| crate::pad_table::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(s.fp_fields.as_ref().map(|t| crate::fp_fields::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(s.lib_links.as_ref().map(|t| crate::lib_links::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(s.lib_fields.as_ref().map(|t| crate::lib_fields::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(s.simulator.as_ref().filter(|simulator| simulator.expanded).map(|_| crate::simulator::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h]), s.palette.menu.as_ref().and_then(|menu| menu.anchor).and_then(|key| cx.layout(key))).filter(|_| simulator_over))
-        .children(s.embedded_files.as_ref().map(|p| crate::embedded_files::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(s.generators_dialog.as_ref().map(|p| crate::generators_dialog::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(s.database_settings.as_ref().map(|p| crate::database_settings::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(s.board_statistics.as_ref().map(|p| crate::board_statistics::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(s.syntax_help.as_ref().map(|p| crate::syntax_help::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(s.image_converter.as_ref().map(|p| crate::image_converter::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(s.pcm.as_ref().map(|p| crate::pcm_dialog::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(s.remote_symbols.as_ref().map(|p| crate::remote_symbols::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(s.check_job.as_ref().map(|p| crate::check_job::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(s.render_job.as_ref().map(|p| crate::render_job::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(s.job_settings.as_ref().map(|p| crate::job_settings::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(s.destination_dialog.as_ref().map(|p| crate::destination_dialog::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(s.preferences.as_ref().filter(|_| s.pcm.is_none()).map(|p| crate::preferences::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(crate::preferences::picker_overlay(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
-        .children(viewer3d::export_dialog::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
-        .children(viewer3d::models_panel::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
-        .children(viewer3d::select_model::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
-        .children(viewer3d::switcher::view(s))
-        .children(s.library_tables.as_ref().filter(|_| s.database_settings.is_none()).map(|p| crate::library_tables::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(s.assign.as_ref().map(|_| crate::footprint_assignment::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(s.footprint_viewer.as_ref().map(|_| crate::footprint_viewer::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(s.symbol_viewer.as_ref().map(|_| crate::symbol_viewer::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(s.configure_paths.as_ref().map(|p| crate::configure_paths::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(s.edit_advanced_config.as_ref().map(|p| crate::advanced_config_dialog::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(s.bom_dialog.as_ref().map(|d| crate::bom_dialog::view(s, d, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(s.sim_model_dialog.as_ref().map(|d| crate::sim_model_dialog::view(s, d, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(confirm::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
-        .children(crate::report_dialog::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
-        .children(s.ui.control_states.then(|| states_scene::view(s)))
-        .children(crate::intro::view(s, cx.is_reduced_motion()))
+        .children(tools::layer(s)).children(sequence::view(s, &frame));
+    overlays::over(root, s, cx, [window_w, window_h], simulator_over)
 }
 
 pub(crate) fn modal_open(s: &State) -> bool {

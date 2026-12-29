@@ -1,5 +1,6 @@
 mod choose;
 pub mod color;
+pub(super) mod document;
 mod edit;
 mod held;
 #[cfg(test)]
@@ -17,9 +18,10 @@ use kelvin_engine::properties::Display;
 use kelvin_engine::properties::units::{get_text, message_text_from_value};
 use rune::{Align, Color, Cursor, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Side, Tx, col, el, icon, row, spacer, text, text_input};
 
+pub use document::{PaperPick, TitleDraft, document};
 pub use edit::Draft;
 pub use held::Held;
-pub use navigator::{navigator, navigator_room};
+pub use navigator::{details, navigator, navigator_room};
 pub(super) use members::breadcrumb;
 pub(crate) use members::empty_fields;
 pub use scenes::{long_sheet_path, scene};
@@ -33,6 +35,7 @@ use crate::theme::{Colors, motion, radius, space, text as ty};
 
 pub const WIDTH: f32 = 272.0;
 const NAME_WIDTH: f32 = 76.0;
+const HEAD_H: f32 = 52.0;
 const SWATCH: f32 = 12.0;
 const SWITCH_W: f32 = 26.0;
 pub(crate) const FIELD: &str = "inspector-field";
@@ -166,14 +169,14 @@ fn field_unit(s: &State) -> Option<String> {
 fn field(s: &State, name: &str, c: &Colors, unit: Option<String>) -> El {
     let refused = s.ui.inspect.error.is_some();
     let keys_for = name.to_owned();
-    let face = if s.ui.inspect.display == Some(Display::Coord) { ty::MONO } else { ty::FIGURE };
+    let face = if matches!(s.ui.inspect.display, Some(Display::Size | Display::Coord | Display::Area | Display::Time)) { ty::FIGURE } else { ty::LABEL };
     let input = text_input(&s.ui.inspect.field, face).color(c.ink)
         .key(FIELD)
         .label(name.to_owned())
         .single_line()
         .grow(1.0)
         .min_w(0.0)
-        .caret(c.accent, c.accent_wash)
+        .caret(c.accent, c.text_selection)
         .on_edit(|s: &mut State| &mut s.ui.inspect.field)
         .on_input_change(|s: &mut State, _| s.ui.inspect.error = None)
         .on_input_key(move |s: &mut State, ev, tx| field_keys(s, &keys_for, ev, tx));
@@ -329,7 +332,8 @@ impl State {
     pub(in crate::shell) fn show_inspector(&mut self) {
         self.ui.panels = true;
         self.ui.inspector_open = true;
-        self.vcs.open = false;
+        self.vcs.open &= super::dock::files::offered(self);
+        super::dock::properties::show(self);
     }
 }
 
@@ -554,7 +558,7 @@ pub fn empty(s: &State) -> El {
 pub fn overlay(s: &State) -> Option<El> {
     let d = &s.ui.inspect;
     let name = d.row.as_deref()?;
-    if !s.ui.panels || !s.ui.inspector_open || !s.draft_live() || s.editing_object().is_some() {
+    if !s.ui.panels || !s.ui.inspector_open || !s.draft_live() || s.editing_object().is_some() || super::dock::properties::behind_checks(s) {
         return None;
     }
     let c = &s.theme.c;

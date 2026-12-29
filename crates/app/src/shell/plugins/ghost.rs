@@ -190,7 +190,7 @@ pub(super) fn result_lines(report: &Value) -> Vec<String> {
 
 impl State {
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn propose_parked(&mut self, mut parked: Parked, seen: Option<Seen>, label: String, author: Author, session: u64, reply: Option<Answer>, named: Option<Out>, lines: Vec<String>, report: Value) {
+    pub(in crate::shell) fn propose_parked(&mut self, mut parked: Parked, seen: Option<Seen>, label: String, author: Author, session: u64, reply: Option<Answer>, named: Option<Out>, lines: Vec<String>, report: Value) {
         let seen = match seen {
             Some(seen) => Some(seen),
             None => self.engine.as_mut().and_then(|engine| inspect(engine, &mut parked)),
@@ -250,11 +250,14 @@ impl State {
             if session == 0 {
                 self.settle_preview(false);
             }
+            self.agent_bar.finish_task_review(session, self.engine.as_ref().map(|engine| engine.revision()), Some(false));
             let refusal = AxError::new(Fault::Refused, Some(&label), "the user rejected the proposal; nothing changed", "ask the user what to change, or propose something else");
             if let Some(reply) = &reply {
                 let _ = reply.send(Err(named.map_or_else(|| refusal.cause.clone(), |out| out.error(&refusal))));
             }
-            self.say(Kind::Info, "Proposal rejected", label);
+            if !crate::shell::bots::accept::showing(self, session) {
+                self.say(Kind::Info, "Proposal rejected", label);
+            }
             if on_board.is_empty() {
                 self.rebuild_sheet();
             } else {
@@ -297,6 +300,7 @@ impl State {
         if session == 0 {
             self.settle_preview(applied.is_ok());
         }
+        self.agent_bar.finish_task_review(session, None, applied.is_ok().then_some(true));
         let answer = |value: Result<Value, String>| {
             if let Some(reply) = &reply {
                 let _ = reply.send(value);
@@ -326,7 +330,12 @@ impl State {
                     if !author_name.is_empty() {
                         crate::usage::settled(self, author_name, true);
                     }
-                    self.say(Kind::HiddenEdit { undo: true }, "Proposal accepted", format!("{label}. Undo takes it back."));
+                    if !crate::shell::bots::accept::showing(self, session) {
+                        self.say(Kind::HiddenEdit { undo: true }, "Proposal accepted", format!("{label}. Undo takes it back."));
+                    }
+                }
+                if reply.is_some() {
+                    self.agent_touched(session, &applied.diff);
                 }
                 self.refresh_after(&applied.diff);
             }
@@ -344,13 +353,19 @@ impl State {
             return false;
         }
         let untouched = engine.untouched_since(&change.parked);
-        let Some(Pending { change: Change::Parked(change), reply, .. }) = self.agents.pending.take() else { return false };
+        let Some(Pending { change: Change::Parked(change), reply, session, .. }) = self.agents.pending.take() else { return false };
+        let private = self.agent_bar.reviewing();
+        self.agent_bar.finish_task_review(session, None, None);
         self.doc.agent.proposal = None;
         if let Some(reply) = reply {
             let rerun = if untouched { format!("; {}", kelvin_ax::attach::UNTOUCHED) } else { String::new() };
             let _ = reply.send(Err(format!("the user changed the design, so the proposal was dropped; run it again{rerun}")));
         }
-        self.say(Kind::Info, "Proposal dropped", format!("The design changed. Run {} again.", change.label));
+        if private {
+            self.say(Kind::Info, "The design changed", "Review the task again to see the latest edits.");
+        } else {
+            self.say(Kind::Info, "Proposal dropped", format!("The design changed. Run {} again.", change.label));
+        }
         self.refresh(BoardChange::Whole);
         true
     }

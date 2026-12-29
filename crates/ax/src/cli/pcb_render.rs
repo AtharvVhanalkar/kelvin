@@ -10,6 +10,7 @@ use kelvin_engine::kicad11::{Output, refused};
 use kelvin_engine::jobs::{Job, PcbRender, RenderBackground, RenderFormat, RenderQuality, RenderSide};
 use kelvin_engine::pcb::export::jobs::{ensure_path_exists, full_output_path, get_board, get_board_in, JobOutcome, ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, ERR_UNKNOWN, OK};
 use kelvin_engine::pcb::export::vrml::loaded_board_owned;
+use kelvin_engine::pcb::footprint::{Footprint, Model3d};
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::connectivity::ConnectivityData;
 use kelvin_engine::pcb::export::{BoardFile, Reporter, Severity};
@@ -198,15 +199,28 @@ fn prepare_adapter(job: &PcbRender, board: Arc<Board>, connectivity: Arc<Connect
     Some(adapter)
 }
 
-fn prepared_with_models(job: &PcbRender, board: Board, board_file: &BoardFile, reporter: &mut Reporter, opengl_copper_thickness: bool) -> Option<(BoardAdapter, ModelCache)> {
+enum RenderTarget<'a> {
+    Raytrace,
+    OpenGL,
+    Reply(Option<&'a Path>, &'a [Model3d]),
+}
+
+fn prepared_with_models(job: &PcbRender, board: Board, board_file: &BoardFile, reporter: &mut Reporter, target: RenderTarget<'_>) -> Option<(BoardAdapter, ModelCache)> {
     let project = Project::open(&board_file.path.with_extension("kicad_pro")).ok();
     let board_dir = board_file.path.parent().unwrap_or(Path::new(""));
-    let mut cache = ModelCache::new(project.as_ref(), board_dir).substituting_missing_wrl();
+    let models = match target {
+        RenderTarget::Reply(Some(folder), _) => folder,
+        _ => board_dir,
+    };
+    let mut cache = ModelCache::new(project.as_ref(), models).substituting_missing_wrl();
+    if matches!(target, RenderTarget::Reply(..)) {
+        cache = cache.memory_only().with_installed_libraries();
+    }
     let (board, connectivity) = loaded_board_owned(board, project.as_ref().map(|project| &project.file));
     let (board, connectivity) = (Arc::new(board), Arc::new(connectivity));
     let adapter = std::thread::scope(|scope| {
         scope.spawn(|| cache.preload_footprints(&board));
-        prepare_adapter(job, board.clone(), connectivity, reporter, opengl_copper_thickness)
+        prepare_adapter(job, board.clone(), connectivity, reporter, matches!(target, RenderTarget::OpenGL))
     })?;
     Some((adapter, cache))
 }
@@ -235,7 +249,37 @@ pub(crate) fn place_camera(job: &PcbRender, adapter: &BoardAdapter, camera: &mut
 }
 
 pub fn trace_picture_owned(job: &PcbRender, board: Board, board_file: &BoardFile, reporter: &mut Reporter) -> Option<TracedPicture> {
-    let (adapter, mut cache) = prepared_with_models(job, board, board_file, reporter, false)?;
+    trace(job, board, board_file, reporter, RenderTarget::Raytrace)
+}
+
+pub(crate) fn trace_reply(job: &PcbRender, board: Board, board_file: &BoardFile, models: Option<&Path>, around: &[Model3d]) -> Option<TracedPicture> {
+    trace(job, board, board_file, &mut Reporter::default(), RenderTarget::Reply(models, around))
+}
+
+const WHOLE: f32 = 0.96;
+const SPAN: f32 = 0.64;
+
+fn enlargement(picture: &TracedPicture) -> f32 {
+    let size = picture.size.map(|side| side as f32);
+    let seen = picture.rgba.chunks_exact(4).enumerate().filter(|(_, pixel)| pixel[3] != 0).fold([[1.0f32, -1.0f32]; 2], |seen, (i, _)| {
+        let at = [i as u32 % picture.size[0], i as u32 / picture.size[0]];
+        std::array::from_fn(|axis| {
+            let place = 2.0 * (at[axis] as f32 + 0.5) / size[axis] - 1.0;
+            [seen[axis][0].min(place), seen[axis][1].max(place)]
+        })
+    });
+    seen.into_iter().filter(|[low, high]| low < high).map(|[low, high]| (2.0 * SPAN / (high - low)).min(WHOLE / high.max(-low))).reduce(f32::min).unwrap_or(1.0)
+}
+
+fn trace(job: &PcbRender, board: Board, board_file: &BoardFile, reporter: &mut Reporter, target: RenderTarget<'_>) -> Option<TracedPicture> {
+    let around = match target { RenderTarget::Reply(_, around) => around.to_vec(), _ => Vec::new() };
+    let fitted = !around.is_empty();
+    let (mut adapter, mut cache) = prepared_with_models(job, board, board_file, reporter, target)?;
+    if fitted {
+        let z = -f64::from(adapter.footprint_z_pos(false)) / (adapter.biu_to_3d_units * 1e6);
+        let models = around.into_iter().map(|mut model| { model.offset[2] += z; model }).collect();
+        Arc::make_mut(&mut adapter.board).footprints.push(Footprint { models, ..Footprint::default() }.into());
+    }
     let reload_started = Instant::now();
     let mut camera = new_camera(job);
     reporter.report("Loading 3D models…", Severity::Info);
@@ -246,7 +290,15 @@ pub fn trace_picture_owned(job: &PcbRender, board: Board, board_file: &BoardFile
     let render_started = Instant::now();
     let threads = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     let settings = TraceSettings::from_adapter(&adapter);
-    let picture = render_picture(&scene, &camera, &settings, adapter.bg_color_top, adapter.bg_color_bot, [job.width as u32, job.height as u32], threads, &AtomicBool::new(false));
+    let draw = |camera: &TrackBall, size: [i32; 2]| render_picture(&scene, camera, &settings, adapter.bg_color_top, adapter.bg_color_bot, size.map(|side| side as u32), threads, &AtomicBool::new(false));
+    if fitted {
+        let small = [job.width / 5, job.height / 5];
+        camera.set_cur_window_size(small);
+        let larger = draw(&camera, small).map_or(1.0, |picture| enlargement(&picture));
+        camera.set_cur_window_size([job.width, job.height]);
+        camera.zoom(larger);
+    }
+    let picture = draw(&camera, [job.width, job.height]);
     if settings.post_processing {
         reporter.report("Rendering: Post processing shader", Severity::Info);
     }
@@ -289,7 +341,7 @@ pub(crate) fn with_scene<R>(
     reporter: &mut Reporter,
     draw: impl FnOnce(&BoardAdapter, &OpenglScene, &mut TrackBall) -> R,
 ) -> Option<R> {
-    let (mut adapter, cache) = prepared_with_models(job, board.clone(), board_file, reporter, true)?;
+    let (mut adapter, cache) = prepared_with_models(job, board.clone(), board_file, reporter, RenderTarget::OpenGL)?;
     let mut cache = fill(&mut adapter, cache, missing, reporter);
     let reload_started = Instant::now();
     let mut camera = new_camera(job);
