@@ -503,9 +503,119 @@ jobs:
           path: work/artifacts/results-pgo-linux.tar
           retention-days: 1
 
+  train-pgo-windows:
+    name: Train PGO (windows)
+    if: contains(github.event.head_commit.message, '[linuxretry]')
+    runs-on: windows-2025
+    timeout-minutes: 350
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Stop the virus scanner reading every build file
+        shell: pwsh
+        run: Set-MpPreference -DisableRealtimeMonitoring $true
+      - name: Rust
+        run: |
+          rustup update stable --no-self-update
+          rustup component add llvm-tools-preview --toolchain stable
+          rustc -vV
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: demos
+          path: work/artifacts
+          run-id: 52541251530
+          github-token: ${{ github.token }}
+      - name: Train PGO
+        run: |
+          set -euo pipefail
+          mkdir -p ref/kicad work/results work/artifacts
+          tar -xf work/artifacts/demos.tar -C ref/kicad
+          root=$(cygpath -m "$PWD")
+          export KELVIN_REF="$root/ref"
+          python tools/release/pgo.py train --target x86_64-pc-windows-msvc \
+            --demos ref/kicad/demos --work work/pgo --profile-dir tools/release/pgo
+          tar -cf work/artifacts/profile-windows.tar -C tools/release/pgo \
+            x86_64-pc-windows-msvc.profdata x86_64-pc-windows-msvc.json
+          cp tools/release/pgo/x86_64-pc-windows-msvc.json work/results/build-instrumented-windows.json
+          cat work/results/build-instrumented-windows.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: profile-windows
+          path: work/artifacts/profile-windows.tar
+          retention-days: 1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: build-instrumented-windows
+          path: work/results/build-instrumented-windows.json
+          retention-days: 1
+
+  build-pgo-windows:
+    name: Build PGO (windows)
+    if: contains(github.event.head_commit.message, '[linuxretry]')
+    needs: [train-pgo-windows]
+    runs-on: windows-2025
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Stop the virus scanner reading every build file
+        shell: pwsh
+        run: Set-MpPreference -DisableRealtimeMonitoring $true
+      - name: Rust
+        run: |
+          rustup update stable --no-self-update
+          rustc -vV
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: profile-windows
+          path: work/artifacts
+      - name: Build PGO release
+        run: |
+          set -euo pipefail
+          mkdir -p tools/release/pgo work/bins/pgo work/artifacts work/results
+          tar -xf work/artifacts/profile-windows.tar -C tools/release/pgo
+          pgo_flag=$(python tools/release/pgo.py flags --target x86_64-pc-windows-msvc)
+          echo "+ RUSTFLAGS=$pgo_flag"
+          start=$(date +%s)
+          RUSTFLAGS="$pgo_flag" cargo build --release --locked --target x86_64-pc-windows-msvc \
+            -p kelvin-cli -p kelvin-app --bin kelvin --bin kelvin-app
+          echo "seconds=$(($(date +%s) - start))" > build-time.env
+          cp target/x86_64-pc-windows-msvc/release/kelvin.exe work/bins/pgo/kelvin.exe
+          cp target/x86_64-pc-windows-msvc/release/kelvin-app.exe work/bins/pgo/kelvin-app.exe
+          tar -cf work/artifacts/bin-pgo-windows.tar -C work/bins pgo
+          python - <<'PY'
+          import json, pathlib
+          env = dict(line.split('=', 1) for line in pathlib.Path('build-time.env').read_text().splitlines() if '=' in line)
+          folder = pathlib.Path('work/bins/pgo')
+          data = {
+              'variant': 'pgo',
+              'platform': 'windows',
+              'build_seconds': int(env['seconds']),
+              'binaries': {f.name: f.stat().st_size for f in sorted(folder.iterdir())},
+          }
+          pathlib.Path('work/results/build-pgo-windows.json').write_text(json.dumps(data, indent=2))
+          print(json.dumps(data, indent=2))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: bin-pgo-windows
+          path: work/artifacts/bin-pgo-windows.tar
+          retention-days: 1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: build-pgo-windows
+          path: work/results/build-pgo-windows.json
+          retention-days: 1
+
   measure-pgo-windows:
     name: Measure PGO (windows)
-    if: contains(github.event.head_commit.message, '[winpgo]')
+    if: contains(github.event.head_commit.message, '[linuxretry]')
+    needs: [build-pgo-windows]
     runs-on: windows-2025
     timeout-minutes: 300
     permissions:
@@ -534,8 +644,6 @@ jobs:
         with:
           name: bin-pgo-windows
           path: work/artifacts
-          run-id: 52576064217
-          github-token: ${{ github.token }}
       - name: Measure
         run: |
           set -euo pipefail

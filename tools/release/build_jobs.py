@@ -330,15 +330,17 @@ def run_app_snapshot(app_binary: str | Path, board: Board, demo_root: Path, work
     proj = project_dir / proj.name
     stdout_path = work_dir / "stdout.txt"
     stderr_path = work_dir / "stderr.txt"
-    argv = [str(app_binary), "--snap", str(out_png), "board", "--at", "3", str(proj)]
+    argv = [str(app_binary), "--at", "3", str(proj), "--size", "1440x900", "--scale", "1", "--snap", str(out_png)]
     if sys.platform.startswith("linux"):
         argv = ["xvfb-run", "-a"] + argv
     result = run_process(argv, work_dir, env, stdout_path, stderr_path, timeout=timeout)
+    stderr_bytes = stderr_path.read_bytes()
     result["png_exists"] = out_png.exists() and out_png.stat().st_size > 0
     result["png_bytes"] = out_png.stat().st_size if out_png.exists() else 0
     result["png_sha256"] = hashlib.sha256(out_png.read_bytes()).hexdigest() if out_png.exists() else None
+    result["opened"] = b" opened: " in stderr_bytes
     result["stdout_tail"] = stdout_path.read_bytes()[-2000:].decode(errors="replace")
-    result["stderr_tail"] = stderr_path.read_bytes()[-4000:].decode(errors="replace")
+    result["stderr_tail"] = stderr_bytes[-4000:].decode(errors="replace")
     if not keep:
         shutil.rmtree(work_dir, ignore_errors=True)
     return result

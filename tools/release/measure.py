@@ -394,6 +394,9 @@ def command_app(args):
                     bytes_by_variant.setdefault(name, {})[attempt] = png.read_bytes()
                     if png_dir:
                         shutil.copyfile(png, png_dir / f"{board_name}-{name}-{attempt}.png")
+                    if not result.get("opened"):
+                        failures.append({"board": board_name, "variant": name, "error": "app did not open the project", "stderr": result["stderr_tail"][-600:]})
+                        break
                 elif result is None:
                     failures.append({"board": board_name, "variant": name, "error": "no project"})
                     break
@@ -412,6 +415,8 @@ def command_app(args):
                 "png_bytes_repeat": second["png_bytes"] if second else None,
                 "rc": first["rc"],
                 "timed_out": first["timed_out"],
+                "opened": first.get("opened"),
+                "stderr_tail": first["stderr_tail"][-400:],
             }
             if second and first["png_sha256"] != second["png_sha256"]:
                 nondeterministic.append({"board": board_name, "variant": name})
