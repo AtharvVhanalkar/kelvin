@@ -1,6 +1,6 @@
 # Finish the router, 0.4.0
 
-Wren left 150 connections open on two machines, down from 621 on main. A replay of the saved board closed 11 more with no new KiCad findings. The full automatic run still has to reproduce those 11.
+Wren went from 621 open connections on main to 150 on the PC and MacBook. The mini left 109, with eight new width warnings. The final repair closed 15 more on a saved 150-gap board and still needs a complete run from the original input.
 
 ## Starting point
 
@@ -927,6 +927,16 @@ A saved route from `pc-regions-4-v` started with 150 gaps. Replaying that exact 
 
 The change removed eight tracks and one ground via, then added 119 tracks at 0.1 mm and 12 vias. The nearest new hole cleared its closest pad by 0.104166 mm. All four internal ground pours retained a single connected region. No tracks went onto those reference layers. Neither the board checks nor the clearance measurement establish how much current the new tracks can carry. This is a replay, separate from the full automatic result of 150. A copy of the experiment and proof scripts lives on the PC under `D:/kelvin/bench-runs/040-finish-28/resume29/keep/lab43.tgz`.
 
+## PR verification, 29 December 14:34 UTC
+
+The Mac mini's full run of the same `branch-regions` executable as the MacBook (`d18e06a972ff`, source e6b04e5f8d) saved different copper. In `judge-mini-regions-v`, KiCad 10.0.7 and the independent count both found **109 open out of 4,651**. All 42 pairs connected with 95.011% together. No new error, lost lock or broken join. Eight connection-width warnings were new. Copper `8c6abac0c78e` took 1,705.73 s wall and 3,085.04 s CPU, with a 1,800 s limit and 3,872 MB peak. The PC at that limit and the MacBook at 1,200 s each saved `360f87ef8fe5` with 150 gaps and no new warnings. Completion varies across these runs. Do not treat the mini's count as reproducible on all machines.
+
+The PC checked 17 of the 19 smaller core controls before wrap-up. All 3,097 connections closed, with zero new errors and zero broken groups. Royalblue had two connection-width warnings and Coldfire two off-centre track warnings. The run stopped on Tinytapeout before Video. The PC settings check still reported the same pre-existing timestamps recorded below.
+
+The multilayer repair in 4d48dfd131 uses only allowed signal layers. A replay of the saved 150-open route with the same search reached 149 after removing a redundant branch, 136 after reconnecting pours and 135 after a signal escape. KiCad refilled `weave/drc43/test.kicad_pcb` and confirmed 135. All 263 previous findings remained identical, with no net regression. The 24 new vias cleared all pads and the four ground planes retained one connected region each. This measured the repair stage on saved copper. The final integrated head has no fresh end-to-end arena run.
+
+Merged `a8c53fc51d` into the feature branch in 66332d9f6e. The resolved edit still refreshes stitching before checking board constraints, and both preview and agent review state settle on acceptance or rejection. `cargo check --locked --offline --workspace --all-targets` passed on macOS including the last routing change. All 10 `cargo checks` passed. No tests were added for the final repair.
+
 ## For the orchestrator
 
 At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` returned 10.0.8. The following `sh C:/kelvin-build/user-files-check` reported a November baseline mismatch. Its two user timestamps were 20 November 01:23:13 and 28 December 08:37:26. Both predate this session. The private settings file at `C:/kelvin-build/kicad-config/10.0/kicad_common.json` changed at 15:04:05. A repeat read at 15:04:12 showed the same user timestamps. Keep the owner's files and baseline untouched.
@@ -1056,7 +1066,8 @@ At 15:04:05 UTC on 28 December, `timeout 45 C:/kelvin-build/kcli version` return
 | Let the remaining signals use the uninterrupted inner ground layers | mb-inner39 got down to 141 after a refill, but split the first ground layer into four pieces and lost 58.28 mm² there. Rejected. |
 | Combine the partial Zynq routes without budgeting the first validation | mini-stack40 saved the unchanged board after 787.68 s at a 900 s limit. The first recovery ran out of time before it kept any draft. |
 | Reuse the pre-tuning memory checkpoint to judge changes to later copper | The checkpoint kept the IDs of two A3 tracks but missed their final geometry. KiCad added a width warning even on the unchanged route. Replaying the matching A3 geometry in `42a-exact` and `42c` removed the warning without a rule change. |
+| Apply independently routed signal additions unchanged after the supply repair | A separate scratch board closed three more gaps but produced 104 errors where the routes met the changed supply copper. Reject those additions. |
 
 ## Next
 
-Finish automatic multilayer links between supply regions and blocked signal groups. Check the Wren prefix with the independent memory branch, then run a fresh complete board and both counters. Keep all four reference planes intact. On Zynq protect the early groups, reduce repeat checks, and compare against the 386-gap route on the mini. Rerun the public controls and record new findings and runtime limits.
+The owner asked for a PR on 29 December. Recheck the final head on the public boards before treating earlier benchmarks as head measurements. The remaining limits include the machine-dependent Wren result, the Sisu ring, Zynq timing and the two unfinished core controls. The sealed set remains separate.

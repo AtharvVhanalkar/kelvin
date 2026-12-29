@@ -1,6 +1,6 @@
 # Progress
 
-[0.4.0 router comparison, 29 December](docs/progress/040-finish.md) · Wren reproduced 150 open on the PC and MacBook, down from 621 on main. An independently checked replay of the saved route left 139 with no new KiCad findings.
+[0.4.0 router comparison, 29 December](docs/progress/040-finish.md) · The earlier full Wren runs left 150 gaps on the PC and MacBook and 109 with eight width warnings on the mini. The final multilayer search closed 15 gaps on a saved 150-gap route. All ten source checks and the workspace check passed.
 
 [Check a board before ordering](docs/progress/041-agent-mode.md) · A bot lists faults, short stock and cheaper parts, you tick what to change, and Kelvin makes the order files and a panel. Proven in native Windows scenes, not yet with a live model or a live LCSC lookup.
 
