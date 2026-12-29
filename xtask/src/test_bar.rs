@@ -95,8 +95,12 @@ fn evaluate(files: &[(String, String)], entries: &[(String, String)]) -> Vec<Str
 fn faults_of(files: &[(String, String)]) -> Vec<Fault> {
     let mut faults = Vec::new();
     for (path, source) in files {
+        let tests = tests_of(source);
+        if tests.is_empty() {
+            continue;
+        }
         let assertive = assertive_functions(source);
-        for test in tests_of(source) {
+        for test in tests {
             let key = format!("{path}::{}", test.name);
             if !test.should_panic && !body_proves(&test.body, &assertive) {
                 faults.push(Fault { key: key.clone(), kind: "a test with no assert, panic, unwrap, expect or asserting helper" });
@@ -131,6 +135,9 @@ struct TestCase {
 }
 
 fn tests_of(source: &str) -> Vec<TestCase> {
+    if !source.contains("#[test]") {
+        return Vec::new();
+    }
     let mut found = Vec::new();
     let mut cursor = 0;
     while let Some(at) = test_attr_at(source, cursor) {
