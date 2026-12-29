@@ -35,6 +35,10 @@ impl Work {
     pub fn refused(&self) -> PathBuf {
         self.0.join("refused.txt")
     }
+
+    pub fn stopped(&self) -> PathBuf {
+        self.0.join("stopped.txt")
+    }
 }
 
 pub(super) fn fresh_id() -> String {
@@ -187,6 +191,11 @@ pub(super) fn others_running(lock_file: &Path) -> bool {
     }
 }
 
+pub(super) fn others_beside(own: &File) -> bool {
+    let alone = own.unlock().and_then(|()| own.try_lock().map_err(std::io::Error::from)).and_then(|()| own.unlock()).is_ok();
+    own.try_lock_shared().is_err() || !alone
+}
+
 pub(super) fn wait_alone(lock_file: &Path, limit: Duration) -> Option<Held> {
     let file = open(lock_file).ok()?;
     let started = Instant::now();
@@ -332,8 +341,10 @@ mod tests {
         let lock_file = parent.join(".Kelvin.app.lock");
         assert!(!others_running(&lock_file));
         let one = join(&lock_file, Duration::from_millis(100)).unwrap();
+        assert!(!others_beside(&one), "a copy does not take itself for another one");
         let two = join(&lock_file, Duration::from_millis(100)).unwrap();
         assert!(others_running(&lock_file));
+        assert!(others_beside(&one) && others_beside(&two), "asking does not give up the lock");
         assert!(wait_alone(&lock_file, Duration::from_millis(250)).is_none(), "the installer waits for every copy and gives up at its limit");
         drop(one);
         assert!(others_running(&lock_file), "one copy is still running");

@@ -29,6 +29,7 @@ mod board_plot;
 mod package;
 mod update_sign;
 mod comments;
+mod console_window;
 mod feedback;
 mod release_tests;
 mod test_bar;
@@ -307,6 +308,7 @@ fn run() -> ExitCode {
         ["parity-without-oracle"] => parity::without_oracle(),
         ["pcm-live", folder] => pcm_live::run(folder),
         ["comments", rest @ ..] => comments::run(rest),
+        ["console-window"] => console_window::run(),
         ["feedback"] => feedback::run(),
         ["test-bar"] => test_bar::run(),
         ["release-tests"] => release_tests::run(),
