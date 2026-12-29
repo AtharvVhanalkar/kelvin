@@ -307,6 +307,7 @@ pub fn duplicate(s: &mut State) {
         }
         if let Some(engine) = &mut s.engine {
             engine.restore_cancelled_placement(history);
+            s.mark_the_window_unsaved_or_saved();
         }
     });
 }

@@ -228,7 +228,7 @@ impl State {
         self.written(files);
     }
 
-    fn mark_the_window_unsaved_or_saved(&mut self) {
+    pub(super) fn mark_the_window_unsaved_or_saved(&mut self) {
         self.doc.dirty = self.engine.as_ref().is_some_and(|engine| !engine.modified().is_empty() || engine.settings_modified());
     }
 

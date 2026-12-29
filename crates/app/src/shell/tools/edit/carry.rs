@@ -115,6 +115,7 @@ pub(super) fn take_back(s: &mut State, m: &Move, history: Option<super::Placemen
         s.put_back();
         if let (Some(engine), Some(history)) = (&mut s.engine, history) {
             engine.restore_cancelled_placement(history);
+            s.mark_the_window_unsaved_or_saved();
         }
         return;
     }

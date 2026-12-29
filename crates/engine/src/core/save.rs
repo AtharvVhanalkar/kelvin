@@ -52,6 +52,7 @@ impl Engine {
     }
 
     pub(super) fn write_document(&mut self, doc: DocId) -> Result<Vec<PathBuf>, SaveError> {
+        self.save_generation += 1;
         let path = self.design.file(doc).to_path_buf();
         if path.as_os_str().is_empty() {
             self.modified.remove(&doc);
@@ -196,6 +197,7 @@ impl Engine {
     }
 
     pub fn mark_unsaved(&mut self, doc: DocId) {
+        self.save_generation += 1;
         self.modified.insert(doc);
         if let Some(marked) = &mut self.drafting {
             marked.insert(doc);
@@ -204,6 +206,7 @@ impl Engine {
 
     fn save_writing_board(&mut self, board_now: bool, editor: Editor) -> Result<(Vec<PathBuf>, Option<LaterWrites>), SaveError> {
         self.save_allowed()?;
+        self.save_generation += 1;
         let mut later = LaterWrites { stamps: self.disk.clone(), ..LaterWrites::default() };
         match self.write_modified(board_now, editor, &mut later) {
             Ok(written) => {

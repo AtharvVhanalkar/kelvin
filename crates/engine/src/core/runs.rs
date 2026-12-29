@@ -53,6 +53,8 @@ pub(super) struct Entry {
 }
 
 pub struct PlacementHistory {
+    modified: BTreeSet<DocId>,
+    save_generation: u64,
     depth: usize,
     revision: u64,
     redo: Vec<Entry>,
@@ -177,13 +179,27 @@ impl Engine {
     }
 
     pub fn hold_redo_for_placement(&mut self) -> PlacementHistory {
-        PlacementHistory { depth: self.undo.len(), revision: self.revision, redo: std::mem::take(&mut self.redo) }
+        PlacementHistory {
+            modified: self.modified.clone(),
+            save_generation: self.save_generation,
+            depth: self.undo.len(),
+            revision: self.revision,
+            redo: std::mem::take(&mut self.redo),
+        }
     }
 
     pub fn restore_cancelled_placement(&mut self, before: PlacementHistory) {
-        if self.undo.len() == before.depth && (self.revision == before.revision || self.redo.len() == 1) {
-            self.redo = before.redo;
+        if self.undo.len() != before.depth || (self.revision != before.revision && self.redo.len() != 1) {
+            return;
         }
+        if before.save_generation == self.save_generation && let [cancelled] = self.redo.as_slice() {
+            for doc in cancelled.pickers.iter().filter_map(Picker::doc) {
+                if matches!(doc, DocId::Board | DocId::Screen(_)) && !before.modified.contains(&doc) {
+                    self.modified.remove(&doc);
+                }
+            }
+        }
+        self.redo = before.redo;
     }
 
     pub fn checkpoint(&mut self, name: &str) {
