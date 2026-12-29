@@ -245,12 +245,11 @@ fn search_footprints_near_item(
 fn courtyard_function(
     ctx: &mut PcbContext,
     vref: Option<&dyn VarRef<PcbExpr>>,
-    name: &str,
+    message: &str,
     which: CourtyardSide,
     sides: fn(bool) -> &'static [PcbLayerId],
 ) {
-    let Some(selector) = string_argument(ctx, &format!("Missing footprint argument (A, B, or reference designator) to {name}."))
-    else {
+    let Some(selector) = string_argument(ctx, message) else {
         return;
     };
     let Some((board, item)) = board_and_item(ctx, vref) else {
@@ -260,43 +259,44 @@ fn courtyard_function(
     let layer = ctx.env.layer;
     let thin = ctx.env.thin_edge(item);
     let transient = board.is_transient(item) || thin.is_some();
-    let memoize = !transient && !matches!(&*selector, "A" | "B");
-    let key = (item, selector.to_string(), layer, ctx.env.constraint);
-    if memoize {
-        if let Some(whole) = board.memo.courtyard_results[which as usize].get(&key) {
+    let cache = board.memoize && !transient;
+    let memoize = cache && !matches!(&*selector, "A" | "B");
+    let key = memoize.then(|| (item, selector.to_string(), layer, ctx.env.constraint));
+    if let Some(key) = &key {
+        if let Some(whole) = board.memo.courtyard_results[which as usize].get(key) {
             push_number(ctx, whole);
             return;
         }
     }
     let result = search_footprints_near_item(board, &selector, ctx, item, |footprint| {
-        if !transient {
+        if cache {
             if let Some(cached) = board.memo.courtyard[which as usize].get(&(footprint, item)) {
                 return cached;
             }
         }
         let flipped = board.board.footprints[footprint].is_flipped();
         let hit = sides(flipped).iter().any(|&side| collides_with_courtyard(board, item, thin.as_deref(), layer, footprint, side));
-        if !transient {
+        if cache {
             board.memo.courtyard[which as usize].insert((footprint, item), hit);
         }
         hit
     });
-    if memoize {
+    if let Some(key) = key {
         board.memo.courtyard_results[which as usize].insert(key, result);
     }
     push_number(ctx, result);
 }
 
 fn intersects_courtyard(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
-    courtyard_function(ctx, vref, "intersectsCourtyard()", CourtyardSide::Any, |_| &[F_CU, B_CU]);
+    courtyard_function(ctx, vref, "Missing footprint argument (A, B, or reference designator) to intersectsCourtyard().", CourtyardSide::Any, |_| &[F_CU, B_CU]);
 }
 
 fn intersects_front_courtyard(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
-    courtyard_function(ctx, vref, "intersectsFrontCourtyard()", CourtyardSide::Front, |flipped| if flipped { &[B_CU] } else { &[F_CU] });
+    courtyard_function(ctx, vref, "Missing footprint argument (A, B, or reference designator) to intersectsFrontCourtyard().", CourtyardSide::Front, |flipped| if flipped { &[B_CU] } else { &[F_CU] });
 }
 
 fn intersects_back_courtyard(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
-    courtyard_function(ctx, vref, "intersectsBackCourtyard()", CourtyardSide::Back, |flipped| if flipped { &[F_CU] } else { &[B_CU] });
+    courtyard_function(ctx, vref, "Missing footprint argument (A, B, or reference designator) to intersectsBackCourtyard().", CourtyardSide::Back, |flipped| if flipped { &[F_CU] } else { &[B_CU] });
 }
 
 fn collides_with_area(
@@ -389,9 +389,12 @@ fn is_area_of_item(area: ItemId, item: ItemId) -> bool {
 }
 
 fn do_intersects_area(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>, for_keepout: bool) {
-    let name = if for_keepout { "intersectsKeepout()" } else { "intersectsArea()" };
-    let Some(selector) = string_argument(ctx, &format!("Missing rule-area argument (A, B, or rule-area name) to {name}."))
-    else {
+    let message = if for_keepout {
+        "Missing rule-area argument (A, B, or rule-area name) to intersectsKeepout()."
+    } else {
+        "Missing rule-area argument (A, B, or rule-area name) to intersectsArea()."
+    };
+    let Some(selector) = string_argument(ctx, message) else {
         return;
     };
     let Some((board, item)) = board_and_item(ctx, vref) else {
@@ -400,10 +403,11 @@ fn do_intersects_area(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>, 
     };
     let layer = ctx.env.layer;
     let transient = board.is_transient(item) || ctx.env.thin_edge(item).is_some();
-    let memoize = !transient && !matches!(&*selector, "A" | "B");
-    let key = (item, selector.to_string(), layer, ctx.env.constraint);
-    if memoize {
-        if let Some(whole) = board.memo.area_results.get(&key) {
+    let cache = board.memoize && !transient;
+    let memoize = cache && !matches!(&*selector, "A" | "B");
+    let key = memoize.then(|| (item, selector.to_string(), layer, ctx.env.constraint));
+    if let Some(key) = &key {
+        if let Some(whole) = board.memo.area_results.get(key) {
             push_number(ctx, whole);
             return;
         }
@@ -428,25 +432,32 @@ fn do_intersects_area(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>, 
             continue;
         }
         let test_layers = if layer != UNDEFINED_LAYER { Lset::of(&[layer]) } else { common };
-        let mut to_compute = Vec::new();
         let mut any = false;
-        for test_layer in test_layers.ui_order() {
-            match board.memo.area.get(&(area, item, test_layer)).filter(|_| !transient) {
-                Some(true) => {
+        if cache {
+            let mut to_compute = Vec::new();
+            for test_layer in test_layers.ui_order() {
+                match board.memo.area.get(&(area, item, test_layer)) {
+                    Some(true) => {
+                        any = true;
+                        break;
+                    }
+                    Some(false) => {}
+                    None => to_compute.push(test_layer),
+                }
+            }
+            if !any {
+                for test_layer in to_compute {
+                    let collides = collides_with_area(ctx, board, item, test_layer, area, area_layers, for_keepout);
+                    board.memo.area.insert((area, item, test_layer), collides);
+                    any |= collides;
+                }
+            }
+        } else {
+            for test_layer in test_layers.ui_order() {
+                if collides_with_area(ctx, board, item, test_layer, area, area_layers, for_keepout) {
                     any = true;
                     break;
                 }
-                Some(false) => {}
-                None => to_compute.push(test_layer),
-            }
-        }
-        if !any {
-            for test_layer in to_compute {
-                let collides = collides_with_area(ctx, board, item, test_layer, area, area_layers, for_keepout);
-                if !transient {
-                    board.memo.area.insert((area, item, test_layer), collides);
-                }
-                any |= collides;
             }
         }
         if any {
@@ -454,7 +465,7 @@ fn do_intersects_area(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>, 
             break;
         }
     }
-    if memoize {
+    if let Some(key) = key {
         board.memo.area_results.insert(key, result);
     }
     push_number(ctx, result);
@@ -485,10 +496,11 @@ fn enclosed_by_area(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
     let layer = ctx.env.layer;
     let candidate = ctx.env.thin_edge(item).filter(|shape| matches!(shape.as_ref(), Shape::PolySet(_)));
     let transient = board.is_transient(item) || candidate.is_some();
-    let memoize = !transient && !matches!(&*selector, "A" | "B");
-    let key = (item, selector.to_string(), layer, ctx.env.constraint);
-    if memoize {
-        if let Some(whole) = board.memo.enclosed_results.get(&key) {
+    let cache = board.memoize && !transient;
+    let memoize = cache && !matches!(&*selector, "A" | "B");
+    let key = memoize.then(|| (item, selector.to_string(), layer, ctx.env.constraint));
+    if let Some(key) = &key {
+        if let Some(whole) = board.memo.enclosed_results.get(key) {
             push_number(ctx, whole);
             return;
         }
@@ -509,8 +521,10 @@ fn enclosed_by_area(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
         if !board.bounding_box(area).intersects(&item_bbox) {
             return false;
         }
-        if let Some(cached) = board.memo.enclosed.get(&(area, item, layer)).filter(|_| !transient) {
-            return cached;
+        if cache {
+            if let Some(cached) = board.memo.enclosed.get(&(area, item, layer)) {
+                return cached;
+            }
         }
         let mut item_shape = ShapePolySet::new();
         match item {
@@ -534,12 +548,12 @@ fn enclosed_by_area(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
             item_shape.boolean_subtract(&board.zone_outline(area));
             item_shape.is_empty()
         };
-        if !transient {
+        if cache {
             board.memo.enclosed.insert((area, item, layer), enclosed);
         }
         enclosed
     });
-    if memoize {
+    if let Some(key) = key {
         board.memo.enclosed_results.insert(key, result);
     }
     push_number(ctx, result);
@@ -585,8 +599,8 @@ fn trim_trailing_slash(text: &str) -> &str {
     text.strip_suffix('/').unwrap_or(text)
 }
 
-fn sheet_test(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>, name: &str, test: fn(&str, &str) -> bool) {
-    let Some(reference) = string_argument(ctx, &format!("Missing sheet name argument to {name}.")) else { return };
+fn sheet_test(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>, message: &str, test: fn(&str, &str) -> bool) {
+    let Some(reference) = string_argument(ctx, message) else { return };
     let result = board_and_item(ctx, vref).is_some_and(|(board, item)| {
         footprint_of(item)
             .is_some_and(|fp| test(trim_trailing_slash(&board.board.footprints[fp].sheetname), trim_trailing_slash(&reference)))
@@ -595,13 +609,13 @@ fn sheet_test(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>, name: &s
 }
 
 fn member_of_sheet(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
-    sheet_test(ctx, vref, "memberOfSheet()", |sheet_name, reference| {
+    sheet_test(ctx, vref, "Missing sheet name argument to memberOfSheet().", |sheet_name, reference| {
         wild_compare_string(reference, sheet_name, true) || ((reference == "/" || reference.is_empty()) && sheet_name.is_empty())
     });
 }
 
 fn member_of_sheet_or_children(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
-    sheet_test(ctx, vref, "memberOfSheetOrChildren()", |sheet_name, reference| {
+    sheet_test(ctx, vref, "Missing sheet name argument to memberOfSheetOrChildren().", |sheet_name, reference| {
         let sheet_path = wx_split(sheet_name, '/');
         let ref_path = wx_split(reference, '/');
         if ref_path.len() > sheet_path.len() {

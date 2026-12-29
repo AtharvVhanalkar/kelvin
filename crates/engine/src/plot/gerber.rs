@@ -29,6 +29,39 @@ const APER_MACRO_OUTLINE8P_HEADER: &str = "%AMOutline8P*\n0 Free polygon, 8 corn
 const GBR_MACRO_FOR_CUSTOM_PAD_MAX_CORNER_COUNT: usize = 4990;
 const FIRST_DCODE_VALUE: i32 = 10;
 
+fn push_i32(out: &mut Vec<u8>, value: i32) {
+    if value == 0 {
+        out.push(b'0');
+        return;
+    }
+    let mut buf = [0u8; 11];
+    let mut n = 0;
+    let negative = value < 0;
+    let mut v = i64::from(value).unsigned_abs();
+    while v > 0 {
+        buf[n] = b'0' + (v % 10) as u8;
+        v /= 10;
+        n += 1;
+    }
+    if negative {
+        out.push(b'-');
+    }
+    while n > 0 {
+        n -= 1;
+        out.push(buf[n]);
+    }
+}
+
+fn push_dcode(out: &mut Vec<u8>, dcode: i32) {
+    out.push(b'D');
+    if (0..10).contains(&dcode) {
+        out.push(b'0');
+        out.push(b'0' + dcode as u8);
+    } else {
+        push_i32(out, dcode);
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ApertureType {
     Circle,
@@ -130,7 +163,13 @@ impl GerberPlotter {
     }
 
     fn emit_dcode(&mut self, pt: V2D, dcode: i32) {
-        write!(self.base, "X{}Y{}D{:02}*\n", ki_round(pt.x), ki_round(pt.y), dcode);
+        let out = &mut self.base.out;
+        out.push(b'X');
+        push_i32(out, ki_round(pt.x));
+        out.push(b'Y');
+        push_i32(out, ki_round(pt.y));
+        push_dcode(out, dcode);
+        out.extend_from_slice(b"*\n");
     }
 
     fn td_line(&self) -> &'static str {
@@ -379,7 +418,16 @@ impl GerberPlotter {
         let device_arc = ShapeArc::new(truncate(self.device(start)), truncate(self.device(arc.arc_mid())), truncate(dev_end), 0);
         self.write("G75*\n");
         self.write(if device_arc.is_clockwise() { "G02*\n" } else { "G03*\n" });
-        write!(self.base, "X{}Y{}I{}J{}D01*\n", ki_round(dev_end.x), ki_round(dev_end.y), ki_round(dev_rel_center.x), ki_round(dev_rel_center.y));
+        let out = &mut self.base.out;
+        out.push(b'X');
+        push_i32(out, ki_round(dev_end.x));
+        out.push(b'Y');
+        push_i32(out, ki_round(dev_end.y));
+        out.push(b'I');
+        push_i32(out, ki_round(dev_rel_center.x));
+        out.push(b'J');
+        push_i32(out, ki_round(dev_rel_center.y));
+        out.extend_from_slice(b"D01*\n");
         self.write("G01*\n");
     }
 
@@ -391,7 +439,16 @@ impl GerberPlotter {
         let dev_rel_center = self.device(center) - self.device(start);
         self.write("G75*\n");
         self.write(if start_angle > end_angle { "G03*\n" } else { "G02*\n" });
-        write!(self.base, "X{}Y{}I{}J{}D01*\n", ki_round(dev_end.x), ki_round(dev_end.y), ki_round(dev_rel_center.x), ki_round(dev_rel_center.y));
+        let out = &mut self.base.out;
+        out.push(b'X');
+        push_i32(out, ki_round(dev_end.x));
+        out.push(b'Y');
+        push_i32(out, ki_round(dev_end.y));
+        out.push(b'I');
+        push_i32(out, ki_round(dev_rel_center.x));
+        out.push(b'J');
+        push_i32(out, ki_round(dev_rel_center.y));
+        out.extend_from_slice(b"D01*\n");
         self.write("G01*\n");
     }
 
@@ -445,8 +502,8 @@ impl GerberPlotter {
             if arc_index < 0 {
                 self.line_to(poly.cpoint(ii));
             } else {
-                let arc = poly.arc(arc_index as usize).clone();
-                self.plot_arc_shape(&arc, true);
+                let arc = poly.arc(arc_index as usize);
+                self.plot_arc_shape(arc, true);
                 while ii + 1 < poly.point_count() && arc_index == poly.arc_index((ii + 1) as usize) {
                     ii += 1;
                 }

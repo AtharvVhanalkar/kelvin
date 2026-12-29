@@ -58,7 +58,8 @@ impl Class {
 pub struct Matcher {
     pub pattern: String,
     regex: Option<Regex>,
-    wildcard: Vec<char>,
+    literal_prefix: String,
+    simple: Option<Vec<char>>,
 }
 
 impl Matcher {
@@ -70,13 +71,74 @@ impl Matcher {
         if !anchored.ends_with('$') {
             anchored.push('$');
         }
-        let regex = if quantifiers_have_operands(&anchored) { Regex::new(&anchored).ok() } else { None };
-        Matcher { pattern: pattern.to_string(), regex, wildcard: pattern.chars().collect() }
+        let simple = simple_pattern(pattern);
+        let literal_prefix = if simple.is_some() || pattern.starts_with('^') { String::new() } else { literal_prefix_of(&anchored) };
+        let regex = if simple.is_none() && quantifiers_have_operands(&anchored) && has_regex_meta(pattern) { Regex::new(&anchored).ok() } else { None };
+        Matcher { pattern: pattern.to_string(), regex, literal_prefix, simple }
     }
 
-    pub fn starts_with(&self, term: &str, term_chars: &[char]) -> bool {
-        self.regex.as_ref().is_some_and(|r| r.find(term).is_some_and(|m| m.start() == 0)) || crate::core::sch_find::wildcard_matches(term_chars, &self.wildcard)
+    pub fn starts_with(&self, term: &str) -> bool {
+        if let Some(simple) = &self.simple {
+            return simple_matches(simple, term);
+        }
+        if !term.starts_with(&self.literal_prefix) {
+            return false;
+        }
+        crate::libeval::units::wild_compare_string(&self.pattern, term, true)
+            || self.regex.as_ref().is_some_and(|r| r.find(term).is_some_and(|m| m.start() == 0))
     }
+}
+
+fn simple_pattern(pattern: &str) -> Option<Vec<char>> {
+    let mut chars = Vec::with_capacity(pattern.len());
+    for c in pattern.chars() {
+        if matches!(c, '^' | '$' | '*' | '+' | '?' | '(' | ')' | '[' | ']' | '{' | '}' | '|' | '\\') {
+            return None;
+        }
+        chars.push(c);
+    }
+    Some(chars)
+}
+
+fn simple_matches(pattern: &[char], term: &str) -> bool {
+    let mut chars = term.chars();
+    for &p in pattern {
+        let Some(t) = chars.next() else { return false };
+        if p == '.' {
+            if t == '\n' {
+                return false;
+            }
+        } else if p != t {
+            return false;
+        }
+    }
+    chars.next().is_none()
+}
+
+fn has_regex_meta(pattern: &str) -> bool {
+    pattern.chars().any(|c| matches!(c, '^' | '$' | '.' | '*' | '+' | '?' | '(' | ')' | '[' | ']' | '{' | '}' | '|' | '\\'))
+}
+
+fn literal_prefix_of(anchored: &str) -> String {
+    if anchored.contains('|') {
+        return String::new();
+    }
+    let mut prefix = String::new();
+    let mut chars = anchored.chars();
+    if chars.next() != Some('^') {
+        return prefix;
+    }
+    for c in chars {
+        match c {
+            '^' | '$' | '.' | '(' | '[' | '\\' | '+' => break,
+            '*' | '?' | '{' => {
+                prefix.pop();
+                break;
+            }
+            _ => prefix.push(c),
+        }
+    }
+    prefix
 }
 
 fn quantifiers_have_operands(pattern: &str) -> bool {
@@ -197,9 +259,8 @@ impl NetClasses {
                 resolve(name);
             }
         }
-        let term: Vec<char> = net_name.chars().collect();
         for (matcher, name) in &self.patterns {
-            if matcher.starts_with(net_name, &term) {
+            if matcher.starts_with(net_name) {
                 resolve(name);
             }
         }

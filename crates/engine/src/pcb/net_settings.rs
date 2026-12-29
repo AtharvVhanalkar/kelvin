@@ -155,20 +155,21 @@ impl NetSettings {
             return self.default_net_class.clone();
         }
         let mut resolved: Vec<NetClass> = Vec::new();
-        let mut resolve = |nc: NetClass| {
-            if !resolved.iter().any(|r| r.name() == nc.name()) {
-                resolved.push(nc);
+        let mut resolve = |name: &str| {
+            if !resolved.iter().any(|r| r.shared_name().as_ref() == name) {
+                resolved.push(self.explicit_or_implicit(name));
             }
         };
         if let Some(names) = self.label_assignments.get(net_name) {
             for name in names {
-                resolve(self.explicit_or_implicit(name));
+                resolve(name);
             }
         }
-        let term: Vec<char> = net_name.chars().collect();
-        for (matcher, name) in &self.patterns {
-            if matcher.starts_with(net_name, &term) {
-                resolve(self.explicit_or_implicit(name));
+        if !self.patterns.is_empty() {
+            for (matcher, name) in &self.patterns {
+                if matcher.starts_with(net_name) {
+                    resolve(name);
+                }
             }
         }
         if resolved.is_empty() {
@@ -198,7 +199,7 @@ impl NetSettings {
             let member_nc = self.effective_net_class(member);
             match &shared {
                 None => shared = Some(member_nc),
-                Some(first) if first.name() != member_nc.name() => all_same = false,
+                Some(first) if first.shared_name() != member_nc.shared_name() => all_same = false,
                 Some(_) => {}
             }
         });
@@ -206,7 +207,7 @@ impl NetSettings {
     }
 
     fn make_effective_net_class(&self, effective: &mut NetClass, constituents: &mut Vec<NetClass>) {
-        constituents.sort_by(|a, b| a.priority.cmp(&b.priority).then_with(|| wx_cmp(&a.name(), &b.name())));
+        constituents.sort_by(|a, b| a.priority.cmp(&b.priority).then_with(|| wx_cmp(a.shared_name().as_ref(), b.shared_name().as_ref())));
         for nc in constituents.iter().rev() {
             effective.take_set_parameters(nc);
         }

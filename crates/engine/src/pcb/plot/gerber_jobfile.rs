@@ -177,6 +177,7 @@ impl<'a> GerberJobfileWriter<'a> {
         let net_settings = NetSettings::load(self.project, &board.legacy);
         let default_clearance = net_settings.default_net_class.clearance.value.unwrap_or(-1);
         let mut expr = ExprBoard::new(board, &design, &net_settings, self.connectivity.built());
+        expr.memoize = false;
         let component_classes = combined_component_classes(&expr, &ComponentClassSettings::load(self.project));
         expr.set_component_classes(component_classes);
         let rules_file = self.file.path.with_extension("kicad_dru");

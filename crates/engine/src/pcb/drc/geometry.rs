@@ -482,6 +482,31 @@ impl ExprBoard<'_> {
             return names.get(pattern).cloned().unwrap_or_default();
         }
         let board = self.board;
+        if pattern == "*" {
+            let mut zones: Vec<ItemId> = indices(&board.zones).map(ItemId::Zone).collect();
+            for (f, fp) in (0..).zip(board.footprints.iter()) {
+                for z in 0..fp.zones.len() as u32 {
+                    zones.push(ItemId::FpZone { footprint: f, zone: z });
+                }
+            }
+            return zones;
+        }
+        if !pattern.contains(['*', '?']) {
+            let names = self.zone_name_index.get_or_init(|| {
+                let mut names: std::collections::HashMap<String, Vec<ItemId>> = std::collections::HashMap::new();
+                for i in indices(&board.zones) {
+                    let zone = board.zone(i);
+                    names.entry(zone.name.clone()).or_default().push(ItemId::Zone(i));
+                }
+                for (f, fp) in (0..).zip(board.footprints.iter()) {
+                    for (z, zone) in (0..).zip(fp.zones.iter()) {
+                        names.entry(zone.name.clone()).or_default().push(ItemId::FpZone { footprint: f, zone: z });
+                    }
+                }
+                names
+            });
+            return names.get(pattern).cloned().unwrap_or_default();
+        }
         let matches = |zone: &Zone| crate::libeval::units::wild_compare_string(pattern, &zone.name, true);
         let mut zones: Vec<ItemId> = indices(&board.zones).filter(|&i| matches(board.zone(i))).map(ItemId::Zone).collect();
         for (f, fp) in (0..).zip(board.footprints.iter()) {

@@ -84,7 +84,7 @@ pub struct Context<'a, F: EnvFamily> {
 
 impl<'a, F: EnvFamily> Context<'a, F> {
     pub fn new(env: F::Env<'a>) -> Context<'a, F> {
-        Context { stack: Vec::new(), error_callback: None, thrown: false, env }
+        Context { stack: Vec::with_capacity(8), error_callback: None, thrown: false, env }
     }
 
     pub fn reset(&mut self) {

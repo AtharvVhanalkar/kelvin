@@ -73,7 +73,7 @@ pub(super) fn assignment_answer(engine: &Engine, args: &Args, patterns: BTreeSet
         Vec::new()
     } else {
         let matcher = Matcher::new(&pattern);
-        candidates.iter().filter(|net| matcher.starts_with(net, &net.chars().collect::<Vec<_>>())).collect()
+        candidates.iter().filter(|net| matcher.starts_with(net)).collect()
     };
     let mut netclasses = vec![DEFAULT.to_string()];
     if let Some(project) = engine.project.as_ref() {

@@ -2,6 +2,8 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
+use rustc_hash::{FxHashMap, FxHashSet};
+
 use crate::kiid::Kiid;
 
 use super::footprint::LibId;
@@ -57,19 +59,19 @@ impl super::board::Board {
     }
 }
 
-pub fn resolve_groups(groups: &mut [Group], generators: &mut [Generator], scope: &HashSet<Kiid>) {
+pub fn resolve_groups(groups: &mut [Group], generators: &mut [Generator], scope: &FxHashSet<Kiid>) {
     let mut entries: Vec<(Kiid, &mut Vec<Kiid>)> = groups
         .iter_mut()
         .map(|group| (group.uuid, &mut group.members))
         .chain(generators.iter_mut().map(|generator| (generator.uuid, &mut generator.members)))
         .collect();
-    let mut group_index: HashMap<Kiid, usize> = HashMap::new();
+    let mut group_index: FxHashMap<Kiid, usize> = FxHashMap::default();
     for (index, (uuid, _)) in entries.iter().enumerate() {
         group_index.entry(*uuid).or_insert(index);
     }
     let listed: Vec<Vec<Kiid>> = entries.iter_mut().map(|(_, members)| std::mem::take(*members)).collect();
     let mut joined: Vec<BTreeSet<Kiid>> = vec![BTreeSet::new(); entries.len()];
-    let mut owner: HashMap<Kiid, usize> = HashMap::new();
+    let mut owner: FxHashMap<Kiid, usize> = FxHashMap::default();
     for (index, members) in listed.iter().enumerate() {
         let target = group_index[&entries[index].0];
         let target_uuid = entries[target].0;
@@ -113,9 +115,9 @@ pub fn groups_sanity_check(groups: &mut Vec<Group>, generators: &mut Vec<Generat
 
 fn group_cycle(groups: &[Group], generators: &[Generator]) -> Option<Kiid> {
     let entries = || groups.iter().map(|group| (group.uuid, &group.members)).chain(generators.iter().map(|generator| (generator.uuid, &generator.members)));
-    let uuids: HashSet<Kiid> = entries().map(|(uuid, _)| uuid).collect();
-    let parent: HashMap<Kiid, Kiid> = entries().flat_map(|(uuid, members)| members.iter().filter(|member| uuids.contains(member)).map(move |member| (*member, uuid))).collect();
-    let mut cycle_free = HashSet::new();
+    let uuids: FxHashSet<Kiid> = entries().map(|(uuid, _)| uuid).collect();
+    let parent: FxHashMap<Kiid, Kiid> = entries().flat_map(|(uuid, members)| members.iter().filter(|member| uuids.contains(member)).map(move |member| (*member, uuid))).collect();
+    let mut cycle_free = FxHashSet::default();
     for (start, _) in entries() {
         let mut chain = HashSet::new();
         let mut group = Some(start);

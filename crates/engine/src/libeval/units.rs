@@ -223,19 +223,69 @@ pub fn atof(text: &str) -> f64 {
 }
 
 pub fn is_same_as_nocase(a: &str, b: &str) -> bool {
+    if a.is_ascii() && b.is_ascii() {
+        return a.eq_ignore_ascii_case(b);
+    }
     let fold = |c: char| c.to_uppercase().next().unwrap_or(c);
     a.chars().map(fold).eq(b.chars().map(fold))
 }
 
 pub fn wild_compare_string(pattern: &str, string_to_test: &str, case_sensitive: bool) -> bool {
+    if pattern == "*" {
+        return true;
+    }
+    if !pattern.contains(['*', '?']) {
+        if case_sensitive {
+            return pattern == string_to_test;
+        }
+        if pattern.is_ascii() && string_to_test.is_ascii() {
+            return pattern.eq_ignore_ascii_case(string_to_test);
+        }
+    }
     if pattern.is_ascii() && string_to_test.is_ascii() {
-        let fold = |byte: u8| if case_sensitive { byte } else { byte.to_ascii_uppercase() };
-        return wild_match(pattern.as_bytes(), string_to_test.as_bytes(), b'*', b'?', fold);
+        return wild_match_ascii(pattern.as_bytes(), string_to_test.as_bytes(), !case_sensitive);
     }
     let chars = |text: &str| -> Vec<char> {
         if case_sensitive { text.chars().collect() } else { text.to_uppercase().chars().collect() }
     };
     wild_match(&chars(pattern), &chars(string_to_test), '*', '?', |c| c)
+}
+
+fn wild_match_ascii(wild: &[u8], text: &[u8], nocase: bool) -> bool {
+    let fold = |byte: u8| if nocase { byte.to_ascii_uppercase() } else { byte };
+    let (mut w, mut s) = (0usize, 0usize);
+    let (mut mp, mut cp) = (0usize, 0usize);
+    while s < text.len() && wild.get(w).map(|&c| fold(c)) != Some(b'*') {
+        let Some(&wc) = wild.get(w) else { return false };
+        let wc = fold(wc);
+        if wc != fold(text[s]) && wc != b'?' {
+            return false;
+        }
+        w += 1;
+        s += 1;
+    }
+    while s < text.len() {
+        let wc = wild.get(w).map(|&c| fold(c));
+        if wc == Some(b'*') {
+            w += 1;
+            if w >= wild.len() {
+                return true;
+            }
+            mp = w;
+            cp = s + 1;
+        } else if wc == Some(fold(text[s])) || wc == Some(b'?') {
+            w += 1;
+            s += 1;
+        } else {
+            w = mp;
+            s = cp;
+            cp += 1;
+        }
+    }
+    while wild.get(w).map(|&c| fold(c)) == Some(b'*') {
+        w += 1;
+    }
+    w >= wild.len()
 }
 
 fn wild_match<T: Copy + PartialEq>(wild: &[T], text: &[T], many: T, one: T, fold: impl Fn(T) -> T) -> bool {

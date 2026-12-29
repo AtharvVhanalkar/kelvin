@@ -76,6 +76,7 @@ impl DisjointSet {
 #[derive(Debug, Clone)]
 pub struct RnNet {
     nodes: Vec<AnchorId>,
+    scratch: Vec<AnchorId>,
     board_edges: Vec<CnEdge>,
     rn_edges: Vec<CnEdge>,
     made: Vec<CnAnchor>,
@@ -86,6 +87,7 @@ impl Default for RnNet {
     fn default() -> RnNet {
         RnNet {
             nodes: Vec::new(),
+            scratch: Vec::new(),
             board_edges: Vec::new(),
             rn_edges: Vec::new(),
             made: Vec::new(),
@@ -101,6 +103,7 @@ fn dist(a: V2, b: V2) -> u32 {
 impl RnNet {
     pub(crate) fn shrink_to_fit(&mut self) {
         self.nodes.shrink_to_fit();
+        self.scratch.shrink_to_fit();
         self.board_edges.shrink_to_fit();
         self.rn_edges.shrink_to_fit();
         self.made.shrink_to_fit();
@@ -108,7 +111,7 @@ impl RnNet {
 
     #[cfg(test)]
     pub(crate) fn heap_bytes(&self) -> usize {
-        std::mem::size_of::<RnNet>() + self.nodes.capacity() * std::mem::size_of::<AnchorId>() + (self.board_edges.capacity() + self.rn_edges.capacity()) * std::mem::size_of::<CnEdge>() + self.made.capacity() * std::mem::size_of::<CnAnchor>()
+        std::mem::size_of::<RnNet>() + (self.nodes.capacity() + self.scratch.capacity()) * std::mem::size_of::<AnchorId>() + (self.board_edges.capacity() + self.rn_edges.capacity()) * std::mem::size_of::<CnEdge>() + self.made.capacity() * std::mem::size_of::<CnAnchor>()
     }
 
     pub fn is_dirty(&self) -> bool {
@@ -141,6 +144,7 @@ impl RnNet {
         self.rn_edges.clear();
         self.board_edges.clear();
         self.nodes.clear();
+        self.scratch.clear();
         self.made.clear();
         self.dirty = true;
     }
@@ -152,18 +156,13 @@ impl RnNet {
 
     pub fn add_cluster(&mut self, cluster: &CnCluster, list: &mut CnList) {
         let mut first_anchor: Option<AnchorId> = None;
+        let mut added: Vec<AnchorId> = Vec::new();
         for &id in cluster.items() {
             let item = &list.items[id];
-            let anchors = item.anchors().to_vec();
+            let anchors = item.anchors();
             let n_anchors = if item.zone.is_some() { 1.min(anchors.len()) } else { anchors.len() };
             for &anchor in &anchors[..n_anchors] {
-                list.anchors[anchor].cluster = Some(cluster.serial);
-                let pos = list.anchors[anchor].pos;
-                let at = self.nodes.partition_point(|&n| {
-                    let p = list.anchors[n].pos;
-                    (p.x, p.y) <= (pos.x, pos.y)
-                });
-                self.nodes.insert(at, anchor);
+                added.push(anchor);
                 match first_anchor {
                     Some(first) if first != anchor => self.board_edges.push(CnEdge::new(first, anchor, 0)),
                     Some(_) => {}
@@ -171,6 +170,37 @@ impl RnNet {
                 }
             }
         }
+        if added.is_empty() {
+            return;
+        }
+        for &anchor in &added {
+            list.anchors[anchor].cluster = Some(cluster.serial);
+        }
+        let anchors = &list.anchors;
+        added.sort_by_key(|&anchor| {
+            let pos = anchors[anchor].pos;
+            (pos.x, pos.y)
+        });
+        let mut merged = std::mem::take(&mut self.scratch);
+        merged.clear();
+        merged.reserve(self.nodes.len() + added.len());
+        let (mut i, mut j) = (0, 0);
+        while i < self.nodes.len() && j < added.len() {
+            let existing = self.nodes[i];
+            let new = added[j];
+            let pe = anchors[existing].pos;
+            let pn = anchors[new].pos;
+            if (pe.x, pe.y) <= (pn.x, pn.y) {
+                merged.push(existing);
+                i += 1;
+            } else {
+                merged.push(new);
+                j += 1;
+            }
+        }
+        merged.extend_from_slice(&self.nodes[i..]);
+        merged.extend_from_slice(&added[j..]);
+        self.scratch = std::mem::replace(&mut self.nodes, merged);
     }
 
     pub fn update_net(&mut self, list: &CnList, board: &Board) -> Vec<(AnchorId, i32)> {

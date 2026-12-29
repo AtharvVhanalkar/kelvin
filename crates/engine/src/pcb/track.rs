@@ -1,5 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_track.cpp, with parsePCB_TRACK, parseARC, parsePCB_VIA and parseViastack from pcbnew/pcb_io/kicad_sexpr/pcb_io_kicad_sexpr_parser.cpp and format( const PCB_TRACK* ) of pcb_io_kicad_sexpr.cpp.
 
+use std::hash::{Hash, Hasher};
+
 use crate::geom::V2;
 use crate::kiid::Kiid;
 
@@ -10,9 +12,11 @@ use super::layer::*;
 use super::lexer::{Result, Tok};
 use super::out::{iu, quote, xy, Out, CTL_OMIT_PAD_NETS};
 use super::pad::{ZoneLayerOverride, ZoneLayerOverrides};
-use super::padstack::{PadShape, Padstack, PadstackMode, Teardrop, UnconnectedLayerMode, INNER_LAYERS};
+use super::padstack::{CopperLayerProps, PadShape, Padstack, PadstackMode, Teardrop, UnconnectedLayerMode, INNER_LAYERS};
 use super::parser::Parser;
+use super::shape::Shape;
 use super::shared::Shared;
+use super::trigo::EdaAngle;
 use super::units::mm_to_iu;
 
 pub const UNDEFINED_DRILL_DIAMETER: i32 = -1;
@@ -54,15 +58,94 @@ pub struct Via {
     pub uuid: Kiid,
 }
 
+fn same_f64_bits(a: f64, b: f64) -> bool {
+    a.to_bits() == b.to_bits()
+}
+
+fn same_opt_f64_bits(a: Option<f64>, b: Option<f64>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => same_f64_bits(a, b),
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+fn same_opt_angle_bits(a: Option<EdaAngle>, b: Option<EdaAngle>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => same_f64_bits(a.0, b.0),
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+fn same_shape_bits(a: &Shape, b: &Shape) -> bool {
+    same_f64_bits(a.base.stroke.color.a, b.base.stroke.color.a)
+        && same_f64_bits(a.base.fill_color.a, b.base.fill_color.a)
+        && same_f64_bits(a.base.ellipse.rotation, b.base.ellipse.rotation)
+        && same_f64_bits(a.base.ellipse.start, b.base.ellipse.start)
+        && same_f64_bits(a.base.ellipse.end, b.base.ellipse.end)
+        && a.base.poly.iter().flatten().zip(b.base.poly.iter().flatten()).all(|(ca, cb)| ca.arcs.iter().zip(&cb.arcs).all(|(aa, ab)| same_f64_bits(aa.radius, ab.radius)))
+}
+
+fn same_copper_layer_props_bits(a: &CopperLayerProps, b: &CopperLayerProps) -> bool {
+    same_f64_bits(a.shape.round_rect_radius_ratio, b.shape.round_rect_radius_ratio)
+        && same_f64_bits(a.shape.chamfered_rect_ratio, b.shape.chamfered_rect_ratio)
+        && same_opt_angle_bits(a.thermal_spoke_angle, b.thermal_spoke_angle)
+        && a.custom_shapes.iter().zip(&b.custom_shapes).all(|(pa, pb)| same_shape_bits(&pa.shape, &pb.shape))
+}
+
+fn same_padstack(a: &Padstack, b: &Padstack) -> bool {
+    a == b
+        && same_f64_bits(a.orientation.0, b.orientation.0)
+        && same_opt_f64_bits(a.solder_paste_margin_ratio, b.solder_paste_margin_ratio)
+        && same_opt_f64_bits(a.back_solder_paste_margin_ratio, b.back_solder_paste_margin_ratio)
+        && a.copper_props.iter().zip(b.copper_props.iter()).all(|((_, pa), (_, pb))| same_copper_layer_props_bits(pa, pb))
+}
+
+fn padstack_fingerprint(padstack: &Padstack) -> u64 {
+    let mut hasher = rustc_hash::FxHasher::default();
+    (padstack.mode as u8).hash(&mut hasher);
+    padstack.orientation.0.to_bits().hash(&mut hasher);
+    padstack.layer_set.0.hash(&mut hasher);
+    padstack.drill.size.x.hash(&mut hasher);
+    padstack.drill.size.y.hash(&mut hasher);
+    (padstack.drill.shape as u8).hash(&mut hasher);
+    padstack.drill.start.0.hash(&mut hasher);
+    padstack.drill.end.0.hash(&mut hasher);
+    padstack.solder_paste_margin_ratio.map(f64::to_bits).hash(&mut hasher);
+    padstack.back_solder_paste_margin_ratio.map(f64::to_bits).hash(&mut hasher);
+    padstack.copper_props.len().hash(&mut hasher);
+    if let Some((_, props)) = padstack.copper_props.iter().next() {
+        (props.shape.shape as u8).hash(&mut hasher);
+        props.shape.size.x.hash(&mut hasher);
+        props.shape.size.y.hash(&mut hasher);
+        props.shape.offset.x.hash(&mut hasher);
+        props.shape.offset.y.hash(&mut hasher);
+        props.shape.round_rect_radius_ratio.to_bits().hash(&mut hasher);
+        props.shape.chamfered_rect_ratio.to_bits().hash(&mut hasher);
+        props.custom_shapes.len().hash(&mut hasher);
+    }
+    padstack.front_mask.hash(&mut hasher);
+    padstack.back_mask.hash(&mut hasher);
+    padstack.front_covering.hash(&mut hasher);
+    padstack.back_covering.hash(&mut hasher);
+    padstack.front_plugging.hash(&mut hasher);
+    padstack.back_plugging.hash(&mut hasher);
+    (padstack.unconnected_layer_mode as u8).hash(&mut hasher);
+    padstack.custom_shape_in_zone_convexhull.hash(&mut hasher);
+    hasher.finish()
+}
+
 pub(crate) fn share_via_padstacks(board: &mut super::board::Board) {
-    let mut seen: std::collections::HashMap<String, Shared<Padstack>> = std::collections::HashMap::new();
+    let mut seen: rustc_hash::FxHashMap<u64, Vec<Shared<Padstack>>> = rustc_hash::FxHashMap::default();
     for track in &mut board.tracks {
         if let BoardTrack::Via(via) = track {
-            match seen.entry(format!("{:?}", via.padstack)) {
-                std::collections::hash_map::Entry::Occupied(kept) => via.padstack = kept.get().clone(),
-                std::collections::hash_map::Entry::Vacant(slot) => {
-                    slot.insert(via.padstack.clone());
-                }
+            let key = padstack_fingerprint(&via.padstack);
+            let kept = seen.get(&key).and_then(|bucket| bucket.iter().find(|candidate| same_padstack(candidate, &via.padstack)).cloned());
+            if let Some(kept) = kept {
+                via.padstack = kept;
+            } else {
+                seen.entry(key).or_default().push(via.padstack.clone());
             }
         }
     }

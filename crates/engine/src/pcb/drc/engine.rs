@@ -48,6 +48,12 @@ pub struct EngineConstraint {
     pub index: usize,
     pub layer_test: Lset,
     pub implicit_keepout_zone: Option<ItemId>,
+    pub netclass_name: Option<Arc<str>>,
+}
+
+fn exact_netclass_name(expression: &str) -> Option<&str> {
+    let name = expression.strip_prefix("A.hasExactNetclass('")?.strip_suffix("')")?;
+    (!name.contains('\\')).then_some(name)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -319,11 +325,16 @@ impl DrcEngine {
                 let implicit_keepout_zone = (rule.is_implicit() && constraint.ty == DrcConstraintType::Disallow)
                     .then(|| self.keepout_zones.get(&index).copied())
                     .flatten();
+                let netclass_name = (rule.implicit_source == DrcImplicitSource::NetClass)
+                    .then(|| rule.condition.as_ref().and_then(|condition| exact_netclass_name(condition.expression())))
+                    .flatten()
+                    .map(Arc::from);
                 self.constraint_map[constraint.ty as usize].push(EngineConstraint {
                     rule: index,
                     index: constraint_index,
                     layer_test: Lset(rule.layer_condition.0),
                     implicit_keepout_zone,
+                    netclass_name,
                 });
             }
         }

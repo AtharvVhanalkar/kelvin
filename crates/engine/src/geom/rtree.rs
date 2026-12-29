@@ -146,11 +146,21 @@ impl<D, E: RTreeElem, const N: usize> RTree<D, E, N> {
     }
 }
 
+#[inline]
 fn combine_rect<E: RTreeElem, const N: usize>(a: &Rect<E, N>, b: &Rect<E, N>) -> Rect<E, N> {
     Rect { min: std::array::from_fn(|i| a.min[i].min(b.min[i])), max: std::array::from_fn(|i| a.max[i].max(b.max[i])) }
 }
 
+#[inline]
 fn calc_rect_volume<E: RTreeElem, const N: usize>(rect: &Rect<E, N>) -> E::Real {
+    if N == 2 {
+        let h0 = E::half_extent(rect.min[0], rect.max[0]);
+        let h1 = E::half_extent(rect.min[1], rect.max[1]);
+        let mut sum_of_squares = E::real(0);
+        sum_of_squares = sum_of_squares + E::mul(h0, h0);
+        sum_of_squares = sum_of_squares + E::mul(h1, h1);
+        return E::sphere_volume(sum_of_squares, 2);
+    }
     let mut sum_of_squares = E::real(0);
     for index in 0..N {
         let half_extent = E::half_extent(rect.min[index], rect.max[index]);
@@ -159,7 +169,11 @@ fn calc_rect_volume<E: RTreeElem, const N: usize>(rect: &Rect<E, N>) -> E::Real 
     E::sphere_volume(sum_of_squares, N)
 }
 
+#[inline]
 fn overlap<E: RTreeElem, const N: usize>(a: &Rect<E, N>, b: &Rect<E, N>) -> bool {
+    if N == 2 {
+        return !(a.min[0] > b.max[0] || b.min[0] > a.max[0] || a.min[1] > b.max[1] || b.min[1] > a.max[1]);
+    }
     (0..N).all(|index| !(a.min[index] > b.max[index] || b.min[index] > a.max[index]))
 }
 
@@ -241,6 +255,7 @@ impl<D: Copy, E: RTreeElem, const N: usize> RTree<D, E, N> {
         }
     }
 
+    #[inline]
     fn insert_rect_rec(&mut self, branch: &Branch<E, D, N>, node: usize, level: i32) -> Option<usize> {
         if self.nodes[node].level > level {
             let index = self.pick_branch(&branch.rect, node);
@@ -300,6 +315,7 @@ impl<D: Copy, E: RTreeElem, const N: usize> RTree<D, E, N> {
         }
     }
 
+    #[inline]
     fn pick_branch(&self, rect: &Rect<E, N>, node: usize) -> usize {
         let mut first_time = true;
         let mut best_incr = E::real(-1);
@@ -359,6 +375,7 @@ impl<D: Copy, E: RTreeElem, const N: usize> RTree<D, E, N> {
         }
     }
 
+    #[inline]
     fn search_rec(&self, node: usize, rect: &Rect<E, N>, found_count: &mut i32, visitor: &mut impl FnMut(D, &[E; N], &[E; N]) -> bool) -> bool {
         for b in self.nodes[node].branches() {
             if !overlap(rect, &b.rect) {

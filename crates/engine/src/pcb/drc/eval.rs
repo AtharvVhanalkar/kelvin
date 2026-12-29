@@ -2,7 +2,7 @@
 // ProcessAssertions, IsNetADiffPair, IsNetTieExclusion, GetCachedOwnClearance). The reporter of EvalRules,
 // EvalZoneConnection and ProcessAssertions is a list of the HTML lines that `REPORTER::Report` receives.
 
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use crate::geom::vector2d::V2;
 use crate::libeval::drc_rule::{
@@ -70,7 +70,7 @@ struct Eval<'e, 'b, 'r> {
     proxy: Option<Proxy>,
     a_is_non_copper: bool,
     b_is_non_copper: bool,
-    condition_cache: HashMap<&'e str, bool>,
+    condition_cache: FxHashMap<&'e str, bool>,
     constraint: Constraint,
     report: Option<&'r mut Vec<String>>,
 }
@@ -218,7 +218,11 @@ impl<'e> Eval<'e, '_, '_> {
                 report!(self.report, "Netclass clearances apply only between copper items.");
                 return;
             }
-            if !self.check_condition(c, false) {
+            let matched = match &c.netclass_name {
+                Some(name) => self.a.is_some_and(|item| is_connected(self.board.board, item) && self.board.effective_net_class(item).shared_name().as_ref() == name.as_ref()),
+                None => self.check_condition(c, false),
+            };
+            if !matched {
                 return;
             }
         }
@@ -340,13 +344,16 @@ impl RuleMemoKey {
     fn of(board: &ExprBoard, ty: DrcConstraintType, a: Option<ItemId>, b: Option<ItemId>, layer: PcbLayerId, a_non_copper: bool, b_non_copper: bool, answers: u8) -> RuleMemoKey {
         let pcb = board.board;
         let side = |item: Option<ItemId>, non_copper: bool| {
-            item.map(|item| RuleSide {
-                ty: if item.kicad_type(pcb) == PCB_ZONE_T && is_teardrop_area(pcb, item) { PCB_TRACE_T } else { item.kicad_type(pcb) },
-                net: item.net(pcb),
-                layer: item.layer(pcb),
-                footprint_layer: item.parent_footprint().map(|footprint| pcb.footprints[footprint].layer),
-                connected: is_connected(pcb, item),
-                non_copper,
+            item.map(|item| {
+                let kicad_type = item.kicad_type(pcb);
+                RuleSide {
+                    ty: if kicad_type == PCB_ZONE_T && is_teardrop_area(pcb, item) { PCB_TRACE_T } else { kicad_type },
+                    net: item.net(pcb),
+                    layer: item.layer(pcb),
+                    footprint_layer: item.parent_footprint().map(|footprint| pcb.footprints[footprint].layer),
+                    connected: is_connected(pcb, item),
+                    non_copper,
+                }
             })
         };
         RuleMemoKey { ty: ty as i32, layer, a: side(a, a_non_copper), b: side(b, b_non_copper), answers }
@@ -572,7 +579,7 @@ impl DrcEngine {
             proxy: proxy.clone(),
             a_is_non_copper,
             b_is_non_copper,
-            condition_cache: HashMap::new(),
+            condition_cache: FxHashMap::default(),
             constraint,
             report,
         };
@@ -598,11 +605,15 @@ impl DrcEngine {
             }
         } else {
             let asked = self.conditions_on_items(ty).filter(|_| eval.report.is_none() && proxy.is_none() && eval.constraint == Constraint::new(ty));
-            let key = asked.map(|asked| {
-                let all = self.constraints(ty);
-                let answers = asked.iter().enumerate().filter(|(_, index)| eval.asks(&all[**index])).fold(0, |answers, (bit, _)| answers | 1 << bit);
-                RuleMemoKey::of(board, ty, a, b, layer, a_is_non_copper, b_is_non_copper, answers)
-            });
+            let key = if board.memoize {
+                asked.map(|asked| {
+                    let all = self.constraints(ty);
+                    let answers = asked.iter().enumerate().filter(|(_, index)| eval.asks(&all[**index])).fold(0, |answers, (bit, _)| answers | 1 << bit);
+                    RuleMemoKey::of(board, ty, a, b, layer, a_is_non_copper, b_is_non_copper, answers)
+                })
+            } else {
+                None
+            };
             match key.as_ref().and_then(|key| self.rule_memo.get(key)) {
                 Some(constraint) => eval.constraint = constraint,
                 None => {

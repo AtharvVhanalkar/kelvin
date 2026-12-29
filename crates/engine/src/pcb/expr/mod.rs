@@ -79,6 +79,7 @@ impl LayerChoices {
 pub struct ExprBoard<'a> {
     pub board: &'a Board,
     pub(crate) zone_names: Option<Arc<HashMap<String, Vec<ItemId>>>>,
+    pub(crate) zone_name_index: OnceLock<HashMap<String, Vec<ItemId>>>,
     pub design: &'a BoardDesignSettings,
     pub net_settings: &'a NetSettings,
     pub connectivity: &'a ConnectivityData,
@@ -93,6 +94,7 @@ pub struct ExprBoard<'a> {
     pub(crate) zone_fills: sharded::OnceMap<(ItemId, PcbLayerId), Arc<ShapePolySet>>,
     pub(crate) net_ties: Vec<OnceLock<NetTieCache>>,
     pub(crate) memo: memo::FunctionMemo,
+    pub(crate) memoize: bool,
     pub(crate) courtyard_index: OnceLock<RTree<u32, i32>>,
     items_by_uuid: OnceLock<HashMap<Kiid, ItemId>>,
     item_layers: OnceLock<Arc<ItemLayers>>,
@@ -172,6 +174,7 @@ impl<'a> ExprBoard<'a> {
         ExprBoard {
             board,
             zone_names: None,
+            zone_name_index: OnceLock::new(),
             design,
             net_settings,
             connectivity,
@@ -190,6 +193,7 @@ impl<'a> ExprBoard<'a> {
             zone_fills: Default::default(),
             net_ties: board.footprints.iter().map(|_| OnceLock::new()).collect(),
             memo: Default::default(),
+            memoize: true,
             courtyard_index: OnceLock::new(),
             items_by_uuid: OnceLock::new(),
             item_layers: OnceLock::new(),
@@ -240,6 +244,7 @@ impl<'a> ExprBoard<'a> {
         ExprBoard {
             board,
             zone_names: None,
+            zone_name_index: OnceLock::new(),
             design,
             net_settings,
             connectivity,
@@ -254,6 +259,7 @@ impl<'a> ExprBoard<'a> {
             zone_fills: state.zone_fills,
             net_ties: state.net_ties,
             memo: state.memo,
+            memoize: true,
             courtyard_index: state.courtyard_index,
             items_by_uuid: state.items_by_uuid,
             item_layers: OnceLock::new(),

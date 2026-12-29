@@ -59,6 +59,7 @@ const INDEX_FANOUT: usize = 16;
 
 #[derive(Default)]
 struct TriangleIndex {
+    leaves: Vec<[i32; 4]>,
     upper: Vec<Vec<[i32; 4]>>,
     ids: Vec<u32>,
 }
@@ -70,57 +71,66 @@ fn boxes_overlap(a: &[i32; 4], b: &[i32; 4]) -> bool {
 impl TriangleIndex {
     #[cfg(test)]
     fn heap_bytes(&self) -> usize {
-        self.upper.capacity() * std::mem::size_of::<Vec<[i32; 4]>>() + self.upper.iter().map(|level| level.capacity() * std::mem::size_of::<[i32; 4]>()).sum::<usize>() + self.ids.capacity() * 4
+        self.leaves.capacity() * std::mem::size_of::<[i32; 4]>() + self.upper.capacity() * std::mem::size_of::<Vec<[i32; 4]>>() + self.upper.iter().map(|level| level.capacity() * std::mem::size_of::<[i32; 4]>()).sum::<usize>() + self.ids.capacity() * 4
     }
 
     fn new(mut entries: Vec<([i32; 4], u32)>) -> TriangleIndex {
         let leaves = entries.len().div_ceil(INDEX_FANOUT);
         let slice = (leaves as f64).sqrt().ceil().max(1.0) as usize * INDEX_FANOUT;
-        entries.sort_unstable_by_key(|(b, id)| (i64::from(b[0]) + i64::from(b[2]), *id));
-        for part in entries.chunks_mut(slice) {
-            part.sort_unstable_by_key(|(b, id)| (i64::from(b[1]) + i64::from(b[3]), *id));
+        if entries.len() > INDEX_FANOUT {
+            entries.sort_unstable_by_key(|(b, id)| (i64::from(b[0]) + i64::from(b[2]), *id));
+            for part in entries.chunks_mut(slice) {
+                part.sort_unstable_by_key(|(b, id)| (i64::from(b[1]) + i64::from(b[3]), *id));
+            }
+        } else {
+            entries.sort_unstable_by_key(|(b, id)| (i64::from(b[1]) + i64::from(b[3]), *id));
         }
-        let ids = entries.iter().map(|(_, id)| *id).collect();
-        let mut levels = vec![entries.into_iter().map(|(b, _)| b).collect::<Vec<_>>()];
-        while levels.last().is_some_and(|level| level.len() > INDEX_FANOUT) {
-            let next = levels[levels.len() - 1]
-                .chunks(INDEX_FANOUT)
-                .map(|group| group.iter().fold(group[0], |c, b| [c[0].min(b[0]), c[1].min(b[1]), c[2].max(b[2]), c[3].max(b[3])]))
-                .collect();
-            levels.push(next);
+        let mut leaf_boxes = Vec::with_capacity(entries.len());
+        let mut ids = Vec::with_capacity(entries.len());
+        for (b, id) in entries {
+            leaf_boxes.push(b);
+            ids.push(id);
         }
-        levels.remove(0);
-        TriangleIndex { upper: levels, ids }
+        let mut upper = Vec::new();
+        if leaf_boxes.len() > INDEX_FANOUT {
+            let mut level: Vec<[i32; 4]> = leaf_boxes.chunks(INDEX_FANOUT).map(|group| group.iter().fold(group[0], |c, b| [c[0].min(b[0]), c[1].min(b[1]), c[2].max(b[2]), c[3].max(b[3])])).collect();
+            while level.len() > INDEX_FANOUT {
+                upper.push(level);
+                level = upper.last().expect("a level was just pushed").chunks(INDEX_FANOUT).map(|group| group.iter().fold(group[0], |c, b| [c[0].min(b[0]), c[1].min(b[1]), c[2].max(b[2]), c[3].max(b[3])])).collect();
+            }
+            upper.push(level);
+        }
+        TriangleIndex { leaves: leaf_boxes, upper, ids }
     }
 
     fn level_len(&self, level: usize) -> usize {
         if level == 0 { self.ids.len() } else { self.upper[level - 1].len() }
     }
 
-    fn box_at(&self, level: usize, i: usize, leaf: &impl Fn(u32) -> [i32; 4]) -> [i32; 4] {
-        if level == 0 { leaf(self.ids[i]) } else { self.upper[level - 1][i] }
+    fn box_at(&self, level: usize, i: usize) -> [i32; 4] {
+        if level == 0 { self.leaves[i] } else { self.upper[level - 1][i] }
     }
 
-    fn top_overlaps(&self, query: &[i32; 4], leaf: &impl Fn(u32) -> [i32; 4]) -> bool {
+    fn top_overlaps(&self, query: &[i32; 4]) -> bool {
         let top = self.upper.len();
-        (0..self.level_len(top)).any(|i| boxes_overlap(&self.box_at(top, i, leaf), query))
+        (0..self.level_len(top)).any(|i| boxes_overlap(&self.box_at(top, i), query))
     }
 
-    fn any(&self, query: [i32; 4], leaf: &impl Fn(u32) -> [i32; 4], mut hit: impl FnMut(u32) -> bool) -> bool {
+    fn any(&self, query: [i32; 4], mut hit: impl FnMut(u32) -> bool) -> bool {
         let top = self.upper.len();
-        self.any_in(top, 0..self.level_len(top), &query, leaf, &mut hit)
+        self.any_in(top, 0..self.level_len(top), &query, &mut hit)
     }
 
-    fn any_in(&self, level: usize, range: std::ops::Range<usize>, query: &[i32; 4], leaf: &impl Fn(u32) -> [i32; 4], hit: &mut impl FnMut(u32) -> bool) -> bool {
+    fn any_in(&self, level: usize, range: std::ops::Range<usize>, query: &[i32; 4], hit: &mut impl FnMut(u32) -> bool) -> bool {
         for i in range {
-            if !boxes_overlap(&self.box_at(level, i, leaf), query) {
+            if !boxes_overlap(&self.box_at(level, i), query) {
                 continue;
             }
             let found = if level == 0 {
                 hit(self.ids[i])
             } else {
                 let below = self.level_len(level - 1);
-                self.any_in(level - 1, i * INDEX_FANOUT..((i + 1) * INDEX_FANOUT).min(below), query, leaf, hit)
+                self.any_in(level - 1, i * INDEX_FANOUT..((i + 1) * INDEX_FANOUT).min(below), query, hit)
             };
             if found {
                 return true;
@@ -136,40 +146,42 @@ impl ZoneLayer {
         std::mem::size_of::<ZoneLayer>() + self.polys.capacity() * std::mem::size_of::<(u32, u32)>() + self.index.heap_bytes()
     }
 
-    pub fn new(fill: &Arc<ShapePolySet>, layer: PcbLayerId, subpoly_index: i32, teardrop: bool) -> ZoneLayer {
-        let mut zl = ZoneLayer { layer, subpoly_index, fill: fill.clone(), teardrop, polys: Vec::new(), index: TriangleIndex::default() };
+    pub fn all(fill: &Arc<ShapePolySet>, layer: PcbLayerId, teardrop: bool) -> Vec<Arc<ZoneLayer>> {
+        let outline_count = fill.outline_count().max(0) as usize;
+        let mut layers: Vec<ZoneLayer> = (0..outline_count)
+            .map(|subpoly_index| ZoneLayer { layer, subpoly_index: subpoly_index as i32, fill: fill.clone(), teardrop, polys: Vec::new(), index: TriangleIndex::default() })
+            .collect();
         if teardrop {
-            return zl;
+            return layers.into_iter().map(Arc::new).collect();
         }
-        let mut count = 0u32;
+        let mut counts = vec![0u32; outline_count];
         for ii in 0..fill.triangulated_poly_count() {
             let tri_poly = fill.triangulated_polygon(ii as i32);
-            if tri_poly.get_source_outline_index() == subpoly_index {
-                zl.polys.push((count, ii));
-                count = u32::try_from(count as usize + tri_poly.get_triangle_count()).expect("a fill outline holds fewer than 2^32 triangles");
+            let source = tri_poly.get_source_outline_index();
+            if source >= 0 && (source as usize) < outline_count {
+                let s = source as usize;
+                layers[s].polys.push((counts[s], ii));
+                counts[s] = u32::try_from(counts[s] as usize + tri_poly.get_triangle_count()).expect("a fill outline holds fewer than 2^32 triangles");
             }
         }
-        let mut entries = Vec::with_capacity(count as usize);
-        for &(_, ii) in &zl.polys {
-            for tri in fill.triangulated_polygon(ii as i32).tri_refs() {
-                let bbox = tri.bbox(0);
-                entries.push(([bbox.x(), bbox.y(), bbox.right(), bbox.bottom()], entries.len() as u32));
+        for zl in &mut layers {
+            let mut entries = Vec::with_capacity(counts[zl.subpoly_index as usize] as usize);
+            for &(_, ii) in &zl.polys {
+                for tri in fill.triangulated_polygon(ii as i32).tri_refs() {
+                    let bbox = tri.bbox(0);
+                    entries.push(([bbox.x(), bbox.y(), bbox.right(), bbox.bottom()], entries.len() as u32));
+                }
             }
+            zl.polys.shrink_to_fit();
+            zl.index = TriangleIndex::new(entries);
         }
-        zl.polys.shrink_to_fit();
-        zl.index = TriangleIndex::new(entries);
-        zl
+        layers.into_iter().map(Arc::new).collect()
     }
 
     fn tri(&self, id: u32) -> TriRef<'_> {
         let (first, ii) = self.polys[self.polys.partition_point(|&(first, _)| first <= id) - 1];
         let poly = self.fill.triangulated_polygon(ii as i32);
         TriRef { tri: poly.triangle((id - first) as usize), parent: poly }
-    }
-
-    fn tri_box(&self, id: u32) -> [i32; 4] {
-        let bbox = self.tri(id).bbox(0);
-        [bbox.x(), bbox.y(), bbox.right(), bbox.bottom()]
     }
 
     pub fn fill(&self) -> &Arc<ShapePolySet> {
@@ -181,12 +193,12 @@ impl ZoneLayer {
     }
 
     pub fn any_triangle(&self, query: [i32; 4], mut hit: impl FnMut(TriRef<'_>) -> bool) -> bool {
-        self.index.any(query, &|id| self.tri_box(id), |id| hit(self.tri(id)))
+        self.index.any(query, |id| hit(self.tri(id)))
     }
 
     pub fn may_touch_track(&self, track_bbox: Box2I) -> bool {
         let query = [track_bbox.x(), track_bbox.y(), track_bbox.right(), track_bbox.bottom()];
-        self.teardrop || self.index.top_overlaps(&query, &|id| self.tri_box(id))
+        self.teardrop || self.index.top_overlaps(&query)
     }
 
     pub fn outline(&self) -> &ShapeLineChain {
@@ -204,7 +216,7 @@ impl ZoneLayer {
         if self.teardrop {
             return self.outline().collide_point(p, 0, None, None);
         }
-        self.index.any([p.x, p.y, p.x, p.y], &|id| self.tri_box(id), |id| ShapeRef::Tri(self.tri(id)).collide_point(p, 0, None, None))
+        self.index.any([p.x, p.y, p.x, p.y], |id| ShapeRef::Tri(self.tri(id)).collide_point(p, 0, None, None))
     }
 
     pub fn collide(&self, shape: ShapeRef<'_>) -> bool {
@@ -215,7 +227,7 @@ impl ZoneLayer {
             return shape.collide(&ShapeRef::LineChain(self.outline()), 0, None, None);
         }
         let bbox = shape.bbox(0);
-        self.index.any([bbox.x(), bbox.y(), bbox.right(), bbox.bottom()], &|id| self.tri_box(id), |id| shape.collide(&ShapeRef::Tri(self.tri(id)), 0, None, None))
+        self.index.any([bbox.x(), bbox.y(), bbox.right(), bbox.bottom()], |id| shape.collide(&ShapeRef::Tri(self.tri(id)), 0, None, None))
     }
 }
 

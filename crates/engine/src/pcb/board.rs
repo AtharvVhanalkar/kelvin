@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/board.cpp (the fields the board file holds), parseBOARD_unchecked and the board-level parsers of pcbnew/pcb_io/kicad_sexpr/pcb_io_kicad_sexpr_parser.cpp, and format( const BOARD* ) of pcb_io_kicad_sexpr.cpp.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::drawing_sheet::{PageInfo, TitleBlock};
 use crate::kiid::Kiid;
@@ -362,13 +362,26 @@ impl Parser<'_> {
                 zone.layers = layers;
             }
         }
-        let scope: HashSet<Kiid> = board.child_items().map(|(uuid, _)| uuid).collect();
-        resolve_groups(&mut board.groups, &mut board.generators, &scope);
-        groups_sanity_check(&mut board.groups, &mut board.generators);
-        let track_layers: HashMap<Kiid, PcbLayerId> = board.tracks.iter().map(|t| (t.uuid(), t.layer())).collect();
-        for generator in &mut board.generators {
-            if let Some(layer) = generator.members.iter().find_map(|member| track_layers.get(member)) {
-                generator.layer = *layer;
+        if !board.groups.is_empty() || !board.generators.is_empty() {
+            let scope: rustc_hash::FxHashSet<Kiid> = board
+                .footprints
+                .iter()
+                .map(|f| f.uuid)
+                .chain(board.drawings.iter().map(|d| d.uuid()))
+                .chain(board.tracks.iter().map(|t| t.uuid()))
+                .chain(board.zones.iter().map(|z| z.uuid))
+                .chain(board.points.iter().map(|p| p.uuid))
+                .collect();
+            resolve_groups(&mut board.groups, &mut board.generators, &scope);
+            groups_sanity_check(&mut board.groups, &mut board.generators);
+        }
+        if !board.generators.is_empty() {
+            let wanted: rustc_hash::FxHashSet<Kiid> = board.generators.iter().flat_map(|generator| generator.members.iter().copied()).collect();
+            let track_layers: rustc_hash::FxHashMap<Kiid, PcbLayerId> = board.tracks.iter().filter(|track| wanted.contains(&track.uuid())).map(|track| (track.uuid(), track.layer())).collect();
+            for generator in &mut board.generators {
+                if let Some(layer) = generator.members.iter().find_map(|member| track_layers.get(member)) {
+                    generator.layer = *layer;
+                }
             }
         }
         board.fixup_embedded_data();

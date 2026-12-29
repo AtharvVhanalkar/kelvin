@@ -3,7 +3,7 @@
 mod model;
 pub use model::Model3d;
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 
 use crate::geom::V2;
 use crate::kiid::Kiid;
@@ -33,6 +33,42 @@ pub const FP_EXCLUDE_FROM_POS_FILES: i32 = 0x0004;
 pub const FP_EXCLUDE_FROM_BOM: i32 = 0x0008;
 pub const FP_BOARD_ONLY: i32 = 0x0010;
 pub const FP_DNP: i32 = 0x0040;
+
+fn i32_matches_str(value: i32, text: &str) -> bool {
+    let mut buf = [0u8; 11];
+    let mut n = 0;
+    let negative = value < 0;
+    let mut v = i64::from(value).unsigned_abs();
+    if v == 0 {
+        buf[0] = b'0';
+        n = 1;
+    } else {
+        while v > 0 {
+            buf[n] = b'0' + (v % 10) as u8;
+            v /= 10;
+            n += 1;
+        }
+    }
+    let bytes = text.as_bytes();
+    if bytes.len() != n + usize::from(negative) {
+        return false;
+    }
+    let mut at = 0;
+    if negative {
+        if bytes[0] != b'-' {
+            return false;
+        }
+        at = 1;
+    }
+    while n > 0 {
+        n -= 1;
+        if bytes[at] != buf[n] {
+            return false;
+        }
+        at += 1;
+    }
+    true
+}
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct LibId {
@@ -210,7 +246,15 @@ impl Footprint {
     }
 
     pub fn field_by_name(&self, name: &str) -> Option<usize> {
-        self.fields.iter().position(|f| f.name() == name)
+        self.fields.iter().position(|f| match f.id {
+            FieldId::Reference => name == "Reference",
+            FieldId::Value => name == "Value",
+            FieldId::Footprint => name == "Footprint",
+            FieldId::Datasheet => name == "Datasheet",
+            FieldId::Description => name == "Description",
+            FieldId::User if f.name.is_empty() => name.strip_prefix("Field").is_some_and(|rest| i32_matches_str(f.ordinal, rest)),
+            FieldId::User => f.name == name,
+        })
     }
 
     pub fn next_field_ordinal(&self) -> i32 {
@@ -491,8 +535,18 @@ impl Parser<'_> {
             }
         }
 
-        let scope: HashSet<Kiid> = fp.child_items().map(|(uuid, _)| uuid).collect();
-        resolve_groups(&mut fp.groups, &mut [], &scope);
+        if !fp.groups.is_empty() {
+            let scope: rustc_hash::FxHashSet<Kiid> = fp
+                .fields
+                .iter()
+                .map(|f| f.text.uuid)
+                .chain(fp.pads.iter().map(|p| p.uuid))
+                .chain(fp.drawings.iter().map(|d| d.uuid()))
+                .chain(fp.zones.iter().map(|z| z.uuid))
+                .chain(fp.points.iter().map(|p| p.uuid))
+                .collect();
+            resolve_groups(&mut fp.groups, &mut [], &scope);
+        }
 
         if let Some(board) = self.board.as_ref() {
             if fp.stackup_mode == StackupMode::ExpandInnerLayers {
