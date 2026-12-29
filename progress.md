@@ -8,6 +8,8 @@ The file changes had no stable differences in 266 output comparisons. The fill c
 
 Windows passed all 11 source checks and 16 focused tests for the combined speed changes. An additional temporary test forced a fill worker to panic and verified that the waiting worker exited. The release-only random edit test was skipped.
 
+The [triangulation review](https://github.com/hridaya423/kelvin/pull/234#discussion_r5089569134) found a separate hang. On Windows, a producer panic on `d16e5ee` stranded three workers. With the fix, all three exited and a retry shared one result across four workers. All 11 source checks and seven focused tests passed, including the temporary concurrency test. The release-only test stayed skipped. Disabling cleanup made the permanent regression test fail. Restoring cleanup made it pass.
+
 The router fixes are in [PR #233](https://github.com/hridaya423/kelvin/pull/233). Windows reproduced all four failures on `7b24727158`.
 
 [Check a board before ordering](docs/progress/041-agent-mode.md) · A bot lists faults, short stock and cheaper parts, you tick what to change, and Kelvin makes the order files and a panel. Proven in native Windows scenes, not yet with a live model or a live LCSC lookup.

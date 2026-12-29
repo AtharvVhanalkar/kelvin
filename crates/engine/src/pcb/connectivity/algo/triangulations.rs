@@ -1,5 +1,5 @@
-use std::collections::HashMap;
-use std::sync::{Arc, Condvar, Mutex, OnceLock, RwLock, Weak};
+use std::collections::{HashMap, hash_map::Entry};
+use std::sync::{Arc, Mutex, OnceLock, RwLock, Weak};
 
 use crate::geom::mmh3_hash::Mmh3Hash;
 use crate::geom::shape_poly_set::{ShapePolySet, Threads};
@@ -12,14 +12,20 @@ use super::super::items::ZoneLayer;
 
 pub(super) type ZoneLayers = Arc<OnceLock<(bool, Vec<Arc<ZoneLayer>>)>>;
 
-struct PendingTriangulation {
-    ready: Mutex<Option<Arc<ShapePolySet>>>,
-    finished: Condvar,
+type PendingTriangulation = Arc<OnceLock<Option<Arc<ShapePolySet>>>>;
+
+struct Producer<'a> {
+    state: &'a ZoneTriangulations,
+    hash: u128,
+    result: Option<Arc<ShapePolySet>>,
 }
 
-impl Default for PendingTriangulation {
-    fn default() -> PendingTriangulation {
-        PendingTriangulation { ready: Mutex::new(None), finished: Condvar::new() }
+impl Drop for Producer<'_> {
+    fn drop(&mut self) {
+        let waiting = self.state.pending.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&self.hash);
+        if let Some(waiting) = waiting {
+            let _ = waiting.set(self.result.take());
+        }
     }
 }
 
@@ -27,7 +33,7 @@ impl Default for PendingTriangulation {
 pub struct ZoneTriangulations {
     pub(super) entries: RwLock<HashMap<(usize, PcbLayerId), (Arc<ShapePolySet>, ZoneLayers)>>,
     fill_memo: RwLock<Weak<crate::geom::memo::Memo>>,
-    pending: Mutex<HashMap<u128, Arc<PendingTriangulation>>>,
+    pending: Mutex<HashMap<u128, PendingTriangulation>>,
 }
 
 pub(super) fn same_outlines(poly: &ShapePolySet, outlines: &[LineChain]) -> bool {
@@ -47,6 +53,11 @@ impl ZoneTriangulations {
 
     pub fn fill_memo(&self) -> Weak<crate::geom::memo::Memo> {
         self.fill_memo.read().expect("no thread panics while it holds the fill memo link").clone()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pending_triangulation(&self, outlines: &[LineChain]) -> Option<PendingTriangulation> {
+        self.pending.lock().unwrap().get(&outlines_hash(outlines)).cloned()
     }
 
     #[cfg(test)]
@@ -140,58 +151,32 @@ pub fn cache_zone_fill_triangulation(board: &Board, zone: usize, layer: PcbLayer
         }
     }
     let hash = outlines_hash(&outlines);
-    let leader = {
-        let mut pending = state.pending.lock().expect("no thread panics while it holds the zone triangulations");
-        match pending.get(&hash) {
-            Some(waiting) => Err(waiting.clone()),
-            None => {
-                let waiting = Arc::new(PendingTriangulation::default());
-                pending.insert(hash, waiting.clone());
-                Ok(waiting)
-            }
+    let mut pending = state.pending.lock().expect("no thread panics while it holds the zone triangulations");
+    let (twin, mut producer) = match pending.entry(hash) {
+        Entry::Occupied(entry) => {
+            let waiting = entry.get().clone();
+            drop(pending);
+            let shared = waiting.wait().as_ref().expect("the shared triangulation failed");
+            let twin = (shared.is_triangulation_up_to_date() && same_outlines(shared, &outlines)).then(|| shared.clone());
+            (twin, None)
+        }
+        Entry::Vacant(entry) => {
+            entry.insert(PendingTriangulation::default());
+            drop(pending);
+            let producer = Producer { state, hash, result: None };
+            let entries = cache.read().expect("no thread panics while it holds the zone triangulations");
+            (layer_twin(&entries, &outlines), Some(producer))
         }
     };
-    match leader {
-        Err(waiting) => {
-            let mut ready = waiting.ready.lock().expect("no thread panics while it holds the zone triangulations");
-            let shared = loop {
-                if let Some(poly) = ready.clone() {
-                    break poly;
-                }
-                ready = waiting.finished.wait(ready).expect("no thread panics while it holds the zone triangulations");
-            };
-            drop(ready);
-            if shared.is_triangulation_up_to_date() && same_outlines(&shared, &outlines) {
-                cache.write().expect("no thread panics while it holds the zone triangulations").insert((zone, layer), (shared.clone(), ZoneLayers::default()));
-                shared
-            } else {
-                let mut poly = crate::pcb::board_connected_item::fill_outlines_poly_set(&outlines);
-                compute(&mut poly);
-                let poly = Arc::new(poly);
-                cache.write().expect("no thread panics while it holds the zone triangulations").insert((zone, layer), (poly.clone(), ZoneLayers::default()));
-                poly
-            }
-        }
-        Ok(waiting) => {
-            let twin = {
-                let entries = cache.read().expect("no thread panics while it holds the zone triangulations");
-                layer_twin(&entries, &outlines)
-            };
-            let poly = match twin {
-                Some(twin) => twin,
-                None => {
-                    let mut poly = crate::pcb::board_connected_item::fill_outlines_poly_set(&outlines);
-                    compute(&mut poly);
-                    Arc::new(poly)
-                }
-            };
-            cache.write().expect("no thread panics while it holds the zone triangulations").insert((zone, layer), (poly.clone(), ZoneLayers::default()));
-            *waiting.ready.lock().expect("no thread panics while it holds the zone triangulations") = Some(poly.clone());
-            waiting.finished.notify_all();
-            state.pending.lock().expect("no thread panics while it holds the zone triangulations").remove(&hash);
-            poly
-        }
-    };
+    let poly = twin.unwrap_or_else(|| {
+        let mut poly = crate::pcb::board_connected_item::fill_outlines_poly_set(&outlines);
+        compute(&mut poly);
+        Arc::new(poly)
+    });
+    cache.write().expect("no thread panics while it holds the zone triangulations").insert((zone, layer), (poly.clone(), ZoneLayers::default()));
+    if let Some(producer) = &mut producer {
+        producer.result = Some(poly);
+    }
 }
 
 fn layer_twin(entries: &HashMap<(usize, PcbLayerId), (Arc<ShapePolySet>, ZoneLayers)>, outlines: &[LineChain]) -> Option<Arc<ShapePolySet>> {
