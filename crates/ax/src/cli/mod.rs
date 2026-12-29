@@ -234,12 +234,7 @@ pub fn run(job: &Job, out: &mut Outcome) -> Result<i32, CliError> {
     }
 }
 
-pub fn tree() -> &'static Command {
-    static TREE: std::sync::OnceLock<Command> = std::sync::OnceLock::new();
-    TREE.get_or_init(build_tree)
-}
-
-fn build_tree() -> Command {
+pub fn tree() -> Command {
     let (drc, import, pcb_upgrade) = pcb::pcb_commands();
     let mut export = pcb::export_commands();
     export.extend(export3d::export_3d_commands());
@@ -439,18 +434,18 @@ pub fn execute_to_job(argv: &[String]) -> (Outcome, Option<Job>) {
     let root = tree();
     let mut out = Outcome::default();
     let processed = preprocess_args(argv);
-    let result = match argparse::parse(root, &processed) {
+    let result = match argparse::parse(&root, &processed) {
         Ok(result) => result,
         Err(error) => {
-            parse_failure(root, argv, error, &mut out);
+            parse_failure(&root, argv, error, &mut out);
             return (out, None);
         }
     };
-    if is_used(root, &result.parsed[0], "--help") {
+    if is_used(&root, &result.parsed[0], "--help") {
         out.out(&root.help(PROGRAM_NAME));
         return (out, None);
     }
-    if is_used(root, &result.parsed[0], "--version") {
+    if is_used(&root, &result.parsed[0], "--version") {
         print_version("plain", &mut out);
         return (out, None);
     }
@@ -510,7 +505,7 @@ pub fn shell_docs() -> Vec<kelvin_engine::ax::Doc> {
         }
     }
     let mut docs = Vec::new();
-    walk(tree(), &mut Vec::new(), &mut docs);
+    walk(&tree(), &mut Vec::new(), &mut docs);
     for (name, about) in KELVIN_COMMANDS.iter().filter(|(name, _)| *name != "ax") {
         docs.push(doc(format!("kelvin {name}"), about, doc_args::of_kelvin(name)));
     }
@@ -529,6 +524,6 @@ pub fn job_command_paths() -> Vec<Vec<&'static str>> {
         }
     }
     let mut paths = Vec::new();
-    walk(tree(), &mut Vec::new(), &mut paths);
+    walk(&tree(), &mut Vec::new(), &mut paths);
     paths
 }

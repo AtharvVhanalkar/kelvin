@@ -80,7 +80,7 @@ fn our_paths() -> Vec<Vec<String>> {
         }
     }
     let mut paths = vec![Vec::new()];
-    walk(cli::tree(), &mut Vec::new(), &mut paths);
+    walk(&cli::tree(), &mut Vec::new(), &mut paths);
     paths
 }
 

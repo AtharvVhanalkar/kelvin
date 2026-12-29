@@ -50,7 +50,8 @@ fn tokens(arg: &Arg, name: &str, value: &Value) -> Result<Vec<String>, Failure> 
 }
 
 pub fn argv_from_json(path: &[&str], arguments: &Value) -> Result<Vec<String>, Failure> {
-    let command = find(tree(), path)
+    let root = tree();
+    let command = find(&root, path)
         .filter(|command| matches!(command.action, Action::Job(_)))
         .ok_or_else(|| Failure::new(ERR_ARGS, &format!("Unknown command: {}", path.join(" "))))?;
     let Value::Object(object) = arguments else {

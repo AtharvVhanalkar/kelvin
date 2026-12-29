@@ -31,7 +31,8 @@ fn contract_every_example_in_the_shell_docs_is_accepted() {
             assert_parses(&argv, &example);
         } else {
             argv[0] = "kicad-cli".to_string();
-            let parsed = argparse::parse(tree(), &argv);
+            let commands = tree();
+            let parsed = argparse::parse(&commands, &argv);
             assert!(parsed.is_ok(), "{example}: {:?}", parsed.err());
         }
     }
