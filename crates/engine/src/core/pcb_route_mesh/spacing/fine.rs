@@ -44,14 +44,20 @@ impl ViaMask {
 }
 
 pub(super) fn clearance(desk: &Desk<'_>, tool: &mut RouterTool, grid: &Lattice, net: i32, layer: super::PcbLayerId, width: i32) -> Option<Vec<u16>> {
+    field(desk, tool, grid, net, |_| FieldProbe::Track { layer, width })
+}
+
+pub(super) fn field(desk: &Desk<'_>, tool: &mut RouterTool, grid: &Lattice, net: i32, probe_at: impl Fn(V2) -> FieldProbe) -> Option<Vec<u16>> {
     let mut clear = vec![OPEN; grid.flat];
-    let probe = FieldProbe::Track { layer, width };
     for (tile, out) in clear.chunks_exact_mut(CELLS).enumerate() {
         if desk.request.job.cancelled() {
             return None;
         }
         let mut cells = [CAP; CELLS];
-        paint(tool, grid, net, tile * CELLS, probe, width / 2, &mut cells);
+        let half = TILE * grid.pitch / 2;
+        let probe = probe_at(grid.at((tile * CELLS) as u32) + V2::new(half, half));
+        let span = match probe { FieldProbe::Track { width, .. } => width, FieldProbe::Via { diameter, .. } => diameter };
+        paint(tool, grid, net, tile * CELLS, probe, span / 2, &mut cells);
         for (cell, slack) in out.iter_mut().zip(cells) {
             if slack < 0 {
                 *cell = SHUT;

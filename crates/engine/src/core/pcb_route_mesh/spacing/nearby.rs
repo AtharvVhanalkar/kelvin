@@ -185,6 +185,14 @@ impl Desk<'_> {
         if !mesh.job.cancelled() && pass.checked.board_open > 0 {
             self.redundant_exit(mesh, pass, checkpoints);
         }
+        for unpoured in [false, true] {
+            if mesh.job.cancelled() || pass.checked.board_open == 0 {
+                return;
+            }
+            if let Some(links) = self.layered(mesh, pass, unpoured).filter(|p| !p.is_empty()) {
+                self.accept_links(mesh, pass, checkpoints, &links);
+            }
+        }
     }
 
     fn accept_links(&self, mesh: &Mesh<'_>, pass: &mut Inspection, checkpoints: &mut Checkpoints, proposals: &[Vec<BoardTrack>]) {
