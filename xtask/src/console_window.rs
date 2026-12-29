@@ -27,7 +27,8 @@ fn unguarded(source: &str) -> usize {
     let mut parts = code.split("#[cfg(test)]\nmod ");
     let mut code = parts.next().unwrap_or_default().to_owned();
     code.extend(parts.filter_map(|tests| tests.split_once("\n}\n")).map(|(_, after)| after));
-    if !code.contains("std::process::Command") && !code.split("use std::process::").skip(1).any(|rest| rest.split(';').next().is_some_and(|names| names.contains("Command"))) {
+    let imported = code.split("process::").skip(1).any(|rest| rest.starts_with("Command") || rest.starts_with('{') && rest.split(';').next().is_some_and(|names| names.contains("Command")));
+    if !imported {
         return 0;
     }
     let started = code.match_indices("Command::new(").filter(|(at, _)| !code[..*at].ends_with(|before: char| before.is_alphanumeric() || before == '_')).count();
