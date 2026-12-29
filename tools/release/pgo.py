@@ -178,6 +178,8 @@ def command_train(args):
     build_env["RUSTFLAGS"] = flags
     build_env["CARGO_TARGET_DIR"] = str(target_dir)
     build_env["CARGO_INCREMENTAL"] = "0"
+    build_env["CARGO_PROFILE_RELEASE_LTO"] = os.environ.get("KELVIN_PGO_TRAIN_LTO", "thin")
+    build_env["CARGO_PROFILE_RELEASE_CODEGEN_UNITS"] = os.environ.get("KELVIN_PGO_TRAIN_CGU", "16")
     started = time.time()
     print(f"pgo: building instrumented kelvin and kelvin-app for {triple} with `{flags}`", file=sys.stderr, flush=True)
     build = subprocess.run(
@@ -281,6 +283,8 @@ def command_train(args):
         "app_snapshots": app_success,
         "app_snapshots_attempted": app_total,
         "instrumented_build_seconds": round(build_seconds, 1),
+        "instrumented_lto": build_env["CARGO_PROFILE_RELEASE_LTO"],
+        "instrumented_codegen_units": int(build_env["CARGO_PROFILE_RELEASE_CODEGEN_UNITS"]),
         "instrumented_kelvin_bytes": kelvin.stat().st_size,
         "instrumented_kelvin_app_bytes": app.stat().st_size,
     }

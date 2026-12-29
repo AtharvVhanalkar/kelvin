@@ -5,7 +5,9 @@ import json
 import os
 import shutil
 import statistics
+import struct
 import sys
+import zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -262,6 +264,100 @@ def command_time(args):
     return 0
 
 
+def decode_png(data):
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError("not a png")
+    pos = 8
+    idat = bytearray()
+    width = height = color_type = None
+    while pos < len(data):
+        length, kind = struct.unpack(">I4s", data[pos:pos + 8])
+        chunk = data[pos + 8:pos + 8 + length]
+        pos += 12 + length
+        if kind == b"IHDR":
+            width, height, depth, color_type, compression, filter_method, interlace = struct.unpack(">IIBBBBB", chunk)
+            if depth != 8 or interlace != 0 or compression != 0 or filter_method != 0:
+                raise ValueError(f"unsupported png depth={depth} color={color_type} interlace={interlace}")
+        elif kind == b"IDAT":
+            idat.extend(chunk)
+        elif kind == b"IEND":
+            break
+    channels = {0: 1, 2: 3, 4: 2, 6: 4}.get(color_type)
+    if channels is None:
+        raise ValueError(f"unsupported png color type {color_type}")
+    raw = zlib.decompress(bytes(idat))
+    stride = width * channels
+    pixels = bytearray(height * stride)
+    previous = bytearray(stride)
+    offset = 0
+    for y in range(height):
+        method = raw[offset]
+        offset += 1
+        row = bytearray(raw[offset:offset + stride])
+        offset += stride
+        if method == 1:
+            for i in range(channels, stride):
+                row[i] = (row[i] + row[i - channels]) & 0xFF
+        elif method == 2:
+            for i in range(stride):
+                row[i] = (row[i] + previous[i]) & 0xFF
+        elif method == 3:
+            for i in range(stride):
+                left = row[i - channels] if i >= channels else 0
+                row[i] = (row[i] + ((left + previous[i]) >> 1)) & 0xFF
+        elif method == 4:
+            for i in range(stride):
+                a = row[i - channels] if i >= channels else 0
+                b = previous[i]
+                c = previous[i - channels] if i >= channels else 0
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                predictor = a if pa <= pb and pa <= pc else (b if pb <= pc else c)
+                row[i] = (row[i] + predictor) & 0xFF
+        elif method != 0:
+            raise ValueError(f"bad png filter {method}")
+        pixels[y * stride:(y + 1) * stride] = row
+        previous = row
+    return width, height, channels, bytes(pixels)
+
+
+def diff_png_bytes(first, second):
+    w1, h1, c1, p1 = decode_png(first)
+    w2, h2, c2, p2 = decode_png(second)
+    if (w1, h1, c1) != (w2, h2, c2):
+        return {"size_differs": True, "first": [w1, h1, c1], "second": [w2, h2, c2]}
+    differing = 0
+    max_delta = 0
+    total_delta = 0
+    left, top, right, bottom = w1, h1, -1, -1
+    for y in range(h1):
+        row = y * w1 * c1
+        for x in range(w1):
+            i = row + x * c1
+            if p1[i:i + c1] == p2[i:i + c1]:
+                continue
+            delta = max(abs(p1[i + k] - p2[i + k]) for k in range(c1))
+            differing += 1
+            total_delta += delta
+            if delta > max_delta:
+                max_delta = delta
+            if x < left:
+                left = x
+            if x > right:
+                right = x
+            if y < top:
+                top = y
+            if y > bottom:
+                bottom = y
+    return {
+        "pixels": w1 * h1,
+        "differing_pixels": differing,
+        "max_channel_delta": max_delta,
+        "mean_delta_of_differing": round(total_delta / differing, 3) if differing else 0,
+        "bbox": [left, top, right, bottom] if differing else None,
+    }
+
+
 def command_app(args):
     binaries = parse_binaries(args.binary)
     baseline = args.baseline or binaries[0][0]
@@ -269,6 +365,9 @@ def command_app(args):
     board_map = {b.name: b for b in MEASURED_BOARDS}
     names = args.boards.split(",") if args.boards else ["tiny_tapeout", "interf_u"]
     work_root = Path(args.work).resolve() if args.work else Path("measure-work").resolve()
+    png_dir = Path(args.png_dir).resolve() if args.png_dir else None
+    if png_dir:
+        png_dir.mkdir(parents=True, exist_ok=True)
     app_root = work_root / "app"
     if app_root.exists():
         shutil.rmtree(app_root)
@@ -277,25 +376,63 @@ def command_app(args):
     for name, _ in binaries:
         envs[name] = variant_env(dict(os.environ), work_root / "home" / name, work_root / "cache" / name)
     failures = []
+    nondeterministic = []
     results = []
     for board_name in names:
         board = board_map[board_name]
         row = {"board": board_name, "variants": {}}
         snapshots = {}
+        bytes_by_variant = {}
         for name, binary in binaries:
-            result = run_app_snapshot(binary, board, demo_root, app_root / "check" / board_name / name, envs[name], timeout=args.timeout)
-            if result is None:
-                failures.append({"board": board_name, "variant": name, "error": "no project"})
+            captured = {}
+            for attempt in ("check", "repeat"):
+                run_dir = app_root / attempt / board_name / name
+                result = run_app_snapshot(binary, board, demo_root, run_dir, envs[name], timeout=args.timeout, keep=True)
+                png = run_dir / "app.png"
+                if result is not None and png.is_file():
+                    captured[attempt] = result
+                    bytes_by_variant.setdefault(name, {})[attempt] = png.read_bytes()
+                    if png_dir:
+                        shutil.copyfile(png, png_dir / f"{board_name}-{name}-{attempt}.png")
+                elif result is None:
+                    failures.append({"board": board_name, "variant": name, "error": "no project"})
+                    break
+                else:
+                    failures.append({"board": board_name, "variant": name, "error": "no png", "stderr": result["stderr_tail"][-500:]})
+                    break
+            if not captured:
                 continue
-            snapshots[name] = result
-            row["variants"][name] = {"png_sha256": result["png_sha256"], "png_bytes": result["png_bytes"], "rc": result["rc"], "timed_out": result["timed_out"]}
-            if not result["png_exists"]:
-                failures.append({"board": board_name, "variant": name, "error": "no png", "stderr": result["stderr_tail"][-500:]})
+            snapshots[name] = captured
+            first = captured.get("check") or captured.get("repeat")
+            second = captured.get("repeat")
+            row["variants"][name] = {
+                "png_sha256": first["png_sha256"],
+                "png_sha256_repeat": second["png_sha256"] if second else None,
+                "png_bytes": first["png_bytes"],
+                "png_bytes_repeat": second["png_bytes"] if second else None,
+                "rc": first["rc"],
+                "timed_out": first["timed_out"],
+            }
+            if second and first["png_sha256"] != second["png_sha256"]:
+                nondeterministic.append({"board": board_name, "variant": name})
+                if name == baseline:
+                    failures.append({"board": board_name, "variant": name, "error": "baseline png differs between identical runs"})
         if baseline in snapshots:
-            reference = snapshots[baseline]["png_sha256"]
+            reference = snapshots[baseline].get("check") or snapshots[baseline].get("repeat")
             for name in snapshots:
-                if name != baseline and snapshots[name]["png_sha256"] != reference:
-                    failures.append({"board": board_name, "variant": name, "error": "png differs"})
+                if name == baseline:
+                    continue
+                current = snapshots[name].get("check") or snapshots[name].get("repeat")
+                if current["png_sha256"] != reference["png_sha256"]:
+                    failure = {"board": board_name, "variant": name, "error": "png differs"}
+                    base_bytes = bytes_by_variant.get(baseline, {}).get("check") or bytes_by_variant.get(baseline, {}).get("repeat")
+                    other_bytes = bytes_by_variant.get(name, {}).get("check") or bytes_by_variant.get(name, {}).get("repeat")
+                    if base_bytes and other_bytes:
+                        try:
+                            failure["diff"] = diff_png_bytes(base_bytes, other_bytes)
+                        except Exception as error:
+                            failure["diff_error"] = str(error)
+                    failures.append(failure)
         timing = {name: [] for name, _ in binaries}
         for rep in range(args.reps):
             order = list(binaries)
@@ -315,8 +452,21 @@ def command_app(args):
                 "peak_bytes_max": max([e["peak_bytes"] for e in entries], default=0),
             })
         results.append(row)
-        print(f"app snapshot {board_name}: " + " ".join(f"{name} {row['variants'][name]['wall'].get('median_s', -1):.3f}s" for name, _ in binaries), flush=True)
-    payload = {"mode": "app", "baseline": baseline, "variants": [n for n, _ in binaries], "rows": results, "failures": failures}
+        shown = []
+        for name, _ in binaries:
+            variant = row["variants"][name]
+            shown.append(
+                f"{name} {variant['wall'].get('median_s', -1):.3f}s peak {variant.get('peak_bytes_max', 0) / 1e6:.1f} MB"
+            )
+        print(f"app snapshot {board_name}: " + "; ".join(shown), flush=True)
+    payload = {
+        "mode": "app",
+        "baseline": baseline,
+        "variants": [n for n, _ in binaries],
+        "rows": results,
+        "failures": failures,
+        "nondeterministic": nondeterministic,
+    }
     if args.out:
         Path(args.out).write_text(json.dumps(payload, indent=2))
     print(f"app snapshot failures {len(failures)}", flush=True)
@@ -338,6 +488,7 @@ def main():
         p.add_argument("--rows")
         p.add_argument("--env", action="append", default=[])
         p.add_argument("--reps", type=int, default=5)
+        p.add_argument("--png-dir")
         p.add_argument("--warmups", type=int, default=1)
         p.add_argument("--noisy-reruns", type=int, default=3)
         p.add_argument("--timeout", type=int, default=600)

@@ -1,0 +1,715 @@
+name: Build experiments 032 retry
+
+on:
+  push:
+    branches: [tmp-032-build]
+    paths:
+      - '.github/workflows/**'
+      - 'tools/release/**'
+      - 'Cargo.toml'
+      - 'crates/cli/Cargo.toml'
+      - 'crates/cli/src/allocator.rs'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  RUSTUP_TOOLCHAIN: stable
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  KELVIN_OFFLINE: "1"
+  KELVIN_COMMIT_HASH: ci
+
+jobs:
+  app-panic:
+    name: App snapshots panic=abort (${{ matrix.plat }})
+    if: contains(github.event.head_commit.message, '[linuxretry]')
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { plat: linux, os: ubuntu-24.04, python: python3 }
+          - { plat: windows, os: windows-2025, python: python }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Stop the virus scanner reading every build file
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Set-MpPreference -DisableRealtimeMonitoring $true
+      - name: Linux display and Vulkan
+        if: matrix.plat == 'linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb mesa-vulkan-drivers libxkbcommon-x11-0 libxcb-xkb1
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: demos
+          path: work/artifacts
+          run-id: 52541251530
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: bin-base-${{ matrix.plat }}
+          path: work/artifacts
+          run-id: 52541251530
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: bin-panic-${{ matrix.plat }}
+          path: work/artifacts
+          run-id: 52541251530
+          github-token: ${{ github.token }}
+      - name: Measure
+        run: |
+          set -euo pipefail
+          mkdir -p ref/kicad work/bins work/results/pngs work/artifacts
+          tar -xf work/artifacts/demos.tar -C ref/kicad
+          tar -xf "work/artifacts/bin-base-${{ matrix.plat }}.tar" -C work/bins
+          tar -xf "work/artifacts/bin-panic-${{ matrix.plat }}.tar" -C work/bins
+          if [ "$RUNNER_OS" = Windows ]; then root=$(cygpath -m "$PWD"); else root=$PWD; fi
+          export KELVIN_REF="$root/ref"
+          exe=""; [ "$RUNNER_OS" = Windows ] && exe=.exe
+          py=${{ matrix.python }}
+          rc=0
+          "$py" tools/release/measure.py app --demos ref/kicad/demos \
+            --binary "base=work/bins/base/kelvin-app${exe}" --binary "panic=work/bins/panic/kelvin-app${exe}" \
+            --boards tiny_tapeout,interf_u --reps 3 --png-dir work/results/pngs \
+            --out "work/results/app-panic-${{ matrix.plat }}.json" --work work/measure || rc=1
+          tar -cf "work/artifacts/results-app-panic-${{ matrix.plat }}.tar" -C work/results .
+          exit $rc
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: results-app-panic-${{ matrix.plat }}
+          path: work/artifacts/results-app-panic-${{ matrix.plat }}.tar
+          retention-days: 1
+
+  train-pgo-linux:
+    name: Train PGO (linux)
+    if: contains(github.event.head_commit.message, '[linuxretry]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Linux build libraries and display
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libxkbcommon-dev libxkbcommon-x11-dev libxcb-xkb-dev xvfb mesa-vulkan-drivers libxkbcommon-x11-0 libxcb-xkb1
+      - name: Rust
+        run: |
+          rustup update stable --no-self-update
+          rustup component add llvm-tools-preview --toolchain stable
+          rustc -vV
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: demos
+          path: work/artifacts
+          run-id: 52541251530
+          github-token: ${{ github.token }}
+      - name: Train PGO
+        run: |
+          set -euo pipefail
+          mkdir -p ref/kicad work/artifacts work/results
+          tar -xf work/artifacts/demos.tar -C ref/kicad
+          export KELVIN_REF="$PWD/ref"
+          python3 tools/release/pgo.py train \
+            --demos ref/kicad/demos --work work/pgo --profile-dir tools/release/pgo
+          tar -cf work/artifacts/profile-linux.tar -C tools/release/pgo \
+            x86_64-unknown-linux-gnu.profdata x86_64-unknown-linux-gnu.json
+          cp tools/release/pgo/x86_64-unknown-linux-gnu.json work/results/build-instrumented-linux.json
+          cat work/results/build-instrumented-linux.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: profile-linux
+          path: work/artifacts/profile-linux.tar
+          retention-days: 1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: build-instrumented-linux
+          path: work/results/build-instrumented-linux.json
+          retention-days: 1
+
+  build-pgo-linux:
+    name: Build PGO (linux)
+    if: contains(github.event.head_commit.message, '[linuxretry]')
+    needs: [train-pgo-linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Linux build libraries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libxkbcommon-dev libxkbcommon-x11-dev libxcb-xkb-dev
+      - name: Rust
+        run: |
+          rustup update stable --no-self-update
+          rustc -vV
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: profile-linux
+          path: work/artifacts
+      - name: Build PGO release
+        run: |
+          set -euo pipefail
+          mkdir -p tools/release/pgo work/bins/pgo work/artifacts work/results
+          tar -xf work/artifacts/profile-linux.tar -C tools/release/pgo
+          pgo_flag=$(python3 tools/release/pgo.py flags --target x86_64-unknown-linux-gnu)
+          echo "+ RUSTFLAGS=$pgo_flag"
+          start=$(date +%s)
+          RUSTFLAGS="$pgo_flag" cargo build --release --locked --target x86_64-unknown-linux-gnu \
+            -p kelvin-cli -p kelvin-app --bin kelvin --bin kelvin-app
+          echo "seconds=$(($(date +%s) - start))" > build-time.env
+          cp target/x86_64-unknown-linux-gnu/release/kelvin work/bins/pgo/kelvin
+          cp target/x86_64-unknown-linux-gnu/release/kelvin-app work/bins/pgo/kelvin-app
+          tar -cf work/artifacts/bin-pgo-linux.tar -C work/bins pgo
+          python3 - <<'PY'
+          import json, pathlib
+          env = dict(line.split('=', 1) for line in pathlib.Path('build-time.env').read_text().splitlines() if '=' in line)
+          folder = pathlib.Path('work/bins/pgo')
+          data = {
+              'variant': 'pgo',
+              'platform': 'linux',
+              'build_seconds': int(env['seconds']),
+              'binaries': {f.name: f.stat().st_size for f in sorted(folder.iterdir())},
+          }
+          pathlib.Path('work/results/build-pgo-linux.json').write_text(json.dumps(data, indent=2))
+          print(json.dumps(data, indent=2))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: bin-pgo-linux
+          path: work/artifacts/bin-pgo-linux.tar
+          retention-days: 1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: build-pgo-linux
+          path: work/results/build-pgo-linux.json
+          retention-days: 1
+
+  build-bolt-linux:
+    name: Build BOLT (linux)
+    if: contains(github.event.head_commit.message, '[linuxretry]')
+    needs: [train-pgo-linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tools
+        run: |
+          rustup update stable --no-self-update
+          rustup component add llvm-tools-preview --toolchain stable
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq llvm-bolt xvfb mesa-vulkan-drivers libxkbcommon-x11-0 libxcb-xkb1 libxkbcommon-dev libxkbcommon-x11-dev libxcb-xkb-dev
+          llvm-bolt --version | head -3
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: profile-linux
+          path: work/artifacts
+      - name: Build PGO with relocations and BOLT
+        run: |
+          set -euo pipefail
+          mkdir -p ref/kicad tools/release/pgo work/bins work/artifacts work/results work/bolt-prof
+          tar -xf work/artifacts/profile-linux.tar -C tools/release/pgo
+          export KELVIN_REF="$PWD/ref"
+          pgo_flag=$(python3 tools/release/pgo.py flags --target x86_64-unknown-linux-gnu)
+          echo "+ RUSTFLAGS=$pgo_flag -C link-arg=-Wl,--emit-relocs"
+          start=$(date +%s)
+          RUSTFLAGS="$pgo_flag -C link-arg=-Wl,--emit-relocs" cargo build --release --locked \
+            --target x86_64-unknown-linux-gnu -p kelvin-cli -p kelvin-app --bin kelvin --bin kelvin-app
+          echo "seconds=$(($(date +%s) - start))" > build-time.env
+          mkdir -p work/bins/pgo-relocs work/bins/bolt-inst work/bins/pgo-bolt
+          cp target/x86_64-unknown-linux-gnu/release/kelvin work/bins/pgo-relocs/kelvin
+          cp target/x86_64-unknown-linux-gnu/release/kelvin-app work/bins/pgo-relocs/kelvin-app
+          tar -cf work/artifacts/bin-pgo-relocs-linux.tar -C work/bins pgo-relocs
+          llvm-bolt work/bins/pgo-relocs/kelvin -instrument -o work/bins/bolt-inst/kelvin \
+            -instrumentation-file="$PWD/work/bolt-prof/kelvin.fdata" -instrumentation-file-append-pid
+          llvm-bolt work/bins/pgo-relocs/kelvin-app -instrument -o work/bins/bolt-inst/kelvin-app \
+            -instrumentation-file="$PWD/work/bolt-prof/app.fdata" -instrumentation-file-append-pid
+          chmod +x work/bins/bolt-inst/kelvin work/bins/bolt-inst/kelvin-app
+          start=$(date +%s)
+          python3 tools/release/train_runs.py --demos ref/kicad/demos --work work/bolt-train \
+            --binary "kelvin=$PWD/work/bins/bolt-inst/kelvin" --app "kelvin-app=$PWD/work/bins/bolt-inst/kelvin-app"
+          echo "train seconds=$(($(date +%s) - start))" | tee bolt-train-time.env
+          ls -l work/bolt-prof/
+          merge-fdata work/bolt-prof/kelvin.fdata* > work/bolt-prof/kelvin.merged.fdata
+          merge-fdata work/bolt-prof/app.fdata* > work/bolt-prof/app.merged.fdata
+          wc -c work/bolt-prof/*.merged.fdata
+          start=$(date +%s)
+          llvm-bolt work/bins/pgo-relocs/kelvin -o work/bins/pgo-bolt/kelvin \
+            -data=work/bolt-prof/kelvin.merged.fdata \
+            -reorder-blocks=ext-tsp -reorder-functions=hfsort -split-functions -split-all-cold -split-eh -dyno-stats \
+            > work/results/bolt-kelvin.log 2>&1
+          llvm-bolt work/bins/pgo-relocs/kelvin-app -o work/bins/pgo-bolt/kelvin-app \
+            -data=work/bolt-prof/app.merged.fdata \
+            -reorder-blocks=ext-tsp -reorder-functions=hfsort -split-functions -split-all-cold -split-eh -dyno-stats \
+            > work/results/bolt-app.log 2>&1
+          echo "bolt seconds=$(($(date +%s) - start))" | tee bolt-time.env
+          chmod +x work/bins/pgo-bolt/kelvin work/bins/pgo-bolt/kelvin-app
+          tar -cf work/artifacts/bin-pgo-bolt-linux.tar -C work/bins pgo-bolt
+          python3 - <<'PY'
+          import json, pathlib
+          env = dict(line.split('=', 1) for line in pathlib.Path('build-time.env').read_text().splitlines() if '=' in line)
+          def sizes(folder):
+              p = pathlib.Path(folder)
+              return {f.name: f.stat().st_size for f in sorted(p.iterdir())}
+          data = {
+              'variant': 'bolt',
+              'platform': 'linux',
+              'build_pgo_relocs_seconds': int(env['seconds']),
+              'binaries_pgo_relocs': sizes('work/bins/pgo-relocs'),
+              'binaries_pgo_bolt': sizes('work/bins/pgo-bolt'),
+          }
+          pathlib.Path('work/results/build-bolt-linux.json').write_text(json.dumps(data, indent=2))
+          print(json.dumps(data, indent=2))
+          PY
+          tail -20 work/results/bolt-kelvin.log
+          tail -20 work/results/bolt-app.log
+          tar -cf work/results/results-bolt-linux.tar -C work/results .
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: bin-pgo-relocs-linux
+          path: work/artifacts/bin-pgo-relocs-linux.tar
+          retention-days: 1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: bin-pgo-bolt-linux
+          path: work/artifacts/bin-pgo-bolt-linux.tar
+          retention-days: 1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: build-bolt-linux
+          path: work/results/results-bolt-linux.tar
+          retention-days: 1
+
+  build-order-linux:
+    name: Build symbol ordering (linux)
+    if: contains(github.event.head_commit.message, '[linuxretry]')
+    needs: [train-pgo-linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Linux build libraries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libxkbcommon-dev libxkbcommon-x11-dev libxcb-xkb-dev
+      - name: Rust
+        run: |
+          rustup update stable --no-self-update
+          rustup component add llvm-tools-preview --toolchain stable
+          rustc -vV
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: profile-linux
+          path: work/artifacts
+      - name: Build with symbol ordering file
+        run: |
+          set -euo pipefail
+          mkdir -p tools/release/pgo work/bins work/artifacts work/results
+          tar -xf work/artifacts/profile-linux.tar -C tools/release/pgo
+          profdata=$(find "$(rustc --print sysroot)" -name llvm-profdata | head -1)
+          python3 tools/release/order_file.py --profile tools/release/pgo/x86_64-unknown-linux-gnu.profdata \
+            --llvm-profdata "$profdata" --output order.txt
+          head -5 order.txt
+          start=$(date +%s)
+          RUSTFLAGS="-C link-arg=-Wl,--symbol-ordering-file=$PWD/order.txt" cargo build --release --locked \
+            --target x86_64-unknown-linux-gnu -p kelvin-cli --bin kelvin
+          echo "seconds=$(($(date +%s) - start))" > build-time.env
+          mkdir -p work/bins/order
+          cp target/x86_64-unknown-linux-gnu/release/kelvin work/bins/order/kelvin
+          tar -cf work/artifacts/bin-order-linux.tar -C work/bins order
+          python3 - <<'PY'
+          import json, pathlib
+          env = dict(line.split('=', 1) for line in pathlib.Path('build-time.env').read_text().splitlines() if '=' in line)
+          folder = pathlib.Path('work/bins/order')
+          data = {
+              'variant': 'order',
+              'platform': 'linux',
+              'build_seconds': int(env['seconds']),
+              'binaries': {f.name: f.stat().st_size for f in sorted(folder.iterdir())},
+          }
+          pathlib.Path('work/results/build-order-linux.json').write_text(json.dumps(data, indent=2))
+          print(json.dumps(data, indent=2))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: bin-order-linux
+          path: work/artifacts/bin-order-linux.tar
+          retention-days: 1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: build-order-linux
+          path: work/results/build-order-linux.json
+          retention-days: 1
+
+  measure-panic:
+    name: Measure panic=abort (${{ matrix.plat }})
+    if: contains(github.event.head_commit.message, '[linuxretry]')
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 300
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { plat: linux, os: ubuntu-24.04, python: python3 }
+          - { plat: windows, os: windows-2025, python: python }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Stop the virus scanner reading every build file
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Set-MpPreference -DisableRealtimeMonitoring $true
+      - name: Linux display and Vulkan
+        if: matrix.plat == 'linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb mesa-vulkan-drivers libxkbcommon-x11-0 libxcb-xkb1
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: demos
+          path: work/artifacts
+          run-id: 52541251530
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: bin-base-${{ matrix.plat }}
+          path: work/artifacts
+          run-id: 52541251530
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: bin-panic-${{ matrix.plat }}
+          path: work/artifacts
+          run-id: 52541251530
+          github-token: ${{ github.token }}
+      - name: Measure
+        run: |
+          set -euo pipefail
+          mkdir -p ref/kicad work/bins work/results/pngs work/artifacts
+          tar -xf work/artifacts/demos.tar -C ref/kicad
+          tar -xf "work/artifacts/bin-base-${{ matrix.plat }}.tar" -C work/bins
+          tar -xf "work/artifacts/bin-panic-${{ matrix.plat }}.tar" -C work/bins
+          if [ "$RUNNER_OS" = Windows ]; then root=$(cygpath -m "$PWD"); else root=$PWD; fi
+          export KELVIN_REF="$root/ref"
+          exe=""; [ "$RUNNER_OS" = Windows ] && exe=.exe
+          py=${{ matrix.python }}
+          rc=0
+          "$py" tools/release/measure.py compare --demos ref/kicad/demos \
+            --binary "base=work/bins/base/kelvin${exe}" --binary "panic=work/bins/panic/kelvin${exe}" \
+            --out "work/results/compare-panic-${{ matrix.plat }}.json" --work work/measure || rc=1
+          "$py" tools/release/measure.py time --demos ref/kicad/demos \
+            --binary "base=work/bins/base/kelvin${exe}" --binary "panic=work/bins/panic/kelvin${exe}" \
+            --out "work/results/time-panic-${{ matrix.plat }}.json" --work work/measure || rc=1
+          "$py" tools/release/measure.py app --demos ref/kicad/demos \
+            --binary "base=work/bins/base/kelvin-app${exe}" --binary "panic=work/bins/panic/kelvin-app${exe}" \
+            --boards tiny_tapeout,interf_u --reps 3 --png-dir work/results/pngs \
+            --out "work/results/app-panic-${{ matrix.plat }}.json" --work work/measure || rc=1
+          tar -cf "work/artifacts/results-panic-${{ matrix.plat }}.tar" -C work/results .
+          exit $rc
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: results-panic-${{ matrix.plat }}
+          path: work/artifacts/results-panic-${{ matrix.plat }}.tar
+          retention-days: 1
+
+  measure-pgo-linux:
+    name: Measure PGO (linux)
+    if: contains(github.event.head_commit.message, '[linuxretry]')
+    needs: [build-pgo-linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Linux display and Vulkan
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb mesa-vulkan-drivers libxkbcommon-x11-0 libxcb-xkb1
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: demos
+          path: work/artifacts
+          run-id: 52541251530
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: bin-base-linux
+          path: work/artifacts
+          run-id: 52541251530
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: bin-pgo-linux
+          path: work/artifacts
+      - name: Measure
+        run: |
+          set -euo pipefail
+          mkdir -p ref/kicad work/bins work/results/pngs work/artifacts
+          tar -xf work/artifacts/demos.tar -C ref/kicad
+          tar -xf work/artifacts/bin-base-linux.tar -C work/bins
+          tar -xf work/artifacts/bin-pgo-linux.tar -C work/bins
+          export KELVIN_REF="$PWD/ref"
+          rc=0
+          python3 tools/release/measure.py compare --demos ref/kicad/demos \
+            --binary base=work/bins/base/kelvin --binary pgo=work/bins/pgo/kelvin \
+            --out work/results/compare-pgo-linux.json --work work/measure || rc=1
+          python3 tools/release/measure.py time --demos ref/kicad/demos \
+            --binary base=work/bins/base/kelvin --binary pgo=work/bins/pgo/kelvin \
+            --out work/results/time-pgo-linux.json --work work/measure || rc=1
+          python3 tools/release/measure.py app --demos ref/kicad/demos \
+            --binary base=work/bins/base/kelvin-app --binary pgo=work/bins/pgo/kelvin-app \
+            --boards tiny_tapeout,interf_u --reps 3 --png-dir work/results/pngs \
+            --out work/results/app-pgo-linux.json --work work/measure || rc=1
+          tar -cf work/artifacts/results-pgo-linux.tar -C work/results .
+          exit $rc
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: results-pgo-linux
+          path: work/artifacts/results-pgo-linux.tar
+          retention-days: 1
+
+  measure-pgo-windows:
+    name: Measure PGO (windows)
+    if: contains(github.event.head_commit.message, '[winpgo]')
+    runs-on: windows-2025
+    timeout-minutes: 300
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Stop the virus scanner reading every build file
+        shell: pwsh
+        run: Set-MpPreference -DisableRealtimeMonitoring $true
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: demos
+          path: work/artifacts
+          run-id: 52541251530
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: bin-base-windows
+          path: work/artifacts
+          run-id: 52541251530
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: bin-pgo-windows
+          path: work/artifacts
+          run-id: 52576064217
+          github-token: ${{ github.token }}
+      - name: Measure
+        run: |
+          set -euo pipefail
+          mkdir -p ref/kicad work/bins work/results/pngs work/artifacts
+          tar -xf work/artifacts/demos.tar -C ref/kicad
+          tar -xf work/artifacts/bin-base-windows.tar -C work/bins
+          tar -xf work/artifacts/bin-pgo-windows.tar -C work/bins
+          root=$(cygpath -m "$PWD")
+          export KELVIN_REF="$root/ref"
+          rc=0
+          python tools/release/measure.py compare --demos ref/kicad/demos \
+            --binary base=work/bins/base/kelvin.exe --binary pgo=work/bins/pgo/kelvin.exe \
+            --out work/results/compare-pgo-windows.json --work work/measure || rc=1
+          python tools/release/measure.py time --demos ref/kicad/demos \
+            --binary base=work/bins/base/kelvin.exe --binary pgo=work/bins/pgo/kelvin.exe \
+            --out work/results/time-pgo-windows.json --work work/measure || rc=1
+          python tools/release/measure.py app --demos ref/kicad/demos \
+            --binary base=work/bins/base/kelvin-app.exe --binary pgo=work/bins/pgo/kelvin-app.exe \
+            --boards tiny_tapeout,interf_u --reps 3 --png-dir work/results/pngs \
+            --out work/results/app-pgo-windows.json --work work/measure || rc=1
+          tar -cf work/artifacts/results-pgo-windows.tar -C work/results .
+          exit $rc
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: results-pgo-windows
+          path: work/artifacts/results-pgo-windows.tar
+          retention-days: 1
+
+  measure-bolt-linux:
+    name: Measure BOLT (linux)
+    if: contains(github.event.head_commit.message, '[linuxretry]')
+    needs: [build-bolt-linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Linux display and Vulkan
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb mesa-vulkan-drivers libxkbcommon-x11-0 libxcb-xkb1
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: demos
+          path: work/artifacts
+          run-id: 52541251530
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: bin-base-linux
+          path: work/artifacts
+          run-id: 52541251530
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: bin-pgo-relocs-linux
+          path: work/artifacts
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: bin-pgo-bolt-linux
+          path: work/artifacts
+      - name: Measure
+        run: |
+          set -euo pipefail
+          mkdir -p ref/kicad work/bins work/results/pngs work/artifacts
+          tar -xf work/artifacts/demos.tar -C ref/kicad
+          tar -xf work/artifacts/bin-base-linux.tar -C work/bins
+          tar -xf work/artifacts/bin-pgo-relocs-linux.tar -C work/bins
+          tar -xf work/artifacts/bin-pgo-bolt-linux.tar -C work/bins
+          export KELVIN_REF="$PWD/ref"
+          rc=0
+          python3 tools/release/measure.py compare --demos ref/kicad/demos \
+            --binary base=work/bins/base/kelvin \
+            --binary pgo_relocs=work/bins/pgo-relocs/kelvin \
+            --binary pgo_bolt=work/bins/pgo-bolt/kelvin \
+            --out work/results/compare-bolt-linux.json --work work/measure || rc=1
+          python3 tools/release/measure.py time --demos ref/kicad/demos \
+            --binary base=work/bins/base/kelvin \
+            --binary pgo_relocs=work/bins/pgo-relocs/kelvin \
+            --binary pgo_bolt=work/bins/pgo-bolt/kelvin \
+            --out work/results/time-bolt-linux.json --work work/measure || rc=1
+          python3 tools/release/measure.py app --demos ref/kicad/demos \
+            --binary base=work/bins/base/kelvin-app \
+            --binary pgo_relocs=work/bins/pgo-relocs/kelvin-app \
+            --binary pgo_bolt=work/bins/pgo-bolt/kelvin-app \
+            --boards tiny_tapeout,interf_u --reps 3 --png-dir work/results/pngs \
+            --out work/results/app-bolt-linux.json --work work/measure || rc=1
+          tar -cf work/artifacts/results-bolt-measure-linux.tar -C work/results .
+          exit $rc
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: results-bolt-measure-linux
+          path: work/artifacts/results-bolt-measure-linux.tar
+          retention-days: 1
+
+  measure-opt-linux:
+    name: Measure build options (linux)
+    if: contains(github.event.head_commit.message, '[linuxretry]')
+    needs: [build-order-linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Linux runtime libraries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libxkbcommon-x11-0 libxcb-xkb1
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: demos
+          path: work/artifacts
+          run-id: 52541251530
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: bin-base-linux
+          path: work/artifacts
+          run-id: 52541251530
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: bin-page-linux
+          path: work/artifacts
+          run-id: 52541251530
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: bin-mimalloc-thp-linux
+          path: work/artifacts
+          run-id: 52541251530
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: bin-order-linux
+          path: work/artifacts
+      - name: Measure
+        run: |
+          set -euo pipefail
+          mkdir -p ref/kicad work/bins work/results work/artifacts
+          tar -xf work/artifacts/demos.tar -C ref/kicad
+          tar -xf work/artifacts/bin-base-linux.tar -C work/bins
+          tar -xf work/artifacts/bin-order-linux.tar -C work/bins
+          tar -xf work/artifacts/bin-page-linux.tar -C work/bins
+          tar -xf work/artifacts/bin-mimalloc-thp-linux.tar -C work/bins
+          export KELVIN_REF="$PWD/ref"
+          rc=0
+          python3 tools/release/measure.py compare --demos ref/kicad/demos \
+            --binary base=work/bins/base/kelvin \
+            --binary order=work/bins/order/kelvin \
+            --binary page=work/bins/page/kelvin \
+            --binary mimalloc_thp=work/bins/mimalloc-thp/kelvin \
+            --out work/results/compare-opt-linux.json --work work/measure || rc=1
+          python3 tools/release/measure.py time --demos ref/kicad/demos \
+            --binary base=work/bins/base/kelvin \
+            --binary order=work/bins/order/kelvin \
+            --binary page=work/bins/page/kelvin \
+            --binary mimalloc_thp=work/bins/mimalloc-thp/kelvin \
+            --out work/results/time-opt-linux.json --work work/measure || rc=1
+          tar -cf work/artifacts/results-opt-linux.tar -C work/results .
+          exit $rc
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: results-opt-linux
+          path: work/artifacts/results-opt-linux.tar
+          retention-days: 1
