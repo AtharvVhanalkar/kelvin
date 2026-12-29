@@ -54,4 +54,4 @@ jobs:
       - name: Test the swap on a Mac
         env:
           KELVIN_OFFLINE: "1"
-        run: cargo +stable test --locked -p kelvin-engine --lib update::
+        run: 'cargo +stable test --locked -p kelvin-engine --lib update::'
