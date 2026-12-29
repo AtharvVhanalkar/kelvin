@@ -210,7 +210,7 @@ pub(super) fn confirm(install: &Install, running: &str) -> bool {
 }
 
 fn confirm_for(install: &Install, running: &str, launched: Option<&str>) -> bool {
-    if launched == Some(running) {
+    if launched == Some(running) || layout::standing(&install.state, running) == Standing::Pending {
         match layout::confirm(&install.state, running) {
             Ok(()) => return true,
             Err(error) => swap::note(&Work(install.state.clone()).log(), &format!("the new version could not record that it opened: {}", named(&install.state, error))),
