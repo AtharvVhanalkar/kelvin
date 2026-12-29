@@ -422,9 +422,12 @@ fn save_first(k: &Kit, c: &Colors) -> El {
 
 pub(super) fn name_problem(name: &str, info: &Info) -> Option<&'static str> {
     let refused = |ch: char| ch.is_whitespace() || ch.is_control() || "~^:?*[\\".contains(ch);
+    let part_refused = |part: &str| part.is_empty() || part.starts_with('.') || part.ends_with(".lock");
     if info.all_branches.iter().any(|branch| branch.name == name) {
         Some("This project already has a branch with this name.")
-    } else if name.contains(refused) || name.contains("..") || name.contains("//") || name.contains("@{") || name.starts_with(['-', '/', '.']) || name.ends_with(['/', '.']) || name.ends_with(".lock") {
+    } else if name == "HEAD" {
+        Some("Git keeps the name HEAD for itself.")
+    } else if name.contains(refused) || name.contains("..") || name.contains("@{") || name.starts_with('-') || name.ends_with('.') || name.split('/').any(part_refused) {
         Some("Use letters, numbers, dots, dashes and slashes, without spaces.")
     } else {
         None
