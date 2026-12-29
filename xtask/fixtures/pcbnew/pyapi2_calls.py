@@ -218,6 +218,7 @@ P2_PAD_EXPRS = [
     "item.BuildEffectiveShapes()",
     "p2_transform(item, 'TransformShapeToPolygon', pcbnew.F_Cu, 0, 5000, pcbnew.ERROR_INSIDE)",
     "p2_transform(item, 'TransformShapeToPolygon', pcbnew.F_Cu, 100000, 10000, pcbnew.ERROR_OUTSIDE)",
+    "p2_transform(item, 'TransformHoleToPolygon', 0, 5000)",
     "p2_transform(item, 'TransformHoleToPolygon', 0, 5000, pcbnew.ERROR_INSIDE)",
     "p2_transform(item, 'TransformHoleToPolygon', 50000, 10000, pcbnew.ERROR_OUTSIDE)",
     "p2_poly(item.GetCustomShapeAsPolygon(pcbnew.F_Cu))",

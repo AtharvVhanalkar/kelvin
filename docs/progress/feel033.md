@@ -57,3 +57,13 @@ The same run showed a copy left on top of J1 after Escape. The keyboard path had
 Ran a native Kelvin debug build in a read-only Ubuntu 22.04.5 root with no network, no Python and no KiCad installation. Staged the app and the package schemas that ship with it. On each new profile, opened the manager from the project screen, installed an archive by file, closed Kelvin, reopened the installed list in a new process, removed the package, then checked the list, registry, installed files and original design hashes. All 20 archives matched the approved catalog hashes. All 20 versions persisted and all 20 removals cleared the files and registry, 3,035 installed files in total. The first result scanner matched version 1.6 against the board thickness. The saved tree showed the empty list. verify_clean.py checks the package row, exact version and registry instead.
 
 The evidence lives in the original checkout under output/feel-033/implementation, including clean-linux.csv, isolation.log, clean-staged and clean-set. This verifies the installed files, restart and removal. These trials do not exercise the OS installer or prove the 20 plugin tasks. Keep runtime trials separate and repeat with the integrated UI.
+
+## Interactive Html Bom
+
+Ran the installed 2.13.0 command-line generator in a networkless Linux sandbox with a private Python 3.12.16 runtime. It wrote an assembly page but dropped the outline because Kelvin required the optional fourth argument to PAD.TransformHoleToPolygon. With KiCad's default ERROR_INSIDE, the generated board_clip has five points. The rest of the board data matches the earlier page, including all 63 footprints and C1 at (110.49, 78.867) mm. The source board hash stayed the same. The generator, reports and snapshots are in implementation/ibom. The launch from the plugin menu still needs verification.
+
+The expanded --pyapi2 comparison on pic_programmer called both interpreters 5,025 times. With the original bridge (ecf8ac97d5), 4,904 agreed, 121 differed and none were missing. With the fix, 4,916 agreed, 109 differed and none were missing. Precisely the 12 new three-argument tests left the difference set. The same 109 pad and footprint geometry differences still fail. See logs/hole-negative.log and logs/hole-oracle.log.
+
+## For the orchestrator
+
+The PC user-files-check still reports 2026-12-28 08:37:26 for kicad_common.json against its 2026-11-24 22:24:35 baseline. The timestamp predates this session, with the same reading before and after the second comparison. It is a failed guard. There was no direct kicad-cli call or attempt to alter settings. Both comparisons used the private harness through `cargo xtask pcbnew-compare --pyapi2 "$KELVIN_REF/kicad/demos/pic_programmer/pic_programmer.kicad_pcb"`.
