@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use kelvin_engine::drawing_sheet::{Clock, PageInfo, ProjectVars, SheetContext, TitleBlock, build_draw_items};
+use kelvin_engine::drawing_sheet::{PageInfo, ProjectVars, SheetContext, TitleBlock, build_draw_items};
 use kelvin_engine::geom::V2;
 use kelvin_engine::project::drawing_sheet::DrawingSheet;
 use kelvin_engine::settings::color4d::Color4d;
@@ -77,7 +77,6 @@ impl Page {
         let mut context = SheetContext::new(look.iu_per_mm);
         context.default_pen_width = DRAWING_SHEET_LINE_WIDTH;
         context.kicad_version = Some("10.0.8".to_owned());
-        context.clock = Clock::now();
         let fallback;
         let sheet = match &look.sheet {
             Some(sheet) => sheet.as_ref(),

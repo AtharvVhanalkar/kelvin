@@ -513,7 +513,6 @@ impl SchPlotSession {
             text_vars: self.project.text_vars.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
             ..ProjectVars::default()
         };
-        context.clock = Clock::now();
         context.kicad_version = Some(KICAD_VERSION.to_string());
         let items = build_draw_items(&self.drawing_sheet, page, &screen.title_block, &context);
         let color = self.render.layer_color(LAYER_SCHEMATIC_DRAWINGSHEET);

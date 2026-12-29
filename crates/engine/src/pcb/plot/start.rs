@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use crate::drawing_sheet::PageInfo;
-use crate::drawing_sheet::{build_draw_items, Clock, PageSizeType, ProjectVars, SheetContext};
+use crate::drawing_sheet::{build_draw_items, PageSizeType, ProjectVars, SheetContext};
 use crate::font::strings::{expand_text_vars, ExpandFlags};
 use crate::project::env_vars::Environment;
 use crate::project::project_file::ProjectFile;
@@ -121,7 +121,6 @@ fn plot_board_drawing_sheet(plotter: &mut dyn Plotter, ctx: &PlotBoard, page: &P
         text_vars: ctx.project.map(|p| p.text_variables().into_iter().collect()).unwrap_or_default(),
         ..ProjectVars::default()
     };
-    context.clock = Clock::now();
     context.kicad_version = ctx.kicad_version.map(str::to_string);
     let page_info = if board.page.is_custom() { board.page } else { PageInfo::standard(board.page.page_type, board.page.portrait) };
     let items = build_draw_items(ctx.drawing_sheet, &page_info, &board.title_block, &context);

@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 common/drawing_sheet/ds_data_item.cpp (SyncDrawItems and the coordinate rules), ds_draw_item.cpp (BuildDrawItemsList), ds_data_model.cpp (SetupDrawEnvironment) and ds_painter.cpp (BuildFullText).
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 use super::draw_item::{DrawBitmap, DrawItem, DrawLine, DrawPolygons, DrawRect, DrawText, Peer};
 use super::increment::increment_string;
@@ -29,7 +30,7 @@ pub struct SheetContext {
     pub is_first_page: bool,
     pub properties: HashMap<String, String>,
     pub project: ProjectVars,
-    pub clock: Clock,
+    clock: OnceLock<Clock>,
     pub kicad_version: Option<String>,
     pub edit_mode: bool,
     pub flags: ExpandFlags,
@@ -51,7 +52,7 @@ impl SheetContext {
             is_first_page: true,
             properties: HashMap::new(),
             project: ProjectVars::default(),
-            clock: Clock::default(),
+            clock: OnceLock::new(),
             kicad_version: None,
             flags: ExpandFlags::default(),
             edit_mode: false,
@@ -64,6 +65,14 @@ impl SheetContext {
 
     pub fn schematic() -> SheetContext {
         SheetContext::new(1e4)
+    }
+
+    pub fn clock(&self) -> &Clock {
+        self.clock.get_or_init(Clock::now)
+    }
+
+    pub fn set_clock(&mut self, clock: Clock) {
+        self.clock = OnceLock::from(clock);
     }
 }
 
@@ -118,7 +127,7 @@ impl Text<'_> {
             "VARIANT_DESC" => *token = context.variant_description.clone(),
             other => {
                 if with_title_block {
-                    if self.title_block.text_var_resolver(token, &context.project, &context.clock, context.flags) {
+                    if self.title_block.text_var_resolver(token, &context.project, context.clock(), context.flags) {
                         *token = self.expand(token, false);
                         return true;
                     }
@@ -131,10 +140,10 @@ impl Text<'_> {
             }
         }
         if updated {
-            *token = context.project.expand(token, &context.clock, context.flags);
+            *token = context.project.expand(token, context.clock(), context.flags);
             return true;
         }
-        context.project.text_var_resolver(token, &context.clock)
+        context.project.text_var_resolver(token, context.clock())
     }
 }
 
