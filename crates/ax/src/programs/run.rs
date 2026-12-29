@@ -144,6 +144,8 @@ pub(super) fn command(program: &Path, args: &[impl AsRef<OsStr>], env: &[(String
     let (program, script) = unwrapped(program, path).unwrap_or_else(|| (program.to_owned(), None));
     let mut command = Command::new(program);
     command.args(script).args(args).env_clear().envs(env.iter().cloned()).stdin(Stdio::null());
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
     command
 }
 
