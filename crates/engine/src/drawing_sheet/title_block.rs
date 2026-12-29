@@ -84,12 +84,12 @@ pub struct ProjectVars {
 }
 
 impl ProjectVars {
-    pub fn text_var_resolver(&self, token: &mut String, clock: &Clock) -> bool {
+    pub fn text_var_resolver(&self, token: &mut String, clock: &dyn Fn() -> Clock) -> bool {
         let value = match token.as_str() {
             "PROJECTNAME" => self.name.clone(),
-            "CURRENT_DATE" => clock.date.clone(),
-            "CURRENT_TIME_HH_MM_SS" => clock.time_hh_mm_ss.clone(),
-            "CURRENT_TIME_LOCALE" => clock.time_locale.clone(),
+            "CURRENT_DATE" => clock().date,
+            "CURRENT_TIME_HH_MM_SS" => clock().time_hh_mm_ss,
+            "CURRENT_TIME_LOCALE" => clock().time_locale,
             "VCSHASH" => self.vcs_hash.clone(),
             "VCSSHORTHASH" => self.vcs_short_hash.clone(),
             other => match self.text_vars.get(other) {
@@ -101,7 +101,7 @@ impl ProjectVars {
         true
     }
 
-    pub fn expand(&self, source: &str, clock: &Clock, flags: ExpandFlags) -> String {
+    pub fn expand(&self, source: &str, clock: &dyn Fn() -> Clock, flags: ExpandFlags) -> String {
         expand_text_vars(source, Some(&|token| self.text_var_resolver(token, clock)), flags, 0)
     }
 }
@@ -119,14 +119,14 @@ pub fn contextual_text_vars(vars: &mut Vec<String>) {
 }
 
 impl TitleBlock {
-    pub fn text_var_resolver(&self, token: &mut String, project: &ProjectVars, clock: &Clock, flags: ExpandFlags) -> bool {
+    pub fn text_var_resolver(&self, token: &mut String, project: &ProjectVars, clock: &dyn Fn() -> Clock, flags: ExpandFlags) -> bool {
         let original = token.clone();
         let mut updated = true;
         match original.as_str() {
             "ISSUE_DATE" => *token = self.date.clone(),
-            "CURRENT_DATE" => *token = clock.date.clone(),
-            "CURRENT_TIME_HH_MM_SS" => *token = clock.time_hh_mm_ss.clone(),
-            "CURRENT_TIME_LOCALE" => *token = clock.time_locale.clone(),
+            "CURRENT_DATE" => *token = clock().date,
+            "CURRENT_TIME_HH_MM_SS" => *token = clock().time_hh_mm_ss,
+            "CURRENT_TIME_LOCALE" => *token = clock().time_locale,
             "REVISION" => *token = self.revision.clone(),
             "TITLE" => *token = self.title.clone(),
             "COMPANY" => *token = self.company.clone(),
@@ -139,7 +139,7 @@ impl TitleBlock {
             return false;
         }
         if original == "CURRENT_DATE" {
-            *token = clock.date.clone();
+            *token = clock().date;
         } else {
             *token = project.expand(token, clock, flags);
         }

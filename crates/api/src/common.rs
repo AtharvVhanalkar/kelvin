@@ -117,7 +117,7 @@ fn handle_expand_text_variables(engine: &Engine, request: &cmd::ExpandTextVariab
         .text
         .iter()
         .map(|source| {
-            let expanded = expand_text_vars(source, Some(&|token| vars.text_var_resolver(token, &clock)), ExpandFlags::default(), 0);
+            let expanded = expand_text_vars(source, Some(&|token| vars.text_var_resolver(token, &|| clock.clone())), ExpandFlags::default(), 0);
             if request.expand_env_vars { expand_environment(&expanded, &vars, &clock) } else { expanded }
         })
         .collect();
@@ -128,7 +128,7 @@ pub(crate) fn expand_environment(text: &str, vars: &ProjectVars, clock: &Clock) 
     let mut environment: BTreeMap<String, String> = vars.text_vars.iter().map(|(name, value)| (name.clone(), value.clone())).collect();
     for name in ["PROJECTNAME", "CURRENT_DATE", "CURRENT_TIME_HH_MM_SS", "CURRENT_TIME_LOCALE", "VCSHASH", "VCSSHORTHASH"] {
         let mut token = name.to_owned();
-        if vars.text_var_resolver(&mut token, clock) {
+        if vars.text_var_resolver(&mut token, &|| clock.clone()) {
             environment.insert(name.to_owned(), token);
         }
     }

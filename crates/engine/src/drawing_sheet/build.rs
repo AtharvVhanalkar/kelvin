@@ -127,7 +127,7 @@ impl Text<'_> {
             "VARIANT_DESC" => *token = context.variant_description.clone(),
             other => {
                 if with_title_block {
-                    if self.title_block.text_var_resolver(token, &context.project, context.clock(), context.flags) {
+                    if self.title_block.text_var_resolver(token, &context.project, &|| context.clock().clone(), context.flags) {
                         *token = self.expand(token, false);
                         return true;
                     }
@@ -140,10 +140,10 @@ impl Text<'_> {
             }
         }
         if updated {
-            *token = context.project.expand(token, context.clock(), context.flags);
+            *token = context.project.expand(token, &|| context.clock().clone(), context.flags);
             return true;
         }
-        context.project.text_var_resolver(token, context.clock())
+        context.project.text_var_resolver(token, &|| context.clock().clone())
     }
 }
 

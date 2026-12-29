@@ -115,10 +115,10 @@ impl<'a> SheetContext<'a> {
             *token = value;
             return true;
         }
-        if self.screen.title_block.text_var_resolver(token, &self.project, &self.clock, ExpandFlags::default()) {
+        if self.screen.title_block.text_var_resolver(token, &self.project, &|| self.clock.clone(), ExpandFlags::default()) {
             return true;
         }
-        self.project.text_var_resolver(token, &self.clock)
+        self.project.text_var_resolver(token, &|| self.clock.clone())
     }
 
     pub(super) fn resolve_sheet_var(&self, sheet: Option<&Sheet>, token: &mut String, depth: i32) -> bool {
