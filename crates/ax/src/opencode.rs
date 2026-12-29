@@ -18,6 +18,7 @@ const MCP_TIMEOUT_MS: u32 = 86_400_000;
 const LOWEST: (u32, u32) = (1, 19);
 const HIGHEST: u32 = 2;
 const MCP_START: Duration = Duration::from_secs(30);
+const SERVER_START: Duration = Duration::from_secs(60);
 
 #[derive(Debug)]
 struct Folders {
@@ -374,10 +375,15 @@ fn serve(program: &Path, env: &[(&str, String)]) -> Result<Server, String> {
         .map_err(|error| failed(error.to_string()))?;
     let mut out = BufReader::new(child.stdout.take().expect("the output is piped"));
     let mut server = Server { child, url: String::new() };
-    let mut line = String::new();
-    out.read_line(&mut line).map_err(|error| failed(error.to_string()))?;
+    let (send, first) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut line = String::new();
+        let read = out.read_line(&mut line).map(|_| line);
+        let _ = send.send(read);
+        std::io::copy(&mut out, &mut std::io::sink())
+    });
+    let line = first.recv_timeout(SERVER_START).map_err(|_| failed("it did not answer. Try again".to_owned()))?.map_err(|error| failed(error.to_string()))?;
     server.url = serde_json::from_str::<Value>(&line).ok().and_then(|ready| ready["url"].as_str().map(str::to_owned)).ok_or_else(|| failed("it did not name its address".to_owned()))?;
-    std::thread::spawn(move || std::io::copy(&mut out, &mut std::io::sink()));
     Ok(server)
 }
 
