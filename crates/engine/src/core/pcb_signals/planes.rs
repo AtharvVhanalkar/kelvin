@@ -128,7 +128,7 @@ impl Planes {
                 if closed && let Some(split) = samples.iter().position(|s| s.1 == Some(height)) {
                     samples.rotate_left(split);
                 }
-                let length = |run: &[(V2, Option<i32>, f64)]| run.iter().map(|s| s.2).sum::<f64>();
+                let length = |run: &[(V2, Option<i32>, f64)]| run.iter().map(|s| s.2).sum::<f64>().round();
                 for run in samples.split(|s| s.1 == Some(height)) {
                     let distance = length(run);
                     if distance < 1e6 {
