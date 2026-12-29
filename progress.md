@@ -4,6 +4,8 @@
 
 [0.4.0 router comparison, 29 December](docs/progress/040-finish.md) · The earlier full Wren runs left 150 gaps on the PC and MacBook and 109 with eight width warnings on the mini. The final multilayer search closed 15 gaps on a saved 150-gap route. All ten source checks and the workspace check passed.
 
+[Router fixes for 0.3.2](https://github.com/hridaya423/kelvin/pull/233) · On Windows, four of seven focused tests failed on `7b24727158`. All seven passed on `89498bee75`, along with all ten source checks. The cases cover net swaps and undo, locked via groups, both chain severities and ground gaps across short segments. Two temporary tests also covered moving or deleting a trace, the 1 mm cutoff, a loop and a branch. The full signal exam still needs a rerun.
+
 [Bot permissions and the finished sheet](docs/progress/041-agent-mode.md) · The access menu draws where a bot stops for you, every prompt says who asks, and the result is one sheet with decisions, your own checks and the actions. Proven in native Windows scenes, not yet with a live model.
 
 [Agent work you can watch](docs/progress/041-agent-mode.md) · The bots chat shows each run as a trace, the board while it is built, a replay, and each decision on its part. Proven in native Windows scenes, not yet with a live model.
