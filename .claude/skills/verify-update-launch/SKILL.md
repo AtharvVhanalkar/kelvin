@@ -65,6 +65,7 @@ Sync commit: `66263b5762` (the code and the models agree at this commit; the ver
 - Fixed, model only (a power cut cannot be replayed on the real code): finding B (`retire` wrote `from` without `sync_all`; `write_record` now syncs the file, the retired folder and the state folder before the move; rows `orphanpower` and `orphanpowerfix`).
 - Fixed: finding C (a power loss damages `incoming.part`; a resumed download that fails its hash is now fetched once from zero before the release is refused; rows `refusal`, `refusalfix`).
 - Fixed: S4 (`retire` moved the folder of a version that was marked bad while a copy of it was still starting; `tidy` keeps a bad version until its mark is older than the launcher's confirm limit; rows `spawned`, `spawnedfix`). A copy that takes longer than that limit to hold its presence lock is not covered.
+- Fixed: a version that the launcher started without a watch, because a connected agent held the old one, never wrote `ok`. The app ran as the new version while `kelvin-cli` stayed on the old one until the next start. Seen on real Windows and Linux desktops on 29 Dec 2026 (0.2.9 to 0.3.0). `confirm_for` now also confirms a running version whose mark is `pending`; `Confirms` in the model says the same.
 - Design, not a bug: on macOS a new version that cannot open is not rolled back (Sparkle model, the old bundle stays in `previous/`).
 
 ## What this does not cover
