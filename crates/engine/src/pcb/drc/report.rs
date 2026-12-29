@@ -5,7 +5,8 @@
 
 use crate::pcb::board::Board;
 use crate::kicad11::{incomplete_check, rules_note};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::fmt::Write as _;
 use std::sync::{Mutex, OnceLock, PoisonError};
 
@@ -340,8 +341,8 @@ pub struct ReportContext<'a> {
     pub board_uuid: Kiid,
     pub source: String,
     pub date: String,
-    items: OnceLock<HashMap<Kiid, ItemId>>,
-    primed: Mutex<HashMap<Kiid, Option<ItemId>>>,
+    items: OnceLock<FxHashMap<Kiid, ItemId>>,
+    primed: Mutex<FxHashMap<Kiid, Option<ItemId>>>,
 }
 
 enum Named {
@@ -351,11 +352,11 @@ enum Named {
 
 impl<'a> ReportContext<'a> {
     pub fn new(board: &'a ExprBoard<'a>, units: EdaUnits, board_uuid: Kiid, source: String, date: String) -> ReportContext<'a> {
-        ReportContext { board, units, board_uuid, source, date, items: OnceLock::new(), primed: Mutex::new(HashMap::new()) }
+        ReportContext { board, units, board_uuid, source, date, items: OnceLock::new(), primed: Mutex::new(FxHashMap::default()) }
     }
 
     pub fn prime(&self, violations: &[Violation]) {
-        let wanted: HashSet<Kiid> = violations.iter().flat_map(|violation| [violation.main_item(), violation.aux_item()]).collect();
+        let wanted: FxHashSet<Kiid> = violations.iter().flat_map(|violation| [violation.main_item(), violation.aux_item()]).collect();
         if wanted.is_empty() {
             return;
         }
@@ -636,20 +637,24 @@ impl Json {
 
     fn string(&mut self, value: &str) {
         self.text.push('"');
-        for c in value.chars() {
-            match c {
-                '"' => self.text.push_str("\\\""),
-                '\\' => self.text.push_str("\\\\"),
-                '\u{8}' => self.text.push_str("\\b"),
-                '\u{c}' => self.text.push_str("\\f"),
-                '\n' => self.text.push_str("\\n"),
-                '\r' => self.text.push_str("\\r"),
-                '\t' => self.text.push_str("\\t"),
-                c if (c as u32) < 0x20 => {
-                    let _ = write!(self.text, "\\u{:04x}", c as u32);
+        if value.bytes().any(|byte| byte == b'"' || byte == b'\\' || byte < 0x20) {
+            for c in value.chars() {
+                match c {
+                    '"' => self.text.push_str("\\\""),
+                    '\\' => self.text.push_str("\\\\"),
+                    '\u{8}' => self.text.push_str("\\b"),
+                    '\u{c}' => self.text.push_str("\\f"),
+                    '\n' => self.text.push_str("\\n"),
+                    '\r' => self.text.push_str("\\r"),
+                    '\t' => self.text.push_str("\\t"),
+                    c if (c as u32) < 0x20 => {
+                        let _ = write!(self.text, "\\u{:04x}", c as u32);
+                    }
+                    c => self.text.push(c),
                 }
-                c => self.text.push(c),
             }
+        } else {
+            self.text.push_str(value);
         }
         self.text.push('"');
     }

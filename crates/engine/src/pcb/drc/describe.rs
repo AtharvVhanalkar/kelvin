@@ -5,7 +5,7 @@
 // BOARD_CONNECTED_ITEM::GetNetnameMsg and BOARD::FillItemMap.
 
 use crate::pcb::board::indices;
-use std::collections::HashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::font::strings::unescape_string;
 use crate::geom::box2::Box2I;
@@ -52,16 +52,16 @@ fn each_mapped(board: &Board, add: &mut impl FnMut(ItemId)) {
     indices(&board.generators).for_each(|i| add(ItemId::Generator(i)));
 }
 
-pub fn item_map(board: &Board) -> HashMap<Kiid, ItemId> {
-    let mut map = HashMap::new();
+pub fn item_map(board: &Board) -> FxHashMap<Kiid, ItemId> {
+    let mut map = FxHashMap::default();
     each_mapped(board, &mut |item| {
         map.insert(item.uuid(board), item);
     });
     map
 }
 
-pub fn items_named(board: &Board, wanted: &std::collections::HashSet<Kiid>) -> HashMap<Kiid, ItemId> {
-    let mut found = HashMap::new();
+pub fn items_named(board: &Board, wanted: &FxHashSet<Kiid>) -> FxHashMap<Kiid, ItemId> {
+    let mut found = FxHashMap::default();
     each_mapped(board, &mut |item| {
         let uuid = item.uuid(board);
         if wanted.contains(&uuid) {

@@ -5,13 +5,15 @@
 
 use crate::io_error::IoError;
 use crate::pcb::drc::report::note_unread;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use crate::jobs::{Job, PcbDrc, RcFormat, RcUnits};
 use crate::kiid::Kiid;
 use crate::pcb::board_cache::{BoardCache, parse_cached};
+use crate::pcb::expr::item::ItemId;
 use crate::libeval::units::EdaUnits;
 use crate::project::drawing_sheet::DrawingSheet;
 use crate::project::embedded_sheet::embedded_sheet_path;
@@ -152,6 +154,7 @@ pub struct DrcBoard {
     pub net_settings: NetSettings,
     pub connectivity: ConnectivityData,
     pub state: BoardState,
+    zone_names: OnceLock<HashMap<String, Vec<ItemId>>>,
 }
 
 impl DrcBoard {
@@ -237,7 +240,7 @@ impl DrcBoard {
             length_calculation,
             drawing_sheet: None,
         };
-        DrcBoard { path: path.to_path_buf(), board, project, design, net_settings, connectivity, state }
+        DrcBoard { path: path.to_path_buf(), board, project, design, net_settings, connectivity, state, zone_names: OnceLock::new() }
     }
 
     pub fn from_board(mut board: Board) -> DrcBoard {
@@ -254,7 +257,7 @@ impl DrcBoard {
             length_calculation: LengthDelayCalculation::new(length_board(&board, &design)),
             drawing_sheet: None,
         };
-        DrcBoard { path: PathBuf::new(), board, project: None, design, net_settings, connectivity, state }
+        DrcBoard { path: PathBuf::new(), board, project: None, design, net_settings, connectivity, state, zone_names: OnceLock::new() }
     }
 
     pub fn rebuild_connectivity(&mut self) {
@@ -289,6 +292,7 @@ impl DrcBoard {
     pub fn expr_board_carrying(&self, carried: &[Option<std::sync::Arc<super::geometry::Courtyard>>]) -> ExprBoard<'_> {
         let building = phase("expr: board");
         let mut board = ExprBoard::carrying_courtyards(&self.board, &self.design, &self.net_settings, &self.connectivity, carried);
+        board.zone_names = Some(self.zone_names.get_or_init(|| zone_name_map(&self.board)));
         drop(building);
         let _classes = phase("expr: component classes");
         let classes = combined_component_classes(&board, &ComponentClassSettings::load(self.project.as_ref()));
@@ -308,6 +312,19 @@ impl DrcBoard {
     pub fn refill_zones(&mut self) -> FillReport {
         fill_board_zones(&mut self.board, &absolute(&self.path))
     }
+}
+
+fn zone_name_map(board: &Board) -> HashMap<String, Vec<ItemId>> {
+    let mut names = HashMap::<String, Vec<ItemId>>::new();
+    for (index, zone) in board.zones.iter().enumerate() {
+        names.entry(zone.name.clone()).or_default().push(ItemId::Zone(index as u32));
+    }
+    for (footprint_index, footprint) in board.footprints.iter().enumerate() {
+        for (zone_index, zone) in footprint.zones.iter().enumerate() {
+            names.entry(zone.name.clone()).or_default().push(ItemId::FpZone { footprint: footprint_index as u32, zone: zone_index as u32 });
+        }
+    }
+    names
 }
 
 pub fn refill_warning(max_iterations: usize) -> String {
