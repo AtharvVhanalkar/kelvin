@@ -5,9 +5,9 @@ use serde_json::{Value, json};
 use crate::project::project_file::ProjectFile;
 
 use super::layer::PcbLayerId;
+use super::route_costs::RouteCosts;
 
 const KEY: &str = "kelvin.track_directions";
-const OFF_AXIS_PERCENT: u32 = 100;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TrackDirection {
@@ -33,7 +33,10 @@ impl TrackDirection {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
-pub struct TrackDirections(BTreeMap<PcbLayerId, TrackDirection>);
+pub struct TrackDirections {
+    layers: BTreeMap<PcbLayerId, TrackDirection>,
+    across_percent: u32,
+}
 
 pub type Tolls = [u32; 8];
 
@@ -67,34 +70,39 @@ impl Pace {
 impl TrackDirections {
     pub fn read(project: Option<&ProjectFile>) -> TrackDirections {
         let rows = project.and_then(|file| file.get(KEY)).and_then(Value::as_object);
-        TrackDirections(rows.into_iter().flatten().filter_map(|(layer, name)| Some((PcbLayerId::name_to_layer(layer)?, TrackDirection::of_name(name.as_str()?)?))).collect())
+        let layers = rows.into_iter().flatten().filter_map(|(layer, name)| Some((PcbLayerId::name_to_layer(layer)?, TrackDirection::of_name(name.as_str()?)?))).collect();
+        TrackDirections { layers, across_percent: RouteCosts::read(project).across_percent() }
+    }
+
+    pub fn at_usual_extra(self) -> TrackDirections {
+        TrackDirections { across_percent: RouteCosts::default().across_percent(), ..self }
     }
 
     pub fn write(&self, project: &mut ProjectFile) {
-        if self.0.is_empty() {
+        if self.is_empty() {
             project.remove(KEY);
         } else {
-            project.set(KEY, Value::Object(self.0.iter().map(|(layer, direction)| (layer.name(), json!(direction.name()))).collect()));
+            project.set(KEY, Value::Object(self.layers.iter().map(|(layer, direction)| (layer.name(), json!(direction.name()))).collect()));
         }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.layers.is_empty()
     }
 
     pub fn get(&self, layer: PcbLayerId) -> Option<TrackDirection> {
-        self.0.get(&layer).copied()
+        self.layers.get(&layer).copied()
     }
 
     pub fn set(&mut self, layer: PcbLayerId, direction: Option<TrackDirection>) {
         match direction {
-            Some(direction) => drop(self.0.insert(layer, direction)),
-            None => drop(self.0.remove(&layer)),
+            Some(direction) => drop(self.layers.insert(layer, direction)),
+            None => drop(self.layers.remove(&layer)),
         }
     }
 
     pub fn tolls(&self, layer: PcbLayerId, step: u32) -> Tolls {
-        let toll = step * OFF_AXIS_PERCENT / 100;
+        let toll = step * self.across_percent / 100;
         let along = match self.get(layer) {
             None => return [0; 8],
             Some(TrackDirection::Horizontal) => 0,

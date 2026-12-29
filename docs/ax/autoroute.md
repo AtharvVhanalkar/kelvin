@@ -77,7 +77,7 @@ Failure kinds include `blocked_channel`, `via_too_large`, `plane_split`, `no_pla
 | `field` | `true` | Search each connection on a clearance map of the layers for tracks, vias wherever they fit, and lay the found path with the router; false skips this search. |
 | `dfm` | `true` | Check proposed manufacturing improvements on newly routed copper. |
 | `plane_cost` | `true` | Avoid crossing gaps in the adjacent reference plane. |
-| `via_cost` | `none` | The track length in nanometres that one via is worth to the path search: a longer way on one layer is taken up to this much before a via is placed. Omit it to use 30 mm, or 10 mm when a layer has a track direction. Differential pairs then count at least 30 mm. |
+| `via_cost` | `none` | The track length in nanometres that one via is worth to the path search: a longer way on one layer is taken up to this much before a via is placed. Omit it to use the project's kelvin.route_costs, else 30 mm, or 10 mm when a layer has a track direction. Differential pairs then count at least 30 mm. |
 | `variants` | `true` | After the field search, try the fixed layer and via variants. |
 | `timing` | `false` | Add the measured times of the stages and of the connections to the output. They differ from run to run; the rest of the output does not. |
 | `max_seconds` | `0` | Time limit in seconds for the whole run: search, checks and zone refill. At the limit it stops, keeps only routes that passed the checks, and reports stopped: time_limit with the rest in not_tried and failed. 0 means no limit. A stopped run is not repeatable: the result then depends on the machine. |

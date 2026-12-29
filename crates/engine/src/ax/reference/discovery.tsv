@@ -312,6 +312,7 @@ component_classes.set	group components into classes by condition
 custom_rules.set	advanced conditional constraints text from board setup
 board_layers.set	rename inner layers as signal or power plane
 board_layers.set_track_direction	Manhattan routing: horizontal tracks on one layer, vertical on the other
+board_layers.set_route_costs	autorouter weights: fewer vias, or straighter tracks along the layer direction
 board_defaults.set	default silkscreen text size and line thickness for new items
 board_stackup.set	copper weight dielectric thickness and layer count|FR4 build up
 board_finish.set	ENIG or HASL surface plating and edge bevel
