@@ -212,11 +212,10 @@ impl Canvas {
     }
 
     pub fn jump_to(&mut self, (center, points_per_nm): ([f64; 2], f64)) {
-        self.scrolling = None;
+        self.stop_momentum();
         self.fit = None;
         self.pin = None;
         self.flight = None;
-        self.velocity = [0.0; 2];
         self.center = center;
         self.points_per_nm = points_per_nm;
     }
@@ -237,14 +236,13 @@ impl Canvas {
     }
 
     pub fn fly_to(&mut self, (center, points_per_nm): ([f64; 2], f64), curve: Curve) {
-        self.scrolling = None;
+        self.stop_momentum();
         self.fit = None;
         self.pin = None;
         if !self.smooth {
             self.jump_to((center, points_per_nm));
             return;
         }
-        self.velocity = [0.0; 2];
         self.flight = Some(Flight { curve, from: (self.center, self.points_per_nm), to: (center, points_per_nm), started: None });
     }
 
@@ -256,7 +254,7 @@ impl Canvas {
         }
     }
 
-    pub fn halt(&mut self) {
+    fn halt(&mut self) {
         self.velocity = [0.0; 2];
     }
 
@@ -284,16 +282,32 @@ impl Canvas {
     }
 
     pub fn zoom_by_rotation(&mut self, point: [f64; 2], rotation: i32, controller: ZoomController, clock: f64) {
+        if rotation == 0 { return; }
         let previous = self.wheel.map(|(at, positive)| (((clock - at) * 1000.0) as i64, positive));
         self.wheel = Some((clock, rotation > 0));
         self.zoom_about(point, controller.scale_for_rotation(rotation, previous));
     }
 
     pub fn stop_momentum(&mut self) {
+        self.halt();
         self.scrolling = None;
+        self.wheel = None;
+    }
+
+    pub fn cancel_navigation(&mut self) {
+        self.stop_momentum();
+        self.grab = None;
+        self.trail.clear();
+        self.zoom_drag = None;
+        self.set_auto_pan([0.0; 2], 0);
     }
 
     pub fn scroll_by(&mut self, e: &WheelEvent, settings: &Scroll, clock: f64) {
+        if ![e.x, e.y, e.dx, e.dy].into_iter().all(f32::is_finite) {
+            self.stop_momentum();
+            return;
+        }
+        if !e.momentum && e.phase == GesturePhase::Began { self.stop_momentum(); }
         let gestures = settings.gestures(e);
         let zooms = gestures.iter().any(Gesture::zooms);
         if e.momentum {
@@ -305,7 +319,8 @@ impl Canvas {
                 return;
             }
         } else if !gestures.is_empty() {
-            self.scrolling = Some(zooms);
+            if !zooms { self.wheel = None; }
+            self.scrolling = e.precise.then_some(zooms);
         }
         let point = [f64::from(e.x), f64::from(e.y)];
         for gesture in gestures {
@@ -319,11 +334,9 @@ impl Canvas {
     }
 
     pub fn pinch_by(&mut self, e: &MagnifyEvent) {
-        if e.phase == GesturePhase::Began {
-            self.stop_momentum();
-        }
+        self.stop_momentum();
         let factor = 1.0 + f64::from(e.delta);
-        if factor.is_finite() && factor > 0.0 {
+        if e.x.is_finite() && e.y.is_finite() && factor.is_finite() && factor > 0.0 && factor != 1.0 {
             self.zoom_about([f64::from(e.x), f64::from(e.y)], factor);
         }
     }
@@ -501,7 +514,6 @@ pub fn slot_scrolling<S: 'static>(index: usize, access: fn(&mut S) -> &mut [Canv
                 }
             } else {
                 if d.phase == Phase::Down {
-                    access(s)[index].halt();
                     access(s)[index].stop_momentum();
                 }
                 primary(s, d, tx);

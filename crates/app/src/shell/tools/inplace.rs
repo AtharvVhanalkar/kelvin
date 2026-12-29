@@ -134,7 +134,7 @@ pub fn field(s: &mut State, name: &str) {
 pub(super) fn board_value(s: &mut State, point: [f32; 2]) -> bool {
     use kelvin_engine::pcb::text::FieldId;
     use kelvin_render::pcb::ItemId;
-    if s.ui.view != View::Board || s.tools.select.clarify.is_some() { return false; }
+    if s.ui.view != View::Board || s.tools.select.clarify.is_some() || s.tools.active.is_some() { return false; }
     let Some(host) = super::board::host(s) else { return false };
     let mut parts = std::collections::BTreeSet::new();
     let at = super::world(s, point);
@@ -150,6 +150,7 @@ pub(super) fn board_value(s: &mut State, point: [f32; 2]) -> bool {
     let part = &host.board.footprints[*parts.first().expect("one hit")];
     if part.locked { return false; }
     let (id, reference, value) = (part.uuid, part.reference().to_owned(), part.value().to_owned());
+    if !commit(s) { return true; }
     s.set_selection([id].into_iter().collect());
     open(s, Target::BoardValue { id, reference }, (at, true), value);
     true
@@ -334,7 +335,7 @@ fn input_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             commit(s);
         }
         Key::Escape => close(s),
-        Key::Tab if s.tools.inplace.card.as_ref().is_some_and(|c| matches!(c.target, Target::BoardValue { .. })) => { commit(s); }
+        Key::Tab if s.tools.inplace.card.as_ref().is_some_and(|c| c.series.is_none() && matches!(c.target, Target::BoardValue { .. })) => { commit(s); }
         Key::Tab => step(s, !ev.mods.shift),
         _ => return false,
     }
@@ -380,10 +381,10 @@ pub fn view(s: &State) -> Option<El> {
         Target::BoardValue { reference, .. } => (reference.as_str(), false),
         Target::Label(_) => ("Net label", false),
     };
-    let title = match &card.target {
+    let title = card.series.as_ref().map(values::Series::title).unwrap_or_else(|| match &card.target {
         Target::BoardValue { .. } => format!("{title} value"),
-        _ => card.series.as_ref().map(values::Series::title).unwrap_or_else(|| title.to_owned()),
-    };
+        _ => title.to_owned(),
+    });
     let invalid = card.error.is_some();
     let names = card.names.matching(&card.input);
     let canvas = super::editor(s).canvas();
@@ -432,7 +433,7 @@ pub fn view(s: &State) -> Option<El> {
         .children(card.error.as_ref().map(|why| col().py(4.0).child(text(why.clone()).font(ty::LABEL).color(c.error).w_full().wrap())))
         .child(el().h(6.0))
         .child(actions);
-    let [at_x, at_y] = super::screen(s, card.at);
+    let [at_x, at_y] = s.canvases[canvas].screen_at([f64::from(card.at.x), f64::from(card.at.y)]).map(|v| v as f32);
     let [left, top] = crate::shell::frame::canvas_origin(s, canvas);
     let tall = CARD_H + names.len() as f32 * space::ROW_H + if invalid { ERROR_H } else { 0.0 };
     let floor = viewport_h as f32 - crate::shell::frame::ABOVE_PALETTE - tall;
@@ -449,6 +450,7 @@ pub fn scene(s: &mut State, kind: &str) {
         s.run(Action::Properties);
         return;
     }
+    if kind == "board-values" { s.set_view(View::Board); return values::scene(s); }
     s.set_view(View::Schematic);
     if kind == "values" { return values::scene(s); }
     if kind == "label" {

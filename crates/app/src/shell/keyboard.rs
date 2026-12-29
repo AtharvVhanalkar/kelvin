@@ -29,6 +29,9 @@ fn key_beside_rebuild(s: &State, ev: &KeyEvent, tx: &Tx) -> bool {
 }
 
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if !matches!(ev.key, rune::Key::Modifier { .. }) {
+        s.canvases.iter_mut().for_each(|canvas| canvas.stop_momentum());
+    }
     if s.end_intro() || leaving::close_key(s, ev, tx) {
         return true;
     }

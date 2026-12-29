@@ -994,7 +994,7 @@ const ROWS: &[Row] = &[
     Row(Action::SelectLasso, "common.Interactive.selectSetLasso", "", "Select", Scope::Everywhere, ""),
     Row(Action::BoardEdit(Edit::AutoplaceFields), "eeschema.InteractiveEdit.autoplaceFields", "", "Edit", Scope::Sheet, "o"),
     Row(Action::BoardEdit(Edit::EditReference), "eeschema.InteractiveEdit.editReference", "", "Edit", Scope::Sheet, "u"),
-    Row(Action::EditValues, "kelvin.Edit.editValues", "Edit values", "Edit", Scope::Sheet, ""),
+    Row(Action::EditValues, "kelvin.Edit.editValues", "Edit values", "Edit", Scope::Design, ""),
     Row(Action::BoardEdit(Edit::EditValue), "eeschema.InteractiveEdit.editValue", "", "Edit", Scope::Sheet, "v"),
     Row(Action::BoardEdit(Edit::EditFootprint), "eeschema.InteractiveEdit.editFootprint", "", "Edit", Scope::Sheet, "f"),
     Row(Action::UpdatePcbFromSchematic, "common.Control.updatePcbFromSchematic", "", "Tools", Scope::Sheet, "f8"),

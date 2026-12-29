@@ -590,19 +590,22 @@ pub(super) fn window_focus(s: &mut State, focused: bool, _: &mut Tx) {
     s.ui.focused = focused;
     if !focused {
         s.ui.pan_pointer = None;
-        s.canvases.iter_mut().for_each(|canvas| canvas.set_auto_pan([0.0; 2], 0));
+        s.canvases.iter_mut().for_each(Canvas::cancel_navigation);
+        tools::touched(s, canvas::Touch::PanEnd);
     }
 }
 
-pub(super) fn wheel_under_dialog(s: &mut State, e: &rune::WheelEvent, tx: &mut Tx) -> bool {
+pub(super) fn beside_dialog(s: &mut State, x: f32, y: f32, tx: &mut Tx, apply: impl FnOnce(&mut Canvas, f32, f32)) -> bool {
     let index = match s.ui.view {
         View::Board if s.board_drawn() => BOARD,
         View::Schematic if s.sheets.is_some() => SHEET,
         _ => return false,
     };
-    let settings = scroll(s);
-    s.canvases[index].scroll_by(e, &settings, tx.clock());
-    tx.live_only();
+    let [left, top, width, height] = Frame::of(s, s.ui.window_size).focus_rect(s);
+    let (x, y) = (x - left, y - top);
+    if s.palette.form.is_none() || !(0.0..width).contains(&x) || !(0.0..height).contains(&y) { return false; }
+    apply(&mut s.canvases[index], x, y);
+    if !tools::touched(s, canvas::Touch::Zoom) { tx.live_only(); }
     true
 }
 

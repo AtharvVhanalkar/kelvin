@@ -39,3 +39,9 @@ Windows DX12 build 5e207ea4 passed all 11 source gates and rendered the 29 input
 - Both local Macs lack the free space required for compilation. Offstage refused a standalone Mac because the remaining credit only applies to CI. No sandbox started. Recheck local capacity before the final platform pass.
 
 Next, verify input interruption and focus, cover board value traversal, integrate the other branches, then repeat the interaction checks against the combined build.
+
+## Board value traversal and input
+
+Windows build e2456854 rendered all 23 inputs in pc-batch2. Tab moved from R1 to R2 and Shift+Tab returned to 220k. Clicking R10 jumped to the third part. Done kept all three new values. Escape retained the first edit and dropped only the open draft. Undo restored R10 alone. The board editor says that the schematic stays unchanged. An empty value is legal in these files. The next iteration must avoid showing an empty result as a dangling separator. The old R1 toast was still on screen after R10 changed. Check this again with the Undo changes.
+
+A real modeless-dialog test caught a 4.59-point shift under the pointer. The screen position now round-trips at (24, 24). Rune infers momentum from gesture phases. With phase-based events, disabling keyboard interruption changed the scale from 4.6962654e-6 to 4.7826738e-6 after Rotate. The correction stopped that change while allowing earlier coasting. The Windows run passed 17 tests, with one release-only check skipped. Evidence is in motion-before.log, motion-negative2.log and motion-after2.log. Physical trackpad and display transitions still need a Mac check.
