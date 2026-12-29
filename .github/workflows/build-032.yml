@@ -126,7 +126,7 @@ jobs:
 
   fetch:
     name: Fetch KiCad demos
-    if: contains(github.event.head_commit.message, '[all]')
+    if: contains(github.event.head_commit.message, '[all]') || contains(github.event.head_commit.message, '[macalloc]')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -995,4 +995,139 @@ jobs:
         with:
           name: results-mimalloc-env-linux
           path: work/artifacts/results-mimalloc-env-linux.tar
+          retention-days: 1
+
+  build-macalloc:
+    name: Build allocator variants (macos)
+    if: contains(github.event.head_commit.message, '[macalloc]')
+    runs-on: macos-15
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: |
+          rustup update stable --no-self-update
+          rustc -vV
+          sysctl -n hw.ncpu
+      - name: Build system, mimalloc v2 and v3
+        run: |
+          set -euo pipefail
+          mkdir -p work/bins work/artifacts work/results
+          build_variant() {
+            name="$1"
+            start=$(date +%s)
+            cargo build --release --locked -p kelvin-cli --bin kelvin
+            secs=$(($(date +%s) - start))
+            mkdir -p "work/bins/$name"
+            cp target/release/kelvin "work/bins/$name/kelvin"
+            echo "$secs" > "work/bins/$name/seconds"
+          }
+          grep -n 'target_os' crates/cli/Cargo.toml crates/cli/src/main.rs
+          build_variant mimalloc_v2
+          sed -i '' 's/any(all(target_os = "linux", target_env = "gnu"), target_os = "macos")/all(target_os = "linux", target_env = "gnu")/' crates/cli/Cargo.toml crates/cli/src/main.rs
+          echo "--- system allocator cfg"
+          grep -n 'target_os' crates/cli/Cargo.toml crates/cli/src/main.rs
+          build_variant system
+          git checkout -- crates/cli/Cargo.toml crates/cli/src/main.rs
+          sed -i '' 's/features = \["v2","no_thp"\]/features = ["no_thp"]/' crates/cli/Cargo.toml
+          echo "--- mimalloc v3 cfg"
+          grep -n 'mimalloc' crates/cli/Cargo.toml
+          build_variant mimalloc_v3
+          git checkout -- crates/cli/Cargo.toml crates/cli/src/main.rs
+          tar -cf work/artifacts/bins-macalloc.tar -C work/bins mimalloc_v2 system mimalloc_v3
+          python3 - <<'PY'
+          import json, pathlib
+          data = {"platform": "macos", "variants": {}}
+          for name in ("mimalloc_v2", "system", "mimalloc_v3"):
+              folder = pathlib.Path("work/bins") / name
+              data["variants"][name] = {
+                  "build_seconds": int((folder / "seconds").read_text().strip()),
+                  "binary_bytes": (folder / "kelvin").stat().st_size,
+              }
+          pathlib.Path("work/results/build-macalloc.json").write_text(json.dumps(data, indent=2))
+          print(json.dumps(data, indent=2))
+          PY
+          du -sh target || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: bins-macalloc
+          path: work/artifacts/bins-macalloc.tar
+          retention-days: 1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: build-macalloc
+          path: work/results/build-macalloc.json
+          retention-days: 1
+
+  measure-macalloc:
+    name: Measure allocator (macos, ${{ matrix.tag }})
+    if: contains(github.event.head_commit.message, '[macalloc]')
+    needs: [fetch, build-macalloc]
+    runs-on: macos-15
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { row: "vme-wren:fill", tag: vme-fill }
+          - { row: "pic_programmer:fill", tag: pic-fill }
+          - { row: "vme-wren:bom", tag: vme-bom }
+          - { row: "vme-wren:gerbers", tag: vme-gerbers }
+          - { row: "vme-wren:drc", tag: vme-drc }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: demos
+          path: work/artifacts
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: bins-macalloc
+          path: work/artifacts
+      - name: Time and peak memory
+        run: |
+          set -euo pipefail
+          mkdir -p ref/kicad work/bins work/results work/artifacts
+          tar -xf work/artifacts/demos.tar -C ref/kicad
+          tar -xf work/artifacts/bins-macalloc.tar -C work/bins
+          export KELVIN_REF="$PWD/ref"
+          python3 tools/release/measure.py time --demos ref/kicad/demos \
+            --rows "${{ matrix.row }}" --reps 5 --warmups 1 \
+            --baseline system \
+            --binary system=work/bins/system/kelvin \
+            --binary v2=work/bins/mimalloc_v2/kelvin \
+            --binary v3=work/bins/mimalloc_v3/kelvin \
+            --binary v2_pd0=work/bins/mimalloc_v2/kelvin \
+            --binary v2_pd1=work/bins/mimalloc_v2/kelvin \
+            --binary v2_apm0=work/bins/mimalloc_v2/kelvin \
+            --binary v2_pd1_apm1=work/bins/mimalloc_v2/kelvin \
+            --binary v2_pd1_ext0=work/bins/mimalloc_v2/kelvin \
+            --binary v2_arena16=work/bins/mimalloc_v2/kelvin \
+            --binary v2_arena0=work/bins/mimalloc_v2/kelvin \
+            --binary v2_abandon=work/bins/mimalloc_v2/kelvin \
+            --binary v2_eager0=work/bins/mimalloc_v2/kelvin \
+            --binary v3_pd0=work/bins/mimalloc_v3/kelvin \
+            --binary v3_pd1=work/bins/mimalloc_v3/kelvin \
+            --env v2_pd0=MIMALLOC_PURGE_DELAY=0 \
+            --env v2_pd1=MIMALLOC_PURGE_DELAY=1 \
+            --env v2_apm0=MIMALLOC_ARENA_PURGE_MULT=0 \
+            --env v2_pd1_apm1=MIMALLOC_PURGE_DELAY=1,MIMALLOC_ARENA_PURGE_MULT=1 \
+            --env v2_pd1_ext0=MIMALLOC_PURGE_DELAY=1,MIMALLOC_PURGE_EXTEND_DELAY=0 \
+            --env v2_arena16=MIMALLOC_ARENA_RESERVE=16M \
+            --env v2_arena0=MIMALLOC_ARENA_RESERVE=0 \
+            --env v2_abandon=MIMALLOC_ABANDONED_PAGE_PURGE=1 \
+            --env v2_eager0=MIMALLOC_EAGER_COMMIT=0 \
+            --env v3_pd0=MIMALLOC_PURGE_DELAY=0 \
+            --env v3_pd1=MIMALLOC_PURGE_DELAY=1 \
+            --out "work/results/alloc-time-${{ matrix.tag }}.json" --work work/measure
+          tar -cf "work/artifacts/alloc-time-${{ matrix.tag }}.tar" -C work/results "alloc-time-${{ matrix.tag }}.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: alloc-time-${{ matrix.tag }}
+          path: work/artifacts/alloc-time-${{ matrix.tag }}.tar
           retention-days: 1

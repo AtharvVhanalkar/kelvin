@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -10,8 +11,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_jobs import (
     DEFAULT_TIMING_ROWS, JOBS, MEASURED_BOARDS, PCB_JOB_NAMES, SCH_JOB_NAMES,
-    digest_bytes, run_app_snapshot, run_job, variant_env,
+    TRAINING_BOARDS, digest_bytes, run_app_snapshot, run_job, variant_env,
 )
+
+ALL_BOARDS = TRAINING_BOARDS + MEASURED_BOARDS
 
 
 def parse_binaries(values):
@@ -76,7 +79,7 @@ def command_compare(args):
     boards = MEASURED_BOARDS
     if args.boards:
         wanted = set(args.boards.split(","))
-        boards = [b for b in MEASURED_BOARDS if b.name in wanted]
+        boards = [b for b in ALL_BOARDS if b.name in wanted]
     selected_jobs = set(args.jobs.split(",")) if args.jobs else None
     work_root = Path(args.work).resolve() if args.work else Path("measure-work").resolve()
     compare_root = work_root / "compare"
@@ -168,7 +171,7 @@ def command_time(args):
     baseline = args.baseline or binaries[0][0]
     demo_root = Path(args.demos).resolve()
     env_overrides = parse_envs(args.env)
-    board_map = {b.name: b for b in MEASURED_BOARDS}
+    board_map = {b.name: b for b in ALL_BOARDS}
     rows = DEFAULT_TIMING_ROWS
     if args.rows:
         rows = []
@@ -201,9 +204,11 @@ def command_time(args):
                 order.reverse()
             for name, binary in order:
                 result = run_job(binary, job, board, demo_root, time_root / board_name / job_name / name / f"rep{rep}", envs[name], timeout=args.timeout)
+                output = hashlib.sha256(json.dumps(signature(result), sort_keys=True).encode()).hexdigest()
                 samples[name].append({
                     "wall_s": result["wall_s"], "cpu_s": result["cpu_s"],
                     "peak_bytes": result["peak_bytes"], "rc": result["rc"], "timed_out": result["timed_out"],
+                    "output": output,
                 })
         for name, _ in binaries:
             entries = samples[name]
@@ -214,18 +219,23 @@ def command_time(args):
                 "peak_bytes_max": max([e["peak_bytes"] for e in entries], default=0),
                 "peak_bytes_median": statistics.median([e["peak_bytes"] for e in entries]) if entries else 0,
                 "statuses": sorted({("timeout" if e["timed_out"] else f"exit {e['rc']}") for e in entries}),
+                "outputs": sorted({e["output"] for e in entries if not e["timed_out"] and e["rc"] == 0}),
             }
         base = row["variants"][baseline]
         for name, _ in binaries:
             if name == baseline:
                 continue
             other = row["variants"][name]
+            output_same = bool(set(other["outputs"]) <= set(base["outputs"])) and bool(base["outputs"])
+            if not output_same:
+                print(f"OUTPUT DIFFERS {board_name} {job_name} {name}", flush=True)
             if base["wall"].get("median_s") and other["wall"].get("median_s"):
                 row.setdefault("ratio", {})[name] = {
                     "wall_median": other["wall"]["median_s"] / base["wall"]["median_s"],
                     "wall_min": other["wall"]["min_s"] / base["wall"]["min_s"],
                     "cpu_median": (other["cpu"].get("median_s", 0) / base["cpu"]["median_s"]) if base["cpu"].get("median_s") else None,
                     "peak_max": (other["peak_bytes_max"] / base["peak_bytes_max"]) if base["peak_bytes_max"] else None,
+                    "output_same": output_same,
                 }
         results.append(row)
         shown = " ".join(
