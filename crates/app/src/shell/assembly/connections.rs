@@ -113,7 +113,8 @@ pub(super) fn view(s: &State, p: &Product) -> El {
         for fp in board.board.footprints.iter().filter(|fp| fp.reference().starts_with(['J', 'P']) && !fp.pads.is_empty()) {
             let part = PartRef { board: b.id.clone(), reference: fp.reference().into() };
             let selected = p.first.as_ref() == Some(&part);
-            let item = button(s, fp.reference(), move |s, _| choose(s, part.clone()));
+            let key = format!("asm-{part}");
+            let item = button(s, fp.reference(), move |s, _| choose(s, part.clone())).key(key);
             line = line.child(if selected { item.fill(c.active) } else { item });
         }
         ends = ends.child(line);
@@ -133,17 +134,20 @@ pub(super) fn view(s: &State, p: &Product) -> El {
                 head = head.child(if kind == link.kind { item.fill(c.active) } else { item });
             }
             head = head
-                .child(button(s, "Apply", |s, _| {
-                    change(s, |p| {
-                        if let Some(link) = p.proposal.take() {
-                            if let Some(old) = p.loaded.assembly.links.iter_mut().find(|l| l.id == link.id) {
-                                *old = link
-                            } else {
-                                p.loaded.assembly.links.push(link);
+                .child(
+                    button(s, "Apply", |s, _| {
+                        change(s, |p| {
+                            if let Some(link) = p.proposal.take() {
+                                if let Some(old) = p.loaded.assembly.links.iter_mut().find(|l| l.id == link.id) {
+                                    *old = link
+                                } else {
+                                    p.loaded.assembly.links.push(link);
+                                }
                             }
-                        }
+                        })
                     })
-                }))
+                    .key("asm-apply"),
+                )
                 .child(button(s, "Cancel", |s, _| {
                     if let Some(p) = s.product.as_mut() {
                         p.proposal = None;

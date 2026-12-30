@@ -29,6 +29,59 @@ fn select(s: &mut State, index: usize) {
     }
 }
 
+fn begin(p: &mut Product, i: usize, tx: &mut Tx) {
+    let Some(pose) = p.pose() else { return };
+    let v = if i < 3 { pose.at[i] } else { pose.turn[i - 3] };
+    p.number = rune::TextEdit::new(&v.to_string());
+    p.number.set_selection(0, p.number.text.len());
+    p.number.focused = true;
+    p.edit = Some(i);
+    tx.focus_when_shown("asm-number", true);
+}
+
+fn commit(s: &mut State) -> bool {
+    let Some(p) = s.product.as_mut() else { return false };
+    let Some(i) = p.edit else { return true };
+    let Some(v) = p.number.text.trim().parse::<f64>().ok().filter(|v| v.is_finite()) else {
+        p.error = "Enter a finite number.".into();
+        return false;
+    };
+    p.edit = None;
+    p.error.clear();
+    change(s, |p| {
+        if let Some(mut pose) = p.pose() {
+            if i < 3 {
+                pose.at[i] = v;
+            } else {
+                pose.turn[i - 3] = v;
+            }
+            p.set_pose(pose);
+        }
+    });
+    true
+}
+
+fn input_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let Some(p) = s.product.as_mut() else { return false };
+    let Some(i) = p.edit else { return false };
+    match ev.key {
+        Key::Escape => {
+            p.edit = None;
+            p.error.clear();
+        }
+        Key::Enter | Key::Tab => {
+            if commit(s)
+                && ev.key == Key::Tab
+                && let Some(p) = s.product.as_mut()
+            {
+                begin(p, (i + if ev.mods.shift { 5 } else { 1 }) % 6, tx);
+            }
+        }
+        _ => return false,
+    }
+    true
+}
+
 fn inspector(s: &State, p: &Product) -> El {
     let c = &s.theme.c;
     let a = &p.loaded.assembly;
@@ -37,34 +90,78 @@ fn inspector(s: &State, p: &Product) -> El {
         text("Assembly").font(ty::BODY_STRONG).color(c.ink),
         button(s, "Add board", choose_board),
     ));
-    for (i, name) in a
-        .boards
-        .iter()
-        .map(|b| b.id.clone())
-        .chain(
-            a.things
-                .iter()
-                .flat_map(|t| t.places.iter().enumerate().map(|(n, _)| if t.places.len() > 1 { format!("{} {}", t.name, n + 1) } else { t.name.clone() })),
-        )
-        .enumerate()
-    {
-        let item = button(s, name, move |s, _| select(s, i)).w_full();
+    for (i, b) in a.boards.iter().enumerate() {
+        let item = button(s, b.id.clone(), move |s, _| select(s, i)).w_full();
         list = list.child(if i == p.selected { item.fill(c.active) } else { item });
+    }
+    let mut at = a.boards.len();
+    for (index, t) in a.things.iter().enumerate() {
+        let count = t.places.len();
+        if count == 0 {
+            continue;
+        }
+        if count > 1 {
+            let expanded = p.expanded == Some(index);
+            list = list.child(
+                button(s, format!("{}   × {count}", t.name), move |s, _| {
+                    if let Some(p) = s.product.as_mut() {
+                        p.expanded = (!expanded).then_some(index);
+                    }
+                })
+                .w_full(),
+            );
+            if !expanded && !(at..at + count).contains(&p.selected) {
+                at += count;
+                continue;
+            }
+        }
+        for n in 0..count {
+            let i = at + n;
+            let label = if count == 1 { t.name.clone() } else { t.holes.get(n).map_or_else(|| format!("{} {}", t.id, n + 1), ToString::to_string) };
+            let item = button(s, label, move |s, _| select(s, i)).w_full();
+            list = list.child(if i == p.selected { item.fill(c.active) } else { item });
+        }
+        at += count;
     }
     if let Some(pose) = p.pose() {
         list = list.child(parts::section_heading(c, "Placement").px(space::ROW_PAD).py(space::ROW_PAD));
         for (i, name) in ["X", "Y", "Z", "Turn X", "Turn Y", "Turn Z"].into_iter().enumerate() {
             let v = if i < 3 { pose.at[i] } else { pose.turn[i - 3] };
-            let draft = p.edit.as_ref().filter(|(j, _)| *j == i);
-            let label = draft.map_or_else(|| if i < 3 { mm(v) } else { crate::shell::model::angle_text(v) }, |(_, t)| format!("{t}|"));
-            let value = button(s, label, move |s, _| {
-                if let Some(p) = s.product.as_mut() {
-                    p.edit = Some((i, String::new()));
-                }
-            })
-            .key(format!("asm-field-{i}"))
-            .grow(1.)
-            .fill(if draft.is_some() { c.active } else { c.hover });
+            let value = if p.edit == Some(i) {
+                let input = rune::text_input(&p.number, ty::MONO)
+                    .color(c.ink)
+                    .key("asm-number")
+                    .label(name)
+                    .single_line()
+                    .grow(1.)
+                    .min_w(0.)
+                    .caret(c.accent, c.text_selection)
+                    .on_edit(|s: &mut State| &mut s.product.as_mut().expect("assembly number belongs to a product").number)
+                    .on_input_key(input_key);
+                row()
+                    .items_center()
+                    .grow(1.)
+                    .h(space::ROW_H)
+                    .px(space::ROW_PAD)
+                    .radius(radius::FIELD)
+                    .fill(c.well)
+                    .border(1., c.accent)
+                    .child(input)
+                    .child(text(if i < 3 { "mm" } else { "°" }).font(ty::LABEL).color(c.ink_muted))
+            } else {
+                let label = if i < 3 { mm(v) } else { crate::shell::model::angle_text(v) };
+                button(s, label.clone(), move |s, tx| {
+                    if commit(s)
+                        && let Some(p) = s.product.as_mut()
+                    {
+                        begin(p, i, tx);
+                    }
+                })
+                .key(format!("asm-field-{i}"))
+                .label(format!("{name} {label}"))
+                .grow(1.)
+                .fill(c.hover)
+            };
             list = list.child(
                 row()
                     .items_center()
@@ -76,7 +173,7 @@ fn inspector(s: &State, p: &Product) -> El {
         }
         if let Some(b) = a.boards.get(p.selected) {
             let path = p.loaded.dir.join(&b.project);
-            list = list.child(button(s, "Open board", move |s, _| crate::project_manager::open(s, &path, false)));
+            list = list.child(button(s, "Open board", move |s, _| crate::project_manager::open(s, &path, false)).key("asm-open-board"));
         }
     }
     list
@@ -99,13 +196,17 @@ fn checks(s: &State, p: &Product) -> El {
     if p.checking.is_some() {
         list = list.child(text(if p.report.findings.is_empty() { "Checking…" } else { "Checking… Previous results" }).font(ty::LABEL).color(c.ink_muted));
     }
-    for (title, items) in [
+    let mut groups = [
         ("Issues", p.report.findings.iter().filter(|f| f.severity != Severity::Unchecked).collect::<Vec<_>>()),
         ("Not checked", p.report.findings.iter().filter(|f| f.severity == Severity::Unchecked).collect()),
         ("Changes since acceptance", p.changes.iter().collect()),
-    ] {
+    ];
+    if !p.changes.is_empty() {
+        groups.rotate_right(1);
+    }
+    for (title, items) in groups {
         list = list.child(parts::section_heading(c, format!("{title}   {}", items.len())).px(space::ROW_PAD).py(space::ROW_PAD));
-        for f in items {
+        for (idx, f) in items.into_iter().enumerate() {
             let marks: Vec<_> = f
                 .places
                 .iter()
@@ -116,7 +217,9 @@ fn checks(s: &State, p: &Product) -> El {
                 })
                 .collect();
             list = list.child(
-                col()
+                row()
+                    .key(format!("asm-{title}-{idx}"))
+                    .gap(space::ROW_PAD)
                     .w_full()
                     .px(space::ROW_PAD)
                     .py(space::ROW_PAD)
@@ -132,7 +235,14 @@ fn checks(s: &State, p: &Product) -> El {
                         }
                         canvas::redraw(s);
                     })
-                    .child(text(f.message.clone()).wrap().font(ty::BODY).color(if f.severity == Severity::Error { c.error } else { c.ink })),
+                    .child(
+                        rune::el()
+                            .size(space::ROW_PAD, space::ROW_PAD)
+                            .mt(crate::theme::step::S1)
+                            .radius(radius::FULL)
+                            .fill(if f.severity == Severity::Error { c.error } else { c.ink_muted }),
+                    )
+                    .child(text(f.message.clone()).wrap().font(ty::BODY).color(c.ink).min_w(0.).shrink()),
             );
         }
     }
@@ -143,12 +253,15 @@ fn checks(s: &State, p: &Product) -> El {
         && p.error.is_empty()
         && !p.recovery
     {
-        list = list.child(button(s, "Accept revision", |s, _| {
-            change(s, |p| {
-                let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs().to_string();
-                p.loaded.assembly.accepted = Some(revision::accept(&p.loaded, &p.report, at));
+        list = list.child(
+            button(s, "Accept revision", |s, _| {
+                change(s, |p| {
+                    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs().to_string();
+                    p.loaded.assembly.accepted = Some(revision::accept(&p.loaded, &p.report, at));
+                })
             })
-        }));
+            .key("asm-accept"),
+        );
     }
     list
 }
@@ -170,7 +283,9 @@ pub(in crate::shell) fn view(s: &State, p: &Product, frame: &frame::Frame) -> El
         .child(button(s, "Undo", |s, _| history(s, false)))
         .child(button(s, "Redo", |s, _| history(s, true)))
         .child(button(s, "Save", |s, _| {
-            save(s);
+            if commit(s) {
+                save(s);
+            }
         }))
         .child(button(s, "Close", |s, _| workspace::close_active(s)));
     let mut middle = col().grow(1.).min_w(0.).h_full().items_center();
@@ -250,7 +365,9 @@ pub(in crate::shell) fn key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if ev.mods.ctrl || ev.mods.cmd {
         match &ev.key {
             Key::Text(t) if t.eq_ignore_ascii_case("s") => {
-                save(s);
+                if commit(s) {
+                    save(s);
+                }
             }
             Key::Text(t) if t.eq_ignore_ascii_case("z") => history(s, ev.mods.shift),
             Key::Text(t) if t.eq_ignore_ascii_case("y") => history(s, true),
@@ -259,38 +376,8 @@ pub(in crate::shell) fn key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             }
             _ => return false,
         }
-    } else if let Some((i, value)) = &mut p.edit {
-        match &ev.key {
-            Key::Escape => p.edit = None,
-            Key::Backspace => {
-                value.pop();
-            }
-            Key::Text(t) => value.push_str(t),
-            Key::Enter | Key::Tab => {
-                let Ok(v) = value.parse::<f64>() else {
-                    p.error = "Enter a number.".into();
-                    return true;
-                };
-                if !v.is_finite() {
-                    p.error = "Enter a finite number.".into();
-                    return true;
-                }
-                let i = *i;
-                p.edit = None;
-                p.error.clear();
-                change(s, |p| {
-                    if let Some(mut pose) = p.pose() {
-                        if i < 3 {
-                            pose.at[i] = v
-                        } else {
-                            pose.turn[i - 3] = v
-                        }
-                        p.set_pose(pose);
-                    }
-                });
-            }
-            _ => return false,
-        }
+    } else if p.edit.is_some() {
+        return input_key(s, ev, tx);
     } else {
         let step = if ev.mods.shift { 1. } else { 0.1 };
         match &ev.key {
@@ -316,7 +403,7 @@ pub(in crate::shell) fn key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
                     "y" => 1,
                     _ => 2,
                 };
-                p.edit = Some((axis + if ev.mods.shift { 3 } else { 0 }, String::new()));
+                begin(p, axis + if ev.mods.shift { 3 } else { 0 }, tx);
             }
             Key::Escape => {
                 p.mode = Mode::Place;

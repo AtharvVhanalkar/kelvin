@@ -82,7 +82,7 @@ pub(super) fn menu(s: &State, p: &Product) -> El {
         ("Battery, 40 × 30 × 6 mm", Role::Battery, Some(Shape::Block { size: [40., 30., 6.] })),
         ("Label", Role::Label, None),
     ] {
-        menu = menu.child(button(s, name, move |s, _| add(s, role, name.into(), shape.clone(), None)));
+        menu = menu.child(button(s, name, move |s, _| add(s, role, name.into(), shape.clone(), None)).key(format!("asm-add-{role:?}")));
     }
     menu = menu
         .child(button(s, "Import saved case", |s, _| import_case(s)))
