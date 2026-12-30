@@ -116,6 +116,8 @@ pub(crate) fn accept(journal: &mut Journal, caller: &Caller) -> Result<Value, St
         return Err("Review the lead's assembly first.".into());
     }
     let mut model = read(&path)?;
+    let permissions = crate::access::Access::new(Level::Project).entering(&path).map_err(|e| e.to_string())?;
+    if permissions.level() < Level::Design { return Err("The assembly or a linked board is read-only.".into()); }
     let expected = crew.notes().iter().rev().find(|n| n.key == "interface" && n.by == Party::Bot(lead.seat.name.clone()));
     if let Some(note) = expected && note.text != interface(&model)? {
         return Err(format!("The pin map changed. Compare the links with the agreed interface: {}", note.text));
@@ -130,15 +132,107 @@ pub(crate) fn accept(journal: &mut Journal, caller: &Caller) -> Result<Value, St
     model.accepted = Some(assembly::revision::accept(&loaded, &report, now().to_string()));
     assembly::write(&path, &model).map_err(|e| e.to_string())?;
     let (_, _, extra) = capture(&path, None)?;
-    store(&owner.join("review.json"), &(docs, extra))?;
+    let hash = review_stamp(&path, &docs, &extra)?;
+    store(&owner.join("review.json"), &hash)?;
     Ok(json!({"accepted":true, "findings":report.findings}))
 }
 
 pub(crate) fn reviewed(path: &Path, task: &Path) -> Result<(), String> {
     let (_, docs, extra) = capture(path, None)?;
-    let saved: Option<(Snapshot, Snapshot)> = load(&task.join("review.json"))?;
-    if saved != Some((docs, extra)) {
+    let saved: Option<String> = load(&task.join("review.json"))?;
+    if saved != Some(review_stamp(path, &docs, &extra)?) {
         return Err("Ask the Reviewer to check and accept the final assembly again.".into());
     }
     Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct NewProduct {
+    name: String,
+    boards: Vec<NewBoard>,
+    links: Vec<assembly::Link>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewBoard {
+    id: String,
+    at: [f64; 3],
+    #[serde(default)]
+    turn: [f64; 3],
+}
+
+pub(crate) fn create(journal: &mut Journal, caller: &Caller, request: NewProduct) -> Result<Value, String> {
+    let _guard = super::super::tool::hold(journal, caller)?;
+    let me = current(journal.crew(), caller).map_err(|e| e.to_string())?;
+    if me.parent.is_some() || me.seat.project.is_some() || !matches!(me.seat.access, Job::Whole | Job::Design) || journal.dir().join("project.json").exists() {
+        return Err("Start a new design chat before creating a product.".into());
+    }
+    let (task, starter) = copy_of(&tasks(journal)?, me)?;
+    if crate::assembly::is_file(&starter) { return Err("A product already exists. Edit its links instead.".into()); }
+    let mut names = BTreeSet::new();
+    if request.boards.len() < 2 || request.boards.len() > 24 || request.boards.iter().any(|b| b.id.is_empty() || b.id.len() > 64 || !b.id.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_')) || !names.insert(b.id.to_ascii_lowercase())) {
+        return Err("Give 2 to 24 distinct board ids with letters, numbers, hyphens or underscores.".into());
+    }
+    let root = starter.parent().ok_or("Missing project folder.")?;
+    let file = starter.with_extension(assembly::EXTENSION);
+    let mut model = Assembly { name: request.name, version: 1, links: request.links, ..Assembly::default() };
+    for (index, board) in request.boards.into_iter().enumerate() {
+        let project = if index == 0 {
+            relative(root, &starter)?
+        } else {
+            let dir = root.join(&board.id);
+            fs::create_dir(&dir).map_err(|e| words("create", &dir, e))?;
+            let path = dir.join(&board.id).with_extension("kicad_pro");
+            drop(create_project(json!({"path":path}), Syntax::Mcp)?);
+            relative(root, &path)?
+        };
+        model.boards.push(assembly::BoardLink {
+            id: board.id, project: project.to_string_lossy().replace('\\', "/"), origin: [0.; 2],
+            pose: assembly::Pose { at: board.at, turn: board.turn },
+        });
+    }
+    validate(root, &model)?;
+    assembly::write(&file, &model).map_err(|e| e.to_string())?;
+    let (entry, docs, extra) = capture(&file, None)?;
+    store(&task.join("base.json"), &Basis { from: file.clone(), entry, docs, extra, made: made::hashes(root)? })?;
+    Ok(json!({"assembly":file,"boards":model.boards,"reloaded":true}))
+}
+
+pub(super) fn case_only(before: &Snapshot, after: &Snapshot) -> Result<bool, String> {
+    if !before.keys().eq(after.keys()) { return Ok(false); }
+    for (file, original) in before {
+        if original == &after[file] { continue; }
+        if !crate::assembly::is_file(file) { return Ok(false); }
+        let normalized = |text: &str| -> Result<Assembly, String> {
+            let mut model: Assembly = serde_json::from_str(text).map_err(|e| e.to_string())?;
+            model.things.retain(|thing| !match &thing.shape {
+                Some(Shape::Step { file }) => thing.role == assembly::Role::Case && thing.id.strip_prefix("case-").is_some_and(|name| file == &format!("case/{name}.step")),
+                Some(Shape::Screw { thread, length, .. }) => thing.role == assembly::Role::Screw && thing.id == format!("case-screw-{thread}-{length}"),
+                _ => false,
+            });
+            for thing in &mut model.things {
+                if thing.role == assembly::Role::Screw { thing.grips.retain(|grip| grip != "case-base"); }
+            }
+            Ok(model)
+        };
+        if normalized(original)? != normalized(&after[file])? { return Ok(false); }
+    }
+    Ok(true)
+}
+
+fn review_stamp(path: &Path, docs: &Snapshot, settings: &Snapshot) -> Result<String, String> {
+    use kelvin_engine::project::backup::sha256_hex;
+    let folder = path.parent().ok_or("Missing assembly folder.")?;
+    let mut models = BTreeMap::new();
+    for thing in read(path)?.things {
+        if let Some(Shape::Step { file }) = thing.shape {
+            let source = folder.join(&file);
+            let data = fs::read(&source).map_err(|e| words("read", &source, e))?;
+            models.insert(file, sha256_hex(&data));
+        }
+    }
+    let bytes = serde_json::to_vec(&(docs, settings, models)).map_err(|e| e.to_string())?;
+    Ok(sha256_hex(&bytes))
 }

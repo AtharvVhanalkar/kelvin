@@ -1366,7 +1366,7 @@ declare namespace kelvin {
     /** Positions in mm, turns in degrees about x then y then z. Link and thing replace by id, opening by part. Example: return kelvin.assembly.change({move:[{id:"main",at:[0,12,3]}]}) */
     function change(patch: {add?: Board[]; move?: {id:string; at?:Point; turn?:Point}[]; link?: Link[]; unlink?: string[]; thing?: Thing[]; opening?: Opening[]}, file?: string): {caused: Finding[]; cleared: Finding[]};
     /** Wiring, fit and changes since acceptance. Example: return kelvin.assembly.check({severity:"unchecked"}) */
-    function check(options?: {file?: string; severity?: Finding["severity"]; kind?: string}): Finding[];
+    function check(options?: {file?: string; scope?: "wiring"|"fit"|"changes"; severity?: Finding["severity"]; kind?: string}): Finding[];
     /** Follow a pin or net across boards. Example: return kelvin.assembly.trace("main:J1.3") */
     function trace(query: string, file?: string): {nets: [string,string][]; pins: string[]; links: string[]}[];
     /** Parts for one or more products. Example: return kelvin.assembly.bom(10) */

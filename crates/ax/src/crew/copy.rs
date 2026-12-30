@@ -356,7 +356,7 @@ pub fn level(job: Job, whole_folder_travels: bool) -> Level {
 }
 
 fn may_set(access: Job, before: &Snapshot, after: &Snapshot) -> Result<(), String> {
-    if before == after || access.sets_project() { Ok(()) } else { Err(format!("A {} job may not change the project settings. Nothing was taken.", access.name())) }
+    if before == after || access.sets_project() || access == Job::Case && product::case_only(before, after)? { Ok(()) } else { Err(format!("A {} job may not change the project settings. Nothing was taken.", access.name())) }
 }
 
 fn plain(item: &List, text: &str) -> String {
@@ -496,6 +496,10 @@ pub(super) fn finish(journal: &mut Journal) -> Result<(), Error> {
 }
 
 fn commit(journal: &mut Journal, events: Vec<Event>, writes: Vec<(PathBuf, Option<String>)>) -> Result<(), String> {
+    commit_with_outputs(journal, events, writes, vec![])
+}
+
+fn commit_with_outputs(journal: &mut Journal, events: Vec<Event>, writes: Vec<(PathBuf, Option<String>)>, mut files: Vec<(PathBuf, bool)>) -> Result<(), String> {
     for (target, text) in &writes {
         if let Some(text) = text {
             let path = staged(target);
@@ -507,7 +511,8 @@ fn commit(journal: &mut Journal, events: Vec<Event>, writes: Vec<(PathBuf, Optio
             kelvin_engine::atomic_file::write(&path, text.as_bytes()).map_err(|error| words("write", &path, error))?;
         }
     }
-    let swap = Swap { line: journal.lines(), events, files: writes.into_iter().map(|(target, text)| (target, text.is_none())).collect() };
+    files.extend(writes.into_iter().map(|(target, text)| (target, text.is_none())));
+    let swap = Swap { line: journal.lines(), events, files };
     store(&journal.dir().join("take.json"), &swap)?;
     finish(journal).map_err(|error| error.to_string())
 }

@@ -165,7 +165,8 @@ fn latest(s: &State) -> Option<Preview> {
             return Some(Preview::new(index, item.view, item.focus));
         }
         if matches!(entry, Entry::Ended { phase: Phase::Done, .. }) && (finished::applies(s, member) || super::order::shown(s).is_some()) && !words.is_empty() {
-            return Some(Preview::new(index, View::Board, None));
+            let view = if member.seat.project.as_deref().is_some_and(kelvin_ax::assembly::is_file) { View::Assembly } else { View::Board };
+            return Some(Preview::new(index, view, None));
         }
     }
     None
@@ -298,10 +299,11 @@ pub(in crate::shell::bots) fn stage(s: &mut State, index: Option<usize>, stages:
     own.active = Some(preview);
 }
 
-pub(in crate::shell::bots) fn stage_case(s: &mut State, index: usize, project: &std::path::Path) {
+pub(in crate::shell::bots) fn stage_solid(s: &mut State, index: usize, project: &std::path::Path) {
     let dark = dark(s);
-    let mut preview = Preview::new(index, View::Case, None);
-    preview.images.insert(View::Case, preview::shot(project, None, View::Case.id(), None, dark).map(|(shot, _)| shot));
+    let view = if kelvin_ax::assembly::is_file(project) { View::Assembly } else { View::Case };
+    let mut preview = Preview::new(index, view, None);
+    preview.images.insert(view, preview::shot(project, None, view.id(), None, dark).map(|(shot, _)| shot));
     s.bots.thread.reply.active = Some(preview);
 }
 

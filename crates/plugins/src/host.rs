@@ -9,7 +9,6 @@ use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 use kelvin_engine::progress_reporter::ProgressReporter;
 
 use crate::clock::{Clock, Limits};
-use crate::datasheet;
 use crate::error::{Failure, detail_of};
 use crate::export;
 use crate::facade;
@@ -19,7 +18,7 @@ use crate::outside;
 use crate::panel;
 use crate::policy::{self, Caller, Level, Permission, Permissions};
 use crate::reads::{self, Check, PartKind};
-use crate::{parts, reference};
+use crate::{datasheet, parts, reference};
 use crate::registry::Plugin;
 use crate::run::{Mode, Script};
 use crate::stitch;
