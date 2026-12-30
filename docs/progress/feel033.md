@@ -201,3 +201,15 @@ The first schematic script tapped a row beyond the visible navigator and selecte
 ## Plugin installation and recovery
 
 [Installation and recovery](feel033-plugins.md) records 120 separate Linux launches for 20 pinned archives, 110 Windows captures, trust and rollback, and the two Board2Pdf pages. The missing runtime and execution of each package remain separate from installing it.
+
+## Header, text and plugin follow-up, 30 December
+
+The owner rejected the new header and approved the rest. The released header is back: the sidebar button at the edge of the open sidebar, then the project name, no padlock. View only is the first row of the board and schematic View menus, and its chip appears only while it is on. pc-head6 rendered 11 of 11: both widths, both themes, the sidebar open and closed.
+
+- Shift+Enter starts a new line in a text item (#276). In lines-saved the board drew both lines and the save changed pic_programmer.kicad_pcb. In lines-undone one Undo restored +8/12V.
+- Plugin copies of footprints, pads, arcs, shapes, text, tracks, vias and zones match stock KiCad (p4-copy.py). Kelvin also accepts FOOTPRINT.Duplicate() and ZONE.Duplicate() without an argument.
+- KiVar passes. KiKit panelizes through its window once the user installs it with the command shown; its result was not compared with stock. ReplicateLayout matches stock in file mode. In live mode 7 leftover tracks that touch no part take the net GND, and teardrops differ (266 against 239).
+- App tests 22 passed, 1 ignored. API tests 31 passed. Registry tests 4 passed, 1 ignored. Source checks 0 of 11 failed.
+- a_supply_pad_facing_its_capacitors_same_layer_pour_gets_a_real_rail fails here and on main. The cause is not known.
+
+Not merged and not pushed. A release needs the owner's word.
