@@ -331,7 +331,7 @@ fn panel(s: &State, width: f32, body: El) -> El {
 
 pub(in crate::shell) fn page(s: &State, cx: &mut rune::Cx<State>, frame: &frame::Frame, size: [f32; 2]) -> Option<El> {
     let p = s.product.as_ref().filter(|_| !s.manager.shown)?;
-    let notices = col().pin(None, None, Some(space::EDGE), Some(90.)).gap(8.).items_end().children(crate::update_notice::card(s)).child(super::super::toasts::view(s));
+    let notices = col().pin(None, None, Some(space::EDGE), Some(90.)).gap(crate::theme::step::S2).items_end().children(crate::update_notice::card(s)).child(super::super::toasts::view(s));
     Some(super::super::overlays::over(view(s, p, cx, frame).child(notices), s, cx, size, false))
 }
 
@@ -498,8 +498,9 @@ pub(in crate::shell) fn offers(action: crate::shell::keymap::Action) -> bool {
 }
 
 pub(in crate::shell) fn key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    use crate::shell::keymap::Action;
     let typing = s.product.as_ref().is_some_and(|p| p.edit.is_some()) && !ev.mods.ctrl && !ev.mods.cmd;
-    if !typing && let Some(action) = s.keymap.actions(ev, tx, s.area()).into_iter().find(|action| everywhere(*action)) {
+    if !typing && let Some(action) = s.keymap.actions(ev, tx, s.area()).into_iter().find(|action| *action != Action::Save && offers(*action)) {
         tx.instant();
         s.run(action);
         return true;

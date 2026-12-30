@@ -418,9 +418,10 @@ fn mates(loaded: &Loaded, placed: &[Placed], out: &mut Vec<Finding>) {
             (high - low, axis)
         });
         let (long, short) = if wide.0 >= deep.0 { (wide, deep) } else { (deep, wide) };
-        if long.0 < short.0 * 1.2 || long.0 < 0.1 {
+        if long.0 < 0.1 {
             continue;
         }
+        let square = long.0 < short.0 * 1.2;
         let row = link.pose.turn_only([long.1[0], long.1[1], 0.]);
         let across = link.pose.turn_only([short.1[0], short.1[1], 0.]);
         let normal = |link: &kelvin_engine::assembly::BoardLink| link.pose.turn_only([0., 0., 1.]);
@@ -438,8 +439,8 @@ fn mates(loaded: &Loaded, placed: &[Placed], out: &mut Vec<Finding>) {
             })
             .collect();
         let mean = |axis: [f64; 3]| (steps.iter().map(|step| dot(*step, axis)).sum::<f64>() / steps.len() as f64).abs();
-        let mut slip = steps.iter().map(|step| dot(*step, row).abs()).fold(0., f64::max);
-        let aside = mean(across);
+        let mut slip = if square { 0. } else { steps.iter().map(|step| dot(*step, row).abs()).fold(0., f64::max) };
+        let aside = if square { mean(across).max(mean(row)) } else { mean(across) };
         if slip <= MATE_SLIP && level && aside > ROW_SLIP && mean(face) > aside {
             slip = aside;
         }
