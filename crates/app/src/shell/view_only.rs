@@ -14,7 +14,7 @@ pub(super) fn needs_edit(action: Action) -> bool {
     use Action::*;
     match action {
         BoardEdit(tools::edit_keys::Edit::EditInFootprintEditor) => false,
-        Command(id) => tools::edit_keys::of_id(id).is_some() || matches!(id, "common.Interactive.duplicate" | "kelvin.Edit.rotateByAngle" | "pcbnew.EditorControl.unlock" | "pcbnew.EditorControl.lock"),
+        Command(id) => tools::edit_keys::of_id(id).is_some() || matches!(id, "kelvin.Board.snapToGrid" | "common.Interactive.duplicate" | "kelvin.Edit.rotateByAngle" | "pcbnew.EditorControl.unlock" | "pcbnew.EditorControl.lock"),
         BoardEdit(_) | Nudge(..) | EditValues | Cut | Paste | PasteSpecial | PasteCircuit | Delete | DeleteTool | DeleteItems | Rotate | RotateCw | MirrorH | MirrorV | Swap | RepeatItem
         | Move | MoveIndividually | MoveWithReference | MoveExact | GetAndMoveFootprint | PositionRelative | InteractiveOffset | DragKeep | DragTrack45 | DragTrackFree | BreakTrack
         | PlaceFootprint | PlaceSymbol | PlacePower | PlacePad | PlacePin | PlaceDesignBlock | PlaceLinkedDesignBlock | PlaceSheetPin | PlaceNextUnit | PlaceImage

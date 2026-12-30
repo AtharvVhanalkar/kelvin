@@ -48,6 +48,7 @@ pub(super) fn cancel_variant(s: &mut State) {
 
 pub(crate) fn close_cards(s: &mut State) {
     rotate_card::cancel(s);
+    super::snap_grid::cancel(s);
     via_card::close(s);
     inplace::close(s);
     via_net_card::close(s);

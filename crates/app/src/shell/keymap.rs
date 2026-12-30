@@ -3,10 +3,9 @@ mod chord; mod dispatch; mod import;
 mod lookup; mod scope; pub(super) mod sets;
 pub(super) mod differs;
 mod platform; pub mod editor;
-pub use build::Keymap;
 use kelvin_engine::action::{BoundAction, find_action};
 use rune::{KeyPlatform, Keybind};
-pub use self::{chord::kicad_chord, import::command_scope, scope::{Area, Preset, Scope}};
+pub use self::{build::Keymap, chord::kicad_chord, import::command_scope, scope::{Area, Preset, Scope}};
 use import::{UserHotkeys, frame_of};
 pub use lookup::pcb_action_named;
 pub(super) use lookup::{KeyHit, KeySource, action_id, action_named, differing};
@@ -1394,6 +1393,7 @@ const ROWS: &[Row] = &[
     Row(Action::Command("pcbnew.InteractiveEdit.rotateCcw"), "pcbnew.InteractiveEdit.rotateCcw", "", "Edit", Scope::Board, "r"),
     Row(Action::Command("pcbnew.InteractiveEdit.rotateCw"), "pcbnew.InteractiveEdit.rotateCw", "", "Edit", Scope::Board, "shift+r"),
     Row(Action::Command("kelvin.Edit.rotateByAngle"), "kelvin.Edit.rotateByAngle", "Rotate by Angle", "Edit", Scope::Board, "mod+r"),
+    Row(Action::Command("kelvin.Board.snapToGrid"), "kelvin.Board.snapToGrid", "Snap to grid", "Edit", Scope::Board, ""),
     Row(Action::Command("pcbnew.InteractiveEdit.flip"), "pcbnew.InteractiveEdit.flip", "", "Edit", Scope::Board, "f"),
     Row(Action::Command("pcbnew.EditorControl.toggleLock"), "pcbnew.EditorControl.toggleLock", "", "Edit", Scope::Board, "l"),
     Row(Action::Command("pcbnew.InteractiveEdit.deleteFull"), "pcbnew.InteractiveEdit.deleteFull", "", "Edit", Scope::Board, "shift+delete"),

@@ -9,6 +9,7 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::item_bbox::{drawing_bbox, footprint_bbox, pad_bbox};
 use kelvin_engine::pcb::layer::F_CU;
+use kelvin_engine::pcb::padstack::{PadShape, PadstackMode};
 use kelvin_engine::pcb::track::BoardTrack;
 use rune::{El, LineCap, Shape, canvas, el, text};
 use serde::Deserialize;
@@ -148,7 +149,16 @@ pub fn pieces(board: &Board, ids: &HashSet<Kiid>) -> HashMap<Kiid, Piece> {
     let mut out = HashMap::new();
     let max_error = board.design.max_error;
     for footprint in board.footprints.iter().filter(|footprint| ids.contains(&footprint.uuid)) {
-        let mut marks: Vec<Mark> = footprint.pads.iter().map(|pad| Mark::Frame(pad_bbox(pad, max_error))).collect();
+        let mut marks = Vec::with_capacity(footprint.pads.len() + 1);
+        for pad in &footprint.pads {
+            if pad.padstack.mode != PadstackMode::Normal || pad.shape(F_CU) == PadShape::Custom {
+                marks.push(Mark::Frame(pad_bbox(pad, max_error)));
+            } else if pad.shape(F_CU) == PadShape::Circle {
+                marks.push(Mark::Disc { at: pad.shape_pos(F_CU), radius: pad.size(F_CU).x / 2 });
+            } else {
+                marks.extend(super::tools::pad_tool::outlines(pad).into_iter().map(Mark::Area));
+            }
+        }
         let body = footprint_bbox(board, footprint, false).unwrap_or_else(|| span(footprint.pos, footprint.pos));
         marks.push(Mark::Body(body));
         out.insert(footprint.uuid, Piece { label: footprint.reference().to_owned(), layer: footprint.layer.name(), footprint: true, anchor: footprint.pos, frame: body, marks });
@@ -423,7 +433,7 @@ pub(in crate::shell) fn to_screen(s: &State, at: V2) -> [f32; 2] {
     screen(s, board_tool::mirror(s, at))
 }
 
-fn frame_points(s: &State, b: &Box2I) -> Vec<[f32; 2]> {
+pub(in crate::shell) fn frame_points(s: &State, b: &Box2I) -> Vec<[f32; 2]> {
     let (lo, hi) = (b.origin(), b.end());
     [lo, V2::new(hi.x, lo.y), hi, V2::new(lo.x, hi.y)].iter().map(|&p| to_screen(s, p)).collect()
 }
@@ -436,15 +446,16 @@ fn outline(mut shape: Shape, points: &[[f32; 2]], color: rune::Color) -> Shape {
 }
 
 fn circle_points(centre: [f32; 2], r: f32) -> Vec<[f32; 2]> {
-    (0..CIRCLE_STEPS)
+    let steps = ((r.sqrt() * 5.0) as usize).clamp(CIRCLE_STEPS, 128);
+    (0..steps)
         .map(|k| {
-            let t = std::f32::consts::TAU * k as f32 / CIRCLE_STEPS as f32;
+            let t = std::f32::consts::TAU * k as f32 / steps as f32;
             [centre[0] + r * t.cos(), centre[1] + r * t.sin()]
         })
         .collect()
 }
 
-fn draw_was(s: &State, mut shape: Shape, piece: &Piece, edge: rune::Color) -> Shape {
+pub(in crate::shell) fn draw_was(s: &State, mut shape: Shape, piece: &Piece, edge: rune::Color) -> Shape {
     let scale = s.canvases[super::BOARD].points_per_nm as f32;
     for mark in &piece.marks {
         shape = match mark {
@@ -501,13 +512,16 @@ fn arrow(mut shape: Shape, from: [f32; 2], to: [f32; 2], width: f32, color: rune
     shape
 }
 
+pub(in crate::shell) fn direction(shape: Shape, from: [f32; 2], to: [f32; 2], halo: rune::Color, color: rune::Color) -> Shape {
+    let shape = arrow(shape, from, to, OUTLINE + 2.0 * ARROW_HALO, halo);
+    arrow(shape, from, to, OUTLINE + 0.5, color)
+}
+
 fn move_arrow(s: &State, shape: Shape, was: &Piece, now: &Piece, halo: rune::Color, color: rune::Color) -> Shape {
     let (from, to) = (to_screen(s, was.anchor), to_screen(s, now.anchor));
     let below = frame_points(s, &was.frame).iter().chain(&frame_points(s, &now.frame)).map(|p| p[1]).fold(f32::MIN, f32::max);
     let shift = below + ARROW_GAP - from[1].min(to[1]);
-    let (from, to) = ([from[0], from[1] + shift], [to[0], to[1] + shift]);
-    let shape = arrow(shape, from, to, OUTLINE + 2.0 * ARROW_HALO, halo);
-    arrow(shape, from, to, OUTLINE + 0.5, color)
+    direction(shape, [from[0], from[1] + shift], [to[0], to[1] + shift], halo, color)
 }
 
 fn wire_ends_in(s: &State, bounds: (V2, V2)) -> Vec<[f32; 2]> {
@@ -559,8 +573,7 @@ fn sheet_overlay(s: &State) -> Vec<El> {
     let (a, b) = (screen(s, from), screen(s, to));
     let shift = below - a[1].min(b[1]);
     let (a, b) = ([a[0], a[1] + shift], [b[0], b[1] + shift]);
-    shape = arrow(shape, a, b, OUTLINE + 2.0 * ARROW_HALO, c.panel);
-    shape = arrow(shape, a, b, OUTLINE + 0.5, c.accent);
+    shape = direction(shape, a, b, c.panel, c.accent);
     let moved = (f64::from(to.x) - f64::from(from.x)).hypot(f64::from(to.y) - f64::from(from.y)) * f64::from(super::SCH_IU_NM);
     let label = pending.asked.first().and_then(|call| call.args.get("ids")).and_then(|ids| ids.as_array()).and_then(|ids| ids.first()).and_then(|id| id.as_str()).filter(|id| Kiid::parse(id).is_none()).unwrap_or("moved");
     let at = [a[0].max(b[0]), b[1]];
@@ -570,7 +583,7 @@ fn sheet_overlay(s: &State) -> Vec<El> {
     ]
 }
 
-fn badge(s: &State, key: String, [at_x, at_y]: [f32; 2], words: String) -> El {
+pub(in crate::shell) fn badge(s: &State, key: String, [at_x, at_y]: [f32; 2], words: String) -> El {
     let c = &s.theme.c;
     let [width, height] = s.canvases[s.ui.view.canvas()].viewport();
     let room = width as f32 - 2.0 * BADGE_EDGE;

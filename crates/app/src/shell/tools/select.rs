@@ -528,11 +528,11 @@ impl BoardQuery {
         let ready = self.since + delay;
         match &self.stage {
             Some(Stage::Warm(warmed)) => {
-                if matches!(wait(warmed, ready, s.ui.now), Err(TryRecvError::Empty)) {
+                if matches!(wait(warmed, ready, s.ui.now, "pick"), Err(TryRecvError::Empty)) {
                     return None;
                 }
             }
-            Some(Stage::Guess(decided, geometry)) => match wait(decided, ready, s.ui.now) {
+            Some(Stage::Guess(decided, geometry)) => match wait(decided, ready, s.ui.now, "pick") {
                 Ok(decision) => {
                     if let Some(picked) = board::finish_later(s, geometry, decision) {
                         return Some(picked);
@@ -587,13 +587,13 @@ fn advance_pick(s: &mut State, mut pending: Pending) {
     }
 }
 
-fn wait<T>(done: &Receiver<T>, ready: f64, now: f64) -> Result<T, TryRecvError> {
+pub(super) fn wait<T>(done: &Receiver<T>, ready: f64, now: f64, task: &str) -> Result<T, TryRecvError> {
     match (rune::is_headless(), now >= ready) {
         (true, false) => Err(TryRecvError::Empty),
         (true, true) => {
             let started = std::time::Instant::now();
             let found = done.recv().map_err(|_| TryRecvError::Disconnected);
-            eprintln!("kelvin: headless pick wait {:.3} ms at {:.3} ms", started.elapsed().as_secs_f64() * 1000.0, now * 1000.0);
+            eprintln!("kelvin: headless {task} wait {} ms at {} ms", started.elapsed().as_secs_f64() * 1000.0, now * 1000.0);
             found
         }
         (false, _) => done.try_recv(),

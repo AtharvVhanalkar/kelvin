@@ -58,6 +58,9 @@ pub(super) fn disabled(s: &State, id: &str) -> Option<&'static str> {
     if id == "kelvin.Edit.rotateByAngle" && matches!(s.ui.view, View::Schematic | View::Symbol) {
         return Some("Schematic items turn in steps of 90 degrees. Press R.");
     }
+    if id == "kelvin.Board.snapToGrid" {
+        return (s.ui.view != View::Board).then_some("The board editor does this.");
+    }
     if !matches!(s.ui.view, View::Board | View::Footprint) {
         return Some("The board and footprint editors do this.");
     }
@@ -242,6 +245,7 @@ impl State {
             return;
         }
         match id {
+            "kelvin.Board.snapToGrid" => return tools::open_snap_grid(self),
             "common.InteractiveSelection.SelectColumns" | "common.InteractiveSelection.Rows" | "common.InteractiveSelection.SelectTable" => return self.select_table_cells(id),
             "pcbnew.InteractiveSelection.SelectConnection" => return self.select_connection(),
             "pcbnew.InteractiveEdit.editVertices" => return self.toggle_vertex_pane(),

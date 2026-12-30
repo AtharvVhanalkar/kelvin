@@ -1,5 +1,4 @@
-use super::*;
-use crate::shell::feedback::Kind;
+use super::{feedback::Kind, *};
 
 mod stage;
 mod steps;
@@ -101,6 +100,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &bots::scenes::joined::<{ OWN.len(
     ("palette-commands", stage::palette_commands),
     ("selection", select_first_component),
     ("edit-grids", |s| s.run(Action::EditGrids)),
+    ("snap-to-grid", tools::snap_grid_scene),
     ("grid-menu", |s| palette::menu::open_grid_menu(s, [40.0, 1040.0])),
     ("chooser-header", |s| chooser::scene(s, "resistor", false)),
     ("parts-offer", |s| chooser_online::scene(s, "C25804", false, false)),

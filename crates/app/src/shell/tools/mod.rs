@@ -46,6 +46,7 @@ mod inspect_pick;
 mod via_card;
 mod via_net_card;
 mod rotate_card;
+pub(in crate::shell) mod snap_grid;
 mod size_card;
 mod smart_guides;
 pub mod zone_settings;
@@ -162,6 +163,7 @@ pub struct Tools {
     zone_net: Option<i32>,
     sizes: Option<size_card::SizeCard>,
     rotate: Option<Box<rotate_card::RotateCard>>,
+    snap_grid: Option<Box<snap_grid::SnapGrid>>,
     pair_card: bool,
     pair_picker: Option<pair_card::Side>,
     pair_names: Vec<rune::TextEdit>,
@@ -480,7 +482,7 @@ pub fn moving(s: &State) -> bool {
 }
 
 fn on_tool_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if inplace::on_key(s, ev, tx) || rotate_card::on_key(s, ev, tx) || size_card::on_key(s, ev, tx) {
+    if inplace::on_key(s, ev, tx) || rotate_card::on_key(s, ev, tx) || snap_grid::on_key(s, ev, tx) || size_card::on_key(s, ev, tx) {
         return true;
     }
     if pair_card::on_key(s, ev, tx) {
@@ -1157,7 +1159,7 @@ fn settle_extension_snaps(s: &mut State, tx: &mut Tx) -> bool {
 
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     size_card::poll(s, tx); rotate_card::poll(s, tx); super::similar::poll(s, tx);
-    let edited = inplace::poll(s, tx);
+    let edited = inplace::poll(s, tx) | snap_grid::poll(s);
     let routed = route::take_moved(s);
     route::keep_warm(s);
     let accepted = settle_extension_snaps(s, tx);
@@ -1209,6 +1211,7 @@ pub fn overlay(s: &State) -> Vec<El> {
     out.extend(super::ghost_diff::overlay(s).into_iter().chain(super::attach::show::overlay(s)).chain(super::attach::cursor::overlay(s)));
     out.extend(bounding_boxes::overlay(s));
     out.extend(group_frame::overlay(s));
+    out.extend(snap_grid::overlay(s));
     out.extend(autoroute_card::overlay(s));
     out.extend(autoroute_review::overlay(s));
     out.extend(probe::card(s).or_else(|| hint::view(s)));
@@ -1255,15 +1258,11 @@ pub fn layer(s: &State) -> Vec<El> {
 pub use smart_guides::{alignment_scene as guides_scene, gap_scene as gap_guides_scene, slant_scene as slant_guides_scene};
 
 mod stage;
-pub use stage::{group_properties_scene, sheet_scene_at, table_properties_scene};
+pub use stage::{group_properties_scene, sheet_scene_at, table_properties_scene, via_scene};
 
 pub use {inplace::scene as inplace_scene, break_card::scene as break_scene, pair_card::scene as pair_scene, rotate_card::scene as rotate_scene, size_card::scene as sizes_scene, via_net_card::scene as via_nets_scene};
 pub(crate) use rotate_card::{cancel as cancel_rotate, swallows as rotate_swallows};
-
-pub fn via_scene(s: &mut State) {
-    route_scene(s, "head");
-    via_card::open(s, "through");
-}
+pub use snap_grid::{open as open_snap_grid, scene as snap_grid_scene};
 
 mod status;
 pub use status::{status, undo_ends_gesture};

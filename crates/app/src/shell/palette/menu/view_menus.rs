@@ -60,10 +60,19 @@ fn edit_grids(s: &State) -> Row {
     Row::Item { label: s.tr("Edit Grids...").to_owned(), keys: Vec::new(), pick: Pick::Run(Target::Command(Action::EditGrids)), disabled: None, checked: None }
 }
 
+pub(super) fn grid_actions(s: &State) -> Vec<Row> {
+    let mut rows = Vec::new();
+    if s.ui.view == crate::shell::View::Board {
+        rows.push(action_row(s, Action::Command("kelvin.Board.snapToGrid"), None));
+    }
+    rows.push(edit_grids(s));
+    rows
+}
+
 fn grid_menu(s: &State) -> Vec<Row> {
     let mut rows = grid_rows(s);
     rows.push(Row::Separator);
-    rows.push(edit_grids(s));
+    rows.extend(grid_actions(s));
     rows
 }
 

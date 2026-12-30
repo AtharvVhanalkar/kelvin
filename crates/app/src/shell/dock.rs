@@ -17,6 +17,7 @@ use super::workspace::split;
 use super::{State, View, checks, design_blocks, footprint_editor, gerbview, hierarchy, icons, inspector, layers_panel, net_inspector, net_navigator, search_pane, symbol_editor, viewer3d};
 use crate::theme::{motion, space, text as ty};
 use crate::shell::feedback::Kind;
+use super::tools::snap_grid;
 
 pub(crate) const MIN_CANVAS_W: f32 = 480.0;
 const MIN_CANVAS_H: f32 = 240.0;
@@ -306,7 +307,15 @@ fn min_canvas_w(s: &State) -> f32 {
 pub fn resolved(s: &State, window: [f32; 2], rail: f32) -> Resolved {
     let mut layout = *layout_of(s);
     properties::fit(&mut layout, window[0], min_canvas_w(s), properties::docked(s), s.ui.view == View::Footprint);
-    chat::reserve(s, window[0], resolve(&layout, window, rail, want_of(s), content_of(s, s.ui.view), !s.ui.panels, min_canvas_w(s)))
+    let mut resolved = resolve(&layout, window, rail, want_of(s), content_of(s, s.ui.view), !s.ui.panels, min_canvas_w(s));
+    if snap_grid::showing(s) {
+        resolved.inspector = layout.checks_w.clamp(CHECKS_MIN, INSPECTOR_MAX).min((window[0] - MIN_CANVAS_W).max(CHECKS_MIN)).min(window[0]);
+        if window[0] < NARROW_WINDOW || window[0] - resolved.sidebar - resolved.inspector < min_canvas_w(s) {
+            resolved.sidebar = 0.0;
+        }
+        return resolved;
+    }
+    chat::reserve(s, window[0], resolved)
 }
 
 pub(crate) fn free_with_checks(s: &State, window: [f32; 2], checks: bool) -> [f32; 2] {
@@ -332,7 +341,7 @@ pub(super) fn board_resolved(s: &State, window: [f32; 2], rail: f32) -> Resolved
 }
 
 pub(crate) fn checks_open(s: &State) -> bool {
-    !chat::shown(s) && s.ui.panels && layout_of(s).checks
+    !snap_grid::showing(s) && !chat::shown(s) && s.ui.panels && layout_of(s).checks
 }
 
 pub(super) fn open_checks(s: &mut State, _via: Via) {
@@ -350,6 +359,10 @@ pub(super) fn set_viewer_column(s: &mut State, open: bool) {
 }
 
 pub(super) fn toggle_checks(s: &mut State) -> bool {
+    if snap_grid::showing(s) {
+        snap_grid::cancel(s);
+        if checks_open(s) { return true; }
+    }
     let open = !checks_open(s);
     if chat::shown(s) { chat::set(s, false); }
     if open && !matches!(s.ui.view, View::Board | View::Schematic) {
@@ -595,12 +608,12 @@ pub fn save(s: &State) {
 
 fn set_width(s: &mut State, side: Side, value: f32, max_bottom: f32) {
     let previous = Frame::of(s, s.ui.window_size);
-    if side == Side::Right && chat::shown(s) {
+    if side == Side::Right && chat::shown(s) && !snap_grid::showing(s) {
         chat::resize(s, value);
         viewport::preserve(s, previous);
         return;
     }
-    let tabbed = properties::docked(s);
+    let tabbed = properties::docked(s) || snap_grid::showing(s);
     let layout = layout_mut(s);
     match side {
         Side::Left => layout.sidebar_w = value.clamp(SIDEBAR_MIN, SIDEBAR_MAX),
@@ -618,7 +631,7 @@ pub fn splitter(s: &State, side: Side, frame: &Frame) -> El {
     let bottom_max = bottom_limit(s.ui.window_size[1], rail_of(s));
     let (current, reset, label) = match side {
         Side::Left => (frame.sidebar, defaults.sidebar_w, "Resize sidebar"),
-        Side::Right if chat::shown(s) => (frame.inspector, chat::DEFAULT_WIDTH, "Resize chat"),
+        Side::Right if chat::shown(s) && !snap_grid::showing(s) => (frame.inspector, chat::DEFAULT_WIDTH, "Resize chat"),
         Side::Right if checks_open(s) => (frame.inspector, CHECKS_DEFAULT, "Resize Checks"),
         Side::Right if properties::docked(s) => (frame.inspector, CHECKS_DEFAULT, "Resize inspector"),
         Side::Right => (frame.inspector, defaults.inspector_w, "Resize inspector"),
@@ -828,9 +841,9 @@ pub fn right(s: &State, frame: &Frame) -> Option<El> {
     }
     let c = &s.theme.c;
     let content_h = frame.free()[3] + frame.dock + frame.rail;
-    if chat::shown(s) { return Some(chat::panel(s, frame.inspector, content_h)); }
+    if chat::shown(s) && !snap_grid::showing(s) { return Some(chat::panel(s, frame.inspector, content_h)); }
     let tabbed = properties::docked(s);
-    let body: El = match s.ui.view {
+    let body = snap_grid::panel(s).unwrap_or_else(|| match s.ui.view {
         _ if tabbed => properties::column(s, frame.inspector, content_h),
         _ if checks_open(s) && s.xray_open() => super::xray::panel(s, frame.inspector, content_h),
         View::Board | View::Schematic if checks_open(s) && s.versions_open() => super::versions::panel(s, frame.inspector, content_h),
@@ -846,7 +859,7 @@ pub fn right(s: &State, frame: &Frame) -> Option<El> {
                 inspector_body(s)
             }
         }
-    };
+    });
     let filter = (!tabbed && !checks_open(s) && !matches!(s.ui.view, View::Board | View::Schematic)).then(|| super::tools::filter::panel(s, s.ui.now)).flatten();
     let width = frame.inspector;
     let mut column = col().key("inspector-body").pin(Some(0.0), Some(0.0), None, Some(0.0)).w(width).min_w(0.0).child(col().w_full().grow(1.0).min_h(0.0).min_w(0.0).child(body));
