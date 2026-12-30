@@ -3,11 +3,7 @@ use crate::shell::{frame, parts};
 use crate::theme::{radius, space, text as ty};
 use rune::{Cursor, El, Key, KeyEvent, col, row, spacer, text};
 
-pub(super) fn button(
-    s: &State,
-    name: impl Into<String>,
-    action: impl Fn(&mut State, &mut Tx) + 'static,
-) -> El {
+pub(super) fn button(s: &State, name: impl Into<String>, action: impl Fn(&mut State, &mut Tx) + 'static) -> El {
     let c = &s.theme.c;
     let name = name.into();
     row()
@@ -48,14 +44,7 @@ fn commit(s: &mut State) -> bool {
         return false;
     };
     let Some(i) = p.edit else { return true };
-    let Some(v) = p
-        .number
-        .text
-        .trim()
-        .parse::<f64>()
-        .ok()
-        .filter(|v| v.is_finite())
-    else {
+    let Some(v) = p.number.text.trim().parse::<f64>().ok().filter(|v| v.is_finite()) else {
         p.error = "Enter a finite number.".into();
         return false;
     };
@@ -107,11 +96,7 @@ fn inspector(s: &State, p: &Product) -> El {
     ));
     for (i, b) in a.boards.iter().enumerate() {
         let item = button(s, b.id.clone(), move |s, _| select(s, i)).w_full();
-        list = list.child(if i == p.selected {
-            item.fill(c.active)
-        } else {
-            item
-        });
+        list = list.child(if i == p.selected { item.fill(c.active) } else { item });
     }
     let mut at = a.boards.len();
     for (index, t) in a.things.iter().enumerate() {
@@ -136,32 +121,15 @@ fn inspector(s: &State, p: &Product) -> El {
         }
         for n in 0..count {
             let i = at + n;
-            let label = if count == 1 {
-                t.name.clone()
-            } else {
-                t.holes
-                    .get(n)
-                    .map_or_else(|| format!("{} {}", t.id, n + 1), ToString::to_string)
-            };
+            let label = if count == 1 { t.name.clone() } else { t.holes.get(n).map_or_else(|| format!("{} {}", t.id, n + 1), ToString::to_string) };
             let item = button(s, label, move |s, _| select(s, i)).w_full();
-            list = list.child(if i == p.selected {
-                item.fill(c.active)
-            } else {
-                item
-            });
+            list = list.child(if i == p.selected { item.fill(c.active) } else { item });
         }
         at += count;
     }
     if let Some(pose) = p.pose() {
-        list = list.child(
-            parts::section_heading(c, "Placement")
-                .px(space::ROW_PAD)
-                .py(space::ROW_PAD),
-        );
-        for (i, name) in ["X", "Y", "Z", "Turn X", "Turn Y", "Turn Z"]
-            .into_iter()
-            .enumerate()
-        {
+        list = list.child(parts::section_heading(c, "Placement").px(space::ROW_PAD).py(space::ROW_PAD));
+        for (i, name) in ["X", "Y", "Z", "Turn X", "Turn Y", "Turn Z"].into_iter().enumerate() {
             let v = if i < 3 { pose.at[i] } else { pose.turn[i - 3] };
             let value = if p.edit == Some(i) {
                 let input = rune::text_input(&p.number, ty::MONO)
@@ -172,13 +140,7 @@ fn inspector(s: &State, p: &Product) -> El {
                     .grow(1.)
                     .min_w(0.)
                     .caret(c.accent, c.text_selection)
-                    .on_edit(|s: &mut State| {
-                        &mut s
-                            .product
-                            .as_mut()
-                            .expect("assembly number belongs to a product")
-                            .number
-                    })
+                    .on_edit(|s: &mut State| &mut s.product.as_mut().expect("assembly number belongs to a product").number)
                     .on_input_key(input_key);
                 row()
                     .items_center()
@@ -189,17 +151,9 @@ fn inspector(s: &State, p: &Product) -> El {
                     .fill(c.well)
                     .border(1., c.accent)
                     .child(input)
-                    .child(
-                        text(if i < 3 { "mm" } else { "°" })
-                            .font(ty::LABEL)
-                            .color(c.ink_muted),
-                    )
+                    .child(text(if i < 3 { "mm" } else { "°" }).font(ty::LABEL).color(c.ink_muted))
             } else {
-                let label = if i < 3 {
-                    mm(v)
-                } else {
-                    crate::shell::model::angle_text(v)
-                };
+                let label = if i < 3 { mm(v) } else { crate::shell::model::angle_text(v) };
                 button(s, label.clone(), move |s, tx| {
                     if commit(s)
                         && let Some(p) = s.product.as_mut()
@@ -217,23 +171,13 @@ fn inspector(s: &State, p: &Product) -> El {
                     .items_center()
                     .gap(space::ROW_PAD)
                     .h(space::PRIMARY_H)
-                    .child(
-                        text(name)
-                            .font(ty::LABEL)
-                            .color(c.ink_muted)
-                            .w(space::ROW_H * 3.),
-                    )
+                    .child(text(name).font(ty::LABEL).color(c.ink_muted).w(space::ROW_H * 3.))
                     .child(value),
             );
         }
         if let Some(b) = a.boards.get(p.selected) {
             let path = p.loaded.dir.join(&b.project);
-            list = list.child(
-                button(s, "Open board", move |s, _| {
-                    crate::project_manager::open(s, &path, false)
-                })
-                .key("asm-open-board"),
-            );
+            list = list.child(button(s, "Open board", move |s, _| crate::project_manager::open(s, &path, false)).key("asm-open-board"));
         }
     }
     list
@@ -254,44 +198,18 @@ fn checks(s: &State, p: &Product) -> El {
         return list;
     }
     if p.checking.is_some() {
-        list = list.child(
-            text(if p.report.findings.is_empty() {
-                "Checking…"
-            } else {
-                "Checking… Previous results"
-            })
-            .font(ty::LABEL)
-            .color(c.ink_muted),
-        );
+        list = list.child(text(if p.report.findings.is_empty() { "Checking…" } else { "Checking… Previous results" }).font(ty::LABEL).color(c.ink_muted));
     }
     let mut groups = [
-        (
-            "Issues",
-            p.report
-                .findings
-                .iter()
-                .filter(|f| f.severity != Severity::Unchecked)
-                .collect::<Vec<_>>(),
-        ),
-        (
-            "Not checked",
-            p.report
-                .findings
-                .iter()
-                .filter(|f| f.severity == Severity::Unchecked)
-                .collect(),
-        ),
+        ("Issues", p.report.findings.iter().filter(|f| f.severity != Severity::Unchecked).collect::<Vec<_>>()),
+        ("Not checked", p.report.findings.iter().filter(|f| f.severity == Severity::Unchecked).collect()),
         ("Changes since acceptance", p.changes.iter().collect()),
     ];
     if !p.changes.is_empty() {
         groups.rotate_right(1);
     }
     for (title, items) in groups {
-        list = list.child(
-            parts::section_heading(c, format!("{title}   {}", items.len()))
-                .px(space::ROW_PAD)
-                .py(space::ROW_PAD),
-        );
+        list = list.child(parts::section_heading(c, format!("{title}   {}", items.len())).px(space::ROW_PAD).py(space::ROW_PAD));
         for (idx, f) in items.into_iter().enumerate() {
             let marks: Vec<_> = f
                 .places
@@ -329,20 +247,9 @@ fn checks(s: &State, p: &Product) -> El {
                             .size(space::ROW_PAD, space::ROW_PAD)
                             .mt(crate::theme::step::S1)
                             .radius(radius::FULL)
-                            .fill(if f.severity == Severity::Error {
-                                c.error
-                            } else {
-                                c.ink_muted
-                            }),
+                            .fill(if f.severity == Severity::Error { c.error } else { c.ink_muted }),
                     )
-                    .child(
-                        text(f.message.clone())
-                            .wrap()
-                            .font(ty::BODY)
-                            .color(c.ink)
-                            .min_w(0.)
-                            .shrink(),
-                    ),
+                    .child(text(f.message.clone()).wrap().font(ty::BODY).color(c.ink).min_w(0.).shrink()),
             );
         }
     }
@@ -356,11 +263,7 @@ fn checks(s: &State, p: &Product) -> El {
         list = list.child(
             button(s, "Accept revision", |s, _| {
                 change(s, |p| {
-                    let at = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .unwrap_or_default()
-                        .as_secs()
-                        .to_string();
+                    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs().to_string();
                     p.loaded.assembly.accepted = Some(revision::accept(&p.loaded, &p.report, at));
                 })
             })
@@ -381,15 +284,8 @@ pub(in crate::shell) fn view(s: &State, p: &Product, frame: &frame::Frame) -> El
         .px(space::DIALOG_PAD)
         .items_center()
         .gap(space::ROW_PAD)
-        .child(
-            text(s.doc.project.clone())
-                .font(ty::BODY_STRONG)
-                .color(c.ink),
-        )
-        .children(
-            p.dirty()
-                .then(|| text("Edited").font(ty::LABEL).color(c.ink_muted)),
-        )
+        .child(text(s.doc.project.clone()).font(ty::BODY_STRONG).color(c.ink))
+        .children(p.dirty().then(|| text("Edited").font(ty::LABEL).color(c.ink_muted)))
         .child(spacer())
         .child(button(s, "Undo", |s, _| history(s, false)))
         .child(button(s, "Redo", |s, _| history(s, true)))
@@ -435,51 +331,31 @@ pub(in crate::shell) fn view(s: &State, p: &Product, frame: &frame::Frame) -> El
         middle = middle.child(connections::view(s, p));
     } else if p.loaded.assembly.boards.is_empty() {
         middle = middle
-            .child(
-                text("Place the first board")
-                    .font(ty::BODY_STRONG)
-                    .color(c.ink),
-            )
+            .child(text("Place the first board").font(ty::BODY_STRONG).color(c.ink))
             .child(button(s, "Choose a KiCad project", choose_board).fill(c.raised));
     } else {
         middle = middle.child(canvas::view(
             s,
             p,
-            (frame.window[0] - super::super::layers_panel::WIDTH - super::super::checks::PANEL_W)
-                .min(frame.window[1] - frame::BAR_H - space::CONTROL * 3.),
+            (frame.window[0] - super::super::layers_panel::WIDTH - super::super::checks::PANEL_W).min(frame.window[1] - frame::BAR_H - space::CONTROL * 3.),
         ));
     }
-    let mut palette = row()
-        .h(space::CONTROL)
-        .items_center()
-        .fill(c.raised)
-        .radius(radius::CONTROL);
-    for (name, mode) in [
-        ("Place", Mode::Place),
-        ("Connect", Mode::Connect),
-        ("Hardware", Mode::Hardware),
-        ("Make", Mode::Make),
-    ] {
+    let mut palette = row().h(space::CONTROL).items_center().fill(c.raised).radius(radius::CONTROL);
+    for (name, mode) in [("Place", Mode::Place), ("Connect", Mode::Connect), ("Hardware", Mode::Hardware), ("Make", Mode::Make)] {
         let item = button(s, name, move |s, _| {
             if let Some(p) = s.product.as_mut() {
                 p.mode = mode;
             }
         })
         .key(format!("asm-{name}"));
-        palette = palette.child(if mode == p.mode {
-            item.fill(c.active)
-        } else {
-            item
-        });
+        palette = palette.child(if mode == p.mode { item.fill(c.active) } else { item });
     }
     middle = middle.child(spacer()).child(palette).pb(space::DIALOG_PAD);
-    let body = row()
-        .w_full()
-        .grow(1.)
-        .min_h(0.)
-        .child(panel(s, super::super::layers_panel::WIDTH, inspector(s, p)))
-        .child(middle)
-        .child(panel(s, super::super::checks::PANEL_W, checks(s, p)));
+    let body = row().w_full().grow(1.).min_h(0.).child(panel(s, super::super::layers_panel::WIDTH, inspector(s, p))).child(middle).child(panel(
+        s,
+        super::super::checks::PANEL_W,
+        checks(s, p),
+    ));
     col()
         .key("shell")
         .w_full()
@@ -529,9 +405,7 @@ pub(in crate::shell) fn key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             Key::Text(t) if t.eq_ignore_ascii_case("h") => p.mode = Mode::Hardware,
             Key::Text(t) if t.eq_ignore_ascii_case("m") => p.mode = Mode::Make,
             Key::Text(t) if t.eq_ignore_ascii_case("p") => p.mode = Mode::Place,
-            Key::Text(t)
-                if p.pose().is_some() && ["x", "y", "z"].contains(&t.to_lowercase().as_str()) =>
-            {
+            Key::Text(t) if p.pose().is_some() && ["x", "y", "z"].contains(&t.to_lowercase().as_str()) => {
                 let axis = match t.to_lowercase().as_str() {
                     "x" => 0,
                     "y" => 1,
@@ -545,9 +419,7 @@ pub(in crate::shell) fn key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 p.marked.clear();
                 canvas::redraw(s);
             }
-            Key::Text(t) if t.eq_ignore_ascii_case("i") && p.mode == Mode::Connect => {
-                connections::import(s, tx)
-            }
+            Key::Text(t) if t.eq_ignore_ascii_case("i") && p.mode == Mode::Connect => connections::import(s, tx),
             _ => return false,
         }
     }

@@ -12,7 +12,7 @@ pub(super) struct Canvas {
     measure: String,
     preview: Option<Pose>,
     pending: bool,
-    tilt: bool,
+    pub(super) tilt: bool,
     pub(super) scene: Option<std::sync::Arc<render::Scene>>,
     next: Option<mpsc::Receiver<Result<Vec<u8>, String>>>,
 }
@@ -30,32 +30,18 @@ impl Canvas {
     fn shot(&self, p: &Product) -> render::Shot {
         let mut hidden = self.hidden.clone();
         let marked = &p.marked;
-        let pins: Vec<_> = marked
-            .iter()
-            .filter_map(|m| m.parse::<PinRef>().ok())
-            .collect();
+        let pins: Vec<_> = marked.iter().filter_map(|m| m.parse::<PinRef>().ok()).collect();
         if !pins.is_empty() {
             let a = &p.loaded.assembly;
             hidden.extend(a.things.iter().map(|t| t.id.clone()));
-            hidden.extend(
-                a.boards
-                    .iter()
-                    .filter(|b| !pins.iter().any(|pin| pin.part.board == b.id))
-                    .map(|b| b.id.clone()),
-            );
+            hidden.extend(a.boards.iter().filter(|b| !pins.iter().any(|pin| pin.part.board == b.id)).map(|b| b.id.clone()));
         }
         render::Shot {
             size: SIZE,
             tilt_degrees: if self.tilt { 0. } else { 35. },
             turn_degrees: 0.,
             hidden,
-            marked: marked
-                .iter()
-                .map(|m| {
-                    m.rsplit_once('.')
-                        .map_or(m.clone(), |(part, _)| part.to_owned())
-                })
-                .collect(),
+            marked: marked.iter().map(|m| m.rsplit_once('.').map_or(m.clone(), |(part, _)| part.to_owned())).collect(),
             apart: 0.,
         }
     }
@@ -169,25 +155,14 @@ fn snap(p: &Product, pose: &mut Pose, threshold: f64) -> String {
     let mut best = [threshold; 2];
     let mut delta = [0.; 2];
     let mut cue = String::new();
-    let targets: Vec<_> = l
-        .assembly
-        .boards
-        .iter()
-        .filter(|b| b.id != moving.id)
-        .filter_map(|b| Some((b, bounds(l, b)?)))
-        .collect();
+    let targets: Vec<_> = l.assembly.boards.iter().filter(|b| b.id != moving.id).filter_map(|b| Some((b, bounds(l, b)?))).collect();
     for (b, other) in &targets {
         if let (Some(one), Some(two)) = (l.boards.get(&moving.id), l.boards.get(&b.id)) {
             for first in &one.board.footprints {
                 let Some(kind @ ('H' | 'J' | 'P')) = first.reference().chars().next() else {
                     continue;
                 };
-                for second in two
-                    .board
-                    .footprints
-                    .iter()
-                    .filter(|f| f.reference().starts_with(kind))
-                {
+                for second in two.board.footprints.iter().filter(|f| f.reference().starts_with(kind)) {
                     let a = moving.world(first.pos, 0.);
                     let z = b.world(second.pos, 0.);
                     if (a[0] - z[0]).hypot(a[1] - z[1]) < threshold {
@@ -232,11 +207,7 @@ fn snap(p: &Product, pose: &mut Pose, threshold: f64) -> String {
 
 fn drag(s: &mut State, d: &mut Drag, mode: Mode, scale: f64, center: [f64; 2]) {
     let Some(p) = s.product.as_mut() else { return };
-    let tilt = if p.canvas.tilt {
-        1.
-    } else {
-        35_f64.to_radians().cos()
-    };
+    let tilt = if p.canvas.tilt { 1. } else { 35_f64.to_radians().cos() };
     if d.phase == Phase::Down {
         if matches!(mode, Mode::Plane) {
             let x = (d.x - d.w / 2.) as f64 / scale + center[0];
@@ -252,10 +223,7 @@ fn drag(s: &mut State, d: &mut Drag, mode: Mode, scale: f64, center: [f64; 2]) {
             if let Some((i, _)) = hardware {
                 p.selected = a.boards.len() + i;
             } else if let Some(i) = a.boards.iter().position(|b| {
-                !hidden.contains(&b.id)
-                    && bounds(&p.loaded, b).is_some_and(|[lo, hi]| {
-                        (lo[0]..=hi[0]).contains(&x) && (lo[1]..=hi[1]).contains(&y)
-                    })
+                !hidden.contains(&b.id) && bounds(&p.loaded, b).is_some_and(|[lo, hi]| (lo[0]..=hi[0]).contains(&x) && (lo[1]..=hi[1]).contains(&y))
             }) {
                 p.selected = i;
             } else {
@@ -279,16 +247,8 @@ fn drag(s: &mut State, d: &mut Drag, mode: Mode, scale: f64, center: [f64; 2]) {
         Mode::Plane => {
             pose.at[0] += dx;
             pose.at[1] -= dy / tilt;
-            let cue = if dx != 0. || dy != 0. {
-                snap(p, &mut pose, 6. / scale)
-            } else {
-                String::new()
-            };
-            if cue.is_empty() {
-                format!("X {}   Y {}", mm(pose.at[0]), mm(pose.at[1]))
-            } else {
-                cue
-            }
+            let cue = if dx != 0. || dy != 0. { snap(p, &mut pose, 6. / scale) } else { String::new() };
+            if cue.is_empty() { format!("X {}   Y {}", mm(pose.at[0]), mm(pose.at[1])) } else { cue }
         }
         Mode::Height => {
             pose.at[2] -= dy;
@@ -321,13 +281,7 @@ pub(super) fn view(s: &State, p: &Product, width: f32) -> El {
     let mut lo = [f64::INFINITY; 2];
     let mut hi = [f64::NEG_INFINITY; 2];
     let shot = p.canvas.shot(p);
-    for b in p
-        .loaded
-        .assembly
-        .boards
-        .iter()
-        .filter(|b| !shot.hidden.contains(&b.id))
-    {
+    for b in p.loaded.assembly.boards.iter().filter(|b| !shot.hidden.contains(&b.id)) {
         if let Some([a, z]) = bounds(&p.loaded, b) {
             for i in 0..2 {
                 lo[i] = lo[i].min(a[i]);
@@ -336,8 +290,7 @@ pub(super) fn view(s: &State, p: &Product, width: f32) -> El {
         }
     }
     let center = [(lo[0] + hi[0]) / 2., (lo[1] + hi[1]) / 2.];
-    let scale =
-        (0.9 * (f64::from(w) / (hi[0] - lo[0])).min(f64::from(h) / (hi[1] - lo[1]))).max(0.01);
+    let scale = (0.9 * (f64::from(w) / (hi[0] - lo[0])).min(f64::from(h) / (hi[1] - lo[1]))).max(0.01);
     let mut image = el()
         .key("asm-canvas")
         .size(w, h)
@@ -359,50 +312,25 @@ pub(super) fn view(s: &State, p: &Product, width: f32) -> El {
     if let Some(pixels) = &p.canvas.pixels {
         image = image.pixels_fit(pixels, SurfaceFit::Fit);
     } else {
-        image = image.child(
-            text(if p.checking.is_some() {
-                "Loading models…"
-            } else {
-                "Choose a board project."
-            })
-            .font(ty::LABEL)
-            .color(c.ink_muted),
-        );
+        image = image.child(text(if p.checking.is_some() { "Loading models…" } else { "Choose a board project." }).font(ty::LABEL).color(c.ink_muted));
     }
     let project = |[x, y, z]: [f64; 3]| {
-        let (sin, cos) = if p.canvas.tilt {
-            (0., 1.)
-        } else {
-            35_f64.to_radians().sin_cos()
-        };
-        [
-            w / 2. + ((x - center[0]) * scale) as f32,
-            h / 2. - (((y - center[1]) * cos + z * sin) * scale) as f32,
-        ]
+        let (sin, cos) = if p.canvas.tilt { (0., 1.) } else { 35_f64.to_radians().sin_cos() };
+        [w / 2. + ((x - center[0]) * scale) as f32, h / 2. - (((y - center[1]) * cos + z * sin) * scale) as f32]
     };
     if let Some(pose) = p.canvas.preview {
         let [x, y] = project(pose.at);
         let size = space::ROW_PAD;
-        image = image
-            .child(
-                el().size(size, size)
-                    .absolute(x - size / 2., y - size / 2.)
-                    .radius(radius::FULL)
-                    .fill(c.accent),
-            )
-            .child(
-                row()
-                    .absolute(
-                        x.clamp(0., (w - space::ROW_H * 6.).max(0.)),
-                        (y - space::HEADER_H).max(0.),
-                    )
-                    .px(space::ROW_PAD)
-                    .h(space::FIELD_H)
-                    .items_center()
-                    .fill(c.raised)
-                    .radius(radius::FIELD)
-                    .child(text(p.canvas.measure.clone()).font(ty::MONO).color(c.ink)),
-            );
+        image = image.child(el().size(size, size).absolute(x - size / 2., y - size / 2.).radius(radius::FULL).fill(c.accent)).child(
+            row()
+                .absolute(x.clamp(0., (w - space::ROW_H * 6.).max(0.)), (y - space::HEADER_H).max(0.))
+                .px(space::ROW_PAD)
+                .h(space::FIELD_H)
+                .items_center()
+                .fill(c.raised)
+                .radius(radius::FIELD)
+                .child(text(p.canvas.measure.clone()).font(ty::MONO).color(c.ink)),
+        );
     }
     for (index, mark) in p.marked.iter().enumerate() {
         let Ok(pin) = mark.parse::<PinRef>() else {
@@ -416,42 +344,24 @@ pub(super) fn view(s: &State, p: &Product, width: f32) -> El {
         };
         let [x, y] = project(link.world(pad.pos, 0.));
         let size = space::ROW_PAD;
-        let dy = if index % 2 == 0 {
-            -space::HEADER_H
-        } else {
-            space::DIALOG_PAD
-        };
-        image = image
-            .child(
-                el().size(size, size)
-                    .absolute(x - size / 2., y - size / 2.)
-                    .radius(radius::FULL)
-                    .fill(c.error),
-            )
-            .child(
-                row()
-                    .absolute(
-                        (x - space::ROW_H).clamp(0., (w - space::ROW_H * 4.).max(0.)),
-                        (y + dy).clamp(0., h - space::FIELD_H),
-                    )
-                    .h(space::FIELD_H)
-                    .px(space::ROW_PAD)
-                    .items_center()
-                    .radius(radius::FIELD)
-                    .fill(c.raised)
-                    .child(text(mark.clone()).font(ty::MONO).color(c.ink)),
-            );
+        let dy = if index % 2 == 0 { -space::HEADER_H } else { space::DIALOG_PAD };
+        image = image.child(el().size(size, size).absolute(x - size / 2., y - size / 2.).radius(radius::FULL).fill(c.error)).child(
+            row()
+                .absolute((x - space::ROW_H).clamp(0., (w - space::ROW_H * 4.).max(0.)), (y + dy).clamp(0., h - space::FIELD_H))
+                .h(space::FIELD_H)
+                .px(space::ROW_PAD)
+                .items_center()
+                .radius(radius::FIELD)
+                .fill(c.raised)
+                .child(text(mark.clone()).font(ty::MONO).color(c.ink)),
+        );
     }
-    let mut controls = row().items_center().child(button(
-        s,
-        if p.canvas.tilt { "Angled view" } else { "Top" },
-        |s, _| {
-            if let Some(p) = s.product.as_mut() {
-                p.canvas.tilt = !p.canvas.tilt;
-            }
-            redraw(s);
-        },
-    ));
+    let mut controls = row().items_center().child(button(s, if p.canvas.tilt { "Angled view" } else { "Top" }, |s, _| {
+        if let Some(p) = s.product.as_mut() {
+            p.canvas.tilt = !p.canvas.tilt;
+        }
+        redraw(s);
+    }));
     for (name, mode) in [("Height", Mode::Height), ("Rotate", Mode::Turn)] {
         controls = controls.child(
             row()
@@ -468,29 +378,19 @@ pub(super) fn view(s: &State, p: &Product, width: f32) -> El {
                 .child(text(name).font(ty::LABEL_STRONG).color(c.ink)),
         );
     }
-    for thing in p
-        .loaded
-        .assembly
-        .things
-        .iter()
-        .filter(|t| t.role == Role::Case)
-    {
+    for thing in p.loaded.assembly.things.iter().filter(|t| t.role == Role::Case) {
         let id = thing.id.clone();
         let hidden = p.canvas.hidden.contains(&id);
-        controls = controls.child(button(
-            s,
-            format!("{} {}", if hidden { "Show" } else { "Hide" }, id),
-            move |s, _| {
-                if let Some(p) = s.product.as_mut() {
-                    if hidden {
-                        p.canvas.hidden.retain(|key| key != &id);
-                    } else {
-                        p.canvas.hidden.push(id.clone());
-                    }
+        controls = controls.child(button(s, format!("{} {}", if hidden { "Show" } else { "Hide" }, id), move |s, _| {
+            if let Some(p) = s.product.as_mut() {
+                if hidden {
+                    p.canvas.hidden.retain(|key| key != &id);
+                } else {
+                    p.canvas.hidden.push(id.clone());
                 }
-                redraw(s);
-            },
-        ));
+            }
+            redraw(s);
+        }));
     }
     col().items_center().child(image).child(controls)
 }
