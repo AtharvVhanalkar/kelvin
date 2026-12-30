@@ -19,6 +19,15 @@ fn only_agents_on_the_given_folders_are_found_and_a_listed_key_comes_from_the_en
     std::fs::set_permissions(&codex, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     std::fs::write(bin.join("droid"), "not executable").unwrap();
     let dirs = agents::search_dirs(Some(bin.as_os_str()), Some(&dir.join("home")));
+    #[cfg(unix)]
+    {
+        for folder in [".opencode/bin", ".bun/bin"] {
+            let folder = dir.join("home").join(folder);
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::copy(&codex, folder.join("opencode")).unwrap();
+        }
+        assert_eq!(agents::find_program("opencode", &dirs), Some(dir.join("home/.opencode/bin/opencode")), "the copy of OpenCode's own installer comes before an old one of a package manager");
+    }
     let detected = agents::detect(&dirs);
     let found: Vec<(String, Like)> = detected.iter().map(|agent| (agent.name.clone(), agent.like)).collect();
     if cfg!(unix) {
