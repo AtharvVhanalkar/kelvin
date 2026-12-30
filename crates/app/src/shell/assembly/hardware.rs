@@ -81,14 +81,20 @@ fn step(_s: &mut State, tx: &mut Tx, role: Role) {
 
 fn import_case(s: &mut State) {
     change(s, |p| {
-        let mut files = kelvin_ax::enclosure::models(&p.loaded.dir);
+        let mut files = Vec::new();
         let mut pose = Pose { at: [0.; 3], turn: [0.; 3] };
-        if files.is_empty()
-            && let Some(b) = p.loaded.assembly.boards.get(p.selected)
-            && let Some(folder) = p.loaded.boards.get(&b.id).and_then(|board| board.file.parent())
-        {
-            files = kelvin_ax::enclosure::models(folder);
-            pose = b.pose;
+        if kelvin_ax::enclosure::saved(&p.loaded.dir).is_some_and(|case| !case.board["assembly_origin"].is_null()) {
+            files = kelvin_ax::enclosure::models(&p.loaded.dir);
+        }
+        let boards = &p.loaded.assembly.boards;
+        for link in boards.get(p.selected).into_iter().chain(boards) {
+            if files.is_empty()
+                && let Some(board) = p.loaded.boards.get(&link.id)
+                && let Some(folder) = board.file.parent()
+            {
+                files = kelvin_ax::enclosure::models(folder);
+                pose = link.case_pose(f64::from(board.board.design.board_thickness) / 1e6);
+            }
         }
         if files.is_empty() {
             p.error = "No saved case here. Add a case from STEP.".into();

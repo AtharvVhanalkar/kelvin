@@ -59,6 +59,12 @@ impl Product {
         self.saved.as_ref() != Some(&self.loaded.assembly)
     }
 
+    pub(crate) fn discard(&mut self) {
+        if !self.recovery && !self.path.as_os_str().is_empty() {
+            self.clear_backup();
+        }
+    }
+
     fn clear_backup(&mut self) {
         let copy = backup(&self.path);
         if copy.is_file()
@@ -244,6 +250,38 @@ pub(crate) fn open(s: &mut State, path: PathBuf) {
             }
         }
     }
+}
+
+pub(super) fn edited(s: &State, path: &Path) -> bool {
+    std::iter::once(s).chain(s.workspace.parked()).filter_map(|tab| tab.product.as_ref()).any(|p| p.path == path && p.dirty())
+}
+
+pub(super) fn reload(s: &mut State, path: &Path) {
+    fn tab(s: &mut State, path: &Path) {
+        let waker = s.waker.clone();
+        let Some(p) = s.product.as_mut().filter(|p| p.path == path && !p.dirty()) else { return };
+        match Loaded::open(path) {
+            Ok(loaded) => {
+                p.saved = Some(loaded.assembly.clone());
+                p.loaded = loaded;
+                p.undo.clear();
+                p.redo.clear();
+                p.selected = 0;
+                p.edit = None;
+                p.first = None;
+                p.proposal = None;
+                p.marked.clear();
+                p.canvas.scene = None;
+                p.canvas.contact = None;
+                p.generation += 1;
+                p.error.clear();
+                p.start(waker);
+            }
+            Err(e) => p.error = format!("Cannot read the merged assembly. Close it and open it again. {e}"),
+        }
+    }
+    s.workspace.parked_mut().for_each(|parked| tab(parked, path));
+    tab(s, path);
 }
 
 fn install(s: &mut State, path: PathBuf, loaded: Loaded, saved: bool) {

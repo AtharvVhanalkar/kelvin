@@ -103,7 +103,12 @@ fn open(file: &Path, cases: &[PathBuf]) -> Result<Loaded, String> {
     let mut loaded = Loaded::of(file.parent().unwrap_or(Path::new("")).into(), product);
     if let Some(one) = loaded.boards.get("main") {
         let c = board_edges_bbox(&one.board).centre();
-        loaded.assembly.boards[0].origin = [f64::from(c.x) / 1e6, f64::from(c.y) / 1e6];
+        let link = &mut loaded.assembly.boards[0];
+        link.origin = [f64::from(c.x) / 1e6, f64::from(c.y) / 1e6];
+        let pose = link.case_pose(f64::from(one.board.design.board_thickness) / 1e6);
+        for case in &mut loaded.assembly.things {
+            case.places = vec![pose];
+        }
     }
     Ok(loaded)
 }

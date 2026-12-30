@@ -29,6 +29,10 @@ impl BoardLink {
     pub fn world(&self, point: V2, above_top: f64) -> [f64; 3] {
         self.pose.place(self.local(point, above_top))
     }
+
+    pub fn case_pose(&self, thickness: f64) -> Pose {
+        Pose { at: self.pose.place([-self.origin[0], self.origin[1], -thickness / 2.]), turn: self.pose.turn }.rounded()
+    }
 }
 
 impl super::Assembly {

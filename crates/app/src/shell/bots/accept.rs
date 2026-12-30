@@ -240,6 +240,7 @@ pub(super) fn poll(s: &mut State) -> bool {
             Err(_) => s.bots.problem = Some("Delivery stopped. Check the assembly files.".into()),
             Ok(Err(error)) => s.bots.problem = Some(error),
             Ok(Ok(crew::ProductResult::Applied)) => {
+                crate::shell::assembly::reload(s, &project);
                 s.bots.put.done.insert(id.clone(), Done { at, nonce: s.engine_nonce, project, revision: 0 });
                 settled(s, &id);
             }
@@ -349,7 +350,7 @@ fn act_on_intent(s: &mut State) -> bool {
         || wanted == Wanted::Auto && (!s.bots.delivery.automatic(chat) || chat.held || s.bots.feed.is_none()) { return true; }
     let project = project.to_owned();
     if kelvin_ax::assembly::is_file(&project) {
-        if s.unsaved_work() {
+        if s.unsaved_work() || crate::shell::assembly::edited(s, &project) {
             s.bots.problem = Some("Save or undo your edits before merging the assembly.".into());
             return true;
         }
@@ -483,12 +484,18 @@ pub(super) fn card(s: &State, chat: &Chat) -> Option<El> {
                 .child(asks(s, bot, who, &format!("changed {project}")).grow(1.0))
                 .children(fresh.then(|| button(kit, "bots-put-undo", "Undo", Weight::Secondary).on_press(move |s: &mut State| {
                     if !s.bots.put.done.get(&id).is_some_and(|done| done.at == at && done.current(s)) { return; }
-                    if kelvin_ax::assembly::is_file(&s.bots.put.done[&id].project) {
+                    let project = s.bots.put.done[&id].project.clone();
+                    if kelvin_ax::assembly::is_file(&project) {
+                        if crate::shell::assembly::edited(s, &project) {
+                            s.bots.problem = Some("Save or undo your edits before taking the bots' changes back.".into());
+                            return;
+                        }
                         let Some(home) = &s.bots.store.home else { return };
                         if let Err(problem) = crew::undo_product(&crew::crews(&home.work).join(&id)) {
                             s.bots.problem = Some(problem);
                             return;
                         }
+                        crate::shell::assembly::reload(s, &project);
                     } else { s.history(false); }
                     s.bots.put.done.remove(&id);
                 })))));

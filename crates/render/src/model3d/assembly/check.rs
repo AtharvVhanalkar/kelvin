@@ -361,6 +361,11 @@ fn holes(loaded: &Loaded, out: &mut Vec<Finding>) {
 
 const MATE_GAP: f64 = 0.5;
 const MATE_SLIP: f64 = 0.5;
+const ROW_SLIP: f64 = 0.9;
+
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a.iter().zip(b).map(|(x, y)| x * y).sum()
+}
 
 fn mates(loaded: &Loaded, placed: &[Placed], out: &mut Vec<Finding>) {
     let mut seen = std::collections::BTreeSet::new();
@@ -417,17 +422,27 @@ fn mates(loaded: &Loaded, placed: &[Placed], out: &mut Vec<Finding>) {
             continue;
         }
         let row = link.pose.turn_only([long.1[0], long.1[1], 0.]);
+        let across = link.pose.turn_only([short.1[0], short.1[1], 0.]);
+        let normal = |link: &kelvin_engine::assembly::BoardLink| link.pose.turn_only([0., 0., 1.]);
+        let face = normal(link);
+        let level = loaded.link(&b.board).is_some_and(|other| dot(face, normal(other)).abs() > 0.99);
         let pads = loaded.assembly.links.iter().filter(|l| l.kind == LinkKind::Mate).flat_map(|l| &l.pins).filter(|[x, y]| &x.part == a && &y.part == b);
         let spot = |pin: &kelvin_engine::assembly::PinRef| {
             let (link, _, fp) = loaded.part(&pin.part)?;
             Some(link.world(fp.pads.iter().find(|p| p.number == pin.pin)?.pos, 0.))
         };
-        let slip = pads
+        let steps: Vec<[f64; 3]> = pads
             .filter_map(|[x, y]| {
                 let (p, q) = (spot(x)?, spot(y)?);
-                Some((0..3).map(|i| (q[i] - p[i]) * row[i]).sum::<f64>().abs())
+                Some(std::array::from_fn(|i| q[i] - p[i]))
             })
-            .fold(0., f64::max);
+            .collect();
+        let mean = |axis: [f64; 3]| (steps.iter().map(|step| dot(*step, axis)).sum::<f64>() / steps.len() as f64).abs();
+        let mut slip = steps.iter().map(|step| dot(*step, row).abs()).fold(0., f64::max);
+        let aside = mean(across);
+        if slip <= MATE_SLIP && level && aside > ROW_SLIP && mean(face) > aside {
+            slip = aside;
+        }
         if slip > MATE_SLIP {
             say(Severity::Error, Some(link.world(fp.pos, 0.)), format!("The pins of {a} and {b} miss each other by {slip:.2} mm. Move or turn {}.", b.board));
         }
