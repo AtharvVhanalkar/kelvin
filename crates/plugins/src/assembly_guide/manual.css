@@ -17,6 +17,7 @@ figcaption:has(span:nth-child(4)) span{position:static;transform:none}
 .pair strong{padding:0 .55em}
 .pair i{border:1px solid #546167;height:5px;border-radius:4px;print-color-adjust:exact}
 table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums;margin:16px 0}
+th{white-space:nowrap}
 td,th{text-align:left;vertical-align:top;padding:8px 6px;border-bottom:1px solid #dae1e2}
 tr,figure,.pair{break-inside:avoid}
 @media screen and (max-width:720px){
