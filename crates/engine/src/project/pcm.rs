@@ -156,7 +156,7 @@ pub fn download_with_progress(url: &str, limit: u64, progress: crate::http_lib::
     download_archive(url, limit, None, progress)
 }
 
-fn download_archive(url: &str, limit: u64, stop: Option<&AtomicBool>, progress: crate::http_lib::transport::Progress) -> Result<Vec<u8>, PcmError> {
+pub fn download_archive(url: &str, limit: u64, stop: Option<&AtomicBool>, progress: crate::http_lib::transport::Progress) -> Result<Vec<u8>, PcmError> {
     let path = match url.strip_prefix("file://") {
         Some(rest) => PathBuf::from(rest.strip_prefix('/').filter(|r| cfg!(windows) && r.as_bytes().get(1) == Some(&b':')).unwrap_or(rest)),
         None if url.starts_with("http://") || url.starts_with("https://") => {
@@ -356,6 +356,16 @@ fn registry(folder: &Path) -> io::Result<Option<String>> {
     }
 }
 
+#[derive(serde::Deserialize)]
+struct Registry {
+    packages: Vec<InstallationEntry>,
+}
+
+pub fn registered_packages(settings: &Path) -> io::Result<Vec<InstallationEntry>> {
+    let Some(text) = registry(settings)? else { return Ok(Vec::new()) };
+    Ok(serde_json::from_str::<Registry>(&text)?.packages)
+}
+
 pub struct ContentManager {
     registry: Result<Option<String>, String>,
     pub third_party: PathBuf,
@@ -415,9 +425,7 @@ impl ContentManager {
         let mut installed = BTreeMap::new();
         let registry = registry(&settings_dir).and_then(|contents| {
             if let Some(text) = &contents {
-                #[derive(serde::Deserialize)]
-                struct List { packages: Vec<InstallationEntry> }
-                for entry in serde_json::from_str::<List>(text)?.packages {
+                for entry in serde_json::from_str::<Registry>(text)?.packages {
                     installed.insert(entry.package.identifier.clone(), entry);
                 }
             }
@@ -647,6 +655,19 @@ impl ContentManager {
             return Err(io::Error::other("The installed package list changed. Refresh and try again."));
         }
         Ok(lock)
+    }
+
+    pub fn installed_revision(&self) -> Option<&str> {
+        self.registry.as_ref().ok()?.as_deref()
+    }
+
+    pub fn set_plugin_enabled(&self, id: &str, revision: Option<&str>, enabled: bool) -> io::Result<BTreeSet<String>> {
+        let _lock = self.lock_registry()?;
+        if revision != self.installed_revision() || !self.installed.contains_key(id) {
+            return Err(io::Error::other("The installed package list changed. Refresh and check the plugin before continuing."));
+        }
+        set_held(&self.settings_dir, id, !enabled)?;
+        held_packages(&self.settings_dir)
     }
 
     fn write_registry(&mut self) -> io::Result<()> {

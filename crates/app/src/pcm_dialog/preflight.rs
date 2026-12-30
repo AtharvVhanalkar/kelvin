@@ -66,7 +66,7 @@ pub fn checks(package: &Package, version: &PackageVersion, probe: Option<&Probe>
     let minimum = installed.and_then(|i| i.min_python.as_deref());
     let python = match probe {
         None => check("Python", Unknown, "Checking…"),
-        Some(Probe { python: None, .. }) => check("Python", Needed, "Choose Python 3 in Preferences, Plugins."),
+        Some(Probe { python: None, .. }) => check("Python", Needed, "Python 3 is missing or could not start."),
         Some(Probe { python: Some(found), .. }) if minimum.and_then(parse_version).is_some_and(|wanted| *found < wanted) => {
             check("Python", Needed, format!("Needs {} or newer", minimum.unwrap_or_default()))
         }
@@ -74,8 +74,11 @@ pub fn checks(package: &Package, version: &PackageVersion, probe: Option<&Probe>
     };
     list.push(python);
     if let Some(probe) = probe.filter(|probe| probe.python.is_some()) {
+        if version.runtime != Some(PackageRuntime::Ipc) && !probe.bridge {
+            list.push(check("Plugin API", Needed, "Kelvin could not load pcbnew and kicad-python."));
+        }
         if needs_wx(package, version) {
-            let hint = if cfg!(target_os = "linux") { "Install wxPython with your system package manager." } else { "Needed for the plugin window." };
+            let hint = "Cannot open the plugin window.";
             list.push(if probe.wx { check("wxPython", Ready, "Ready") } else { check("wxPython", Needed, hint) });
         }
         if package.identifier == "com.github.yaqwsx.kikit" {

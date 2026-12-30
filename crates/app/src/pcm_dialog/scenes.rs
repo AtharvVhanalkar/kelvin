@@ -64,7 +64,7 @@ fn package(identifier: &str, name: &str, kind: &str, description: &str, full: &s
     })
 }
 
-pub(super) fn write_repository(root: &Path, url: &dyn Fn(&str) -> String) -> String {
+fn write_repository(root: &Path, url: &dyn Fn(&str) -> String) -> String {
     let repo = root.join("repo");
     std::fs::create_dir_all(&repo).expect("the repository folder is writable");
     let v1 = package_zip("org.example.fancy", "Fancy Footprints", "1.0.0", &[("footprints/Fancy.pretty/A.kicad_mod", "(footprint \"A\")"), ("footprints/user.txt", "one")]);
@@ -106,17 +106,13 @@ pub(super) fn write_repository(root: &Path, url: &dyn Fn(&str) -> String) -> Str
     url("repository.json")
 }
 
-pub(super) fn setup_at(root: &Path, repository_url: &str) -> Setup {
-    Setup { third_party: root.join("3rdparty"), settings_dir: root.join("settings"), cache_dir: root.join("cache"), repositories: vec![("Example repository".to_owned(), repository_url.to_owned())] }
-}
-
 pub(super) fn local_setup(s: &mut State, name: &str) -> Setup {
     let scene_dir = crate::shell::scene_dir::SceneDir::new(name);
     let root = scene_dir.path().to_path_buf();
     s.manager.scene_dir = Some(scene_dir);
     let repo = root.join("repo");
     let url = write_repository(&root, &|file: &str| file_url(&repo.join(file)));
-    setup_at(&root, &url)
+    Setup { third_party: root.join("3rdparty"), settings_dir: root.join("settings"), cache_dir: root.join("cache"), repositories: vec![("Example repository".to_owned(), url)] }
 }
 
 fn opened(s: &mut State, name: &str, installed: bool) {
@@ -250,8 +246,8 @@ fn html_bom() -> kelvin_engine::project::pcm_data::Package {
 
 fn without_wx(s: &mut State) {
     let pcm = s.pcm.as_mut().expect("open");
-    pcm.probe = Some(super::preflight::Probe { interpreter: "python3".into(), python: Some((3, 13, 1)), wx: false, kikit: false });
-    pcm.offer_wx = true;
+    pcm.probe = Some(super::preflight::Probe { interpreter: "python3".into(), python: Some((3, 13, 1)), wx: false, bridge: true, kikit: false });
+    pcm.offer_python = true;
 }
 
 pub fn setup(s: &mut State) {

@@ -7,15 +7,32 @@ use serde_json::Value;
 
 use super::{Spawned, python_environments_path, setup_log_path};
 
-const PROBE: &str = "import importlib.util, site, sys\nsys.path.append(site.getusersitepackages())\nprint(*sys.version_info[:3], file=sys.stderr)\nfor name in ('wx', 'kikit'):\n    print(int(importlib.util.find_spec(name) is not None), file=sys.stderr)";
+const PROBE: &str = r"import importlib.util, site, sys
+sys.path.append(site.getusersitepackages())
+try:
+    import wx, wx.adv, wx.grid
+    ready = True
+except Exception:
+    ready = False
+try:
+    if not sys.argv[1]: raise ImportError
+    sys.path.insert(0, sys.argv[1])
+    import pcbnew._runner, pynng
+    bridge = True
+except Exception:
+    bridge = False
+print(*sys.version_info[:3], file=sys.stderr)
+print(int(ready), file=sys.stderr)
+print(int(bridge), file=sys.stderr)
+print(int(importlib.util.find_spec('kikit') is not None), file=sys.stderr)";
 const PROBE_LIMIT: Duration = Duration::from_secs(20);
-const INSTALL_LIMIT: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Probe {
     pub interpreter: PathBuf,
     pub python: Option<(u32, u32, u32)>,
     pub wx: bool,
+    pub bridge: bool,
     pub kikit: bool,
 }
 
@@ -44,13 +61,15 @@ fn check_program(path: &Path, args: &[&str]) -> Option<String> {
     (result.code == 0).then_some(result.error)
 }
 
-pub fn probe(interpreter: &Path) -> Probe {
-    let text = check_program(interpreter, &["-I", "-c", PROBE]).unwrap_or_default();
+pub fn probe(interpreter: &Path, package: Option<&Path>) -> Probe {
+    let package = package.and_then(Path::to_str).unwrap_or_default();
+    let text = check_program(interpreter, &["-I", "-B", "-c", PROBE, package]).unwrap_or_default();
     let mut lines = text.lines().rev();
     let kikit = lines.next() == Some("1");
+    let bridge = lines.next() == Some("1");
     let wx = lines.next() == Some("1");
     let python = lines.next().and_then(parse_version);
-    Probe { interpreter: interpreter.to_path_buf(), python, wx, kikit }
+    Probe { interpreter: interpreter.to_path_buf(), python, wx, bridge, kikit }
 }
 
 pub fn java_major_version() -> Option<u32> {
@@ -122,39 +141,8 @@ fn inspect(installed: &mut Installed) -> Result<(), String> {
     Ok(())
 }
 
-fn read_log(path: &Path) -> Option<Result<(), String>> {
+pub(super) fn read_log(path: &Path) -> Option<Result<(), String>> {
     let text = std::fs::read_to_string(path).ok()?;
     let (first, rest) = text.split_once('\n')?;
     Some(if first == "ok" { Ok(()) } else { Err(rest.trim().to_owned()) })
-}
-
-pub fn install_wx(environment: &Path, program: &Path, base: &Path, log: &Path) -> Result<(), String> {
-    if kelvin_engine::offline::network_is_forbidden() {
-        return Err(format!("wxPython is not installed, {}", kelvin_engine::offline::REFUSAL));
-    }
-    let created = !environment.exists();
-    let mut record = String::new();
-    let mut step = |interpreter: &Path, args: &[&std::ffi::OsStr]| -> Result<(), String> {
-        let child = start_program(interpreter, args).map_err(|error| format!("Could not start {}. {error}", interpreter.display()))?;
-        let result = child.finish_timeout(INSTALL_LIMIT);
-        record.push_str(&result.error);
-        match result.code {
-            0 => Ok(()),
-            _ if result.timed_out => Err("It took longer than 15 minutes and was stopped.".to_owned()),
-            code => Err(result.error.trim().lines().last().map_or_else(|| format!("error code {code}"), str::to_owned)),
-        }
-    };
-    let made = if program.is_file() { Ok(()) } else { step(base, &["-m".as_ref(), "venv".as_ref(), "--system-site-packages".as_ref(), environment.as_os_str()]) };
-    let outcome = made.and_then(|()| step(program, &["-m", "pip", "install", "--no-input", "--isolated", "--only-binary", ":all:", "--require-virtualenv", "wxPython"].map(std::ffi::OsStr::new)));
-    let outcome = outcome.and_then(|()| {
-        if probe(program).wx { Ok(()) } else { Err("Python still cannot find wxPython.".to_owned()) }
-    });
-    let saved = log.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(log, &record));
-    if outcome.is_err() && created {
-        let _ = std::fs::remove_dir_all(environment);
-    }
-    outcome.map_err(|why| match saved {
-        Ok(()) => format!("wxPython was not installed. {why}"),
-        Err(error) => format!("wxPython was not installed. {why} The log could not be saved. {error}"),
-    })
 }

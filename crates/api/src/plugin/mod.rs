@@ -150,6 +150,18 @@ impl PluginManager {
     }
 
     pub fn reload_plugins(&mut self, directories: &[PathBuf]) -> Vec<String> {
+        let messages = self.discover(directories);
+        lock(&self.state).process_plugin_dependencies(&self.plugins);
+        messages
+    }
+
+    pub fn restore_plugins(&mut self, directories: &[PathBuf]) -> Vec<String> {
+        let messages = self.discover(directories);
+        lock(&self.state).restore_ready_plugins(&self.plugins);
+        messages
+    }
+
+    fn discover(&mut self, directories: &[PathBuf]) -> Vec<String> {
         self.plugins.clear();
         self.cached.clear();
         self.actions.clear();
@@ -184,7 +196,6 @@ impl PluginManager {
                 self.plugins.insert(identifier, plugin);
             }
         }
-        lock(&self.state).process_plugin_dependencies(&self.plugins);
         messages
     }
 

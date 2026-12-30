@@ -19,16 +19,7 @@ use crate::shell::feedback::Kind;
 
 const REFRESH_TITLE: &str = "Plugins";
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Entry {
-    pub index: usize,
-    pub name: String,
-    pub category: String,
-    pub class_name: String,
-    pub description: String,
-    pub path: String,
-    pub show_toolbar_button: bool,
-}
+pub use kelvin_plugins::python_actions::Entry;
 
 struct Running {
     name: String,
@@ -54,6 +45,8 @@ pub struct Plugins {
     running: Option<Running>,
     refresh: Option<Receiver<Refresh>>,
     refresh_again: bool,
+    restore_started: bool,
+    restoring: Option<Receiver<Listing>>,
     api: Option<Box<PluginManager>>,
     api_actions: BTreeMap<usize, String>,
     icons: Option<Box<HashMap<String, rune::Pixels>>>,
@@ -111,6 +104,17 @@ impl Plugins {
 
     pub fn icon(&self, path: &str) -> Option<&rune::Pixels> {
         self.icons.as_ref()?.get(path)
+    }
+
+    fn command_path<'a>(&'a self, entry: &'a Entry) -> Option<&'a Path> {
+        match self.api_actions.get(&entry.index) {
+            Some(id) => self.api.as_ref()?.get_action(id).map(|(plugin, _)| plugin.base_path()),
+            None => Some(Path::new(&entry.path)),
+        }
+    }
+
+    pub(crate) fn commands_for<'a>(&'a self, folder: &'a Path) -> impl Iterator<Item = &'a Entry> {
+        self.entries.iter().filter(move |entry| self.command_path(entry).is_some_and(|path| path.starts_with(folder)))
     }
 
     pub fn icons(&self) -> HashMap<String, rune::Pixels> {
@@ -190,11 +194,21 @@ fn plugin_directories() -> [String; 3] {
 
 impl State {
     fn runner(&self, arguments: &[&str]) -> Result<Command, String> {
+        Self::plugin_command(&self.python_interpreter(), arguments, self.plugin_folder_override().as_deref())
+    }
+
+    fn plugin_folder_override(&self) -> Option<PathBuf> {
+        #[cfg(test)]
+        { self.plugins.third_party.clone() }
+        #[cfg(not(test))]
+        { None }
+    }
+
+    fn plugin_command(interpreter: &Path, arguments: &[&str], third: Option<&Path>) -> Result<Command, String> {
         let package = package_folder().ok_or("Python plugins need the pcbnew package of Kelvin, and this installation does not have it.")?;
         let [bundle, user, third_party] = plugin_directories();
-        #[cfg(test)]
-        let third_party = self.plugins.third_party.as_ref().map_or(third_party, |folder| folder.to_string_lossy().into_owned());
-        let mut command = Command::new(self.python_interpreter());
+        let third_party = third.map_or(third_party, |folder| folder.to_string_lossy().into_owned());
+        let mut command = Command::new(interpreter);
         command
             .args(["-m", "pcbnew._runner"])
             .args(["--bundle", &bundle, "--user", &user, "--thirdparty", &third_party])
@@ -352,7 +366,7 @@ impl Listing {
         Ok(Self { trace: parse_trace(&text), entries: parse_entries(&text), icons, ..Self::default() })
     }
 
-    fn load_api(&mut self, schema: &Path, interpreter: &Path, directories: &[PathBuf]) {
+    fn load_api(&mut self, schema: &Path, interpreter: &Path, directories: &[PathBuf], restore: bool) {
         let Some(environments) = python_environments_path() else { return };
         let mut manager = match PluginManager::new(schema, interpreter, &environments) {
             Ok(manager) => manager,
@@ -362,7 +376,7 @@ impl Listing {
             }
         };
         manager.set_held(held_folders());
-        self.messages.extend(manager.reload_plugins(directories));
+        self.messages.extend(if restore { manager.restore_plugins(directories) } else { manager.reload_plugins(directories) });
         for action in manager.plugins().flat_map(|plugin| &plugin.actions) {
             if let Some(icon) = action.icon_dark.first().or(action.icon_light.first()).and_then(|file| decode_icon(file)) {
                 self.icons.insert(action.identifier.clone(), icon);
@@ -373,7 +387,46 @@ impl Listing {
 }
 
 impl State {
+    fn restore_commands(&mut self) -> bool {
+        if !self.plugins.restore_started && self.waker.is_some() && self.first_run.is_none()
+            && !cfg!(test) && !rune::is_headless() && self.engine.as_ref().is_some_and(|engine| engine.design().board.is_some())
+        {
+            self.plugins.restore_started = true;
+            let (tx, rx) = channel();
+            self.plugins.restoring = Some(rx);
+            let wake = self.waker.clone();
+            let interpreter = self.python_interpreter();
+            kelvin_engine::threads::run_on_thread_or_here("kelvin-plugin-commands", move || {
+                let mut list = Listing::default();
+                match kelvin_plugins::python_actions::restore() {
+                    Ok((entries, directories)) => {
+                        list.entries = entries;
+                        if !directories.is_empty() && let Some(stock) = stock_data_dir() {
+                            let schema = stock.join("schemas").join("api.v1.schema.json");
+                            list.load_api(&schema, &interpreter, &directories, true);
+                        }
+                    }
+                    Err(why) => list.messages.push(format!("Could not restore commands. Reload plugins to try again. {why}")),
+                }
+                if tx.send(list).is_ok() && let Some(wake) = wake { wake(); }
+            });
+        }
+        let Some(receiver) = &self.plugins.restoring else { return false };
+        match receiver.try_recv() {
+            Err(TryRecvError::Empty) => false,
+            result => {
+                self.plugins.restoring = None;
+                let Ok(list) = result else { return false };
+                if list.entries.is_empty() && list.api.is_none() && list.messages.is_empty() { return false; }
+                self.install_plugin_lists(list);
+                true
+            }
+        }
+    }
+
     pub fn refresh_plugins(&mut self) {
+        self.plugins.restore_started = true;
+        self.plugins.restoring = None;
         if self.plugins.refresh.is_some() {
             self.plugins.refresh_again = true;
             return;
@@ -381,15 +434,23 @@ impl State {
         let (tx, rx) = channel();
         self.plugins.refresh = Some(rx);
         let interpreter = self.python_interpreter();
-        let command = self.runner(&["list"]);
+        let third = self.plugin_folder_override();
+        let remember = !rune::is_headless() && !cfg!(test);
         let wake = self.waker.clone();
         let scan = move || {
+            let command = Self::plugin_command(&interpreter, &["list"], third.as_deref());
             let mut list = command.and_then(Listing::scan).unwrap_or_else(|message| Listing { messages: vec![message], ..Listing::default() });
             if let Some(stock) = stock_data_dir() {
                 let schema = stock.join("schemas").join("api.v1.schema.json");
                 if schema.is_file() {
                     let directories = api_plugin_directories(Some(stock.join("plugins")));
-                    list.load_api(&schema, &interpreter, &directories);
+                    list.load_api(&schema, &interpreter, &directories, false);
+                }
+            }
+            if remember {
+                let roots: Vec<_> = list.api.iter().flat_map(|manager| manager.plugins()).map(|plugin| plugin.base_path()).collect();
+                if let Err(why) = kelvin_plugins::python_actions::remember(&list.entries, &roots) {
+                    list.messages.push(format!("Could not save the plugin commands for next time. {why}"));
                 }
             }
             let jobs = list.api.as_ref().map(|manager| manager.pending_jobs());
@@ -407,7 +468,7 @@ impl State {
     }
 
     pub(super) fn take_plugin_refresh(&mut self) -> bool {
-        let mut changed = false;
+        let mut changed = self.restore_commands();
         while let Some(refresh) = &self.plugins.refresh {
             match refresh.try_recv() {
                 Err(TryRecvError::Empty) => break,
@@ -425,6 +486,7 @@ impl State {
                         self.say(Kind::Refusal { near: None }, REFRESH_TITLE, "Plugin setup stopped. Reload plugins to retry.");
                     } else {
                         self.add_api_actions();
+                        if self.pcm.as_ref().is_some_and(|p| p.installed.trust.is_some()) { self.prune_pcm_actions(); }
                         let count = self.plugins.entries.len();
                         let messages = self.plugins.api.as_ref().map(|api| api.take_messages()).unwrap_or_default();
                         if !messages.is_empty() {
@@ -442,16 +504,32 @@ impl State {
         changed
     }
 
+    pub(crate) fn prune_pcm_actions(&mut self) {
+        let Some(pcm) = self.pcm.as_ref() else { return };
+        let root = pcm.setup.third_party.join("plugins");
+        let keep = |path: &Path| {
+            !path.starts_with(&root) || (pcm.installed.trust_error().is_none() && pcm.installed.plugins.iter()
+                .any(|(id, p)| !pcm.installed.held(id) && path.starts_with(&p.folder)))
+        };
+        let removed: Vec<_> = self.plugins.entries.iter().filter(|e| self.plugins.command_path(e).is_none_or(|path| !keep(path))).map(|e| e.index).collect();
+        if removed.is_empty() { return; }
+        self.plugins.entries.retain(|e| !removed.contains(&e.index));
+        self.plugins.api_actions.retain(|id, _| !removed.contains(id));
+        self.sync_plugin_list();
+    }
+
     fn install_plugin_lists(&mut self, list: Listing) {
         self.plugins.trace = list.trace;
         if !list.messages.is_empty() {
             self.plugins.trace.push_str(&list.messages.join("\n"));
         }
+        self.palette.recent.retain(|t| !matches!(t, super::palette::Target::Plugin(_)));
         self.plugins.api_actions.clear();
         self.plugins.entries = list.entries;
         self.plugins.icons = Some(Box::new(list.icons));
         self.plugins.api = list.api;
         self.add_api_actions();
+        if self.pcm.as_ref().is_some_and(|p| p.installed.trust.is_some()) { self.prune_pcm_actions(); }
         self.sync_plugin_list();
     }
 
@@ -481,8 +559,14 @@ impl State {
             self.say(Kind::Refusal { near: None }, name, "Another plugin is running. Run Stop Plugin from the command palette, then start this one.");
             return;
         }
+        let Some((plugin, _)) = self.plugins.api.as_ref().and_then(|manager| manager.get_action(identifier)) else { return };
+        if held_folders().iter().any(|folder| plugin.base_path().starts_with(folder)) {
+            self.say(Kind::Refusal { near: None }, name, "This plugin is disabled. Check it in Plugin and Content Manager.");
+            return;
+        }
+        self.start_api_for_plugin();
         let (Some(socket), Some(token)) = (self.api_socket(), self.api_token()) else {
-            self.say(Kind::Refusal { near: None }, name, "The API server is off: turn it on in the preferences of the plugins.");
+            self.say(Kind::Refusal { near: None }, name, "The plugin could not connect to the board. Check the API settings in Preferences.");
             return;
         };
         let (sender, reports) = channel();
@@ -742,7 +826,7 @@ exit 3
         }
         let swig = vec![Entry { index: 0, name: "Round Tracks".to_owned(), category: String::new(), class_name: String::new(), description: String::new(), path: String::new(), show_toolbar_button: false }];
         let mut list = Listing { entries: swig, ..Listing::default() };
-        list.load_api(&schema, &s.python_interpreter(), &[root]);
+        list.load_api(&schema, &s.python_interpreter(), &[root], false);
         s.install_plugin_lists(list);
         assert_eq!(s.plugins.entries.len(), 2);
         let entry = s.plugins.entries[1].clone();

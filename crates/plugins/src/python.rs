@@ -1,3 +1,6 @@
+pub(crate) mod bundle;
+pub(crate) mod runtime;
+
 use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::hash::{BuildHasher, RandomState};
@@ -35,20 +38,8 @@ pub fn program() -> PathBuf {
     std::env::var_os("KELVIN_PYTHON").map(PathBuf::from).or_else(private_python).unwrap_or_else(|| PathBuf::from(if cfg!(windows) { "python" } else { "python3" }))
 }
 
-fn environment_next_to(settings: &Path) -> PathBuf {
-    settings.with_file_name("plugin-venv")
-}
-
-pub fn private_environment() -> PathBuf {
-    environment_next_to(&calculate_user_settings_path(Platform::current(), &|name| std::env::var(name).ok(), false, true))
-}
-
-pub fn environment_program(environment: &Path) -> PathBuf {
-    environment.join(if cfg!(windows) { "Scripts/python.exe" } else { "bin/python" })
-}
-
 fn private_python_next_to(settings: &Path) -> Option<PathBuf> {
-    let python = environment_program(&environment_next_to(settings));
+    let python = settings.with_file_name("plugin-venv").join(if cfg!(windows) { "Scripts/python.exe" } else { "bin/python" });
     python.is_file().then_some(python)
 }
 

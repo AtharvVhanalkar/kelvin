@@ -866,3 +866,9 @@ The worktree survey of 2026-11-18 is in `docs/progress/worktree-survey-2026-11-1
 ## Plugin setup on a fresh desktop
 
 A Linux desktop without KiCad or Python exposed two issues the headless scenes missed. The release script supplied an X11 keyboard library absent from the package. The Python plugin bridge required kipy even after wxPython loaded. [The plugin notes](docs/progress/feel033-plugins.md) record the reproductions and the completed update rollback checks. Package, restart and first execution verification are in progress on `ux/editor-feel-033`.
+
+The Linux package now starts in the private Ubuntu desktop without the build machine’s X11 keyboard libraries. The six offline Linux package tests passed. The first keyboard replay exposed a missing Documents folder in the Windows test profile. The package manager replay and the end-to-end test with the additional Python libraries are in progress. See [package evidence](docs/progress/feel033-plugins.md).
+
+The Windows plugin manager passed 82/82 navigation and permission checks, including both editors and the 800 px layout. The updated Python setup survived a Linux restart and opened the Interactive Html Bom window in a clean Ubuntu profile. The default palette hid the imported action and reopening lost it even from menu search. Recheck both paths and the export on the packaged build. See `docs/progress/feel033-plugins.md`.
+
+The Linux restart and disable replays passed for Interactive HTML BOM. The actual assembly page highlighted only C1’s two expected pads. The latest Windows runner passed 68/68 package trials and `cargo check --workspace --all-targets --locked`. Continue with the complete app suite and remaining clean profile plugin tasks. See `docs/progress/feel033-plugins.md`.

@@ -57,7 +57,7 @@ impl Category {
 }
 
 pub fn installed_data_source_labels(setup: &Setup) -> Vec<String> {
-    let mut labels: Vec<String> = work::installed_rows(&mut setup.manager().0)
+    let mut labels: Vec<String> = work::installed_rows(&setup.manager().0)
         .into_iter()
         .filter(|row| category_of(&row.package) == Category::DataSources)
         .map(|row| {
@@ -147,6 +147,7 @@ pub struct Pcm {
     pub setup: Setup,
     pub repositories: Vec<(String, String, String)>,
     pub selected_repository: usize,
+    pub download_dir: Option<PathBuf>,
     pub repository_rows: Vec<Row>,
     pub installed: work::Inventory,
     pub repository_icons: HashMap<String, Pixels>,
@@ -169,8 +170,9 @@ pub struct Pcm {
     pub java: Option<u32>,
     pub wake: Option<rune::Waker>,
     pub side: Vec<Receiver<recovery::Side>>,
-    pub working: Option<&'static str>,
-    pub offer_wx: bool,
+    pub working: Option<recovery::Working>,
+    pub offer_python: bool,
+    pub install_after_setup: Option<Pending>,
     pub failed_log: Option<PathBuf>,
     pub inbox: Option<Receiver<work::Message>>,
     pub kit: Kit,
@@ -280,25 +282,32 @@ impl State {
     pub fn open_pcm(&mut self) {
         match Setup::from_environment() {
             Ok(setup) => {
-                self.open_pcm_with(setup);
-                self.pcm_category(Category::Plugins);
+                self.pcm_begin(setup, Category::Plugins);
+                let pcm = panel(self);
+                pcm.loading = true;
+                work::spawn(pcm, work::Job::Open);
+                self.pcm_drain();
             }
             Err(message) => self.say(crate::shell::feedback::Kind::Refusal { near: None }, TITLE, message),
         }
     }
 
     pub fn open_pcm_with(&mut self, setup: Setup) {
-        let last = kelvin_engine::project::history::ManagerSettings::load().settings.values.pcm_last_selected_repo_id;
+        self.pcm_begin(setup, Category::Libraries);
+        self.pcm_load(false);
+    }
+
+    fn pcm_begin(&mut self, setup: Setup, category: Category) {
         let repositories = setup.sources();
-        let selected_repository = repositories.iter().position(|(id, ..)| *id == last).unwrap_or(0);
         let mut pcm = Pcm {
             setup,
             repositories,
-            selected_repository,
+            selected_repository: 0,
+            download_dir: None,
             repository_rows: Vec::new(),
             installed: work::Inventory::default(),
             repository_icons: HashMap::new(),
-            category: Category::Libraries,
+            category,
             filter: TextEdit::new(""),
             selected: None,
             version: None,
@@ -318,17 +327,15 @@ impl State {
             wake: self.waker.clone(),
             side: Vec::new(),
             working: None,
-            offer_wx: false,
+            offer_python: false,
+            install_after_setup: None,
             failed_log: None,
             inbox: None,
             kit: kit(&self.theme.c),
         };
-        let own_interpreter = self.ui.common.api_interpreter_path.is_empty() && std::env::var_os("KELVIN_PYTHON").is_none();
-        pcm.offer_wx = own_interpreter && !cfg!(target_os = "linux");
         recovery::start_probe(&mut pcm, self.python_interpreter());
         self.pcm = Some(Box::new(pcm));
         self.ui.palette_open = false;
-        self.pcm_load(false);
     }
 
     pub fn close_pcm(&mut self) {
@@ -365,24 +372,6 @@ impl State {
         pcm.status = None;
         work::spawn(pcm, work::Job::Load { repository, discard });
         self.pcm_drain();
-    }
-
-    pub fn pcm_select_repository(&mut self, index: usize) {
-        let pcm = panel(self);
-        pcm.repository_menu = false;
-        if index < pcm.repositories.len() && index != pcm.selected_repository {
-            pcm.selected_repository = index;
-            if !matches!(pcm.category, Category::Installed | Category::Pending) {
-                pcm.selected = None;
-            }
-            pcm.repository_rows.clear();
-            pcm.repository_icons.clear();
-            let id = pcm.repositories[index].0.clone();
-            let mut settings = kelvin_engine::project::history::ManagerSettings::load();
-            settings.settings.values.pcm_last_selected_repo_id = id;
-            settings.save();
-            self.pcm_load(false);
-        }
     }
 
     pub fn pcm_category(&mut self, category: Category) {
@@ -461,22 +450,25 @@ impl State {
 
     pub fn pcm_pin(&mut self) {
         let pcm = panel(self);
-        let Some(row) = pcm.selected_row().cloned() else { return };
-        if !matches!(row.state, PackageState::Installed | PackageState::UpdateAvailable) {
-            return;
-        }
+        if pcm.working.is_some() { return; }
+        let Some(row) = pcm.selected_row() else { return };
+        if !matches!(row.state, PackageState::Installed | PackageState::UpdateAvailable) { return; }
+        let id = row.package.identifier.clone();
         let pinned = !row.pinned;
-        let (mut manager, _) = pcm.setup.manager();
-        manager.set_pinned(&row.package.identifier, pinned);
-        if let Err(error) = manager.save_installed_packages() {
-            pcm.status = Some((format!("Could not save this pin. {error}"), true));
-            return;
-        }
-        for rows in [&mut pcm.repository_rows, &mut pcm.installed.rows] {
-            for entry in rows.iter_mut().filter(|entry| entry.package.identifier == row.package.identifier) {
-                entry.pinned = pinned;
-            }
-        }
+        let current = row.current.clone();
+        let setup = pcm.setup.clone();
+        pcm.working = Some(recovery::Working::Pin);
+        recovery::background(pcm, move || {
+            let (mut manager, _) = setup.manager();
+            let result = if manager.installed.get(&id).is_some_and(|entry| entry.current_version == current) {
+                manager.set_pinned(&id, pinned);
+                manager.save_installed_packages().map(|()| manager.installed_revision().map(str::to_owned)).map_err(|e| e.to_string())
+            } else {
+                Err("The installed version changed. Refresh and try again.".to_owned())
+            };
+            recovery::Side::Pin { id, pinned, result }
+        });
+        self.pcm_drain();
     }
 
     pub fn pcm_discard(&mut self, index: Option<usize>) {
@@ -565,32 +557,37 @@ impl State {
             pcm.status = Some(("Package download url is not specified".to_owned(), true));
             return;
         };
+        if work::offline(&url) {
+            pcm.status = Some(("Reconnect to download this package.".to_owned(), true));
+            return;
+        }
         let hash = version.download_sha256.clone();
-        let last = kelvin_engine::project::history::ManagerSettings::load().settings.values.pcm_last_download_dir;
-        let directory = (!last.is_empty()).then(|| PathBuf::from(last));
+        let directory = pcm.download_dir.clone();
         let options = FileDialogOptions { title: "Save Package".into(), directory, file_name: Some(format!("{}_v{}.zip", row.package.identifier, version.version)), ..FileDialogOptions::default() }.filter("ZIP files", &["zip"]);
         tx.save_file(options, move |s: &mut State, result, _| match result {
-            Ok(Some(path)) => s.pcm_download(&url, hash.as_deref(), &path),
+            Ok(Some(path)) => s.pcm_download(url, hash, path),
             Ok(None) => {}
             Err(error) => s.say(crate::shell::feedback::Kind::Refusal { near: None }, "No file dialog", error.to_string()),
         });
     }
 
-    pub fn pcm_download(&mut self, url: &str, hash: Option<&str>, path: &std::path::Path) {
-        let pcm = panel(self);
-        pcm.status = Some(match work::download_to(url, hash, path) {
-            Ok(()) => (format!("Saved '{}'", path.display()), false),
-            Err(message) => (message, true),
+    fn pcm_download(&mut self, url: String, hash: Option<String>, path: PathBuf) {
+        let Some(pcm) = self.pcm.as_mut() else { return };
+        if pcm.working.is_some() { return; }
+        let dir = pcm.setup.settings_dir.clone();
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        pcm.working = Some(recovery::Working::Download(cancel.clone()));
+        recovery::background(pcm, move || {
+            let result = work::download_to(&url, hash.as_deref(), &path, &cancel).map(|()| {
+                path.parent().and_then(|folder| manage::remember_directory(&dir, folder).err())
+            });
+            recovery::Side::Download { path, result }
         });
-        if let Some(parent) = path.parent() {
-            let mut settings = kelvin_engine::project::history::ManagerSettings::load();
-            settings.settings.values.pcm_last_download_dir = parent.to_string_lossy().into_owned();
-            settings.save();
-        }
+        self.pcm_drain();
     }
 
     pub fn pcm_drain(&mut self) {
-        work::drain(self);
+        work::poll(self);
     }
 }
 
