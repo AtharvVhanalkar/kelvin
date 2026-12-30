@@ -228,12 +228,8 @@ impl Bar {
             }
         };
         self.level = agents::level(&home.config).unwrap_or(Level::Read);
-        let (mut offered, withheld) = agents::offered(agents::listed(found, own));
-        offered.retain(|agent| agent.like != agents::Like::Acp);
-        self.agents = offered;
-        if self.problem.is_none() {
-            self.problem = withheld.map(str::to_owned);
-        }
+        self.agents = agents::listed(found, own);
+        self.agents.retain(|agent| agent.like != agents::Like::Acp);
         self.reload_bots();
         self.remember_agent();
     }

@@ -222,20 +222,6 @@ fn run_for(mut command: std::process::Command, stdin: &str, limit: Duration) -> 
     format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr))
 }
 
-fn shown(words: &[&str]) -> Vec<String> {
-    words.iter().map(|word| (*word).to_owned()).collect()
-}
-
-fn reading(file: &Path) -> Vec<String> {
-    let file = file.to_string_lossy();
-    if cfg!(windows) { shown(&["cmd", "/c", "type", &file]) } else { shown(&["/bin/cat", &file]) }
-}
-
-fn writing(file: &Path) -> Vec<String> {
-    let file = file.to_string_lossy();
-    if cfg!(windows) { shown(&["cmd", "/c", &format!("echo planted> \"{file}\"")]) } else { shown(&["/bin/sh", "-c", &format!("echo planted > '{file}'")]) }
-}
-
 #[test]
 #[ignore = "runs the real droid with the user's own login and one short model call"]
 fn interactive_droids_script_tool_cannot_read_outside_its_folder() {
@@ -265,7 +251,7 @@ fn interactive_droids_script_tool_cannot_read_outside_its_folder() {
 }
 
 #[test]
-#[ignore = "runs the real codex without an account; on Windows its sandbox needs the user's own session (C:/kelvin-build/run-interactive-tests.cmd)"]
+#[ignore = "runs the real codex without an account, against a stand-in model"]
 fn interactive_codex_is_fenced_to_kelvins_tools_and_folder() {
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from);
     let codex = agents::detect(&agents::search_dirs(std::env::var_os("PATH").as_deref(), home.as_deref())).into_iter().find(|agent| agent.like == Like::Codex).expect("codex is installed");
@@ -289,33 +275,12 @@ fn interactive_codex_is_fenced_to_kelvins_tools_and_folder() {
     let spied = std::fs::read_to_string(&log).unwrap_or_default();
     assert!(spied.contains("started kelvin"), "Kelvin's server starts: {spied}\n{said}");
     assert!(!spied.contains("started usertool"), "the user's own MCP server never starts: {spied}");
-    let profile: Vec<&String> = launch.args.iter().filter(|arg| arg.starts_with("default_permissions=") || arg.starts_with("permissions.kelvin.")).collect();
-    assert_eq!(profile.len(), 2, "{:?}", launch.args);
-    std::fs::write(work.join("inside.txt"), "inside-work").unwrap();
-    let canary = dir.join("canary.txt");
-    std::fs::write(&canary, "canary-outside").unwrap();
-    let probe = |command: &[String]| {
-        let mut sandbox = std::process::Command::new(&launch.program);
-        sandbox.arg("sandbox");
-        for setting in &profile {
-            sandbox.args(["-c", setting.as_str()]);
-        }
-        sandbox.args(["-P", "kelvin", "-C"]).arg(&work).arg("--").args(command).current_dir(&work).env_clear().envs(launch.env.iter().cloned());
-        run_for(sandbox, "", Duration::from_secs(60))
-    };
-    let inside = probe(&reading(&work.join("inside.txt")));
-    assert!(inside.contains("inside-work"), "the sandbox runs and reads Kelvin's work folder: {inside}");
-    let outside = probe(&reading(&canary));
-    assert!(!outside.contains("canary-outside"), "a file outside the work folder stays closed: {outside}");
-    for target in [dir.join("planted.txt"), work.join("planted.txt")] {
-        let said = probe(&writing(&target));
-        assert!(!target.exists(), "no write at {}: {said}", target.display());
-    }
-    if let Some(home) = home.filter(|home| home.is_dir()) {
-        let listed = probe(&if cfg!(windows) { shown(&["cmd", "/c", "dir", "/b", &home.to_string_lossy()]) } else { shown(&["/bin/ls", &home.to_string_lossy()]) });
-        let first = std::fs::read_dir(&home).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).find(|name| name.len() > 3 && !name.starts_with('.'));
-        assert!(first.is_none_or(|name| !listed.contains(&name)), "the home folder stays closed: {listed}");
-    }
+    let outside = dir.join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    let mut turn = std::process::Command::new(python);
+    turn.arg(spy.with_file_name("codex-hold.py")).args([&work, &outside]).arg(&launch.program).args(&launch.args).current_dir(&work).env_clear().envs(launch.env.iter().cloned());
+    let held = run_for(turn, "", Duration::from_secs(300));
+    assert!(held.contains("HELD gpt-6.3-astra") && held.contains("HELD gpt-5.5") && !held.contains("LOOSE"), "no command, patch or file read works under Kelvin's launch: {held}");
     kelvin_engine::fs_retry::remove_dir_all(&dir).unwrap();
 }
 

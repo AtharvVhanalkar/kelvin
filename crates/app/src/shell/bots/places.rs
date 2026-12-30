@@ -6,7 +6,7 @@ use rune_kit::glyphs;
 
 use super::{Account, Chat, Here, Side, Standing, State, act, busy, faces, last_at, member_name, programs};
 use kelvin_ax::programs::accounts;
-use kelvin_ax::programs::agents::{CODEX_UNFENCED_ON_WINDOWS, Like};
+use kelvin_ax::programs::agents::Like;
 use crate::shell::agentbar::view::mark_icon;
 use crate::shell::chrome::{Cut, Weight, button, button_if, icon_button, pressable, scrolled};
 use crate::shell::feedback::Kind;
@@ -167,16 +167,9 @@ impl Own {
     }
 }
 
-fn withheld(like: Like) -> Option<&'static str> {
-    (cfg!(windows) && like == Like::Codex).then_some(CODEX_UNFENCED_ON_WINDOWS)
-}
-
 fn missing(s: &State, like: Like) -> El {
-    let line = |words: &str| text(words).key("bots-add-missing").font(ty::BODY).color(s.theme.c.ink).wrap().min_w(0.0).shrink();
-    row().gap(step::S3).items_center().pt(step::S3).children(match withheld(like) {
-        Some(why) => vec![line(why)],
-        None => vec![line(&format!("Kelvin did not find {} on this computer.", like.shown())), get_it(s, like)],
-    })
+    let line = text(format!("Kelvin did not find {} on this computer.", like.shown())).key("bots-add-missing").font(ty::BODY).color(s.theme.c.ink).wrap().min_w(0.0).shrink();
+    row().gap(step::S3).items_center().pt(step::S3).child(line).child(get_it(s, like))
 }
 
 fn get_it(s: &State, like: Like) -> El {
@@ -358,7 +351,7 @@ pub(super) fn accounts(s: &State, width: f32) -> El {
     if s.bots.accounts.is_empty() {
         children.push(text("Kelvin works with the agents you already have.").font(ty::HEADING).color(c.ink).wrap().pb(step::S3));
         children.extend(Like::ALL.into_iter().map(|like| {
-            entry_row(s, format!("bots-program-{}", like.shown()), mark_icon(c, Some(like), 24.0), like.shown(), withheld(like).map(|_| "Not offered on Windows yet.".to_owned()), withheld(like).is_none().then(|| get_it(s, like)))
+            entry_row(s, format!("bots-program-{}", like.shown()), mark_icon(c, Some(like), 24.0), like.shown(), None, Some(get_it(s, like)))
         }));
     } else {
         children.extend(s.bots.accounts.iter().map(|account| account_row(s, account)));
