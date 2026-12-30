@@ -66,8 +66,7 @@ pub fn remember_in(dir: &Path, name: &str, key: &str, value: Value) {
 
 pub fn remember_many<'a>(dir: &Path, name: &str, values: impl IntoIterator<Item = (&'a str, Value)>) {
     if let Err(error) = crate::kelvin_json::update(dir, |settings| {
-        let section = &mut settings[name];
-        if !section.is_object() { *section = json!({}); }
+        let section = crate::kelvin_json::section_mut(settings, name);
         for (key, value) in values {
             section[key] = value;
         }

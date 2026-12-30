@@ -18,9 +18,43 @@ impl Next {
     }
 }
 
+pub(super) struct Preferences {
+    keymap: Option<Keymap>,
+    saved: Result<(), String>,
+}
+
+pub(super) fn prepare(dir: &Path, settings: Option<&Path>, previous: Preset, choice: Option<(Preset, usize)>, fresh: bool) -> Preferences {
+    let saved = crate::kelvin_json::update(dir, |config| {
+        let appearance = crate::kelvin_json::section_mut(config, "appearance");
+        if appearance.get("theme").is_none() {
+            appearance["theme"] = serde_json::json!("system");
+        }
+        if settings.is_some() {
+            if let Some((preset, _)) = choice {
+                preset.write_to(config);
+                if preset == Preset::KiCad { Habits::KICAD.write_to(config); }
+            }
+            ledger::finish_setup(config, fresh, choice.map(|(preset, custom)| (preset.key(), custom)));
+        }
+    });
+    let keymap = choice.map(|(preset, _)| Keymap::replacing(preset, settings, previous));
+    Preferences { keymap, saved }
+}
+
+impl Preferences {
+    pub(super) fn apply(self, s: &mut State) {
+        if let Err(error) = self.saved {
+            s.say(Kind::SaveFailed, "Setup preferences were not saved", error);
+        }
+        if let Some(keymap) = self.keymap {
+            s.keymap = keymap;
+        }
+    }
+}
+
 pub(super) struct Started {
     next: Next,
-    keymap: Option<Keymap>,
+    prefs: Preferences,
     failures: Vec<String>,
     mode: Result<(), String>,
 }
@@ -38,9 +72,7 @@ impl Started {
         if !self.failures.is_empty() {
             s.say(Kind::Refusal { near: None }, "Some files were not written", self.failures.join("\n"));
         }
-        if let Some(keymap) = self.keymap {
-            s.keymap = keymap;
-        }
+        self.prefs.apply(s);
         s.load_app_settings();
         s.close_first_run();
         if !again { crate::shell::agentbar::after_setup(s); }
@@ -72,14 +104,8 @@ impl State {
             }
             apply_settings_defaults(&dir);
             let failures = if tables { apply_library_defaults(&dir, &environment) } else { Vec::new() };
-            let keymap = fresh.then(|| {
-                let keys = Keymap::select(Preset::Kelvin, settings.as_deref(), previous);
-                ledger::record(Event::Keymap { preset: "kelvin".to_owned(), custom_keys: 0 });
-                keys
-            });
-            ledger::record(Event::StartedFresh);
-            follow_system_by_default(&dir);
-            Prepared::Fresh(Started { next, keymap, failures, mode })
+            let prefs = prepare(&dir, settings.as_deref(), previous, fresh.then_some((Preset::Kelvin, 0)), true);
+            Prepared::Fresh(Started { next, prefs, failures, mode })
         });
     }
 }

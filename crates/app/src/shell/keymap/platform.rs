@@ -65,7 +65,11 @@ impl Preset {
         }
     }
 
-    fn key(self) -> &'static str {
+    pub(crate) fn write_to(self, settings: &mut Value) {
+        crate::kelvin_json::section_mut(settings, SETTINGS_SECTION)[PRESET_KEY] = json!(self.key());
+    }
+
+    pub(crate) fn key(self) -> &'static str {
         match self {
             Preset::Kelvin => "kelvin",
             Preset::KiCad => "kicad",
@@ -88,9 +92,8 @@ impl Keymap {
         Keymap::in_settings_dir(preset, user_settings_dir().as_deref())
     }
 
-    pub(crate) fn select(preset: Preset, dir: Option<&Path>, previous: Preset) -> Keymap {
+    pub(crate) fn replacing(preset: Preset, dir: Option<&Path>, previous: Preset) -> Keymap {
         let mut keymap = if let Some(dir) = dir {
-            save_preset_in(dir, preset);
             Self::in_settings_dir(preset, Some(dir))
         } else {
             Self::new(preset)
@@ -129,6 +132,7 @@ impl crate::State {
     }
 
     pub(in crate::shell) fn use_keymap_in(&mut self, preset: Preset, dir: Option<&Path>) {
-        self.keymap = Keymap::select(preset, dir, self.keymap.preset);
+        if let Some(dir) = dir { save_preset_in(dir, preset); }
+        self.keymap = Keymap::replacing(preset, dir, self.keymap.preset);
     }
 }

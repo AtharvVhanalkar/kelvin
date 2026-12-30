@@ -23,3 +23,9 @@ Evidence is under `~/Honey/kelvin/output/feel-033/implementation`. Each native L
 ## Limits
 
 Two Linux launches produced a black virtual desktop despite the app logging a first frame. See `linux-import1` and `linux-show-empty1/no-window.png`. The same launch succeeded on retry. Whether the window manager or the app lost the window is unresolved. The fixtures use private configurations. No external agent account was contacted. The desktop file picker, macOS and Windows process restart still need separate proof.
+
+## Fewer writes while starting
+
+Windows passed 78 focused tests with 3 ignored (`logs/pc-setup-batch.log`). I replayed the two Linux setup traces against the same disposable projects. `verify_prefs.py` checks the first 5.95 seconds after confirmation, with the process and worker separated by thread ID. Four writes for appearance, shortcuts and related choices became one. Worker fsync calls fell from 18 to 12 on a fresh profile and 34 to 28 on import. The UI thread made two calls for the tour on a fresh profile and none for import in both versions. This measures writes, not elapsed launch time.
+
+I inspected `linux-pref-clean1/{project,t80,t3100,t5800,focus,reopen}.png`, `linux-pref-import1/{look,last,t100,settled,reopen,off}.png`, `linux-pref-again1/{sheet,review,review2,after,exit,reopen}.png` and `linux-pref-solo1/{welcome,size1440,size920,size1100}.png`. The setup text and primary action fit. Enter continued to the original file. After restart, settings included the chosen preset, all three navigation preferences, the theme and the saved views. The import kept all four KiCad input files and copied the three custom bindings byte for byte. Importing from J1 preserved the same sheet and camera after restart. All four runs kept all seven project hashes.

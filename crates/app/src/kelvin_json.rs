@@ -20,6 +20,12 @@ pub fn try_read(dir: &Path) -> Result<Value, String> {
     }
 }
 
+pub(crate) fn section_mut<'a>(settings: &'a mut Value, name: &str) -> &'a mut Value {
+    let data = &mut settings[name];
+    if !data.is_object() { *data = json!({}); }
+    data
+}
+
 pub fn update(dir: &Path, change: impl FnOnce(&mut Value)) -> Result<(), String> {
     if crate::dialogs::practice() {
         return Ok(());

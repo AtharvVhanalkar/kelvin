@@ -27,10 +27,9 @@ use rune::{El, FileDialogOptions, Key, KeyEvent, Tx, col};
 
 use crate::ai_switch::Use;
 use crate::dialogs::session_only;
-use crate::preferences::appearance::{Choice, save_choice};
 use crate::connect_agents::Agents;
 use crate::shell::habits::Habits;
-use crate::shell::keymap::{self, Action, Keymap, Preset};
+use crate::shell::keymap::{self, Action, Preset};
 use crate::ledger::{self, Event};
 use crate::shell::{State, View, confirm, toasts};
 use crate::theme::space;
@@ -71,7 +70,7 @@ struct Brought {
 enum Prepared {
     CannotSave(String),
     Imported(Brought, bool),
-    Ready(Option<Keymap>, bool),
+    Ready(fresh::Preferences, bool),
     Fresh(fresh::Started),
 }
 
@@ -653,7 +652,7 @@ impl State {
             Prepared::Fresh(started) => started.finish(self),
             Prepared::CannotSave(error) => self.say(Kind::SaveFailed, "AI setting was not saved", error),
             Prepared::Imported(brought, animate) => self.first_run_settle(brought, animate),
-            Prepared::Ready(keymap, animate) => self.finish_import(keymap, animate),
+            Prepared::Ready(prefs, animate) => self.finish_import(prefs, animate),
         }
     }
 
@@ -747,25 +746,17 @@ impl State {
         let previous = self.keymap.preset;
         let settings = keymap::session_settings_dir();
         self.prepare_first_run(move || {
-            follow_system_by_default(&dir);
-            let keymap = (keys || fresh).then(|| {
-                let preset = if keys { Preset::KiCad } else { Preset::Kelvin };
-                let keymap = Keymap::select(preset, settings.as_deref(), previous);
-                if keys && let Some(dir) = settings.as_deref() {
-                    Habits::KICAD.save(dir);
-                }
-                ledger::record(Event::Keymap { preset: if keys { "kicad".to_owned() } else { "kelvin".to_owned() }, custom_keys });
-                keymap
-            });
-            Prepared::Ready(keymap, animate)
+            let preset = if keys { Preset::KiCad } else { Preset::Kelvin };
+            let choice = (keys || fresh).then_some((preset, custom_keys));
+            Prepared::Ready(fresh::prepare(&dir, settings.as_deref(), previous, choice, false), animate)
         });
     }
 
-    fn finish_import(&mut self, keymap: Option<Keymap>, animate: bool) {
+    fn finish_import(&mut self, prefs: fresh::Preferences, animate: bool) {
         let open = run(self);
         let (project, keys, again) = (open.board().map(|board| board.project.clone()), open.keys_came, open.reopened());
+        prefs.apply(self);
         self.load_app_settings();
-        if let Some(keymap) = keymap { self.keymap = keymap; }
         if keys {
             self.ui.habits = Habits::KICAD;
             self.apply_habits();
@@ -815,15 +806,6 @@ impl State {
             crate::update_notice::start(&mut self.updates, waker);
         }
         crate::usage::start(&mut self.usage);
-    }
-}
-
-fn follow_system_by_default(dir: &Path) {
-    if crate::update_notice::section(dir, "appearance").contains_key("theme") {
-        return;
-    }
-    if let Err(error) = save_choice(dir, Choice::System) {
-        eprintln!("kelvin: the appearance setting could not be saved: {error}");
     }
 }
 
