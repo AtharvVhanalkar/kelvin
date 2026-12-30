@@ -57,11 +57,31 @@ fn execute(args: &[&str]) -> Result<(Value, bool), String> {
     }
 }
 
+fn print_rows(value: &Value) {
+    if let Some(path) = value["file"].as_str() {
+        println!("{path}");
+        return;
+    }
+    let Some(rows) = value["findings"].as_array().or_else(|| value.as_array()) else { return };
+    if rows.is_empty() { println!("No findings."); }
+    for row in rows {
+        if let Some(message) = row["message"].as_str() {
+            println!("{}  {message}", row["severity"].as_str().unwrap_or("unchecked"));
+        } else if let Some(name) = row["name"].as_str() {
+            println!("{} × {name}  {}  {}", row["total"], row["maker"].as_str().unwrap_or_default(), row["number"].as_str().unwrap_or_default());
+        } else if let Some(pins) = row["pins"].as_array() {
+            let names = pins.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("  ");
+            let nets = row["nets"].as_array().into_iter().flatten().filter_map(|pair| Some(format!("{}:{}", pair[0].as_str()?, pair[1].as_str()?))).collect::<Vec<_>>().join("  ");
+            println!("{nets}  {names}");
+        }
+    }
+}
+
 pub fn run(args: &[&str]) -> i32 {
     let json = args.contains(&"--json");
     match execute(args) {
         Ok((value, failed)) => {
-            if json { println!("{value}"); } else { println!("{value:#}"); }
+            if json { println!("{value}"); } else { print_rows(&value); }
             i32::from(failed)
         }
         Err(error) => {

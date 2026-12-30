@@ -31,6 +31,7 @@ pub fn schema() -> Value {
             "parts": list(json!({"name": text, "does": text, "bot": {"type": "string", "description": "Omit for one job you will do yourself. Name the responsible bot for each part of a larger plan."}, "done": strings, "needs": {"type": "array", "items": {"type": "string"}, "description": "note keys"}, "settles": {"type": "array", "items": {"type": "string"}, "description": "note keys it will write"}, "after": strings}), &["name", "does", "done"]),
             "risks": list(json!({"what": text, "check": text}), &["what", "check"]), "unchecked": strings
         }, "required": ["goal", "gets", "parts"]},
+        "product": {"type":"object","description":"New chat only. Create all board projects and the assembly.", "properties":{"name":text,"boards":list(json!({"id":text,"at":{"type":"array","items":{"type":"number"}},"turn":{"type":"array","items":{"type":"number"}}}), &["id","at"]),"links":{"type":"array","items":{"type":"object","description":"kelvin.assembly.Link"}}},"required":["name","boards","links"]},
         "accept_assembly": {"type":"boolean","description":"Reviewer only. Recheck the final boards and record acceptance."},
         "start": list(json!({"name": text, "board": text, "part": {"type": "string", "description": "plan part; adds its job and facts"}, "bot": text, "model": {"type": "string", "description": "account/model/effort"}, "job": text, "give": strings, "done": strings, "checks": strings, "share": {"type": "number", "description": "of your tokens and time"}, "project": text}), &["name"]),
         "say": list(json!({"to": {"type": "string", "description": "job or person"}, "text": text, "ask": {"type": "boolean"}, "about": strings, "why": {"type": "string", "description": "why it matters"}, "choices": list(json!({"label": text, "effect": {"type": "string", "description": "what it changes"}, "advised": {"type": "boolean"}}), &["label", "effect"]), "pass": {"type": "integer", "description": "question number to pass up"}}), &["to"]),
@@ -55,6 +56,7 @@ pub struct Caller {
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct Args {
+    product: Option<copy::product::NewProduct>,
     accept_assembly: bool,
     note: Vec<NewNote>,
     plan: Option<Plan>,
@@ -289,13 +291,14 @@ pub fn news(journal: &mut Journal, caller: &Caller) -> Option<String> {
 pub fn call(journal: &mut Journal, caller: &Caller, args: Value, here: &Here, cancel: &dyn Fn() -> bool) -> Result<Value, String> {
     let mut args: Args = serde_json::from_value(args).map_err(|error| format!("crew: {error}. Send the fields of the schema."))?;
     let writes = args.plan.is_some() || !(args.note.is_empty() && args.make.is_empty() && args.teach.is_empty() && args.start.is_empty() && args.say.is_empty() && args.answer.is_empty());
-    let alone = [args.accept_assembly, args.take.is_some(), args.stop.is_some(), args.wait.is_some(), args.see.is_some()].into_iter().filter(|&given| given).count();
+    let alone = [args.product.is_some(), args.accept_assembly, args.take.is_some(), args.stop.is_some(), args.wait.is_some(), args.see.is_some()].into_iter().filter(|&given| given).count();
     if usize::from(writes) + alone != 1 {
         return Err("crew: send note, make, plan, start, say, answer and teach together, or exactly one of take, stop, wait and see.".to_owned());
     }
     if args.choose.is_some() && args.take.is_none() {
         return Err("crew: choose goes with take.".to_owned());
     }
+    if let Some(product) = args.product { return copy::product::create(journal, caller, product); }
     if args.accept_assembly { return copy::product::accept(journal, caller); }
     if args.start.iter().any(|start| start.board.is_some()) {
         let path = copy::product::private(journal, caller)?;
