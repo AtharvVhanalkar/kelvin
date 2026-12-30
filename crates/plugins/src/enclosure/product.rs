@@ -356,7 +356,11 @@ impl Scene {
                 places: vec![Pose { at: [0.0; 3], turn: [0.0; 3] }],
                 quantity: None,
                 holes: vec![],
-                grips: if name == "lid" && built.report.pieces.contains_key("base") { vec!["case-base".into()] } else { vec![] },
+                grips: match name.as_str() {
+                    "base" if built.report.levels.is_some() => product.model.boards.iter().map(|board| board.id.clone()).collect(),
+                    "lid" if built.report.pieces.contains_key("base") => vec!["case-base".into()],
+                    _ => vec![],
+                },
                 supply: None,
             });
         }
