@@ -244,6 +244,15 @@ fn edge(image: &image::RgbaImage) -> [u8; 4] {
 }
 
 pub(super) fn shot(path: &Path, models: Option<&Path>, view: &str, focus: Option<&str>, dark: bool) -> Result<(Shot, image::RgbaImage), String> {
+    if view=="assembly" && crate::shell::assembly::matches(path) {
+        let loaded=kelvin_engine::assembly::Loaded::open(path).map_err(|e|e.to_string())?;
+        let image=crate::shell::assembly::reply(&loaded,focus)?;
+        let pixels=Pixels::new();
+        pixels.set(image.width(),image.height(),image.clone().into_raw());
+        let mut hasher=std::hash::DefaultHasher::new();
+        hasher.write(image.as_raw());
+        return Ok((Shot{pixels,spots:BTreeMap::new(),board:None,places:BTreeMap::new(),drawn:hasher.finish(),ground:edge(&image)},image));
+    }
     let drawn = kelvin_ax::ax::reply_view(path, models, view, focus, dark)?;
     let image = image::load_from_memory(&drawn.png).map_err(|error| error.to_string())?.into_rgba8();
     let pixels = Pixels::new();

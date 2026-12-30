@@ -1,135 +1,197 @@
-use super::*;
 use super::view::button;
-use crate::theme::{space,radius,text as ty};
-use rune::{El,col,row,el,text,ScrollSpec};
+use super::*;
+use crate::theme::{radius, space, text as ty};
+use rune::{El, ScrollSpec, col, el, row, text};
 
-fn pins(l:&Loaded,part:&PartRef)->Vec<PinRef>{
-    let Some((_,_,fp))=l.part(part) else{return vec![]};
-    let mut result=vec![];
+fn pins(l: &Loaded, part: &PartRef) -> Vec<PinRef> {
+    let Some((_, _, fp)) = l.part(part) else { return vec![] };
+    let mut result = vec![];
     for pad in &fp.pads {
-        if !pad.number.is_empty() && !result.iter().any(|p:&PinRef|p.pin==pad.number){
-            result.push(PinRef{part:part.clone(),pin:pad.number.clone()});
+        if !pad.number.is_empty() && !result.iter().any(|p: &PinRef| p.pin == pad.number) {
+            result.push(PinRef { part: part.clone(), pin: pad.number.clone() });
         }
     }
     result
 }
 
-fn net<'a>(l:&'a Loaded,pin:&PinRef)->&'a str {
-    let Some((_,board,fp))=l.part(&pin.part) else{return ""};
-    fp.pads.iter().find(|p|p.number==pin.pin).map_or("",|pad|board.net_name(pad.net))
+fn net<'a>(l: &'a Loaded, pin: &PinRef) -> &'a str {
+    let Some((_, board, fp)) = l.part(&pin.part) else { return "" };
+    fp.pads.iter().find(|p| p.number == pin.pin).map_or("", |pad| board.net_name(pad.net))
 }
 
-fn choose(s:&mut State,part:PartRef){
-    let Some(p)=s.product.as_mut() else{return};
-    let Some(first)=p.first.take() else{p.first=Some(part);return};
-    if first==part {return}
-    let mut right=pins(&p.loaded,&part);
-    let mut pairs=vec![];
-    for left in pins(&p.loaded,&first){
-        if right.is_empty(){break}
-        let name=net(&p.loaded,&left);
-        let i=right.iter().position(|r|!name.is_empty() && net(&p.loaded,r)==name)
-            .or_else(||right.iter().position(|r|r.pin==left.pin)).unwrap_or(0);
-        pairs.push([left,right.remove(i)]);
+fn choose(s: &mut State, part: PartRef) {
+    let Some(p) = s.product.as_mut() else { return };
+    let Some(first) = p.first.take() else {
+        p.first = Some(part);
+        return;
+    };
+    if first == part {
+        return;
     }
-    if !pairs.is_empty(){
-        p.proposal=Some(Link{id:unique(&p.loaded.assembly,"link"),kind:LinkKind::Wires,pins:pairs,unused:vec![],thing:None});
+    let by_net = wiring::propose(&p.loaded, &first, &part, true);
+    let by_number = wiring::propose(&p.loaded, &first, &part, false);
+    let pairs = if by_net.len() >= by_number.len() { by_net } else { by_number };
+    if pairs.is_empty() {
+        p.error = "No matching nets or pin numbers. Import a pin map.".into();
+    } else {
+        p.error.clear();
+        p.proposal = Some(Link { id: unique(&p.loaded.assembly, "link"), kind: LinkKind::Wires, pins: pairs, unused: vec![], thing: None });
     }
 }
 
-fn import(s:&mut State,tx:&mut Tx){
-    let options=FileDialogOptions{title:"Import pin map".into(),..Default::default()}.filter("Pin pairs",&["csv"]);
-    tx.open_file(options,|s:&mut State,result,_|{
-        let Ok(Some(path))=result else{return};
-        let Some(p)=s.product.as_mut() else{return};
-        let read=||->Result<Vec<[PinRef;2]>,String>{
-            let data=std::fs::read_to_string(&path).map_err(|e|e.to_string())?;
-            let mut pairs=vec![];
-            for (i,line) in data.lines().enumerate(){
-                let Some((left,right))=line.split_once(',') else{return Err(format!("Enter two pins on line {}.",i+1))};
-                let pair=[left.trim().parse::<PinRef>()?,right.trim().parse::<PinRef>()?];
-                for pin in &pair{
-                    if !pins(&p.loaded,&pin.part).contains(pin){return Err(format!("Check pin {pin} on line {}.",i+1))}
+pub(super) fn import(s: &mut State, tx: &mut Tx) {
+    let options = FileDialogOptions { title: "Import pin map".into(), ..Default::default() }.filter("Pin pairs", &["csv"]);
+    tx.open_file(options, |s: &mut State, result, _| {
+        let Ok(Some(path)) = result else { return };
+        let Some(p) = s.product.as_mut() else { return };
+        let read = || -> Result<Vec<[PinRef; 2]>, String> {
+            let data = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+            let mut pairs = vec![];
+            for (i, row) in kelvin_engine::csv::parse_csv(data.as_bytes(), b',').iter().enumerate() {
+                let [left, right] = row.as_slice() else { return Err(format!("Enter two pins on line {}.", i + 1)) };
+                let pair = [left.trim().parse::<PinRef>()?, right.trim().parse::<PinRef>()?];
+                for pin in &pair {
+                    if !pins(&p.loaded, &pin.part).contains(pin) {
+                        return Err(format!("Check pin {pin} on line {}.", i + 1));
+                    }
                 }
                 pairs.push(pair);
             }
-            if pairs.is_empty(){return Err("Choose a map with pin pairs.".into())}
+            if pairs.is_empty() {
+                return Err("Choose a map with pin pairs.".into());
+            }
             Ok(pairs)
         };
-        match read(){
-            Ok(pairs)=>{
-                let existing=p.loaded.assembly.links.iter().find(|l|l.pins.first().is_some_and(|a|a[0].part==pairs[0][0].part && a[1].part==pairs[0][1].part));
-                let mut link=existing.cloned().unwrap_or_else(||Link{id:unique(&p.loaded.assembly,"link"),kind:LinkKind::Wires,pins:vec![],unused:vec![],thing:None});
-                link.pins=pairs;
-                p.proposal=Some(link);
+        match read() {
+            Ok(pairs) => {
+                let existing = p
+                    .loaded
+                    .assembly
+                    .links
+                    .iter()
+                    .find(|l| l.pins.first().is_some_and(|a| a[0].part == pairs[0][0].part && a[1].part == pairs[0][1].part));
+                let mut link = existing.cloned().unwrap_or_else(|| Link {
+                    id: unique(&p.loaded.assembly, "link"),
+                    kind: LinkKind::Wires,
+                    pins: vec![],
+                    unused: vec![],
+                    thing: None,
+                });
+                link.pins = pairs;
+                p.proposal = Some(link);
                 p.error.clear();
             }
-            Err(e)=>p.error=format!("Cannot import {}. {e}",path.display()),
+            Err(e) => p.error = format!("Cannot import {}. {e}", path.display()),
         }
     });
 }
 
-pub(super) fn view(s:&State,p:&Product)->El{
-    let c=&s.theme.c;
-    let l=&p.loaded;
-    let mut body=col().w_full().gap(space::ROW_PAD).px(space::DIALOG_PAD).py(space::DIALOG_PAD)
-        .child(row().items_center().child(text("Connections").font(ty::BODY_STRONG).color(c.ink)).child(rune::spacer()).child(button(s,"Import pin map",import)));
-    let mut ends=col().w_full();
-    for b in &l.assembly.boards{
-        let Some(board)=l.boards.get(&b.id) else{continue};
-        let mut line=row().items_center().child(text(b.id.clone()).font(ty::MONO).color(c.ink_muted));
-        for fp in board.board.footprints.iter().filter(|fp|fp.reference().starts_with(['J','P']) && !fp.pads.is_empty()){
-            let part=PartRef{board:b.id.clone(),reference:fp.reference().into()};
-            let selected=p.first.as_ref()==Some(&part);
-            let item=button(s,fp.reference(),move|s,_|choose(s,part.clone()));
-            line=line.child(if selected{item.fill(c.active)}else{item});
+pub(super) fn view(s: &State, p: &Product) -> El {
+    let c = &s.theme.c;
+    let l = &p.loaded;
+    let mut body = col().w_full().gap(space::ROW_PAD).px(space::DIALOG_PAD).py(space::DIALOG_PAD).child(
+        row().items_center().child(text("Connections").font(ty::BODY_STRONG).color(c.ink)).child(rune::spacer()).child(button(
+            s,
+            "Import pin map",
+            import,
+        )),
+    );
+    let mut ends = col().w_full();
+    for b in &l.assembly.boards {
+        let Some(board) = l.boards.get(&b.id) else { continue };
+        let mut line = row().items_center().child(text(b.id.clone()).font(ty::MONO).color(c.ink_muted));
+        for fp in board.board.footprints.iter().filter(|fp| fp.reference().starts_with(['J', 'P']) && !fp.pads.is_empty()) {
+            let part = PartRef { board: b.id.clone(), reference: fp.reference().into() };
+            let selected = p.first.as_ref() == Some(&part);
+            let item = button(s, fp.reference(), move |s, _| choose(s, part.clone()));
+            line = line.child(if selected { item.fill(c.active) } else { item });
         }
-        ends=ends.child(line);
+        ends = ends.child(line);
     }
-    body=body.child(ends);
-    for link in p.proposal.iter().chain(l.assembly.links.iter().filter(|l|p.proposal.as_ref().is_none_or(|draft|draft.id!=l.id))){
-        let draft=p.proposal.as_ref()==Some(link);
-        let edit=link.clone();
-        let mut head=row().items_center().child(text(link.id.clone()).font(ty::BODY_STRONG).color(c.ink));
-        if draft{
-            for (label,kind) in [("Wires",LinkKind::Wires),("Cable",LinkKind::Cable),("Mate",LinkKind::Mate)]{
-                let item=button(s,label,move|s,_|if let Some(l)=s.product.as_mut().and_then(|p|p.proposal.as_mut()){l.kind=kind;});
-                head=head.child(if kind==link.kind{item.fill(c.active)}else{item});
+    body = body.child(ends);
+    for link in p.proposal.iter().chain(l.assembly.links.iter().filter(|l| p.proposal.as_ref().is_none_or(|draft| draft.id != l.id))) {
+        let draft = p.proposal.as_ref() == Some(link);
+        let edit = link.clone();
+        let mut head = row().items_center().child(text(link.id.clone()).font(ty::BODY_STRONG).color(c.ink));
+        if draft {
+            for (label, kind) in [("Wires", LinkKind::Wires), ("Cable", LinkKind::Cable), ("Mate", LinkKind::Mate)] {
+                let item = button(s, label, move |s, _| {
+                    if let Some(l) = s.product.as_mut().and_then(|p| p.proposal.as_mut()) {
+                        l.kind = kind;
+                    }
+                });
+                head = head.child(if kind == link.kind { item.fill(c.active) } else { item });
             }
-            head=head.child(button(s,"Apply",|s,_|change(s,|p|{
-                if let Some(link)=p.proposal.take(){
-                    if let Some(old)=p.loaded.assembly.links.iter_mut().find(|l|l.id==link.id){*old=link}else{p.loaded.assembly.links.push(link);}
+            head = head
+                .child(button(s, "Apply", |s, _| {
+                    change(s, |p| {
+                        if let Some(link) = p.proposal.take() {
+                            if let Some(old) = p.loaded.assembly.links.iter_mut().find(|l| l.id == link.id) {
+                                *old = link
+                            } else {
+                                p.loaded.assembly.links.push(link);
+                            }
+                        }
+                    })
+                }))
+                .child(button(s, "Cancel", |s, _| {
+                    if let Some(p) = s.product.as_mut() {
+                        p.proposal = None;
+                    }
+                }));
+        } else {
+            head = head.child(button(s, "Edit map", move |s, _| {
+                if let Some(p) = s.product.as_mut() {
+                    p.proposal = Some(edit.clone());
                 }
-            }))).child(button(s,"Cancel",|s,_|if let Some(p)=s.product.as_mut(){p.proposal=None;}));
-        }else{
-            head=head.child(button(s,"Edit map",move|s,_|if let Some(p)=s.product.as_mut(){p.proposal=Some(edit.clone());}));
+            }));
         }
-        body=body.child(head);
-        for (i,[left,right]) in link.pins.iter().enumerate(){
-            let name=net(l,left);
-            let color=match name {"GND"=>c.ink_muted,_ if name.contains('V')=>c.error,_=>c.accent};
-            let pin=left.clone();
-            let mut line=row().items_center().gap(space::ROW_PAD)
+        body = body.child(head);
+        for (i, [left, right]) in link.pins.iter().enumerate() {
+            let name = net(l, left);
+            let color = match name {
+                "GND" => c.ink_muted,
+                _ if name.contains('V') => c.error,
+                _ => c.accent,
+            };
+            let pin = left.clone();
+            let mut line = row()
+                .items_center()
+                .gap(space::ROW_PAD)
                 .child(text(left.to_string()).font(ty::MONO).color(c.ink))
-                .child(el().size(space::ROW_PAD,space::ROW_PAD).radius(radius::FULL).fill(color))
+                .child(el().size(space::ROW_PAD, space::ROW_PAD).radius(radius::FULL).fill(color))
                 .child(el().grow(1.).h(1.0).fill(color))
-                .child(button(s,name,move |s,_|if let Some(p)=s.product.as_mut(){
-                    p.marked=wiring::traces(&p.loaded).iter().find(|t|t.pins.contains(&pin)).map_or_else(||vec![pin.to_string()],|t|t.pins.iter().map(ToString::to_string).collect());
+                .child(button(s, name, move |s, _| {
+                    if let Some(p) = s.product.as_mut() {
+                        p.marked = wiring::traces(&p.loaded)
+                            .iter()
+                            .find(|t| t.pins.contains(&pin))
+                            .map_or_else(|| vec![pin.to_string()], |t| t.pins.iter().map(ToString::to_string).collect());
+                    }
                 }))
                 .child(el().grow(1.).h(1.0).fill(color))
-                .child(el().size(space::ROW_PAD,space::ROW_PAD).radius(radius::FULL).fill(color));
-            if draft{
-                let options=pins(l,&right.part);
-                line=line.child(button(s,right.to_string(),move|s,_|{
-                    if let Some(link)=s.product.as_mut().and_then(|p|p.proposal.as_mut()) && let Some(pair)=link.pins.get_mut(i)
-                        && let Some(j)=options.iter().position(|pin|pin==&pair[1]){
-                        pair[1]=options[(j+1)%options.len()].clone();
-                    }
-                }).fill(c.hover));
-            }else{line=line.child(text(right.to_string()).font(ty::MONO).color(c.ink));}
-            body=body.child(line);
+                .child(el().size(space::ROW_PAD, space::ROW_PAD).radius(radius::FULL).fill(color));
+            if draft {
+                let options = pins(l, &right.part);
+                line = line.child(
+                    button(s, right.to_string(), move |s, _| {
+                        if let Some(link) = s.product.as_mut().and_then(|p| p.proposal.as_mut())
+                            && let Some(pair) = link.pins.get_mut(i)
+                            && let Some(j) = options.iter().position(|pin| pin == &pair[1])
+                        {
+                            pair[1] = options[(j + 1) % options.len()].clone();
+                        }
+                    })
+                    .fill(c.hover),
+                );
+            } else {
+                line = line.child(text(right.to_string()).font(ty::MONO).color(c.ink));
+            }
+            body = body.child(line);
         }
     }
-    if !p.marked.is_empty(){body=body.child(text(p.marked.join("   ")).font(ty::MONO).color(c.ink).wrap());}
-    col().w_full().min_h(0.).shrink().scroll(ScrollSpec{stick_bottom:false}).child(body)
+    if !p.marked.is_empty() {
+        body = body.child(text(p.marked.join("   ")).font(ty::MONO).color(c.ink).wrap());
+    }
+    col().w_full().min_h(0.).shrink().scroll(ScrollSpec { stick_bottom: false }).child(body)
 }

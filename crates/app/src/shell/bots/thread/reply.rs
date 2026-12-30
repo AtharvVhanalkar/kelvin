@@ -18,19 +18,19 @@ use crate::shell::{chrome::{Weight, button, icon_button}, icons};
 use crate::theme::{Appearance, radius, space, step, text as ty};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum View { Schematic, Board, Solid, Case }
+enum View { Schematic, Board, Solid, Case, Assembly }
 
 impl View {
     fn id(self) -> &'static str {
-        match self { Self::Schematic => "schematic", Self::Board => "board", Self::Solid => "3d", Self::Case => "case" }
+        match self { Self::Schematic => "schematic", Self::Board => "board", Self::Solid => "3d", Self::Case => "case", Self::Assembly => "assembly" }
     }
 
     fn label(self) -> &'static str {
-        match self { Self::Schematic => "Schematic", Self::Board => "Board", Self::Solid => "3D", Self::Case => "Case" }
+        match self { Self::Schematic => "Schematic", Self::Board => "Board", Self::Solid => "3D", Self::Case => "Case", Self::Assembly => "Assembly" }
     }
 
     fn solid(self) -> bool {
-        matches!(self, Self::Solid | Self::Case)
+        matches!(self, Self::Solid | Self::Case | Self::Assembly)
     }
 }
 
@@ -55,6 +55,7 @@ fn embed(words: &str) -> Option<Embed<'_>> {
         "board" => View::Board,
         "3d" => View::Solid,
         "case" => View::Case,
+        "assembly" => View::Assembly,
         _ => return None,
     };
     let parts: Vec<&str> = fields.collect();
@@ -310,6 +311,7 @@ fn change(s: &mut State, edit: impl FnOnce(&mut Preview)) {
 
 fn tabs(s: &State, preview: &Preview, id: &str) -> El {
     let c = &s.theme.c;
+    if preview.view == View::Assembly { return text("Assembly").font(ty::BODY_STRONG).color(c.ink); }
     let shown = s.bots.thread.reply.replay.shown().filter(|_| !preview.expanded).map_or(preview.view, |frame| frame.view);
     row().gap(step::HALF).role("tablist").label("Working copy").focus_group()
         .children([View::Schematic, View::Board, View::Solid, View::Case].into_iter().filter(|view| *view != View::Case || preview.case).map(|view| {

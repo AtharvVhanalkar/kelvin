@@ -16,6 +16,13 @@ impl State {
     }
 
     pub(super) fn run_unflashed(&mut self, a: Action) {
+        if self.product.is_some() {
+            match a {
+                Action::Save => { assembly::save(self); return; }
+                Action::Undo | Action::Redo => { assembly::history(self,a==Action::Redo); return; }
+                _ => {}
+            }
+        }
         if self.view_only() {
             if a == Action::Properties {
                 self.show_inspector();

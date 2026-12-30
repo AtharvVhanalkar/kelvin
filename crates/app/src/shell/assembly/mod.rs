@@ -1,15 +1,24 @@
-use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use super::{State, workspace};
 use kelvin_engine::assembly::{self as model, *};
 use kelvin_render::model3d::assembly as render;
 use rune::{FileDialogOptions, Tx};
-use super::{State, workspace};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
 
 mod canvas;
-mod hardware;
 mod connections;
+mod hardware;
+mod make;
 mod view;
 pub(super) use view::{key, view};
+
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    Place,
+    Connect,
+    Hardware,
+    Make,
+}
 
 pub struct Product {
     pub path: PathBuf,
@@ -22,13 +31,13 @@ pub struct Product {
     report: Report,
     changes: Vec<Finding>,
     canvas: canvas::Canvas,
+    again: bool,
     checking: Option<mpsc::Receiver<(Report, Vec<Finding>, render::Scene)>>,
     error: String,
-    edit: Option<(usize,String)>,
+    edit: Option<(usize, String)>,
     first: Option<PartRef>,
     proposal: Option<Link>,
-    hardware: bool,
-    connect: bool,
+    mode: Mode,
     marked: Vec<String>,
     recovery: bool,
 }
@@ -47,6 +56,10 @@ impl Product {
     }
 
     fn start(&mut self, wake: Option<rune::Waker>) {
+        if self.checking.is_some() && !rune::is_headless() {
+            self.again = true;
+            return;
+        }
         let loaded = self.loaded.clone();
         let (send, recv) = mpsc::channel();
         self.checking = Some(recv);
@@ -55,10 +68,16 @@ impl Product {
             let mut caches = render::caches(&loaded);
             report.findings.extend(render::fit(&loaded, &mut caches).findings);
             for missing in &loaded.missing {
-                if !report.findings.contains(missing) { report.findings.push(missing.clone()); }
+                if !report.findings.contains(missing) {
+                    report.findings.push(missing.clone());
+                }
             }
             let changes = revision::changes(&loaded, &report);
-            if send.send((report, changes, render::scene(&loaded,&mut caches))).is_ok() && let Some(wake) = wake { wake(); }
+            if send.send((report, changes, render::scene(&loaded, &mut caches))).is_ok()
+                && let Some(wake) = wake
+            {
+                wake();
+            }
         });
     }
 
@@ -76,15 +95,26 @@ impl Product {
 }
 
 pub(super) fn poll(s: &mut State) -> bool {
+    let drawn = canvas::poll(s);
     let Some(p) = s.product.as_mut() else { return false };
-    let drawn=canvas::poll(p);
     let Some(rx) = &p.checking else { return drawn };
     match rx.try_recv() {
-        Ok((report, changes, scene)) => { canvas::draw(p,scene); p.report = report; p.changes = changes; }
+        Ok((report, changes, scene)) => {
+            if p.again {
+                p.checking = None;
+                p.again = false;
+                p.start(s.waker.clone());
+                return true;
+            }
+            p.canvas.install(scene);
+            p.report = report;
+            p.changes = changes;
+        }
         Err(mpsc::TryRecvError::Empty) => return drawn,
         Err(_) => p.error = "Checks stopped. Run checks again.".into(),
     }
     p.checking = None;
+    canvas::redraw(s);
     true
 }
 
@@ -94,105 +124,172 @@ fn changed(s: &mut State) {
     p.edit = None;
     p.marked.clear();
     s.doc.dirty = p.dirty();
-    if !p.path.as_os_str().is_empty() {
+    if !p.path.as_os_str().is_empty() && !p.recovery {
         if let Err(e) = model::write(&backup(&p.path), &p.loaded.assembly) {
-            p.error = format!("Cannot autosave {}. Save again. {e}",p.path.display());
+            p.error = format!("Cannot autosave {}. Save again. {e}", p.path.display());
         }
     }
     p.start(s.waker.clone());
+    canvas::redraw(s);
 }
 
 fn change(s: &mut State, f: impl FnOnce(&mut Product)) {
     let Some(p) = s.product.as_mut() else { return };
+    if p.recovery {
+        p.error = "Choose which assembly to keep first.".into();
+        return;
+    }
     let before = p.loaded.clone();
     f(p);
-    if p.loaded.assembly == before.assembly { return }
+    if p.loaded.assembly == before.assembly {
+        return;
+    }
     p.undo.push(before);
     p.redo.clear();
     changed(s);
 }
 
-fn history(s: &mut State, redo: bool) {
+pub(super) fn history(s: &mut State, redo: bool) {
     let Some(p) = s.product.as_mut() else { return };
-    let (from,to) = if redo { (&mut p.redo,&mut p.undo) } else { (&mut p.undo,&mut p.redo) };
+    let (from, to) = if redo { (&mut p.redo, &mut p.undo) } else { (&mut p.undo, &mut p.redo) };
     if let Some(next) = from.pop() {
-        to.push(std::mem::replace(&mut p.loaded,next));
+        to.push(std::mem::replace(&mut p.loaded, next));
         changed(s);
+        refresh(s);
     }
 }
 
 pub(super) fn save(s: &mut State) -> bool {
     let Some(p) = s.product.as_mut() else { return false };
-    if p.recovery || p.path.as_os_str().is_empty() { return false }
-    match model::write(&p.path,&p.loaded.assembly) {
+    if p.recovery || p.path.as_os_str().is_empty() {
+        return false;
+    }
+    if let Some(saved) = &p.saved {
+        if model::read(&p.path).as_ref().ok() != Some(saved) {
+            p.error = format!("{} changed on disk. Restore the original file before saving.", p.path.display());
+            return false;
+        }
+    } else if p.path.exists() {
+        p.error = "This assembly name is already in use. Choose another name.".into();
+        return false;
+    }
+    match model::write(&p.path, &p.loaded.assembly) {
         Ok(()) => {
+            if p.saved.is_none() && !rune::is_headless() && !cfg!(test) && kelvin_engine::project::history::ManagerSettings::load().push_project(&p.path) {
+                s.manager.load_recent();
+            }
+            p.loaded.assembly.version = 1;
             p.saved = Some(p.loaded.assembly.clone());
             s.doc.dirty = false;
             p.error.clear();
             let copy = backup(&p.path);
-            if copy.exists() && let Err(e) = std::fs::remove_file(&copy) {
-                p.error = format!("Saved. Remove the old copy at {}. {e}",copy.display());
+            if copy.exists()
+                && let Err(e) = std::fs::remove_file(&copy)
+            {
+                p.error = format!("Saved. Remove the old copy at {}. {e}", copy.display());
             }
             true
         }
-        Err(e) => { p.error = format!("Cannot save {}. Check folder permissions. {e}",p.path.display()); false }
+        Err(e) => {
+            p.error = format!("Cannot save {}. Check folder permissions. {e}", p.path.display());
+            false
+        }
     }
 }
 
 pub(crate) fn open(s: &mut State, path: PathBuf) {
-    if let Some(i) = workspace::tab_of(s,&path) { workspace::show(s,i); return }
+    if let Some(i) = workspace::tab_of(s, &path) {
+        s.manager.shown = false;
+        workspace::show(s, i);
+        return;
+    }
     match Loaded::open(&path) {
-        Ok(loaded) => install(s,path,loaded,true),
+        Ok(loaded) => install(s, path, loaded, true),
         Err(e) => {
-            let message = format!("Cannot open {}. Choose another assembly. {e}",path.display());
-            if s.engine.is_some() || s.product.is_some() { s.say(super::feedback::Kind::LoadFailed,"Cannot open assembly",&message); }
-            else { s.opening = super::Opening::Failed {path,message}; }
+            let message = format!("Cannot open {}. Choose another assembly. {e}", path.display());
+            if s.engine.is_some() || s.product.is_some() {
+                s.say(super::feedback::Kind::LoadFailed, "Cannot open assembly", &message);
+            } else {
+                s.opening = super::Opening::Failed { path, message };
+            }
         }
     }
 }
 
 fn install(s: &mut State, path: PathBuf, loaded: Loaded, saved: bool) {
-    if s.engine.is_some() || s.product.is_some() || matches!(s.opening,super::Opening::Loading{..}) { workspace::park_and_add(s); }
+    if s.engine.is_some() || s.product.is_some() || matches!(s.opening, super::Opening::Loading { .. }) {
+        workspace::park_and_add(s);
+    }
     s.manager.shown = false;
     s.opening = super::Opening::Ready;
     s.doc.project = loaded.assembly.name.clone();
     s.doc.dirty = !saved;
     let recovery = !path.as_os_str().is_empty() && backup(&path).is_file();
     let mut p = Product {
-        saved: saved.then(||loaded.assembly.clone()), path, loaded, undo:vec![],redo:vec![],generation:0,
-        selected:0,report:Report::default(),changes:vec![],canvas:Default::default(),checking:None,error:String::new(),
-        edit:None,first:None,proposal:None,hardware:false,connect:false,marked:vec![],recovery,
+        saved: saved.then(|| loaded.assembly.clone()),
+        path,
+        loaded,
+        undo: vec![],
+        redo: vec![],
+        generation: 0,
+        selected: 0,
+        report: Report::default(),
+        changes: vec![],
+        canvas: Default::default(),
+        again: false,
+        checking: None,
+        error: String::new(),
+        edit: None,
+        first: None,
+        proposal: None,
+        mode: Mode::Place,
+        marked: vec![],
+        recovery,
     };
     p.start(s.waker.clone());
-    if !rune::is_headless() && !cfg!(test) && saved && kelvin_engine::project::history::ManagerSettings::load().push_project(&p.path) { s.manager.load_recent(); }
+    if !rune::is_headless() && !cfg!(test) && saved && kelvin_engine::project::history::ManagerSettings::load().push_project(&p.path) {
+        s.manager.load_recent();
+    }
     s.product = Some(Box::new(p));
     refresh(s);
 }
 
 pub(crate) fn new(s: &mut State, tx: &mut Tx, boards: Vec<PathBuf>) {
-    let options = FileDialogOptions { title:"New assembly".into(), ..Default::default() }.filter("Kelvin assembly",&[EXTENSION]);
-    tx.save_file(options, move |s: &mut State,result,_| {
+    let options = FileDialogOptions { title: "New assembly".into(), ..Default::default() }.filter("Kelvin assembly", &[EXTENSION]);
+    tx.save_file(options, move |s: &mut State, result, _| {
         let Ok(Some(mut path)) = result else { return };
-        if !matches(&path) { path.set_extension(EXTENSION); }
+        if !matches(&path) {
+            path.set_extension(EXTENSION);
+        }
         if path.exists() || backup(&path).exists() {
-            s.say(super::feedback::Kind::SaveFailed,"Name already in use","Choose another assembly name.");
+            s.say(super::feedback::Kind::SaveFailed, "Name already in use", "Choose another assembly name.");
             return;
         }
         let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-        let loaded = Loaded::of(path.parent().unwrap_or(Path::new("")).into(), Assembly{version:1,name,..Default::default()});
-        install(s,path,loaded,false);
-        for board in &boards { add_board(s,board); }
+        let loaded = Loaded::of(path.parent().unwrap_or(Path::new("")).into(), Assembly { version: 1, name, ..Default::default() });
+        install(s, path, loaded, false);
+        for board in &boards {
+            add_board(s, board);
+        }
         refresh(s);
-        save(s);
+        let issue = s.product.as_mut().map(|p| std::mem::take(&mut p.error)).unwrap_or_default();
+        if save(s)
+            && let Some(p) = s.product.as_mut()
+        {
+            p.error = issue;
+        }
     });
 }
 
 fn relative(dir: &Path, file: &Path) -> Option<String> {
     let mut base = dir;
     let mut path = PathBuf::new();
-    while !file.starts_with(base) { base = base.parent()?; path.push(".."); }
+    while !file.starts_with(base) {
+        base = base.parent()?;
+        path.push("..");
+    }
     path.push(file.strip_prefix(base).ok()?);
-    Some(path.to_str()?.replace('\\',"/"))
+    Some(path.to_str()?.replace('\\', "/"))
 }
 
 fn unique(a: &Assembly, stem: &str) -> String {
@@ -206,64 +303,128 @@ fn unique(a: &Assembly, stem: &str) -> String {
 }
 
 fn add_board(s: &mut State, file: &Path) {
-    use kelvin_engine::pcb::footprint_bbox::{BoardVisibility,compute_bounding_box};
+    use kelvin_engine::pcb::footprint_bbox::{BoardVisibility, compute_bounding_box};
     change(s, |p| {
-        let Some(project) = relative(&p.loaded.dir,file) else { p.error = "Choose a project on the assembly drive.".into(); return };
+        let Some(project) = relative(&p.loaded.dir, file) else {
+            p.error = "Choose a project on the assembly drive.".into();
+            return;
+        };
         let a = &mut p.loaded.assembly;
-        let id = unique(a,&file.file_stem().unwrap_or_default().to_string_lossy());
-        let pose = Pose{at:[a.boards.len() as f64 * 100.,0.,0.],turn:[0.;3]};
-        let mut link = BoardLink{id:id.clone(),project,origin:[0.;2],pose};
-        let mut source = Loaded::of(p.loaded.dir.clone(),Assembly{boards:vec![link.clone()],..Default::default()});
-        let Some(board) = source.boards.remove(&id) else { p.error = format!("Cannot read {}. Choose a project with a board.",file.display()); return };
-        let center = compute_bounding_box(&board.board,&BoardVisibility::default(),true,true).center();
-        link.origin = [center.x as f64/1e6,center.y as f64/1e6];
+        let id = unique(a, &file.file_stem().unwrap_or_default().to_string_lossy());
+        let pose = Pose { at: [a.boards.len() as f64 * 100., 0., 0.], turn: [0.; 3] };
+        let mut link = BoardLink { id: id.clone(), project, origin: [0.; 2], pose };
+        let mut source = Loaded::of(p.loaded.dir.clone(), Assembly { boards: vec![link.clone()], ..Default::default() });
+        let Some(board) = source.boards.remove(&id) else {
+            p.error = format!("Cannot read {}. Choose a project with a board.", file.display());
+            return;
+        };
+        let center = compute_bounding_box(&board.board, &BoardVisibility::default(), true, true).center();
+        link.origin = [center.x as f64 / 1e6, center.y as f64 / 1e6];
         p.selected = a.boards.len();
         a.boards.push(link);
-        p.loaded.boards.insert(id,board);
+        p.loaded.boards.insert(id, board);
     });
 }
 
 pub(crate) fn new_button(s: &State) -> rune::El {
-    view::button(s,"New assembly",|s,tx| new(s,tx,vec![]))
+    view::button(s, "New assembly", |s, tx| new(s, tx, vec![]))
 }
 
 pub(crate) fn choose_board(s: &mut State, tx: &mut Tx) {
-    let first = workspace::opened_file(s);
-    let options = FileDialogOptions { title:"Add another board".into(), ..Default::default() }.filter("KiCad project",&["kicad_pro"]);
-    tx.open_file(options, move |s: &mut State,result,tx| {
+    let first = workspace::opened_file(s).map(|file| file.with_extension("kicad_pro"));
+    let options = FileDialogOptions { title: "Add another board".into(), ..Default::default() }.filter("KiCad project", &["kicad_pro"]);
+    tx.open_file(options, move |s: &mut State, result, tx| {
         let Ok(Some(path)) = result else { return };
-        if s.product.is_some() { add_board(s,&path); }
-        else { new(s,tx,first.iter().cloned().chain([path]).collect()); }
+        if s.product.is_some() {
+            add_board(s, &path);
+        } else {
+            new(s, tx, first.iter().cloned().chain([path]).collect());
+        }
     });
 }
 
-pub(super) fn scene(s:&mut State,name:&str) {
-    if s.product.is_none() || name=="empty" {
-        let loaded = Loaded::of(PathBuf::new(),Assembly{version:1,name:"New assembly".into(),..Default::default()});
-        install(s,PathBuf::new(),loaded,true);
+pub(super) fn scene(s: &mut State, name: &str) {
+    if name == "empty" {
+        s.product = None;
     }
-    if let Some(p)=s.product.as_mut() {
-        p.connect=name=="connect";
-        if name=="missing-board" {
-            p.loaded.assembly.boards.push(BoardLink{id:"Missing".into(),project:"missing.kicad_pro".into(),origin:[0.;2],pose:Pose{at:[0.;3],turn:[0.;3]}});
-            p.loaded=Loaded::of(p.loaded.dir.clone(),p.loaded.assembly.clone());
+    if s.product.is_none() {
+        let loaded = Loaded::of(PathBuf::new(), Assembly { version: 1, name: "New assembly".into(), ..Default::default() });
+        install(s, PathBuf::new(), loaded, true);
+    }
+    if let Some(p) = s.product.as_mut() {
+        p.mode = match name {
+            "connect" => Mode::Connect,
+            "hardware" => Mode::Hardware,
+            "make" => Mode::Make,
+            _ => Mode::Place,
+        };
+        if matches!(name, "findings" | "changed") {
+            if name == "changed" {
+                let mut base = wiring::check(&p.loaded);
+                base.findings.extend(render::fit(&p.loaded, &mut render::caches(&p.loaded)).findings);
+                p.loaded.assembly.accepted = Some(revision::accept(&p.loaded, &base, "2026-12-30".into()));
+            }
+            if let Some(link) = p.loaded.assembly.links.first_mut()
+                && link.pins.len() >= 2
+            {
+                let (first, rest) = link.pins.split_at_mut(1);
+                std::mem::swap(&mut first[0][1], &mut rest[0][1]);
+            }
+            if let Some(board) = p.loaded.assembly.boards.get_mut(1) {
+                board.pose.at[0] = 0.;
+            }
             p.start(None);
         }
-        if let Some(rx)=p.checking.take() && let Ok((report,changes,scene))=rx.recv(){canvas::draw(p,scene);p.report=report;p.changes=changes;}
+        if name == "missing-board" {
+            p.loaded.assembly.boards.push(BoardLink {
+                id: "Missing".into(),
+                project: "missing.kicad_pro".into(),
+                origin: [0.; 2],
+                pose: Pose { at: [0.; 3], turn: [0.; 3] },
+            });
+            p.loaded = Loaded::of(p.loaded.dir.clone(), p.loaded.assembly.clone());
+            p.start(None);
+        }
+        if let Some(rx) = p.checking.take()
+            && let Ok((report, changes, scene)) = rx.recv()
+        {
+            canvas::draw(p, scene);
+            p.report = report;
+            p.changes = changes;
+        }
     }
 }
 
-pub(super) fn refresh(s:&mut State) {
-    let Some(p)=s.product.as_mut() else{return};
-    let mut updated=false;
+pub(super) fn refresh(s: &mut State) {
+    let Some(p) = s.product.as_mut() else { return };
+    let mut updated = false;
     for other in s.workspace.parked() {
-        let Some((file,board))=other.engine.as_ref().and_then(|e|e.design().board.as_ref()) else{continue};
+        let Some((file, board)) = other.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { continue };
         for linked in p.loaded.boards.values_mut() {
-            if !std::sync::Arc::ptr_eq(&linked.board,board) && (linked.file==*file || linked.file.canonicalize().is_ok_and(|a|file.canonicalize().is_ok_and(|b|a==b))) {
-                linked.board=board.clone();
-                updated=true;
+            if !std::sync::Arc::ptr_eq(&linked.board, board)
+                && (linked.file == *file || linked.file.canonicalize().is_ok_and(|a| file.canonicalize().is_ok_and(|b| a == b)))
+            {
+                linked.board = board.clone();
+                updated = true;
             }
         }
     }
-    if updated {p.start(s.waker.clone());}
+    if updated {
+        p.start(s.waker.clone());
+    }
+}
+
+pub(super) fn reply(loaded: &Loaded, focus: Option<&str>) -> Result<image::RgbaImage, String> {
+    let mut caches = render::caches(loaded);
+    let scene = render::scene(loaded, &mut caches);
+    let shot = render::Shot {
+        size: (1200, 800),
+        tilt_degrees: 35.,
+        turn_degrees: 0.,
+        hidden: vec![],
+        marked: focus.unwrap_or_default().split_whitespace().map(str::to_owned).collect(),
+        apart: 0.,
+    };
+    image::RgbaImage::from_raw(shot.size.0, shot.size.1, scene.rgba(&loaded.assembly, &shot)?)
+        .ok_or_else(|| "Cannot draw the assembly. Open the assembly to check its boards.".into())
 }
