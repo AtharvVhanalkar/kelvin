@@ -185,6 +185,12 @@ fn inspector(s: &State, p: &Product) -> El {
             list = list.child(button(s, "Open board", move |s, _| crate::project_manager::open(s, &path, false)).key("asm-open-board"));
         }
     }
+    if p.mode == Mode::Connect && !p.marked.is_empty() {
+        list = list.child(parts::section_heading(c, "Connected pins").px(space::ROW_PAD).py(space::ROW_PAD));
+        for pin in &p.marked {
+            list = list.child(text(pin.clone()).font(ty::MONO).color(c.ink).px(space::ROW_PAD).wrap());
+        }
+    }
     list
 }
 

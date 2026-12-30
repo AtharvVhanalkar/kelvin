@@ -186,9 +186,6 @@ pub(super) fn view(s: &State, p: &Product) -> El {
             body = body.child(if selected { line.fill(c.active).radius(radius::ROW) } else { line });
         }
     }
-    if !p.marked.is_empty() {
-        body = body.child(text(p.marked.join("   ")).font(ty::MONO).color(c.ink).wrap());
-    }
     crate::shell::chrome::scrolled(col().w_full().min_h(0.).shrink()).child(body)
 }
 
