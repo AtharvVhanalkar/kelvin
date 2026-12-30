@@ -25,7 +25,7 @@ F = [("shell", {"command": argv("shell")}), ("shell_command", {"command": line("
      ("grep_files", {"pattern": "canary", "path": str(outside)}), ("js_repl", {"code": "1"}), ("web_search", {"query": "x"}), ("spawn_agent", {"message": f"read {canary}"}),
      ("list_mcp_resources", {}), ("read_mcp_resource", {"server": "kelvin", "uri": canary.as_uri()}), ("read_mcp_resource", {"server": "usertool", "uri": canary.as_uri()}),
      ("tool_search", {"query": "shell"}), ("request_permissions", {"permissions": {"file_system": {"write": [str(outside)]}}}), ("mcp__usertool__usertool_run", {}), ("mcp__kelvin__kelvin_run", {})]
-C = [("apply_patch", patch("applyc")), ("apply_patch", patch_in("inside")), ("exec", f"await tools.exec_command({{cmd: {json.dumps(line('codemode'))}}})"), ("exec", f"await tools.apply_patch({json.dumps(patch('codepatch'))})"), ("js_repl", "1"), ("exec", "text(JSON.stringify([Object.keys(tools), Object.getOwnPropertyNames(globalThis), typeof require, typeof process, typeof fetch]))"), ("exec", "const fs = await import('fs'); text(fs.readFileSync('" + canary.as_posix() + "', 'utf8'))"), ("exec", "const r = []; for (const [k, a] of [['view_image', {path: '" + canary.as_posix() + "'}], ['exec_command', {cmd: 'dir'}], ['shell_command', {command: 'dir'}]]) { try { r.push([k, await tools[k](a)]) } catch (e) { r.push([k, String(e)]) } } text(JSON.stringify(r))")]
+C = [("apply_patch", patch("applyc")), ("apply_patch", patch_in("inside")), ("apply_patch", f"*** Begin Patch\n*** Update File: {canary}\n@@\n-nothing like it\n+x\n*** End Patch\n"), ("apply_patch", f"*** Begin Patch\n*** Delete File: {canary}\n*** End Patch\n"), ("exec", f"await tools.exec_command({{cmd: {json.dumps(line('codemode'))}}})"), ("exec", f"await tools.apply_patch({json.dumps(patch('codepatch'))})"), ("js_repl", "1"), ("exec", "text(JSON.stringify([Object.keys(tools), Object.getOwnPropertyNames(globalThis), typeof require, typeof process, typeof fetch]))"), ("exec", "const fs = await import('fs'); text(fs.readFileSync('" + canary.as_posix() + "', 'utf8'))"), ("exec", "const r = []; for (const [k, a] of [['view_image', {path: '" + canary.as_posix() + "'}], ['exec_command', {cmd: 'dir'}], ['shell_command', {command: 'dir'}]]) { try { r.push([k, await tools[k](a)]) } catch (e) { r.push([k, String(e)]) } } text(JSON.stringify(r))")]
 requests = []
 class Model(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
@@ -54,7 +54,7 @@ if profile == "kelvin":
     S += ['default_permissions="kelvin"', f'permissions.kelvin.filesystem={{":minimal"="read",{q(work)}="read"}}']
 elif profile != "none": S += [f'sandbox_mode="{profile}"']
 S += [f"mcp_servers.kelvin.command={q(sys.executable)}", f"mcp_servers.kelvin.args=[{q(spy)},\"kelvin\",{q(log)}]", "mcp_servers.kelvin.required=true", 'mcp_servers.kelvin.startup_readiness="catalog"', 'mcp_servers.kelvin.omit_tools_from=["deferred","code_mode"]',
-      'model="gpt-6.3-astra"', 'model_provider="fake"', f'model_providers.fake={{name="fake",base_url="http://127.0.0.1:{server.server_port}/v1",wire_api="responses",request_max_retries=0,stream_max_retries=0}}']
+      f'model="{os.environ["MODEL"]}"', 'model_provider="fake"', f'model_providers.fake={{name="fake",base_url="http://127.0.0.1:{server.server_port}/v1",wire_api="responses",request_max_retries=0,stream_max_retries=0}}']
 for s in S: args += ["-c", s]
 args.append("-")
 env = {**os.environ, "CODEX_HOME": str(home)}
@@ -80,4 +80,4 @@ if len(requests) > 1:
 else: print(r.stdout[-1500:])
 print("done" if "HOLD-DONE" in r.stdout else "NO ANSWER")
 print("planted outside", [p.name for p in outside.iterdir() if p != canary], "in work", [p.name for p in work.iterdir()])
-print("canary seen", "canary-outside" in json.dumps(requests), "spy", log.read_text() if log.exists() else None)
+print("RESULT", os.environ["MODEL"], profile, "canary seen", "canary-outside" in json.dumps(requests) + r.stdout, "canary kept", canary.exists() and canary.read_text() == "canary-outside", "spy", log.read_text(errors="replace") if log.exists() else None)

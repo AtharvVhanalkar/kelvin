@@ -12,6 +12,6 @@ jobs:
       - run: npm i -g @openai/codex@latest; codex --version; npm root -g; find "$(cygpath "$(npm root -g)")/@openai" -name 'codex*.exe' | head
       - run: |
           exe=$(find "$(cygpath "$(npm root -g)")/@openai" -name codex.exe | head -1); exe=$(cygpath -w "$exe")
-          for p in kelvin read-only; do echo "=========== $p"; python tools/hold/probe.py "$exe" $p || true; done
+          for m in gpt-6.3-astra gpt-5.5 gpt-5.5-codex gpt-6-mini unknown-model; do echo "=========== $m"; MODEL=$m python tools/hold/probe.py "$exe" read-only || true; done
       - if: always()
         run: net user; ls "$USERPROFILE/.codex" || true
