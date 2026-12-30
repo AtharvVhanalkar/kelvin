@@ -345,9 +345,9 @@ pub fn overlay(s: &State) -> Option<El> {
                 .stroke_with(outline, true, 1.75, LineCap::Round, c.accent)
         }
         None => {
-            let (lo, hi) = (screen(s, hovered.bounds.0), screen(s, hovered.bounds.1));
-            let (x0, x1) = (lo[0].min(hi[0]) - PAD_POINTS, lo[0].max(hi[0]) + PAD_POINTS);
-            let (y0, y1) = (lo[1].min(hi[1]) - PAD_POINTS, lo[1].max(hi[1]) + PAD_POINTS);
+            let [left, top, right, bottom] = super::view_angle::unmirrored_bounds(super::canvas(s), hovered.bounds.0, hovered.bounds.1);
+            let (x0, x1) = (left - PAD_POINTS, right + PAD_POINTS);
+            let (y0, y1) = (top - PAD_POINTS, bottom + PAD_POINTS);
             Shape::new().stroke_with(vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]], true, 1.5, LineCap::Butt, c.accent.alpha(0.8))
         }
     };

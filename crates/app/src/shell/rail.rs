@@ -138,14 +138,29 @@ fn corner_chips(s: &State) -> Vec<El> {
     chips
 }
 
-fn corners(s: &State, frame: &Frame) -> El {
-    let c = &s.theme.c;
+fn notices(s: &State) -> El {
+    col().key("notices").gap(space::BUTTON_GAP).items_end()
+        .children(crate::update_notice::card(s))
+        .children(crate::crash::card(s).or_else(|| crate::support::card(s).filter(|_| !s.updates.card)))
+        .child(super::toasts::view(s))
+}
+
+pub(super) fn free_notices(s: &State, frame: &Frame) -> Option<El> {
+    (!corners_shown(s, frame)).then(|| frame.pin_in_free(notices(s), None, Some(space::EDGE), Some(frame::ABOVE_PALETTE), None))
+}
+
+fn corners_shown(s: &State, frame: &Frame) -> bool {
     let drawn = match s.ui.view {
         View::Board => s.board_drawn(),
         View::Schematic => s.sheets.is_some(),
         _ => false,
     };
-    if !view_strip::corners_shown(s, frame) || !drawn || (super::agentbar::occupies_palette(s) && frame.focus_rect(s)[2] < 480.0) {
+    view_strip::corners_shown(s, frame) && drawn && (!super::agentbar::occupies_palette(s) || frame.focus_rect(s)[2] >= 480.0)
+}
+
+fn corners(s: &State, frame: &Frame) -> El {
+    let c = &s.theme.c;
+    if !corners_shown(s, frame) {
         return el().key("status-corners").size(0.0, 0.0);
     }
     let layout = view_strip::corners_for(s, frame.focus_rect(s)[2]);
@@ -187,7 +202,10 @@ fn corners(s: &State, frame: &Frame) -> El {
     let bar = row().key("status-bar").w_full().h(space::ROW_H).gap(step::S2).items_center().children(left).child(spacer()).children(right);
     let chips = corner_chips(s);
     let modes = (!chips.is_empty()).then(|| row().key("status-modes").w_full().gap(step::S2).items_center().child(spacer()).children(chips));
-    let stack = col().key("status-corners").w((frame.focus_rect(s)[2] - 2.0 * space::EDGE).max(0.0)).gap(space::BUTTON_GAP).children(modes).child(bar);
+    let angle = tools::view_angle::view(s).map(|card| row().w_full().child(spacer()).child(card));
+    let stack = col().key("status-corners")
+        .w((frame.focus_rect(s)[2] - 2.0 * space::EDGE).max(0.0))
+        .gap(space::BUTTON_GAP).child(row().w_full().justify_end().child(notices(s))).children(modes).children(angle).child(bar);
     frame.pin_in_focus(s, stack, None, Some(space::EDGE), Some(frame::PALETTE_BOTTOM + (space::CONTROL - space::ROW_H) / 2.0), Some(space::EDGE))
 }
 

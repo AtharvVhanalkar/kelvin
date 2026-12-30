@@ -480,13 +480,12 @@ impl State {
             Action::PanUp | Action::PanDown | Action::PanLeft | Action::PanRight if self.ui.view != View::Board3d => {
                 let step = 10.0 * self.grid() as f64 / tools::editor(self).nm_per_iu();
                 let canvas = &mut self.canvases[view];
-                let mirror = if canvas.scene.mirror { -1.0 } else { 1.0 };
-                let (dx, dy) = match a {
-                    Action::PanUp => (0.0, -step),
-                    Action::PanDown => (0.0, step),
-                    Action::PanLeft => (-mirror * step, 0.0),
-                    _ => (mirror * step, 0.0),
-                };
+                let [dx, dy] = canvas.world_direction(match a {
+                    Action::PanUp => [0.0, -step],
+                    Action::PanDown => [0.0, step],
+                    Action::PanLeft => [-step, 0.0],
+                    _ => [step, 0.0],
+                });
                 canvas.jump_to(([canvas.center[0] + dx, canvas.center[1] + dy], canvas.points_per_nm));
             }
             Action::EditValues => tools::inplace::edit_values(self),
@@ -495,18 +494,19 @@ impl State {
                 let step = self.grid() as f64 / tools::editor(self).nm_per_iu() * if fast { 10.0 } else { 1.0 };
                 let [width, height] = self.canvases[view].viewport();
                 let [point_x, point_y] = self.ui.pointer.unwrap_or([width as f32 / 2.0, height as f32 / 2.0]);
-                let mirror = if self.canvases[view].scene.mirror { -1.0 } else { 1.0 };
+                let [dx, dy] = self.canvases[view].grid_direction(dx, dy);
+                let (across, down) = (f64::from(dx) * step, f64::from(dy) * step);
                 let from = self.canvases[view].world_at([f64::from(point_x), f64::from(point_y)]);
-                let carried = tools::arrow_key(self, dx, dy, fast, V2::new((mirror * f64::from(dx) * step).round() as i32, (f64::from(dy) * step).round() as i32));
+                let carried = tools::arrow_key(self, dx, dy, fast, V2::new(across.round() as i32, down.round() as i32));
                 let to = carried.unwrap_or_else(|| {
-                    let moved = V2::new((from[0] + mirror * f64::from(dx) * step).round() as i32, (from[1] + f64::from(dy) * step).round() as i32);
+                    let moved = V2::new((from[0] + across).round() as i32, (from[1] + down).round() as i32);
                     self.ui.pointer = Some(tools::screen(self, moved));
                     tools::pointer_snapped(self).unwrap_or(moved)
                 });
                 let mut at = tools::screen(self, to);
                 if at[0] < 0.0 || at[1] < 0.0 || f64::from(at[0]) > width || f64::from(at[1]) > height {
                     let canvas = &mut self.canvases[view];
-                    canvas.jump_to(([canvas.center[0] + mirror * f64::from(dx) * step, canvas.center[1] + f64::from(dy) * step], canvas.points_per_nm));
+                    canvas.jump_to(([canvas.center[0] + across, canvas.center[1] + down], canvas.points_per_nm));
                     at = tools::screen(self, to);
                 }
                 self.place_pointer(at);

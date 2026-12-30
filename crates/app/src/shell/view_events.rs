@@ -6,7 +6,47 @@ pub fn grid_slot(view: View) -> usize {
     view.canvas()
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct Bookmark {
+    destination: ([f64; 2], f64),
+    angle: f64,
+    flipped: bool,
+    fitted: bool,
+}
+
 impl State {
+    pub(super) fn bookmark(&self, index: usize) -> Bookmark {
+        let canvas = &self.canvases[index];
+        Bookmark {
+            destination: canvas.destination(),
+            angle: canvas.rotation_deg,
+            flipped: index == super::BOARD && self.appearance.flipped,
+            fitted: canvas.fitted,
+        }
+    }
+
+    pub(super) fn restore_bookmark(&mut self, index: usize, at: Bookmark) {
+        if index == super::BOARD && self.appearance.flipped != at.flipped {
+            self.flip_board();
+        }
+        let canvas = &mut self.canvases[index];
+        canvas.rotation_deg = at.angle;
+        canvas.jump_to(at.destination);
+        canvas.fitted = at.fitted;
+    }
+
+    pub(super) fn bookmarks(&self) -> Vec<Bookmark> {
+        (0..self.canvases.len()).map(|index| self.bookmark(index)).collect()
+    }
+
+    pub(super) fn restore_bookmarks(&mut self, saved: Vec<Bookmark>) {
+        for (index, at) in saved.into_iter().take(self.canvases.len()).enumerate() {
+            if self.bookmark(index) != at {
+                self.restore_bookmark(index, at);
+            }
+        }
+    }
+
     pub fn grid_preset(&mut self, index: i64) {
         let slot = grid_slot(self.ui.view);
         let count = self.ui.grids[slot].len();

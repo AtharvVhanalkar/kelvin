@@ -20,7 +20,7 @@ use crate::theme::{motion, radius, step, text as ty};
 
 mod place;
 
-use place::{Around, Rect, Spot, place};
+use place::{Around, Spot, place};
 
 const WIDTH: f32 = 204.0;
 const PAD_Y: f32 = 7.0;
@@ -149,10 +149,6 @@ fn on_screen(s: &State, p: V2) -> [f32; 2] {
     screen(s, editor(s).mirror(s, p))
 }
 
-fn spanned(a: [f32; 2], b: [f32; 2]) -> Rect {
-    [a[0].min(b[0]), a[1].min(b[1]), a[0].max(b[0]), a[1].max(b[1])]
-}
-
 fn around(s: &State, hud: &Hud, meter: &RouteMeter, cursor: V2, items: &[PreviewItem]) -> Around {
     let scale = super::canvas(s).points_per_nm as f32;
     let mut around = Around { cursor: on_screen(s, cursor), viewport: super::canvas(s).viewport().map(|v| v as f32), reserved_bottom: crate::shell::frame::ABOVE_PALETTE, ..Around::default() };
@@ -176,8 +172,8 @@ fn around(s: &State, hud: &Hud, meter: &RouteMeter, cursor: V2, items: &[Preview
     around.panels = FLOATING.iter().filter_map(|key| rune::memo::layout(key)).filter(|r| r[2] > 0.0 && r[3] > 0.0).map(|[x, y, w, h]| [x - left, y - top, x - left + w, y - top + h]).collect();
     let Some(host) = board::host(s) else { return around };
     let [x, y] = around.cursor;
-    let (a, b) = (world(s, [x - PADS_WITHIN, y - PADS_WITHIN]), world(s, [x + PADS_WITHIN, y + PADS_WITHIN]));
-    let (lo, hi) = (V2::new(a.x.min(b.x), a.y.min(b.y)), V2::new(a.x.max(b.x), a.y.max(b.y)));
+    let (lo, hi) = super::canvas(s).world_bounds([x - PADS_WITHIN, y - PADS_WITHIN, x + PADS_WITHIN, y + PADS_WITHIN].map(f64::from));
+    let (lo, hi) = (V2::new(lo[0].round() as i32, lo[1].round() as i32), V2::new(hi[0].round() as i32, hi[1].round() as i32));
     let near = |(from, to): (V2, V2)| from.x <= hi.x && to.x >= lo.x && from.y <= hi.y && to.y >= lo.y;
     let size = (f64::from(PADS_WITHIN) / super::canvas(s).points_per_nm).ceil().max(1.0) as i64;
     let middle = world(s, [x, y]);
@@ -192,7 +188,7 @@ fn around(s: &State, hud: &Hud, meter: &RouteMeter, cursor: V2, items: &[Preview
     pads.refresh(host.board, neighbourhood);
     let view = super::canvas(s);
     for &(_, bounds, net) in pads.pads.iter().filter(|&&(f, bounds, _)| near(bounds) && board::footprint_shown(&host, f)) {
-        let rect = spanned(super::screen_on(view, bounds.0), super::screen_on(view, bounds.1));
+        let rect = super::view_angle::unmirrored_bounds(view, bounds.0, bounds.1);
         let routed = meter.nets.iter().any(|routed| routed.code > 0 && routed.code == net);
         if routed { around.targets.push(rect) } else { around.pads.push(rect) }
     }

@@ -33,9 +33,13 @@ fn fitted_board_shift(s: &State, before: [f32; 4], next: [f32; 4]) -> f64 {
     let Some(pcb) = &s.pcb else { return 0.0 };
     let (lo, hi) = pcb.zoom_to_fit_extent();
     let scale = canvas.points_per_nm * if canvas.scene.mirror { -1.0 } else { 1.0 };
-    let x = |edge: i32| f64::from(before[0] + before[2] * 0.5) + (f64::from(edge) - canvas.center[0]) * scale;
-    let (a, b) = (x(lo.x), x(hi.x));
-    let (left, right) = (a.min(b), a.max(b));
+    let x = |corner: [i32; 2]| {
+        let [off_x, _] = canvas.turn().apply([f64::from(corner[0]) - canvas.center[0], f64::from(corner[1]) - canvas.center[1]]);
+        f64::from(before[0] + before[2] * 0.5) + off_x * scale
+    };
+    let spread = [[lo.x, lo.y], [hi.x, lo.y], [hi.x, hi.y], [lo.x, hi.y]].map(x);
+    let left = spread.into_iter().fold(f64::INFINITY, f64::min);
+    let right = spread.into_iter().fold(f64::NEG_INFINITY, f64::max);
     let edge = f64::from(next[0] + next[2]);
     if left < f64::from(before[0]) || right > f64::from(before[0] + before[2]) || right <= edge {
         return 0.0;
@@ -101,12 +105,14 @@ pub(super) fn preserve(s: &mut State, previous: Frame) {
         let previous = s.ui.dock_offsets[index].take().filter(|last| last.center == canvas.center && last.zoom == zoom);
         let mut center = canvas.center;
         let mut reveal = [shift, 0.0];
+        let toward = anchor.map(|at| canvas.turn().apply([at[0] - center[0], at[1] - center[1]]));
+        let mut moved = [0.0; 2];
         for axis in 0..2 {
             let old_mid = f64::from(before[axis] + before[axis + 2] * 0.5);
             let new_mid = f64::from(next[axis] + next[axis + 2] * 0.5);
             let prior = previous.map_or(0.0, |last| last.reveal[axis]);
-            if let Some(at) = anchor {
-                let current = old_mid + (at[axis] - center[axis]) * zoom * sign[axis];
+            if let Some(toward) = toward {
+                let current = old_mid + toward[axis] * zoom * sign[axis];
                 let intended = current - prior;
                 let min = f64::from(next[axis]);
                 let bottom = if axis == 1 { f64::from(frame::ABOVE_PALETTE) } else { 0.0 };
@@ -118,8 +124,10 @@ pub(super) fn preserve(s: &mut State, previous: Frame) {
                     }
                 }
             }
-            center[axis] += (new_mid - old_mid + prior - reveal[axis]) * sign[axis] / zoom;
+            moved[axis] = (new_mid - old_mid + prior - reveal[axis]) * sign[axis] / zoom;
         }
+        let [across, down] = canvas.turn().undo(moved);
+        center = [center[0] + across, center[1] + down];
         canvas.jump_to((center, zoom));
         canvas.set_viewport([f64::from(next[2]), f64::from(next[3])]);
         if reveal != [0.0; 2] {

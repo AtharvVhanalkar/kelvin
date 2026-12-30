@@ -684,16 +684,19 @@ pub fn apply(s: &mut State, ids: &[Kiid], mods: Modifiers) {
             selection.insert(id);
         }
     }
-    let changed = *s.selected != selection;
     s.set_selection(selection);
-    if changed {
-        }
     s.probe_other = true;
 }
 
 fn select_rect(s: &mut State, rect: [f32; 4], mods: Modifiers) {
-    let (a, b) = (world(s, [rect[0], rect[1]]), world(s, [rect[2], rect[3]]));
-    let area = Area::Rect { lo: V2::new(a.x.min(b.x), a.y.min(b.y)), hi: V2::new(a.x.max(b.x), a.y.max(b.y)), touching: rect[2] < rect[0] };
+    let touching = rect[2] < rect[0];
+    let area = if super::canvas(s).rotation_deg == 0.0 {
+        let (a, b) = (world(s, [rect[0], rect[1]]), world(s, [rect[2], rect[3]]));
+        Area::Rect { lo: V2::new(a.x.min(b.x), a.y.min(b.y)), hi: V2::new(a.x.max(b.x), a.y.max(b.y)), touching }
+    } else {
+        let [x0, y0, x1, y1] = rect;
+        Area::Lasso { points: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(|corner| world(s, corner)).to_vec(), touching }
+    };
     select_multiple(s, &area, mods);
 }
 
@@ -714,10 +717,7 @@ fn select_multiple(s: &mut State, area: &Area, mods: Modifiers) {
             selection.insert(id);
         }
     }
-    let changed = *s.selected != selection;
     s.set_selection(selection);
-    if changed {
-        }
     s.probe_other = true;
 }
 
@@ -755,7 +755,7 @@ pub fn inside(points: &[V2], p: V2) -> bool {
 }
 
 pub fn crosses(a: V2, b: V2, c: V2, d: V2) -> bool {
-    let side = |p: V2, q: V2, r: V2| (i128::from(q.x - p.x) * i128::from(r.y - p.y) - i128::from(q.y - p.y) * i128::from(r.x - p.x)).signum();
+    let side = |p: V2, q: V2, r: V2| ((i128::from(q.x) - i128::from(p.x)) * (i128::from(r.y) - i128::from(p.y)) - (i128::from(q.y) - i128::from(p.y)) * (i128::from(r.x) - i128::from(p.x))).signum();
     side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0
 }
 

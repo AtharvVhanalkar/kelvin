@@ -159,8 +159,11 @@ pub(in crate::shell) fn overlay(s: &State) -> Vec<El> {
 }
 
 fn edges(area: &Box2I, to: &impl Fn(V2) -> [f32; 2]) -> [f32; 4] {
-    let (lo, hi) = (to(V2::new(area.left(), area.top())), to(V2::new(area.right(), area.bottom())));
-    [lo[0].min(hi[0]), lo[1].min(hi[1]), lo[0].max(hi[0]), lo[1].max(hi[1])]
+    let [left, top, right, bottom] = [area.left(), area.top(), area.right(), area.bottom()];
+    let corners = [V2::new(left, top), V2::new(right, top), V2::new(right, bottom), V2::new(left, bottom)].map(to);
+    let lo = corners.into_iter().fold([f32::INFINITY; 2], |a, b| [a[0].min(b[0]), a[1].min(b[1])]);
+    let hi = corners.into_iter().fold([f32::NEG_INFINITY; 2], |a, b| [a[0].max(b[0]), a[1].max(b[1])]);
+    [lo[0], lo[1], hi[0], hi[1]]
 }
 
 pub(in crate::shell) fn drawn(s: &State, held: &[MarkDraw], to: impl Fn(V2) -> [f32; 2], room: [f32; 2]) -> Vec<El> {

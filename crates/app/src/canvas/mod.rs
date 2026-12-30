@@ -6,7 +6,7 @@ mod timer;
 mod wheel;
 
 use kelvin_engine::geom::V2;
-use kelvin_render::{Camera, Renderer, Scene, Stager, fit_margin_px};
+use kelvin_render::{Camera, Renderer, Scene, Stager, Turn, fit_margin_px};
 use rune::compose::DeviceKey;
 use rune::{Curve, Drag, El, GesturePhase, MagnifyEvent, Phase, PointerButton, Tx, WheelEvent};
 
@@ -17,9 +17,9 @@ pub use wheel::{DragAction, Gesture, NEUTRAL_ZOOM_SPEED, STEP_POINTS, Scroll, Zo
 pub const CANVAS_MARK: u32 = 0x6B76;
 const MIN_POINTS_PER_NM: f64 = 1e-7;
 const MAX_POINTS_PER_NM: f64 = 20.0;
-const COAST_SECONDS: f64 = 0.3;
+const COAST_SECONDS: f64 = 0.14;
 const COAST_STOP_POINTS_PER_SECOND: f64 = 4.0;
-const COAST_START_POINTS_PER_SECOND: f64 = 80.0;
+const COAST_START_POINTS_PER_SECOND: f64 = 900.0;
 const COAST_LIMIT_POINTS_PER_SECOND: f64 = 4000.0;
 const VELOCITY_WINDOW_SECONDS: f64 = 0.1;
 const FLIGHT_SETTLED: f32 = 0.001;
@@ -79,6 +79,7 @@ pub struct Canvas {
     pub center: [f64; 2],
     pub fitted: bool,
     pub points_per_nm: f64,
+    pub rotation_deg: f64,
     pub pixels_per_point: f64,
     pub timing: Timing,
     pub calm: bool,
@@ -119,6 +120,7 @@ impl Canvas {
             center,
             fitted: false,
             points_per_nm,
+            rotation_deg: 0.0,
             pixels_per_point: 1.0,
             timing: Timing::default(),
             calm: false,
@@ -147,7 +149,7 @@ impl Canvas {
     }
 
     pub fn camera(&self, pixels_per_point: f64) -> Camera {
-        Camera { center: self.center, pixels_per_nm: self.points_per_nm * pixels_per_point }
+        Camera { center: self.center, pixels_per_nm: self.points_per_nm * pixels_per_point, rotation_deg: self.rotation_deg }
     }
 
     pub fn viewport(&self) -> [f64; 2] {
@@ -167,33 +169,83 @@ impl Canvas {
         if self.scene.mirror { -1.0 } else { 1.0 }
     }
 
+    pub fn turn(&self) -> Turn {
+        Turn::degrees(self.rotation_deg)
+    }
+
+    pub fn offset_to_world(&self, [across, down]: [f64; 2]) -> [f64; 2] {
+        let [x, y] = self.turn().undo([self.mirror_x() * across, down]);
+        [x / self.points_per_nm, y / self.points_per_nm]
+    }
+
+    fn from_middle(&self, point: [f64; 2]) -> [f64; 2] {
+        [point[0] - self.viewport[0] / 2.0, point[1] - self.viewport[1] / 2.0]
+    }
+
+    pub fn world_direction(&self, [across, down]: [f64; 2]) -> [f64; 2] {
+        self.turn().undo([self.mirror_x() * across, down])
+    }
+
+    pub fn grid_direction(&self, dx: i8, dy: i8) -> [i8; 2] {
+        let turn = Turn::degrees((self.rotation_deg / 90.0).round() * 90.0);
+        let [x, y] = turn.undo([self.mirror_x() * f64::from(dx), f64::from(dy)]);
+        [x as i8, y as i8]
+    }
+
     pub fn world_at(&self, point: [f64; 2]) -> [f64; 2] {
-        [
-            self.center[0] + self.mirror_x() * (point[0] - self.viewport[0] / 2.0) / self.points_per_nm,
-            self.center[1] + (point[1] - self.viewport[1] / 2.0) / self.points_per_nm,
-        ]
+        let [x, y] = self.offset_to_world(self.from_middle(point));
+        [self.center[0] + x, self.center[1] + y]
+    }
+
+    pub fn world_bounds(&self, [x0, y0, x1, y1]: [f64; 4]) -> ([f64; 2], [f64; 2]) {
+        let corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(|point| self.world_at(point));
+        let lo = corners.into_iter().fold([f64::INFINITY; 2], |a, b| [a[0].min(b[0]), a[1].min(b[1])]);
+        let hi = corners.into_iter().fold([f64::NEG_INFINITY; 2], |a, b| [a[0].max(b[0]), a[1].max(b[1])]);
+        (lo, hi)
+    }
+
+    pub fn unmirrored_at(&self, world: [f64; 2]) -> [f64; 2] {
+        let [x, y] = self.turn().apply([world[0] - self.center[0], world[1] - self.center[1]]);
+        [x * self.points_per_nm + self.viewport[0] / 2.0, y * self.points_per_nm + self.viewport[1] / 2.0]
     }
 
     pub fn screen_at(&self, world: [f64; 2]) -> [f64; 2] {
-        [
-            self.viewport[0] / 2.0 + self.mirror_x() * (world[0] - self.center[0]) * self.points_per_nm,
-            self.viewport[1] / 2.0 + (world[1] - self.center[1]) * self.points_per_nm,
-        ]
+        let [x, y] = self.turn().apply([world[0] - self.center[0], world[1] - self.center[1]]);
+        [self.viewport[0] / 2.0 + self.mirror_x() * x * self.points_per_nm, self.viewport[1] / 2.0 + y * self.points_per_nm]
+    }
+
+    pub fn flip_view(&mut self) {
+        let ([x, y], scale) = self.destination();
+        self.cancel_navigation();
+        self.jump_to(([-x, y], scale));
+        self.rotation_deg = normalized_degrees(-self.rotation_deg);
+    }
+
+    pub fn rotate_to(&mut self, degrees: f64, pivot: [f64; 2]) {
+        self.land();
+        self.cancel_navigation();
+        let fixed = self.world_at(pivot);
+        self.fitted = false;
+        self.fit = None;
+        self.pin = None;
+        self.rotation_deg = normalized_degrees(degrees);
+        let [x, y] = self.offset_to_world(self.from_middle(pivot));
+        self.center = [fixed[0] - x, fixed[1] - y];
     }
 
     pub fn framing(&self, min: V2, max: V2, insets: Insets) -> ([f64; 2], f64) {
         let [left, top, right, bottom] = insets;
         let available = [self.viewport[0] - left - right, self.viewport[1] - top - bottom];
-        let zoom = fit_scale(min, max, available, fit_margin_px(available));
+        let [across, down] = self.turn().span([f64::from(max.x) - f64::from(min.x), f64::from(max.y) - f64::from(min.y)]);
+        let spread = V2::new(across.round() as i32, down.round() as i32);
+        let zoom = fit_scale(V2::ZERO, spread, available, fit_margin_px(available));
         (self.centring(min, max, insets, zoom), zoom)
     }
 
     pub fn centring(&self, min: V2, max: V2, insets: Insets, zoom: f64) -> [f64; 2] {
         let [left, top, right, bottom] = insets;
-        [
-            (f64::from(min.x) + f64::from(max.x)) / 2.0 - self.mirror_x() * (left - right) / 2.0 / zoom,
-            (f64::from(min.y) + f64::from(max.y)) / 2.0 - (top - bottom) / 2.0 / zoom,
-        ]
+        let [x, y] = self.turn().undo([self.mirror_x() * (left - right) / 2.0 / zoom, (top - bottom) / 2.0 / zoom]);
+        [(f64::from(min.x) + f64::from(max.x)) / 2.0 - x, (f64::from(min.y) + f64::from(max.y)) / 2.0 - y]
     }
 
     pub fn pin_to(&mut self, world: [f64; 2], at: [f64; 2], points_per_nm: f64) {
@@ -208,7 +260,8 @@ impl Canvas {
 
     fn recentre(&mut self) {
         let Some((world, at)) = self.pin else { return };
-        self.center = [world[0] - self.mirror_x() * (at[0] - self.viewport[0] / 2.0) / self.points_per_nm, world[1] - (at[1] - self.viewport[1] / 2.0) / self.points_per_nm];
+        let [x, y] = self.offset_to_world(self.from_middle(at));
+        self.center = [world[0] - x, world[1] - y];
     }
 
     pub fn jump_to(&mut self, (center, points_per_nm): ([f64; 2], f64)) {
@@ -265,9 +318,9 @@ impl Canvas {
         self.halt();
         self.flight = None;
         let [fixed_x, fixed_y] = self.world_at(point);
-        let [offset_x, offset_y] = [self.mirror_x() * (point[0] - self.viewport[0] / 2.0), point[1] - self.viewport[1] / 2.0];
         self.points_per_nm = (self.points_per_nm * factor).clamp(MIN_POINTS_PER_NM, MAX_POINTS_PER_NM);
-        self.center = [fixed_x - offset_x / self.points_per_nm, fixed_y - offset_y / self.points_per_nm];
+        let [x, y] = self.offset_to_world(self.from_middle(point));
+        self.center = [fixed_x - x, fixed_y - y];
     }
 
     pub fn zoom_target(&self, point: Option<[f64; 2]>, factor: f64, center_on_point: bool) -> ([f64; 2], f64) {
@@ -277,8 +330,9 @@ impl Canvas {
         if center_on_point {
             return (fixed, points_per_nm);
         }
-        let [offset_x, offset_y] = [self.mirror_x() * (point[0] - self.viewport[0] / 2.0), point[1] - self.viewport[1] / 2.0];
-        ([fixed[0] - offset_x / points_per_nm, fixed[1] - offset_y / points_per_nm], points_per_nm)
+        let [x, y] = self.offset_to_world(self.from_middle(point));
+        let shrink = self.points_per_nm / points_per_nm;
+        ([fixed[0] - x * shrink, fixed[1] - y * shrink], points_per_nm)
     }
 
     pub fn zoom_by_rotation(&mut self, point: [f64; 2], rotation: i32, controller: ZoomController, clock: f64) {
@@ -347,7 +401,8 @@ impl Canvas {
         self.pin = None;
         self.halt();
         self.flight = None;
-        self.center = [self.center[0] - self.mirror_x() * dx / self.points_per_nm, self.center[1] - dy / self.points_per_nm];
+        let [x, y] = self.offset_to_world([dx, dy]);
+        self.center = [self.center[0] - x, self.center[1] - y];
     }
 
     pub fn zoom_drag(&mut self, drag: &Drag, zoom_speed: f64) {
@@ -383,7 +438,8 @@ impl Canvas {
             }
             Phase::Move => {
                 let Some(start) = self.grab else { return };
-                self.center = [start[0] - self.mirror_x() * f64::from(drag.dx) / self.points_per_nm, start[1] - f64::from(drag.dy) / self.points_per_nm];
+                let [x, y] = self.offset_to_world([f64::from(drag.dx), f64::from(drag.dy)]);
+                self.center = [start[0] - x, start[1] - y];
                 self.trail.push((clock, self.center));
                 self.trail.retain(|(t, _)| clock - t <= VELOCITY_WINDOW_SECONDS);
             }
@@ -457,8 +513,14 @@ fn released(velocity: [f64; 2], points_per_nm: f64, smooth: bool) -> [f64; 2] {
     if !smooth || speed < COAST_START_POINTS_PER_SECOND {
         return [0.0; 2];
     }
-    let kept = (COAST_LIMIT_POINTS_PER_SECOND / speed).min(1.0);
+    let kept = (speed - COAST_START_POINTS_PER_SECOND).min(COAST_LIMIT_POINTS_PER_SECOND) / speed;
     [velocity[0] * kept, velocity[1] * kept]
+}
+
+pub fn normalized_degrees(degrees: f64) -> f64 {
+    let turned = if degrees.is_finite() { degrees.rem_euclid(360.0) } else { 0.0 };
+    let turned = if turned > 180.0 { turned - 360.0 } else { turned };
+    if turned.abs() < 1e-9 { 0.0 } else { turned }
 }
 
 pub fn fit_scale(min: V2, max: V2, [width, height]: [f64; 2], margin: f64) -> f64 {

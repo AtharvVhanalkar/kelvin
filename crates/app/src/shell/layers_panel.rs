@@ -485,6 +485,9 @@ impl State {
         self.appearance.flipped = !self.appearance.flipped;
         let canvas = &mut self.canvases[super::BOARD];
         pcb.flip(&mut canvas.scene, board, self.appearance.flipped);
-        canvas.center[0] = -canvas.center[0];
+        canvas.flip_view();
+        if self.ui.view == super::View::Board && let Some(super::tools::Active::Measure(m)) = &mut self.tools.active {
+            m.flip_view();
+        }
     }
 }

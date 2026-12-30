@@ -44,6 +44,9 @@ fn has_vertices(s: &State) -> bool {
 }
 
 pub(super) fn disabled(s: &State, id: &str) -> Option<&'static str> {
+    if id.starts_with("kelvin.View.") {
+        return (s.ui.view != View::Board).then_some("The board view turns.");
+    }
     let footprint_view = s.ui.view == View::Footprint;
     let table_selection = matches!(id, "common.InteractiveSelection.SelectColumns" | "common.InteractiveSelection.Rows" | "common.InteractiveSelection.SelectTable");
     if matches!(s.ui.view, View::Schematic | View::Symbol) && id == "common.Interactive.duplicate" {
@@ -246,6 +249,9 @@ impl State {
         }
         match id {
             "kelvin.Board.snapToGrid" => return tools::open_snap_grid(self),
+            "kelvin.View.rotate" => return tools::view_angle::open(self),
+            "kelvin.View.alignToEdge" => return tools::view_angle::align(self),
+            "kelvin.View.resetRotation" => return tools::view_angle::reset(self),
             "common.InteractiveSelection.SelectColumns" | "common.InteractiveSelection.Rows" | "common.InteractiveSelection.SelectTable" => return self.select_table_cells(id),
             "pcbnew.InteractiveSelection.SelectConnection" => return self.select_connection(),
             "pcbnew.InteractiveEdit.editVertices" => return self.toggle_vertex_pane(),

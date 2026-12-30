@@ -1059,14 +1059,9 @@ fn half_row_cut(rows: &[Row], room: f32, row_h: f32) -> f32 {
 
 fn selection_rect(s: &State) -> Option<[f32; 4]> {
     let (lo, hi) = s.selection_bounds()?;
-    let canvas = &s.canvases[s.ui.view.canvas()];
     let origin = super::super::frame::canvas_origin(s, s.ui.view.canvas());
-    let viewport_w = canvas.viewport()[0] as f32;
-    let mirrored = canvas.scene.mirror;
-    let place = |[px, py]: [f32; 2]| [origin[0] + if mirrored { viewport_w - px } else { px }, origin[1] + py];
-    let [ax, ay] = place(tools::screen(s, lo));
-    let [bx, by] = place(tools::screen(s, hi));
-    Some([ax.min(bx), ay.min(by), ax.max(bx), ay.max(by)])
+    let [x, y, w, h] = tools::screen_bounds(s, lo, hi);
+    Some([origin[0] + x, origin[1] + y, origin[0] + x + w, origin[1] + y + h])
 }
 
 pub fn view(s: &State, window: [f32; 2], anchor: Option<[f32; 4]>) -> Option<El> {

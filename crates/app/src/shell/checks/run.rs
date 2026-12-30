@@ -928,7 +928,8 @@ impl State {
         let [vp_x, vp_y] = canvas.viewport();
         if vp_x > 0.0 && vp_y > 0.0 {
             let mirror = if canvas.scene.mirror { -1.0 } else { 1.0 };
-            let [ring_x, ring_y] = [vp_x / 2.0 + mirror * (f64::from(at.x) - centre[0]) * scale, vp_y / 2.0 + (f64::from(at.y) - centre[1]) * scale];
+            let [off_x, off_y] = canvas.turn().apply([f64::from(at.x) - centre[0], f64::from(at.y) - centre[1]]);
+            let [ring_x, ring_y] = [vp_x / 2.0 + mirror * off_x * scale, vp_y / 2.0 + off_y * scale];
             self.ui.ring = Some(([ring_x as f32, ring_y as f32], self.ui.now));
         }
     }

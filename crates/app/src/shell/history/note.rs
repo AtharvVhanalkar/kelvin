@@ -32,9 +32,7 @@ struct Place {
     view: View,
     sheet: Option<usize>,
     selected: HashSet<Kiid>,
-    center: [f64; 2],
-    scale: f64,
-    fitted: bool,
+    camera: shell::view_events::Bookmark,
 }
 
 pub struct Note {
@@ -222,9 +220,8 @@ impl State {
         let Some(note) = self.current_note() else { return };
         let (targets, view) = (note.targets.clone(), if note.board { View::Board } else { View::Schematic });
         let sheet = self.sheets.as_ref().filter(|_| self.ui.view == View::Schematic).map(|sheets| sheets.current);
-        let canvas = &self.canvases[self.ui.view.canvas()];
-        let (center, scale) = canvas.destination();
-        let place = Place { view: self.ui.view, sheet, selected: (*self.selected).clone(), center, scale, fitted: canvas.fitted };
+        let camera = self.bookmark(self.ui.view.canvas());
+        let place = Place { view: self.ui.view, sheet, selected: (*self.selected).clone(), camera };
         self.set_view(view);
         if view == View::Schematic
             && let Some(holding) = self.sheets.as_ref().zip(self.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref())).and_then(|(sheets, schematic)| sheets.holding(schematic, &targets))
@@ -249,10 +246,8 @@ impl State {
         if let Some(sheet) = place.sheet {
             self.go_to_sheet(sheet);
         }
+        self.restore_bookmark(place.view.canvas(), place.camera);
         self.set_selection(place.selected);
-        let canvas = &mut self.canvases[self.ui.view.canvas()];
-        canvas.jump_to((place.center, place.scale));
-        canvas.fitted = place.fitted;
         if let Some(key) = shell::canvas_key(self) {
             tx.focus_when_shown(key, tx.focus_visible());
         }

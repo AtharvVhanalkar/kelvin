@@ -68,9 +68,13 @@ fn redo_and_a_history_scrub_do_nothing_while_items_follow_the_pointer() {
     s.history_apply(false).unwrap();
     duplicate_u1(&mut s);
     edit::cancel(&mut s);
-    assert!(s.unsaved_work(), "a cancelled copy must preserve an earlier change");
+    assert!(!s.unsaved_work() && !s.doc.dirty, "cancelling a copy at the save point left the board dirty");
     s.history_apply(true).unwrap();
     assert_eq!(named(&s, "P1").pos, moved_to, "a cancelled copy should preserve the previous Redo");
+    duplicate_u1(&mut s);
+    edit::cancel(&mut s);
+    assert!(s.unsaved_work() && s.doc.dirty, "a cancelled copy must preserve an earlier change");
+    assert_eq!(named(&s, "P1").pos, moved_to);
     assert!(added(&before, &s).is_empty());
     s.history_apply(false).unwrap();
     duplicate_u1(&mut s);

@@ -167,7 +167,7 @@ pub const BOARD: &[Menu] = &[
                 ],
             ),
             S("Contrast Mode", &[A("common.Control.highContrastMode"), A("pcbnew.Control.layerAlphaDec"), A("pcbnew.Control.layerAlphaInc")]),
-            A("pcbnew.Control.flipBoard"), S("Focus Lenses", &focus::FOCUS_MENU),
+            A("pcbnew.Control.flipBoard"), S("Focus Lenses", &focus::FOCUS_MENU), S("Rotate View", &[A("kelvin.View.rotate"), A("kelvin.View.alignToEdge"), A("kelvin.View.resetRotation")]),
         ],
     ),
     Menu(

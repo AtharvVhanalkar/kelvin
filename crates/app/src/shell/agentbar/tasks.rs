@@ -40,7 +40,7 @@ struct Inspection {
     sheet: Option<(usize, Option<kelvin_engine::kiid::Kiid>)>,
     follow: Option<follow::Follow>,
     view: View,
-    cameras: Vec<([f64; 2], f64, bool)>,
+    cameras: Vec<crate::shell::view_events::Bookmark>,
 }
 
 pub(super) struct Workspace {
@@ -164,10 +164,7 @@ fn stop_inspecting(s: &mut State) {
         }
         s.set_view(saved.view);
         super::jobs::casing::clear_overlay(s);
-        for (canvas, (centre, zoom, fitted)) in s.canvases.iter_mut().zip(saved.cameras) {
-            canvas.jump_to((centre, zoom));
-            canvas.fitted = fitted;
-        }
+        s.restore_bookmarks(saved.cameras);
     }
 }
 
@@ -177,7 +174,7 @@ pub(super) fn inspect(s: &mut State) {
         stop_inspecting(s);
         return;
     }
-    let saved = Inspection { sheet: s.sheets.as_ref().map(|s| (s.current, s.entered)), follow: None, view: s.ui.view, cameras: s.canvases.iter().map(|c| (c.center, c.points_per_nm, c.fitted)).collect() };
+    let saved = Inspection { sheet: s.sheets.as_ref().map(|s| (s.current, s.entered)), follow: None, view: s.ui.view, cameras: s.bookmarks() };
     editing(s).inspection = Some(saved);
     let view = if s.pcb.is_some() { View::Board } else { View::Schematic };
     s.set_view(view);

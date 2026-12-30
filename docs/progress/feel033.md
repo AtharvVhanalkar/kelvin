@@ -4,8 +4,8 @@ The owner approved the 12 before-and-after workflows on 29 December. Integration
 
 ## In progress
 
-- Integrated selection, command search, clipboard placement, value traversal, input fixes, labels, View only, grouped Checks, safe grid alignment, Undo, draft recovery, [wiring and copper feedback](feel033-wiring.md), [routing and refill](feel033-routing.md) and [placement](feel033-place.md). Evidence and known limitations follow.
-- Next integrate rotation, responsive panels and project view memory, review of proposed edits and plugin setup. Then replay the integrated candidate.
+- Integrated selection, command search, clipboard placement, value traversal, input fixes, labels, View only, grouped Checks, safe grid alignment, Undo, draft recovery, [wiring and copper feedback](feel033-wiring.md), [routing and refill](feel033-routing.md), [placement](feel033-place.md) and [board rotation](feel033-rotation.md). Evidence and known limitations follow.
+- Next integrate responsive panels, project view memory, review of proposed edits and plugin setup. Then replay the integrated candidate.
 - Replay the saved inputs on b670284999 and the candidate using private demo copies. Record real screenshots, failed paths, accessibility output, checks and any platform limitations. A generated mockup does not prove behavior.
 
 ## Evidence
@@ -169,3 +169,9 @@ Recheck with `python3 verify_ipc.py host-group host-pdf` in output/feel-033/impl
 `python3 verify_jar.py host-local-jar` passed using the SHA-256 pinned 2.6.0 package, its own headless IPC entry point and bundled JAR on Ubuntu 24.04, with OpenJDK 25.0.5.1 and kicad-python 0.9.3. The isolated router used loopback only. The real message server received one command group. Four through-hole pads at (102, 104), (119, 104), (102, 112) and (119, 112) mm became two independent 17 mm F.Cu segments, each 0.3 mm wide on the correct net. The check reopened the saved board. Open connections fell from two to zero. The same four warnings reported the test library was absent. One Undo wrote exactly the saved board with both new segments removed. Results, logs and both DRC reports are in `host-local-jar/9-run`. This verifies routing through the IPC host. It does not establish that a clean package supplies Java or that the GUI can install it.
 
 Picker follow-up on Windows. After a library repair, Enter places again. The five pointer versus keyboard drop comparisons now have equal coordinates. Double-clicking a package row starts placement on the board and schematic. See [placement proof](feel033-place.md) for the six saved-file checks.
+
+## Board rotation and inspection
+
+[Board rotation](feel033-rotation.md) records the Windows inputs, saved-file checks, five Linux rendering checks and the defects found while measuring and returning from changes. The first integrated run covered 201 inputs. Follow up on notice placement and the short ruler before closing this group.
+
+I reproduced a project forgetting the R1 viewport across two complete Linux processes in linux-reopen-ready/{first,focus,second}.png. The normal window opened on an isolated virtual display with no access to the desktop or the network. A fresh profile also showed “Open a board to begin” while the title bar already named the open project. See linux-reopen-base1/first.png. Next verify the restored camera and the direct-open path separately. The first harness runs linux-empty-0 and linux-empty-1 showed a missing X library in the isolated runtime and a capture before the first full frame. They do not count as editor results.

@@ -1391,7 +1391,7 @@ const ROWS: &[Row] = &[
     Row(Action::GroupEnter, "common.Interactive.groupEnter", "", "Edit", Scope::Everywhere, ""),
     Row(Action::GroupLeave, "common.Interactive.groupLeave", "", "Edit", Scope::Everywhere, ""),
     Row(Action::Command("pcbnew.InteractiveEdit.rotateCcw"), "pcbnew.InteractiveEdit.rotateCcw", "", "Edit", Scope::Board, "r"),
-    Row(Action::Command("pcbnew.InteractiveEdit.rotateCw"), "pcbnew.InteractiveEdit.rotateCw", "", "Edit", Scope::Board, "shift+r"),
+    Row(Action::Command("pcbnew.InteractiveEdit.rotateCw"), "pcbnew.InteractiveEdit.rotateCw", "", "Edit", Scope::Board, "shift+r"), Row(Action::Command("kelvin.View.rotate"), "kelvin.View.rotate", "Rotate View…", "View", Scope::Board, ""), Row(Action::Command("kelvin.View.alignToEdge"), "kelvin.View.alignToEdge", "Align View to Edge", "View", Scope::Board, ""), Row(Action::Command("kelvin.View.resetRotation"), "kelvin.View.resetRotation", "Reset View Rotation", "View", Scope::Board, ""),
     Row(Action::Command("kelvin.Edit.rotateByAngle"), "kelvin.Edit.rotateByAngle", "Rotate by Angle", "Edit", Scope::Board, "mod+r"),
     Row(Action::Command("kelvin.Board.snapToGrid"), "kelvin.Board.snapToGrid", "Snap to grid", "Edit", Scope::Board, ""),
     Row(Action::Command("pcbnew.InteractiveEdit.flip"), "pcbnew.InteractiveEdit.flip", "", "Edit", Scope::Board, "f"),

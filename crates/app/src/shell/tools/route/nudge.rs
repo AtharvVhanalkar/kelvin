@@ -34,6 +34,7 @@ pub(in crate::shell) fn run(s: &mut State, dx: i8, dy: i8, fine: bool) {
     let nm = editor.nm_per_iu() as i64;
     let unit = nm * if fine { 10 } else { 1 };
     let step = ((s.grid() + unit / 2) / unit).max(1) as i32;
+    let [dx, dy] = s.canvases[editor.canvas()].grid_direction(dx, dy);
     let delta = editor.mirror(s, V2::new(i32::from(dx) * step, i32::from(dy) * step));
     let ids: Vec<_> = moving.ids.iter().map(Kiid::to_string).collect();
     if s.ui.view == View::Board {

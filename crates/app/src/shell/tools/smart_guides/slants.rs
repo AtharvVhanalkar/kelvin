@@ -99,6 +99,6 @@ pub(super) fn paint(s: &State, slanted: &Slanted, shape: Shape) -> (Shape, Vec<E
     }
     let below = [centre_x, lo[1].max(hi[1])];
     let mut out = names;
-    out.push(length_pill(s, "guide-slant".to_owned(), below, 0, lines));
+    out.push(length_pill(s, "guide-slant".to_owned(), below, false, lines));
     (shape, out)
 }

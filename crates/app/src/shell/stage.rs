@@ -442,8 +442,7 @@ impl State {
         let canvas = &mut self.canvases[self.ui.view.canvas()];
         let [width, height] = canvas.viewport();
         let screen = [left, top, width - right, height - bottom];
-        let mirror = if canvas.scene.mirror { -1.0 } else { 1.0 };
-        let on_screen = [width / 2.0 + mirror * (at_x - canvas.center[0]) * canvas.points_per_nm, height / 2.0 + (at_y - canvas.center[1]) * canvas.points_per_nm];
+        let on_screen = canvas.screen_at([at_x, at_y]);
         let shrink = (screen[2] - screen[0]) * margin;
         let mut centre_view = !contains([screen[0] + shrink, screen[1] + shrink, screen[2] - shrink, screen[3] - shrink], on_screen);
         if let Some([x0, y0, x1, y1]) = dialog {
@@ -457,7 +456,8 @@ impl State {
         let [free_x, free_y] = unobscured_centre(screen, band.as_slice());
         let scale = canvas.points_per_nm;
         canvas.fitted = false;
-        canvas.jump_to(([at_x - mirror * (free_x - width / 2.0) / scale, at_y - (free_y - height / 2.0) / scale], scale));
+        let [off_x, off_y] = canvas.offset_to_world([free_x - width / 2.0, free_y - height / 2.0]);
+        canvas.jump_to(([at_x - off_x, at_y - off_y], scale));
     }
 
     fn dialog_rect(&self) -> Option<[f64; 4]> {
@@ -583,6 +583,23 @@ impl State {
 
     pub fn zoom_to_area(&mut self, lo: V2, hi: V2) {
         self.frame(self.ui.view.canvas(), lo, hi, true);
+    }
+
+    pub fn zoom_to_screen_rect(&mut self, from: [f32; 2], to: [f32; 2]) {
+        let insets = self.panel_insets(self.ui.view);
+        let canvas = &mut self.canvases[self.ui.view.canvas()];
+        if canvas.pinned() {
+            return;
+        }
+        let [width, height] = canvas.viewport();
+        let free = [(width - insets[0] - insets[2]).max(1.0), (height - insets[1] - insets[3]).max(1.0)];
+        let drawn = [f64::from((to[0] - from[0]).abs()).max(1.0), f64::from((to[1] - from[1]).abs()).max(1.0)];
+        let [x, y] = canvas.world_at([f64::from(from[0] + to[0]) / 2.0, f64::from(from[1] + to[1]) / 2.0]);
+        let scale = canvas.points_per_nm * (free[0] / drawn[0]).min(free[1] / drawn[1]);
+        let middle = V2::new(x.round() as i32, y.round() as i32);
+        let target = (canvas.centring(middle, middle, insets, scale), scale);
+        canvas.fitted = false;
+        canvas.fly_to(target, motion::SLOW.into());
     }
 
     fn frame(&mut self, index: usize, lo: V2, hi: V2, animate: bool) {

@@ -921,7 +921,10 @@ impl BoardScene {
 
     pub fn set_view(&mut self, board: &Board, inputs: &Inputs, view: ViewOptions) {
         let table = std::mem::take(&mut self.settings.net_color_table);
-        *self = BoardScene::build(board, inputs, view, self.pixels_per_nm);
+        let zoom = self.pixels_per_nm;
+        let paint_zoom = if self.view.flipped != view.flipped { self.built.pixels_per_nm } else { zoom };
+        *self = BoardScene::build(board, inputs, view, paint_zoom);
+        self.set_zoom(zoom);
         self.settings.net_color_table = table;
         self.restyle();
     }

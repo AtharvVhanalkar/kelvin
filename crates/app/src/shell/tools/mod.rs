@@ -47,6 +47,7 @@ mod via_card;
 mod via_net_card;
 mod rotate_card;
 pub(in crate::shell) mod snap_grid;
+pub(crate) mod view_angle;
 mod size_card;
 mod smart_guides;
 pub mod zone_settings;
@@ -164,6 +165,8 @@ pub struct Tools {
     sizes: Option<size_card::SizeCard>,
     rotate: Option<Box<rotate_card::RotateCard>>,
     snap_grid: Option<Box<snap_grid::SnapGrid>>,
+    view_angle: Option<view_angle::ViewAngle>,
+    view_reset: Option<view_angle::Reset>,
     pair_card: bool,
     pair_picker: Option<pair_card::Side>,
     pair_names: Vec<rune::TextEdit>,
@@ -176,7 +179,7 @@ pub struct Tools {
     pub select: select::Select,
     router_mode: route::Mode,
     tuning: Option<Box<serde_json::Value>>,
-    camera: Option<(usize, [f64; 2], f64)>,
+    camera: Option<(usize, [f64; 2], f64, f64)>,
     flashing: bool,
     pub last_text: serde_json::Map<String, serde_json::Value>,
     pub symbol_history: Vec<String>,
@@ -207,18 +210,13 @@ pub fn screen(s: &State, at: V2) -> [f32; 2] {
 
 pub(super) fn screen_bounds(s: &State, lo: V2, hi: V2) -> [f32; 4] {
     let c = canvas(s);
-    let [left, top] = screen_on(c, lo);
-    let [right, bottom] = screen_on(c, hi);
+    let [left, top, right, bottom] = view_angle::unmirrored_bounds(c, lo, hi);
     let x = if c.scene.mirror { c.viewport()[0] as f32 - right } else { left };
     [x, top, right - left, bottom - top]
 }
 
 fn screen_on(c: &Canvas, at: V2) -> [f32; 2] {
-    let [width, height] = c.viewport();
-    [
-        ((f64::from(at.x) - c.center[0]) * c.points_per_nm + width / 2.0) as f32,
-        ((f64::from(at.y) - c.center[1]) * c.points_per_nm + height / 2.0) as f32,
-    ]
+    c.unmirrored_at([f64::from(at.x), f64::from(at.y)]).map(|side| side as f32)
 }
 
 pub fn per_point(s: &State) -> f64 {
@@ -266,6 +264,7 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
     s.finish_edit();
     if matches!(d.phase, Phase::Down) {
         rotate_card::cancel(s);
+        view_angle::close(s);
         if s.tools.active.is_some() {
             hover::clear(s);
             s.finish_board_rebuild();
@@ -483,7 +482,7 @@ pub fn moving(s: &State) -> bool {
 }
 
 fn on_tool_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if inplace::on_key(s, ev, tx) || rotate_card::on_key(s, ev, tx) || snap_grid::on_key(s, ev, tx) || size_card::on_key(s, ev, tx) {
+    if inplace::on_key(s, ev, tx) || rotate_card::on_key(s, ev, tx) || snap_grid::on_key(s, ev, tx) || view_angle::on_key(s, ev, tx) || size_card::on_key(s, ev, tx) {
         return true;
     }
     if pair_card::on_key(s, ev, tx) {
@@ -1151,7 +1150,7 @@ fn settle_extension_snaps(s: &mut State, tx: &mut Tx) -> bool {
 }
 
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
-    size_card::poll(s, tx); rotate_card::poll(s, tx); super::similar::poll(s, tx);
+    size_card::poll(s, tx); rotate_card::poll(s, tx); view_angle::poll(s, tx); super::similar::poll(s, tx);
     let edited = inplace::poll(s, tx) | snap_grid::poll(s);
     let routed = route::take_moved(s);
     route::keep_warm(s);
@@ -1168,7 +1167,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let shown = s.tools.active.is_some() || s.tools.select.lasso.is_some();
     let index = editor(s).canvas();
     let c = &s.canvases[index];
-    let camera = shown.then_some((index, c.center, c.points_per_nm));
+    let camera = shown.then_some((index, c.center, c.points_per_nm, c.rotation_deg));
     let moved = camera.is_some() && camera != s.tools.camera;
     s.tools.camera = camera;
     edited | routed | expired | moved | flash_ended | hint::watch(s)
@@ -1239,7 +1238,7 @@ pub fn layer(s: &State) -> Vec<El> {
     if let Some(card) = &s.tools.sizes {
         out.extend(size_card::view(s, card));
     }
-    out.extend(rotate_card::view(s).into_iter().chain(measure::hold::view(s)));
+    out.extend(rotate_card::view(s).into_iter().chain(measure::layer(s)));
     out.extend(pair_card::view(s));
     out.extend(break_card::view(s));
     out.extend(super::layers_panel::presets::view(s));

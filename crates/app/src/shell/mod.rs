@@ -989,7 +989,7 @@ impl State {
         }
         if let Some((pcb, scene)) = opened.pcb {
             self.canvases[BOARD].scene = scene;
-            self.canvases[BOARD].prepared = opened.board_ready;
+            self.canvases[BOARD].prepared = opened.board_ready; self.canvases[BOARD].rotation_deg = 0.0;
             self.pcb = Some(Box::new(pcb));
             self.read_layer_alphas();
         }
@@ -1526,7 +1526,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(has_notice.then(|| frame.pin_in_focus(s, free_notices, Some(workspace::split::pane_top(s)), Some(0.0), None, Some(0.0)))).children(tour::margin(s, &frame)).children(tutorial::line(s, &frame))
         .children(agentbar::layer(s, &frame, cx.layout_size("free-notices").filter(|_| has_notice)))
         .children(history::popover(s, &frame).map(|p| chrome_stop(p, 7))).children(whats_new::line(s, &frame)).children(whats_new::list(s, frame.free())).children(workspace::tab_strip::view(s, &frame).map(|strip| chrome_stop(strip, 1)))
-        .child(frame.pin_in_free(col().key("notices").gap(8.0).items_end().children(crate::update_notice::card(s)).children(crate::crash::card(s).or_else(|| crate::support::card(s).filter(|_| !s.updates.card))).child(toasts::view(s)), None, Some(e), Some(frame::ABOVE_PALETTE), None))
+        .children(rail::free_notices(s, &frame))
         .children((!welcome).then(|| chrome_stop(rail::view(s, &frame), 8)))
         .children(tools::layer(s)).children(sequence::view(s, &frame));
     overlays::over(root, s, cx, [window_w, window_h], simulator_over)
