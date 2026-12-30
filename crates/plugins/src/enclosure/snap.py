@@ -12,15 +12,18 @@ def snaps(base, inside):
     air = max(FIT, 0.3 if process == "fdm" else 0.2)
     strain = 1.5 * bite * thickness / length**2
     force = modulus * width * thickness**3 * bite / (4 * length**3)
-    def push(angle):
-        slope = math.tan(math.radians(angle))
-        return near(force * (friction + slope) / (1 - friction * slope))
+    slope = math.tan(math.radians(30))
+    close_n = near(force * (friction + slope) / (1 - friction * slope))
+    notes.append("Square shoulders lock against a straight pull. Test holding strength on a sample.")
     notes.append(f"Hook estimates for {stock}: {100*limit:g}% strain limit, {modulus} MPa, friction {friction}. Check a sample in your grade.")
     if process == "fdm":
-        notes.append("Print the lid face down. Remove supports from the slots behind the hooks.")
+        notes.append("Print the lid face down. Support the square hook shoulders and remove supports from the slots behind the hooks.")
     if not p["permanent"]:
-        notes.append("Press each hook through its window while lifting the lid.")
+        notes.append("Press each hook 0.45 mm inward through its window and hold it clear while lifting the lid.")
     hooks = report["hooks"] = []
+    if (bite + air) / slope > width / 2:
+        problems.append("Too much fit clearance for the hook. Reduce fit to 0.4 mm or use screws.")
+        return base, inside
     if gap < 2.8 or rim < 5.0 or wall < bite + air + 0.5:
         problems.append("Hooks need gap 2.8, rim 5 and wall 1.3 mm or more. Increase gap, headroom or wall.")
         return base, inside
@@ -33,15 +36,13 @@ def snaps(base, inside):
     fillet = less(block(0, y, low, radius, y + radius, high),
                   [tube(radius, y, 2 * radius, low - 1, high + 1)])
     beam = plus(root, [arm, fillet, block(-3, y, high - 0.1, 0, -air, rim + crown + 0.1)])
-    lead, back = 30, 55
-    rise = (bite + air) / math.tan(math.radians(back))
-    fall = (bite + air) / math.tan(math.radians(lead))
-    profile = bd.Polygon((-air, z - fall), (bite, z), (-air, z + rise), align=None)
+    fall = (bite + air) / slope
+    profile = bd.Polygon((-air, z - fall), (bite, z), (-air, z), align=None)
     nose = bd.Pos(length - 1.5, 0, 0) * bd.extrude(bd.Plane.YZ * profile, 3)
     hook = plus(beam, [nose])
     pocket = block(length - 1.5 - air, -0.1, z - fall - air,
                    length + 1.5 + air, bite + air if p["permanent"] else wall + 1,
-                   z + bite / math.tan(math.radians(back)) + stop_gap)
+                   z + stop_gap)
     clear = block(-3.6, -2.55, 0, length + 2.2, 0.1, rim + 0.01)
     trims, windows, arms = [], [], []
     if not outline.rect:
@@ -81,10 +82,13 @@ def snaps(base, inside):
                 arms.append(pose * hook)
                 along = near(sign * (at + length))
                 hooks.append(dict(side=side, at=[along, near(z)], used_pct=near(100 * strain / limit),
-                                  close_n=push(lead), hold_n=push(back), gap=stop_gap))
+                                  close_n=close_n, locking=True, gap=stop_gap))
                 if strain > limit:
                     problems.append(f"{side} hook at {along} mm needs {near(100 * strain / limit)}% of the strain limit. Allow more straight wall or use screws.")
                 break
+    needed = 2 * math.ceil((max(x1 - x0, y1 - y0) - 2 * safe) / 65)
     if len({h["side"] for h in hooks}) < 2:
         problems.append("Too little straight wall for hooks on two sides. Move openings, enlarge the case or use screws.")
+    elif len(hooks) < needed:
+        problems.append(f"Only {len(hooks)} hooks fit. Allow {needed} for this case size. Move openings or use screws.")
     return less(base, windows), [less(piece, trims) for piece in inside] + arms

@@ -501,7 +501,7 @@ interface KelvinAssembly {
 }
 
 type CaseBoards = Record<string, { box: number[]; z: number[]; above: number; below: number; holes: number; missing: string[] }>;
-type CaseHook = { side: string; at: [number, number]; used_pct: number; close_n: number; hold_n: number; gap: number };
+type CaseHook = { side: string; at: [number, number]; used_pct: number; close_n: number; locking: true; gap: number };
 
 /**
  * Build around the open board or assembly. Files go to case/ as STEP and STL. An assembly gains case pieces and hardware.
@@ -520,7 +520,7 @@ interface KelvinCase {
    * Builds the case and checks it: closed solids, no overlap, free plugs, the board can be put in, no part touches the
    * case. problems must be empty before the case is ready. closed lists connectors without an opening. The first case
    * downloads the tools once. A call replaces the earlier case. Hook at is [along wall, z] in case mm. used_pct is
-   * the share of the strain limit. close_n and hold_n estimate forces in newtons. gap is the closed stop clearance in mm.
+   * the share of the strain limit. close_n estimates closing force in newtons. Square shoulders lock on a straight pull. gap is the closed stop clearance in mm.
    * Example: return kelvin.case.build({openings: ["J1", {part: "D1", side: "top", size: [3, 3]}], pieces: {lid: [{cut: [-10, -5, 0, 5, 10].map(x => ({on: "top", at: [x, 12], slot: [2.5, 14]}))}, {add: [{on: "top", at: [0, -15], text: "SENSOR", size: 5, depth: 0.6}]}]}})
    * Example of a free design: return kelvin.case.build({shell: false, materials: {ring: "brass-polished"}, pieces: {body: [{add: [{ball: [0, 0, 4], d: [96, 70, 40]}]}, {keep: [{box: [-60, -60, -20, 60, 60, 3]}]}, {hollow: 2.2, open: "top"}], ring: [{add: [{path: [[40, 0, 3], [0, 30, 3], [-40, 0, 3], [0, -30, 3]], smooth: true, closed: true, circle: 3}]}], foot: [{add: [{cyl: [0, 0], d: 9, z: [-18, -14]}]}]}, place: {foot: [{move: [20, 10, 0]}, {move: [-20, 10, 0]}, {move: [0, -14, 0]}]}})
    * Example after the board changed: return kelvin.case.build({keep: true})
