@@ -369,9 +369,9 @@ impl Engine {
             }
             return Applied { revision: self.revision, description: label.to_string(), diff: Diff::default(), output: Vec::new() };
         }
-        self.drafting = None;
+        let Draft { pickers, dirty_zones, mut named, checkpoints, run, mut modified, .. } = draft;
+        modified.extend(self.drafting.take().into_iter().flatten());
         self.project_marked_in_draft = false;
-        let Draft { pickers, dirty_zones, mut named, checkpoints, run, .. } = draft;
         let current = std::mem::replace(&mut self.agent_run, run);
         let diff = self.diff(&pickers);
         let mut after = dirty_zones.clone();
@@ -394,7 +394,8 @@ impl Engine {
                 self.keep_checkpoint(name, checkpoint);
             }
             if !pickers.is_empty() {
-                self.push_entry(label.to_string(), author.clone(), pickers, named, dirty);
+                let clean = super::runs::Clean::mark(self.revision, &mut modified, &pickers);
+                self.push_entry(label.to_string(), author.clone(), pickers, named, dirty, clean);
             }
         }
         self.agent_run = current;

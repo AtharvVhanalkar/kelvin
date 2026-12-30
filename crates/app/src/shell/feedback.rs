@@ -336,7 +336,7 @@ pub(crate) fn saved_lit(s: &State) -> bool {
 }
 
 pub(crate) fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
-    let mut changed = toasts::expire(&mut s.ui.toasts, now);
+    let mut changed = toasts::expire(&mut s.ui.toasts, now) | s.expire_history_note(now, tx);
     if super::footprint_offer::show_next(s) {
         changed = true;
     }

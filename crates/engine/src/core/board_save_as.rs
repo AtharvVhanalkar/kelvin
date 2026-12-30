@@ -28,7 +28,7 @@ impl Engine {
         let held = self.modified.remove(&super::DocId::Board);
         let saved = self.save();
         if held {
-            self.mark_unsaved(super::DocId::Board);
+            self.modified.insert(super::DocId::Board);
         }
         saved
     }
@@ -40,7 +40,7 @@ impl Engine {
         }
         let saved = self.save();
         for doc in held {
-            self.mark_unsaved(doc);
+            self.modified.insert(doc);
         }
         saved
     }

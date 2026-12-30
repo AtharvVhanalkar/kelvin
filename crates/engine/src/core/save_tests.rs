@@ -17,12 +17,21 @@ fn a_board_only_change_writes_the_board_and_leaves_every_older_format_sheet_unto
     let dir = pic_programmer("board-only");
     let sheets: Vec<Vec<u8>> = SHEETS.iter().map(|sheet| fs::read(dir.join(sheet)).unwrap()).collect();
     let mut engine = Engine::open(&dir.join("pic_programmer.kicad_pro")).unwrap();
-    engine.mark_unsaved(DocId::Board);
+    retitle(&mut engine, "First revision");
     let written = engine.save().unwrap();
     assert_eq!(written, [dir.join("pic_programmer.kicad_pcb")]);
     for (sheet, before) in SHEETS.iter().zip(&sheets) {
         assert_eq!(&fs::read(dir.join(sheet)).unwrap(), before, "{sheet} changed");
     }
+    let saved = engine.design().render(DocId::Board);
+    retitle(&mut engine, "Second revision");
+    engine.mark_unsaved(DocId::Screen(0));
+    let written = engine.save_all_but_board().unwrap();
+    assert!(written.contains(&dir.join(SHEETS[0])) && !written.contains(&dir.join("pic_programmer.kicad_pcb")));
+    assert!(engine.modified().contains(&DocId::Board));
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), saved);
+    assert!(!engine.modified().contains(&DocId::Board), "the sheet save did not move the board's save point");
     let _ = fs::remove_dir_all(&dir);
 }
 

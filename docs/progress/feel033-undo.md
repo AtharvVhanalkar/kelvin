@@ -16,4 +16,16 @@ Use the directories under `output/feel-033/implementation` in the original check
 
 ## Visual checks
 
-Inspected the PNGs named above and `pc-undo3/{undo,show,back,real-history,revision,ack,draft-dark,draft-small,long,short,commit-72}.png`. The action and result fit at 720 × 432 and the draft stays readable at 800 × 540. The long description truncates with its full accessible name and tooltip. Provisional B for history. The notice for a connected move gives a count without identifying the other items. The Edited indicator can remain after reaching the saved state. Both are follow-up work. No physical mouse, trackpad, screen reader or native window was used in these runs.
+Inspected the PNGs named above and `pc-undo3/{undo,show,back,real-history,revision,ack,draft-dark,draft-small,long,short,commit-72}.png`. The action and result fit at 720 × 432 and the draft stays readable at 800 × 540. The long description truncates with its full accessible name and tooltip. These first images earned a B. They exposed two issues with the history description and Edited indicator, addressed below. No physical mouse, trackpad, screen reader or native window was used in these runs.
+
+## Which changes still need saving
+
+Undoing an edit to a saved file used to leave Edited on even when the complete text matched the saved state. The existing text round-trip test failed at the first return to that state. The first fix used one save boundary for the entire project. In `partial-negative.log`, saving the schematic while holding back the edited board then undoing the board edit still produced the original board text with an Edited flag.
+
+Each document now remembers its own save boundary. A history entry restores a clean state only for documents that started clean and whose save boundary has not moved since. A background save failure, direct write or independent edit invalidates that document's old boundary. The same rule covers cancelling placement, undoing a draft in steps and applying a combined action.
+
+Windows debug build 818a5ca4 rendered all 100 cases in `pc-saved-point`. I checked early, dark-show, sheet-select, small-alert, small-move and delete-again. `verify_saved.py` checked the status, history and draft controls and compared nine pairs of board files. Undo then Save left all 643,403 bytes of pic_programmer unchanged. Redo to a saved 220uF cleared Edited, while redo to an unsaved 220uF kept it. All three 876 × 679 drawing comparisons matched pixel for pixel. The timer test with History open wrote only the normal local history cache.
+
+The first timed Back replay left focus on Dismiss. In `pc-wire1`, Back focused canvas0 on the board and canvas1 on the sheet. At nine seconds the notice was gone after Back, still usable under the pointer and still present while inspecting the other part. All 77 scenes rendered and all 11 source checks passed. The connected move names C1 and its tracks. Grid undo names the three footprints. A for the tested pointer flow, B for the descriptions of mixed schematic selections, which still give a count. Native keyboard navigation and a physical device remain open.
+
+The 32 selected engine tests passed in `clean-point-check.log` after supplying the missing ecc83 fixture. The 40-test selection in `partial-after.log` confirmed the separate-save case and exposed three project serialization differences. See the next result in the [main notes](feel033.md).

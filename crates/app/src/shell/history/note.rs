@@ -22,6 +22,8 @@ pub struct Before {
     id: Kiid,
     was: Option<Seen>,
     count: usize,
+    parts: usize,
+    connections: bool,
     targets: HashSet<Kiid>,
     continuing: bool,
 }
@@ -43,6 +45,7 @@ pub struct Note {
     board: bool,
     several: bool,
     back: Option<Place>,
+    expires: Option<f64>,
 }
 
 impl State {
@@ -87,6 +90,7 @@ impl State {
         let mut first = None;
         let mut part = None;
         let mut parts = HashSet::new();
+        let mut connections = true;
         for (doc, id, kind) in engine.history_items(redo) {
             if !matches!(doc, DocId::Board | DocId::Screen(_)) || !unique.insert((doc, id)) {
                 continue;
@@ -95,18 +99,21 @@ impl State {
             if matches!(kind, "footprint" | "symbol") {
                 part.get_or_insert((doc, id));
                 parts.insert((doc, id));
+            } else {
+                connections &= matches!(kind, "segment" | "arc" | "via" | "wire" | "junction");
             }
         }
         let (doc, id) = part.or(first)?;
         let count = unique.len();
+        let part_count = parts.len();
         let targets = if parts.is_empty() { unique } else { parts };
         let targets = targets.into_iter().filter_map(|(owner, key)| (owner == doc).then_some(key)).collect();
         let was = self.see(doc, id);
-        Some(Before { redo, doc, id, was, count, targets, continuing: self.current_note().is_some() })
+        Some(Before { redo, doc, id, was, count, parts: part_count, connections, targets, continuing: self.current_note().is_some() })
     }
 
     pub(in crate::shell) fn note_history(&mut self, before: Before, description: String) {
-        let Before { redo, doc, id, was, count, mut targets, continuing } = before;
+        let Before { redo, doc, id, was, count, parts, connections, mut targets, continuing } = before;
         let now = self.see(doc, id);
         let Some(primary) = now.as_ref().or(was.as_ref()) else {
             return self.note_history_message(description);
@@ -115,7 +122,14 @@ impl State {
         let name = primary.name.as_str();
         let several = count > 1;
         let title = if several {
-            format!("{name} and {} more {}", count - 1, if redo { "changed again" } else { "restored" })
+            let subject = if count == parts {
+                format!("{count} {}", if board { "footprints" } else { "symbols" })
+            } else if parts == 1 && connections {
+                format!("{name} and {}", if board { "tracks" } else { "wires" })
+            } else {
+                format!("{name} and {} more", count - 1)
+            };
+            format!("{subject} {}", if redo { "changed again" } else { "restored" })
         } else {
             match (was.as_ref(), now.as_ref()) {
                 (Some(was), Some(is)) => {
@@ -133,11 +147,20 @@ impl State {
                 _ => format!("{name} removed"),
             }
         };
-        let show = if several { "Show".to_owned() } else { format!("Show {name}") };
+        let show = if targets.len() == 1 { format!("Show {name}") } else { "Show".to_owned() };
         if let Some(engine) = &self.engine {
             targets.retain(|&key| engine.design().locate(doc, key).is_some());
         }
-        self.ui.feedback.history_note = Some(Box::new(Note { stamp: self.engine.as_ref().map(|engine| engine.stamp()), title, show, targets, board, several: several || continuing, back: None }));
+        self.ui.feedback.history_note = Some(Box::new(Note {
+            stamp: self.engine.as_ref().map(|engine| engine.stamp()),
+            title,
+            show,
+            targets,
+            board,
+            several: several || continuing,
+            back: None,
+            expires: Some(self.ui.now + 2.0 * shell::toasts::LIFETIME),
+        }));
     }
 
     pub(in crate::shell) fn note_history_message(&mut self, title: String) {
@@ -149,7 +172,25 @@ impl State {
             board: true,
             several: false,
             back: None,
+            expires: Some(self.ui.now + shell::toasts::LIFETIME),
         }));
+    }
+
+    pub(in crate::shell) fn expire_history_note(&mut self, now: f64, tx: &mut rune::Tx) -> bool {
+        let Some(note) = self.ui.feedback.history_note.as_deref_mut() else { return false };
+        if note.back.is_some() || self.ui.feedback.history_open || (tx.focus_visible() && tx.focused().is_some_and(|key| key.starts_with("history-"))) {
+            if note.expires.is_some() {
+                note.expires = Some(now + shell::toasts::LIFETIME);
+            }
+            return false;
+        }
+        let Some(due) = note.expires else { return false };
+        if now < due {
+            tx.wake_at(due);
+            return false;
+        }
+        self.ui.feedback.history_note = None;
+        true
     }
 
     fn current_note(&self) -> Option<&Note> {
@@ -175,7 +216,7 @@ impl State {
         (middle_x >= left && middle_x <= width - right && middle_y >= top && middle_y <= height - bottom).then_some([x, y, w, h])
     }
 
-    fn show_history_target(&mut self) {
+    fn show_history_target(&mut self, tx: &mut rune::Tx) {
         let Some(note) = self.current_note() else { return };
         let (targets, view) = (note.targets.clone(), if note.board { View::Board } else { View::Schematic });
         let sheet = self.sheets.as_ref().filter(|_| self.ui.view == View::Schematic).map(|sheets| sheets.current);
@@ -192,10 +233,15 @@ impl State {
         self.focus_on_selection();
         if let Some(note) = self.ui.feedback.history_note.as_deref_mut() {
             note.back = Some(place);
+            if tx.focus_visible() {
+                tx.focus_when_shown("history-back", true);
+            } else if let Some(canvas) = shell::canvas_key(self) {
+                tx.focus_when_shown(canvas, false);
+            }
         }
     }
 
-    fn leave_history_target(&mut self) {
+    fn leave_history_target(&mut self, tx: &mut rune::Tx) {
         let Some(place) = self.ui.feedback.history_note.as_deref_mut().and_then(|note| note.back.take()) else { return };
         self.set_view(place.view);
         if let Some(sheet) = place.sheet {
@@ -205,6 +251,9 @@ impl State {
         let canvas = &mut self.canvases[self.ui.view.canvas()];
         canvas.jump_to((place.center, place.scale));
         canvas.fitted = place.fitted;
+        if let Some(key) = shell::canvas_key(self) {
+            tx.focus_when_shown(key, tx.focus_visible());
+        }
     }
 }
 
@@ -226,9 +275,9 @@ fn view(s: &State, frame: &shell::frame::Frame) -> Option<El> {
     let c = &s.theme.c;
     let k = &s.theme.kit;
     let jump = if note.back.is_some() {
-        Some(chrome::button(k, "history-back", "Back", Weight::Secondary).on_press(|s: &mut State| s.leave_history_target()))
+        Some(chrome::button(k, "history-back", "Back", Weight::Secondary).on_press_tx(State::leave_history_target))
     } else if !note.targets.is_empty() && s.note_box().is_none() {
-        Some(chrome::button(k, "history-show", &note.show, Weight::Secondary).on_press(|s: &mut State| s.show_history_target()))
+        Some(chrome::button(k, "history-show", &note.show, Weight::Secondary).on_press_tx(State::show_history_target))
     } else {
         None
     };
@@ -243,6 +292,11 @@ fn view(s: &State, frame: &shell::frame::Frame) -> Option<El> {
         .min_w(0.0)
         .role("status")
         .label(&note.title)
+        .on_hover_change(|s: &mut State, inside, _tx| {
+            if let Some(note) = s.ui.feedback.history_note.as_deref_mut() {
+                note.expires = (!inside).then_some(s.ui.now + shell::toasts::LIFETIME);
+            }
+        })
         .pl(space::EDGE)
         .pr(crate::theme::step::S1)
         .gap(space::ROW_PAD)

@@ -50,12 +50,45 @@ pub(super) struct Entry {
     pub run: Option<u64>,
     pub after: Vec<String>,
     pub dirty: Dirty,
+    pub clean: Clean,
     pub saved: BTreeSet<PathBuf>,
 }
 
+#[derive(Debug)]
+pub(super) struct Clean {
+    revision: u64,
+    docs: Vec<DocId>,
+}
+
+impl Clean {
+    pub(super) fn mark(revision: u64, modified: &mut BTreeSet<DocId>, pickers: &[Picker]) -> Self {
+        let mut docs = Vec::new();
+        for picker in pickers {
+            if let Some(doc) = picker.doc() {
+                if modified.insert(doc) && matches!(doc, DocId::Board | DocId::Screen(_)) {
+                    docs.push(doc);
+                }
+            } else if matches!(picker, Picker::Schematic { .. }) {
+                modified.insert(DocId::Screen(0));
+            }
+        }
+        Self { revision, docs }
+    }
+
+    pub(super) fn then(&mut self, next: Self) {
+        self.docs.extend(next.docs);
+    }
+
+    pub(super) fn restore(self, engine: &mut Engine) {
+        for doc in self.docs {
+            if engine.save_points.get(&doc).is_none_or(|&saved| saved < self.revision) {
+                engine.modified.remove(&doc);
+            }
+        }
+    }
+}
+
 pub struct PlacementHistory {
-    modified: BTreeSet<DocId>,
-    save_generation: u64,
     depth: usize,
     revision: u64,
     redo: Vec<Entry>,
@@ -150,13 +183,13 @@ impl Engine {
         if self.saved_in_run(file) { self.before_run.texts[file].clone() } else { std::fs::read_to_string(file).ok() }
     }
 
-    pub(super) fn push_entry(&mut self, label: String, author: Author, pickers: Vec<Picker>, named: Named, dirty: Dirty) {
+    pub(super) fn push_entry(&mut self, label: String, author: Author, pickers: Vec<Picker>, named: Named, dirty: Dirty, clean: Clean) {
         let run = match author {
             Author::Agent { .. } => self.agent_run,
             Author::Human => None,
         };
         let after = std::mem::take(&mut self.pending_marks);
-        self.undo.push(Entry { label, author, pickers, named, run, after, dirty, saved: BTreeSet::new() });
+        self.undo.push(Entry { label, author, pickers, named, run, after, dirty, clean, saved: BTreeSet::new() });
         self.redo.clear();
     }
 
@@ -181,8 +214,6 @@ impl Engine {
 
     pub fn hold_redo_for_placement(&mut self) -> PlacementHistory {
         PlacementHistory {
-            modified: self.modified.clone(),
-            save_generation: self.save_generation,
             depth: self.undo.len(),
             revision: self.revision,
             redo: std::mem::take(&mut self.redo),
@@ -192,13 +223,6 @@ impl Engine {
     pub fn restore_cancelled_placement(&mut self, before: PlacementHistory) {
         if self.undo.len() != before.depth || (self.revision != before.revision && self.redo.len() != 1) {
             return;
-        }
-        if before.save_generation == self.save_generation && let [cancelled] = self.redo.as_slice() {
-            for doc in cancelled.pickers.iter().filter_map(Picker::doc) {
-                if matches!(doc, DocId::Board | DocId::Screen(_)) && !before.modified.contains(&doc) {
-                    self.modified.remove(&doc);
-                }
-            }
         }
         self.redo = before.redo;
     }
@@ -282,14 +306,15 @@ impl Engine {
     pub(super) fn fold_undo_from(&mut self, from: usize, label: &str) {
         let mut folded = self.undo.drain(from..);
         let Some(first) = folded.next() else { return };
-        let Entry { author, mut pickers, mut named, run, after, mut dirty, mut saved, .. } = first;
+        let Entry { author, mut pickers, mut named, run, after, mut dirty, mut clean, mut saved, .. } = first;
         for entry in folded {
             pickers.extend(entry.pickers);
             named.join(entry.named);
             dirty.then(entry.dirty);
+            clean.then(entry.clean);
             saved.extend(entry.saved);
         }
-        self.undo.push(Entry { label: label.to_owned(), author, pickers, named, run, after, dirty, saved });
+        self.undo.push(Entry { label: label.to_owned(), author, pickers, named, run, after, dirty, clean, saved });
     }
 
     pub fn merge_undo_since(&mut self, depth: usize, label: &str) {
