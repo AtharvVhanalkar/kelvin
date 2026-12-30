@@ -13,7 +13,7 @@ struct Contact {
 
 #[derive(Serialize, Deserialize, PartialEq)]
 struct Part {
-    at: [f64; 3],
+    at: [i32; 2],
     degrees: f64,
     bottom: bool,
     footprint: String,
@@ -84,7 +84,7 @@ fn facts(loaded: &Loaded) -> BTreeMap<String, Facts> {
                 (
                     key,
                     Part {
-                        at: link.world(fp.pos, 0.0),
+                        at: [fp.pos.x, fp.pos.y],
                         degrees: fp.orient.degrees(),
                         bottom: fp.is_flipped(),
                         footprint: fp.fpid.format(),
@@ -148,7 +148,7 @@ fn summary(p: &Contact) -> String {
     text
 }
 
-fn compare(id: &str, old: &Facts, new: &Facts, out: &mut Vec<Finding>) {
+fn compare(loaded: &Loaded, id: &str, old: &Facts, new: &Facts, out: &mut Vec<Finding>) {
     for pin in old.pins.keys().chain(new.pins.keys()).collect::<BTreeSet<_>>() {
         let (a, b) = (old.pins.get(pin), new.pins.get(pin));
         if a == b {
@@ -164,7 +164,8 @@ fn compare(id: &str, old: &Facts, new: &Facts, out: &mut Vec<Finding>) {
             (Some(a), Some(b)) => {
                 let mut changes = Vec::new();
                 if a.at != b.at {
-                    changes.push(format!("moved {:.4} mm", distance(a.at, b.at)));
+                    let [x, y] = [0, 1].map(|i| f64::from(a.at[i]) - f64::from(b.at[i]));
+                    changes.push(format!("moved {:.4} mm", x.hypot(y) / 1e6));
                 }
                 if a.degrees != b.degrees {
                     changes.push(format!("turned {:.2} degrees", b.degrees - a.degrees));
@@ -195,20 +196,18 @@ fn compare(id: &str, old: &Facts, new: &Facts, out: &mut Vec<Finding>) {
             _ => format!("{part} was added."),
         };
         let mut issue = changed(Place::Part(part.clone()), message);
-        issue.at = new.parts.get(part).map(|p| p.at);
+        issue.at = loaded.part(part).map(|(link, _, footprint)| link.world(footprint.pos, 0.0));
         out.push(issue);
     }
     let mut board = |text: String| out.push(changed(Place::Board(id.to_owned()), format!("{id}: {text}.")));
     if old.project != new.project {
         board(format!("the project changed from {} to {}", old.project, new.project));
     }
-    if old.turn != new.turn || old.origin != new.origin {
-        board(format!(
-            "the board origin moved {:.4} mm, rotation changed from {:?} to {:?} degrees",
-            distance(old.origin, new.origin),
-            old.turn,
-            new.turn
-        ));
+    if old.origin != new.origin {
+        board(format!("the board origin moved {:.4} mm", distance(old.origin, new.origin)));
+    }
+    if old.turn != new.turn {
+        board(format!("the rotation changed from {:?} to {:?} degrees", old.turn, new.turn));
     }
     if old.thickness != new.thickness {
         board(format!("thickness changed from {} to {} mm", f64::from(old.thickness) / 1e6, f64::from(new.thickness) / 1e6));
@@ -256,7 +255,7 @@ pub fn changes(loaded: &Loaded, report: &Report) -> Vec<Finding> {
         let before = accepted.boards.get(id).cloned().map(serde_json::from_value::<Facts>);
         let message = match (before, now.get(id)) {
             (Some(Ok(old)), Some(new)) => {
-                compare(id, &old, new, &mut out);
+                compare(loaded, id, &old, new, &mut out);
                 continue;
             }
             (_, None) => format!("{id} was removed or cannot be read."),

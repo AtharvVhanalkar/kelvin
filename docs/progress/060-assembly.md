@@ -6,7 +6,7 @@ Read `docs/briefs/060/contract.md` first. One brief and one progress file (`docs
 
 | Lane | Builds on | State |
 | --- | --- | --- |
-| wiring | box kelvin-w60 | running |
+| wiring | box kelvin-w60 | done, merged; board moves are reported once |
 | fit | the PC | running |
 | app | the PC | running |
 | agents | box kelvin-a60 | running |
