@@ -306,9 +306,6 @@ pub(crate) fn generate(product: &Loaded, units: u32, letter: bool, package: bool
         lines: vec![],
         tables: vec![parts],
     });
-    if !questions.is_empty() {
-        sections.push(Section { label: "Before production".into(), title: "Open questions".into(), lines: questions, image: None, tables: vec![] });
-    }
     files.insert("guide.pdf".into(), manual::pdf(&product.assembly.name, &sections, scratch, letter)?);
     files.insert("guide.html".into(), manual::html(&product.assembly.name, &sections).into_bytes());
     if package {
