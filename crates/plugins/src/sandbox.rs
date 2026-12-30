@@ -1,10 +1,10 @@
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SendError, Sender, channel};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use kelvin_engine::ax::Detail;
-use rquickjs::{CatchResultExt, CaughtError, Context, Ctx, Function, Module, Promise, Runtime, WriteOptions, context::EvalOptions, promise::PromiseState};
+use rquickjs::{CatchResultExt, CaughtError, Context, Ctx, Function, Promise, Runtime, context::EvalOptions, promise::PromiseState};
 use serde_json::Value;
 
 use crate::clock::{Clock, Limits, Over};
@@ -16,11 +16,10 @@ use crate::logs::LogSink;
 const PRELUDE: &str = include_str!("prelude.js");
 const PRELUDE_NAME: &str = "kelvin.js";
 const WRAPPER_LINES: u32 = 1;
-const SPARE_WORKERS: usize = 4;
+const SPARE_WORKERS: usize = 2;
 const SPARE_IDLE: Duration = Duration::from_secs(60);
 
 static POOL: LazyLock<Arc<Pool>> = LazyLock::new(|| Pool::new(SPARE_WORKERS, SPARE_IDLE));
-static PRELUDE_BYTECODE: OnceLock<Option<Vec<u8>>> = OnceLock::new();
 
 pub(crate) struct JsRequest {
     pub source: String,
@@ -61,7 +60,6 @@ pub(crate) struct Pool {
     spares: usize,
     idle_for: Duration,
     workers: AtomicU64,
-    warming: AtomicUsize,
     #[cfg(test)]
     prebuilt_runs: AtomicU64,
 }
@@ -73,7 +71,6 @@ impl Pool {
             spares,
             idle_for,
             workers: AtomicU64::new(0),
-            warming: AtomicUsize::new(0),
             #[cfg(test)]
             prebuilt_runs: AtomicU64::new(0),
         })
@@ -83,19 +80,11 @@ impl Pool {
         self.idle.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn offer_warming(&self, id: u64, jobs: &Sender<Job>) -> bool {
-        self.offer(id, jobs, false)
-    }
-
-    fn offer_ready(&self, id: u64, jobs: &Sender<Job>) -> bool {
-        self.offer(id, jobs, true)
-    }
-
-    fn offer(&self, id: u64, jobs: &Sender<Job>, ready: bool) -> bool {
+    fn offer(&self, id: u64, jobs: &Sender<Job>) -> bool {
         let mut idle = self.idle();
         let room = idle.len() < self.spares;
         if room {
-            idle.push(IdleWorker { id, jobs: jobs.clone(), ready });
+            idle.push(IdleWorker { id, jobs: jobs.clone(), ready: false });
         }
         room
     }
@@ -126,29 +115,6 @@ impl Pool {
         None
     }
 
-    fn warm_spares(self: &Arc<Pool>) {
-        if self.spares <= 1 {
-            return;
-        }
-        let want = self.spares - 1;
-        loop {
-            let current = self.warming.load(Ordering::Relaxed);
-            if self.idle().len() + current >= want {
-                return;
-            }
-            if self.warming.compare_exchange(current, current + 1, Ordering::Relaxed, Ordering::Relaxed).is_err() {
-                continue;
-            }
-            let id = self.workers.fetch_add(1, Ordering::Relaxed);
-            let stack = Limits::default().stack * 4 + (4 << 20);
-            let pool = self.clone();
-            if std::thread::Builder::new().name("kelvin-script".into()).stack_size(stack).spawn(move || warm_worker(&pool, id)).is_err() {
-                self.warming.fetch_sub(1, Ordering::Relaxed);
-                return;
-            }
-        }
-    }
-
     fn dispatch(self: &Arc<Pool>, mut job: Job) -> std::io::Result<u64> {
         let limits = job.clock.limits;
         let usual = limits.stack <= Limits::default().stack;
@@ -156,10 +122,7 @@ impl Pool {
             loop {
                 let Some((id, jobs)) = self.take_idle() else { break };
                 match jobs.send(job) {
-                    Ok(()) => {
-                        self.warm_spares();
-                        return Ok(id);
-                    }
+                    Ok(()) => return Ok(id),
                     Err(SendError(back)) => job = back,
                 }
             }
@@ -168,44 +131,14 @@ impl Pool {
         let stack = limits.stack.max(Limits::default().stack) * 4 + (4 << 20);
         let pool = self.clone();
         std::thread::Builder::new().name("kelvin-script".into()).stack_size(stack).spawn(move || work(&pool, id, job, usual))?;
-        if usual {
-            self.warm_spares();
-        }
         Ok(id)
     }
 }
 
-fn wait_for_job(pool: &Pool, id: u64, queue: &Receiver<Job>) -> Option<Job> {
-    match queue.recv_timeout(pool.idle_for) {
-        Ok(job) => Some(job),
-        Err(RecvTimeoutError::Timeout) if pool.withdraw(id) => None,
-        Err(RecvTimeoutError::Timeout) => queue.recv().ok(),
-        Err(RecvTimeoutError::Disconnected) => None,
-    }
-}
-
-fn warm_worker(pool: &Pool, id: u64) {
-    let prebuilt = Interpreter::prebuilt();
-    pool.warming.fetch_sub(1, Ordering::Release);
-    let Some(prebuilt) = prebuilt else {
-        return;
-    };
-    let (jobs, queue) = channel();
-    if !pool.offer_ready(id, &jobs) {
-        return;
-    }
-    let Some(first) = wait_for_job(pool, id, &queue) else {
-        return;
-    };
-    work_loop(pool, id, first, Some(prebuilt), true, jobs, queue);
-}
-
 fn work(pool: &Pool, id: u64, first: Job, reusable: bool) {
     let (jobs, queue) = channel();
-    work_loop(pool, id, first, None, reusable, jobs, queue);
-}
-
-fn work_loop(pool: &Pool, id: u64, mut job: Job, mut prebuilt: Option<Interpreter>, reusable: bool, jobs: Sender<Job>, queue: Receiver<Job>) {
+    let mut job = first;
+    let mut prebuilt = None;
     loop {
         let Job { request, clock, logs, send, answers } = job;
         let wires = Wires { logs, send: send.clone(), answers: Mutex::new(answers) };
@@ -214,7 +147,7 @@ fn work_loop(pool: &Pool, id: u64, mut job: Job, mut prebuilt: Option<Interprete
         pool.prebuilt_runs.fetch_add(u64::from(ready.is_some()), Ordering::Relaxed);
         let done = evaluate(&request, &clock, wires, ready);
         let spoiled = clock.must_stop() || request.heap.exhausted();
-        let spare = reusable && !spoiled && pool.offer_warming(id, &jobs);
+        let spare = reusable && !spoiled && pool.offer(id, &jobs);
         let _ = send.send(Message::Done(done));
         drop((send, request, clock));
         if !spare {
@@ -222,10 +155,15 @@ fn work_loop(pool: &Pool, id: u64, mut job: Job, mut prebuilt: Option<Interprete
         }
         prebuilt = Interpreter::prebuilt();
         pool.mark_ready(id);
-        let Some(next) = wait_for_job(pool, id, &queue) else {
-            return;
+        job = match queue.recv_timeout(pool.idle_for) {
+            Ok(job) => job,
+            Err(RecvTimeoutError::Timeout) if pool.withdraw(id) => return,
+            Err(RecvTimeoutError::Timeout) => match queue.recv() {
+                Ok(job) => job,
+                Err(_) => return,
+            },
+            Err(RecvTimeoutError::Disconnected) => return,
         };
-        job = next;
     }
 }
 
@@ -387,19 +325,6 @@ fn evaluate(request: &JsRequest, clock: &Arc<Clock>, wires: Wires, ready: Option
     })
 }
 
-fn prelude_bytecode() -> Option<&'static [u8]> {
-    PRELUDE_BYTECODE
-        .get_or_init(|| {
-            let runtime = Runtime::new().ok()?;
-            let context = Context::full(&runtime).ok()?;
-            context.with(|ctx| {
-                let module = Module::declare(ctx, PRELUDE_NAME, PRELUDE).ok()?;
-                module.write(WriteOptions::default()).ok()
-            })
-        })
-        .as_deref()
-}
-
 fn install<'js>(ctx: &Ctx<'js>, wires: Arc<OnceLock<Wires>>) -> rquickjs::Result<()> {
     let calls = wires.clone();
     let host = Function::new(ctx.clone(), move |op: String, args: String| -> String {
@@ -428,10 +353,6 @@ fn install<'js>(ctx: &Ctx<'js>, wires: Arc<OnceLock<Wires>>) -> rquickjs::Result
             options.filename = Some(PRELUDE_NAME.to_owned());
             ctx.eval_with_options::<rquickjs::Value<'js>, _>(source, options)
         })?)?;
-    }
-    if let Some(bytes) = prelude_bytecode() {
-        let (_, promise) = unsafe { Module::load(ctx.clone(), bytes) }?.eval()?;
-        return promise.finish::<()>();
     }
     let mut options = EvalOptions::default();
     options.filename = Some(PRELUDE_NAME.to_owned());

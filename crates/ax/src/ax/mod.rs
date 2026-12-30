@@ -200,7 +200,9 @@ fn open_hint(path: &Path) -> String {
 }
 
 fn first_summary(engine: Engine, out: Out, complete: impl FnOnce(&Engine, &mut facade::Summary)) -> (Engine, Reply) {
-    let mut summary = engine.ax().summary();
+    let ax = engine.ax();
+    ax.prepare_check();
+    let mut summary = ax.summary();
     complete(&engine, &mut summary);
     let text = out.text(&summary, &[]);
     (engine, Reply::text(text))
