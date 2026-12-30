@@ -137,3 +137,9 @@ I ran the installed action on the R1 pad and its 0.5 mm trace in pic_programmer.
 See `implementation/wx24/14-list.log`, `wx-wiz/discover.log`, `rf-1`, `rf-2`, `rf-4` and `python3 verify_rf.py rf-4`. The offline fixture supplies the open board and selected pad and track to the plugin. KiCad's independent run also needs the smoothing alias, which the installed upstream API omits. The separate three RF wizards all stop at the old single-argument SetAnchorPadShape in both hosts. This does not cover placement of wizard footprints.
 
 Windows pyapi2 on pic_programmer made 5,029 calls. Before the fix, 4,916 agreed, 113 differed and none were missing. Now 4,920 agree, 109 differ and none are missing. The four new checks cover copper and silk assignment before adding a zone and the clearance source argument on tracks and zones. The remaining failure names match the prior 109 exactly. Logs are `logs/rf-negative.log`, `rf-after.log` and `rf-final.log`.
+
+## Saving to the original format
+
+[Undo and draft results](feel033-undo.md) now cover the independent save points of a board and its sheets. On WSL Ubuntu, 37 of 40 tests passed after the first fix. All three board-project comparisons found the same two extra severity keys at lines 111 or 118. Commit 61d48d0d5e had registered both newer net-chain checks in the list also used to supply missing KiCad 10 settings. I kept the checks available and excluded them only from the defaults that Kelvin supplies for missing fields.
+
+All 42 selected tests passed after that change. The three project and local settings comparisons, a test with explicit chain severities and undo, and a test for preserving present parameters all passed. See `implementation/partial-after.log` and `implementation/saved-settings.log`. This checks the fixtures. The full project corpus has not been rerun.
