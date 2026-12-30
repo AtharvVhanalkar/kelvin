@@ -35,7 +35,10 @@ impl Search<'_> {
         let count = connections.len();
         let done = joined(meshed);
         let searched = |index: &usize| self.checkpoints.tried.contains(&connections[*index].net);
-        let failed = (0..count).filter(|index| !done.contains(index)).filter(searched).map(|index| (index, NO_ROOM.to_string())).collect();
+        let failed = (0..count).filter(|index| !done.contains(index)).filter(searched).map(|index| {
+            let reason = no_pad_layer(self.base_board, &connections[index], &self.plan.layers_for[index], self.plan);
+            (index, reason.unwrap_or_else(|| NO_ROOM.to_string()))
+        }).collect();
         let mut best = Laid { failed, ..Laid::of(meshed.to_vec()) };
         let mut closed = BTreeSet::new();
         if let Some(more) = self.guarded(meshed).and_then(|kept| self.again(Some(&kept))).filter(|more| joined(&more.log).len() >= done.len()) {

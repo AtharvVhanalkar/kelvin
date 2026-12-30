@@ -53,7 +53,7 @@ fn search(pass: &Pass, board: &Board, edge: UnconnectedEdge, outer: bool, revers
     let target = layers_of(board, b);
     let mut spec = Spec::read(board, &plan.file, pass.inputs.project_file(), pass.inputs.rules(), &[net].into(), None);
     let layers: Vec<_> = plan
-        .searched_layers()
+        .searched
         .iter()
         .copied()
         .filter(|&l| (!outer || [F_CU, B_CU].contains(&l)) && plan.allows(net, l) && spec.allows_track(net, l, from))
@@ -147,7 +147,7 @@ pub(super) fn recover(pass: &mut Pass, log: &mut Vec<Entry>, failed: &mut BTreeM
     let mut changed = planes::bridge(pass, log, failed)?;
     let mut drawing = changed.is_some();
     let plan = pass.plan;
-    if !plan.whole || !plan.field || !plan.vias || !plan.full_check || plan.repair.is_some() || plan.searched_layers().len() < 3 || pass.job.cancelled() {
+    if !plan.whole || !plan.field || !plan.vias || !plan.full_check || plan.repair.is_some() || plan.searched.len() < 3 || pass.job.cancelled() {
         return Ok(changed);
     }
     let rules = pass.rules;
