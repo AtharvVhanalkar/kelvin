@@ -138,7 +138,8 @@ fn conflict(trace: &Trace, pins: &Pins, mapped: &BTreeMap<&PinRef, &PinRef>) -> 
     let mut known = None;
     let mut unknown = None;
     let mut signals = Vec::new();
-    for id in &trace.pins {
+    let (linked, onboard): (Vec<_>, Vec<_>) = trace.pins.iter().partition(|id| mapped.contains_key(id));
+    for id in linked.into_iter().chain(onboard) {
         let p = &pins[id];
         let kind = p.kind.split('+').next().unwrap_or_default();
         if matches!(kind, "power_out" | "output") {
