@@ -39,7 +39,7 @@ fn choose(s: &mut State, part: PartRef) {
     }
 }
 
-pub(super) fn import(s: &mut State, tx: &mut Tx) {
+pub(super) fn import(_s: &mut State, tx: &mut Tx) {
     let options = FileDialogOptions { title: "Import pin map".into(), ..Default::default() }.filter("Pin pairs", &["csv"]);
     tx.open_file(options, |s: &mut State, result, _| {
         let Ok(Some(path)) = result else { return };
@@ -161,7 +161,7 @@ pub(super) fn view(s: &State, p: &Product) -> El {
                 .child(text(left.to_string()).font(ty::MONO).color(c.ink))
                 .child(el().size(space::ROW_PAD, space::ROW_PAD).radius(radius::FULL).fill(color))
                 .child(el().grow(1.).h(1.0).fill(color))
-                .child(button(s, name, move |s, _| {
+                .child(button(s, crate::shell::net_name::display_net(name), move |s, _| {
                     if let Some(p) = s.product.as_mut() {
                         p.marked = wiring::traces(&p.loaded)
                             .iter()

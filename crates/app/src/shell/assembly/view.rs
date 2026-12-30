@@ -56,7 +56,7 @@ fn inspector(s: &State, p: &Product) -> El {
         for (i, name) in ["X", "Y", "Z", "Turn X", "Turn Y", "Turn Z"].into_iter().enumerate() {
             let v = if i < 3 { pose.at[i] } else { pose.turn[i - 3] };
             let draft = p.edit.as_ref().filter(|(j, _)| *j == i);
-            let label = draft.map_or_else(|| format!("{v:.3} {}", if i < 3 { "mm" } else { "°" }), |(_, t)| format!("{t}│"));
+            let label = draft.map_or_else(|| if i < 3 { mm(v) } else { crate::shell::model::angle_text(v) }, |(_, t)| format!("{t}|"));
             let value = button(s, label, move |s, _| {
                 if let Some(p) = s.product.as_mut() {
                     p.edit = Some((i, String::new()));

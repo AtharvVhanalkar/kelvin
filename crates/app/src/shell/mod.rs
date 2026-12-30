@@ -47,8 +47,7 @@ mod number_step;
 mod states_scene;
 mod overlays;
 mod scene_table;
-mod actions;
-pub(crate) mod assembly;
+mod actions; pub(crate) mod assembly;
 mod engine_calls;
 mod look;
 mod rebuild;
@@ -396,8 +395,7 @@ pub struct State {
     Window pub theme: Theme,
     Handed pub ui: Ui,
     Window pub keymap: Keymap,
-    Tab pub doc: Document,
-    Tab pub product: Option<Box<assembly::Product>>,
+    Tab pub doc: Document, Tab pub product: Option<Box<assembly::Product>>,
     Tab doc_board: Option<std::sync::Arc<kelvin_engine::pcb::board::Board>>, Tab title_draft: Option<Box<inspector::TitleDraft>>, Tab board_facts: Option<(pcb::Facts, usize)>,
     Tab net_classes: Option<model::NetClassCache>,
     Tab pub engine: Option<Engine>,
@@ -721,8 +719,7 @@ impl State {
                 pl_editor: Box::default(),
                 habits: habits::Habits::load(None),
             },
-            doc: Document::default(),
-            product: None,
+            doc: Document::default(), product: None,
             doc_board: None, title_draft: None, board_facts: None,
             net_classes: None,
             engine: None,
@@ -1332,9 +1329,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     native_menu::offer_history(s); polled
 }
 
-pub(crate) fn scroll_settings(s: &State) -> kelvin_app::canvas::Scroll {
-    stage::scroll(s)
-}
+pub(crate) fn scroll_settings(s: &State) -> kelvin_app::canvas::Scroll { stage::scroll(s) }
 
 fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if s.ds.is_some() {
@@ -1446,10 +1441,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     let [window_w, window_h] = cx.layout_size("shell").unwrap_or([width, height]);
     let frame = frame::Frame::of(s, [width, height]);
-    if let Some(p) = &s.product && !s.manager.shown {
-        let root = assembly::view(s, p, &frame);
-        return overlays::over(root, s, cx, [window_w, window_h], false);
-    }
+    if let Some(p) = &s.product && !s.manager.shown { return overlays::over(assembly::view(s, p, &frame), s, cx, [window_w, window_h], false); }
     if s.bots.shown {
         let root = bots::root(s, cx, &frame).children(crate::update_notice::card(s).map(|card| col().pin(None, None, Some(space::EDGE), Some(90.0)).child(card)));
         return overlays::over(root, s, cx, [window_w, window_h], false);

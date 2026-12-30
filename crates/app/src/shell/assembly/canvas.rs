@@ -177,7 +177,7 @@ fn snap(p: &Product, pose: &mut Pose, threshold: f64) -> String {
                 if gap >= 0. && d.abs() < best[i] {
                     best[i] = d.abs();
                     delta[i] = d;
-                    cue = format!("Equal gaps   {gap:.2} mm");
+                    cue = format!("Equal gaps   {}", mm(gap));
                 }
             }
         }
@@ -219,15 +219,15 @@ fn drag(s: &mut State, d: &mut Drag, mode: Mode, scale: f64, center: [f64; 2]) {
             pose.at[0] += dx;
             pose.at[1] -= dy / tilt;
             let cue = if dx != 0. || dy != 0. { snap(p, &mut pose, 6. / scale) } else { String::new() };
-            if cue.is_empty() { format!("X {:.2}   Y {:.2} mm", pose.at[0], pose.at[1]) } else { cue }
+            if cue.is_empty() { format!("X {}   Y {}", mm(pose.at[0]), mm(pose.at[1])) } else { cue }
         }
         Mode::Height => {
             pose.at[2] -= dy;
-            format!("Z {:.2} mm", pose.at[2])
+            format!("Z {}", mm(pose.at[2]))
         }
         Mode::Turn => {
             pose.turn[2] += f64::from(d.dx);
-            format!("{:.1}°", pose.turn[2])
+            crate::shell::model::angle_text(pose.turn[2])
         }
     };
     if d.phase == Phase::Up {

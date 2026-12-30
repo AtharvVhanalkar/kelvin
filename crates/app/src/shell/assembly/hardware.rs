@@ -20,7 +20,7 @@ fn add(s: &mut State, role: Role, name: String, shape: Option<Shape>, hole: Opti
     });
 }
 
-fn step(s: &mut State, tx: &mut Tx, role: Role) {
+fn step(_s: &mut State, tx: &mut Tx, role: Role) {
     let options = FileDialogOptions { title: "Choose a STEP file".into(), ..Default::default() }.filter("STEP", &["step", "stp"]);
     tx.open_file(options, move |s: &mut State, result, _| {
         let Ok(Some(path)) = result else { return };

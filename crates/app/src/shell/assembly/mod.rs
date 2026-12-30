@@ -254,7 +254,7 @@ fn install(s: &mut State, path: PathBuf, loaded: Loaded, saved: bool) {
     refresh(s);
 }
 
-pub(crate) fn new(s: &mut State, tx: &mut Tx, boards: Vec<PathBuf>) {
+pub(crate) fn new(_s: &mut State, tx: &mut Tx, boards: Vec<PathBuf>) {
     let options = FileDialogOptions { title: "New assembly".into(), ..Default::default() }.filter("Kelvin assembly", &[EXTENSION]);
     tx.save_file(options, move |s: &mut State, result, _| {
         let Ok(Some(mut path)) = result else { return };
@@ -343,7 +343,35 @@ pub(crate) fn choose_board(s: &mut State, tx: &mut Tx) {
     });
 }
 
-pub(super) fn scene(s: &mut State, name: &str) {
+pub(super) const SCENES: &[(&str, fn(&mut State))] = &[
+    ("asm-hardware", |s| scene(s, "hardware")),
+    ("asm-hardware-dark", |s| dark(s, |s| scene(s, "hardware"))),
+    ("asm-make", |s| scene(s, "make")),
+    ("asm-make-dark", |s| dark(s, |s| scene(s, "make"))),
+    ("asm-empty", |s| scene(s, "empty")),
+    ("asm-empty-dark", |s| dark(s, |s| scene(s, "empty"))),
+    ("asm-place", |s| scene(s, "place")),
+    ("asm-place-dark", |s| dark(s, |s| scene(s, "place"))),
+    ("asm-connect", |s| scene(s, "connect")),
+    ("asm-connect-dark", |s| dark(s, |s| scene(s, "connect"))),
+    ("asm-findings", |s| scene(s, "findings")),
+    ("asm-findings-dark", |s| dark(s, |s| scene(s, "findings"))),
+    ("asm-changed", |s| scene(s, "changed")),
+    ("asm-changed-dark", |s| dark(s, |s| scene(s, "changed"))),
+    ("asm-missing-board", |s| scene(s, "missing-board")),
+    ("asm-missing-board-dark", |s| dark(s, |s| scene(s, "missing-board"))),
+];
+
+fn dark(s: &mut State, show: fn(&mut State)) {
+    show(s);
+    s.show_appearance_of_app(crate::theme::Appearance::Cold);
+}
+
+fn mm(value: f64) -> String {
+    super::model::length_text((value * 1e6).round() as i64, super::model::Units::Mm)
+}
+
+fn scene(s: &mut State, name: &str) {
     if name == "empty" {
         s.product = None;
     }

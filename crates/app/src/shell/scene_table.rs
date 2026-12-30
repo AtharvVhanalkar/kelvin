@@ -4,15 +4,7 @@ mod stage;
 mod steps;
 pub(super) use steps::*;
 use stage::{bounding_boxes, close_up_3d, footprint_models, turned_3d};
-pub const SCENES: &[(&str, fn(&mut State))] = &bots::scenes::joined::<{ OWN.len() + bots::scenes::TABLE.len() }>(OWN); const OWN: &[(&str, fn(&mut State))] = &[
-    ("asm-hardware", |s| assembly::scene(s,"hardware")), ("asm-hardware-dark", |s| stage::dark(s, |s| assembly::scene(s,"hardware"))),
-    ("asm-make", |s| assembly::scene(s,"make")), ("asm-make-dark", |s| stage::dark(s, |s| assembly::scene(s,"make"))),
-    ("asm-empty", |s| assembly::scene(s,"empty")), ("asm-empty-dark", |s| stage::dark(s, |s| assembly::scene(s,"empty"))),
-    ("asm-place", |s| assembly::scene(s,"place")), ("asm-place-dark", |s| stage::dark(s, |s| assembly::scene(s,"place"))),
-    ("asm-connect", |s| assembly::scene(s,"connect")), ("asm-connect-dark", |s| stage::dark(s, |s| assembly::scene(s,"connect"))),
-    ("asm-findings", |s| assembly::scene(s,"findings")), ("asm-findings-dark", |s| stage::dark(s, |s| assembly::scene(s,"findings"))),
-    ("asm-changed", |s| assembly::scene(s,"changed")), ("asm-changed-dark", |s| stage::dark(s, |s| assembly::scene(s,"changed"))),
-    ("asm-missing-board", |s| assembly::scene(s,"missing-board")), ("asm-missing-board-dark", |s| stage::dark(s, |s| assembly::scene(s,"missing-board"))),
+pub const SCENES: &[(&str, fn(&mut State))] = &bots::scenes::joined::<{ OWN.len() + bots::scenes::TABLE.len() + assembly::SCENES.len() }>(OWN); const OWN: &[(&str, fn(&mut State))] = &[
     ("default", |_| {}), ("tour-review", tour::scenes::review), ("tour-drawing", tour::scenes::drawing), ("tour-board", tour::scenes::board), ("tour-from-tabs", tour::scenes::from_tabs), ("tour-origin", tour::scenes::origin), ("tour-restore", tour::scenes::restore), ("tour-invite", tour::scenes::invite), ("tour-prepare", tour::scenes::prepare), ("tour-failed", tour::scenes::failed),
     ("window-focus", |s| s.ui.panels = false),
     ("console-open", console::scene),

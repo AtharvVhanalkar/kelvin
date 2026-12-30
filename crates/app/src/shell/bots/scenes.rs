@@ -20,7 +20,7 @@ pub(in crate::shell) const fn joined<const N: usize>(own: &[Row]) -> [Row; N] {
     let mut all: [Row; N] = [own[0]; N];
     let mut at = 0;
     while at < N {
-        all[at] = if at < own.len() { own[at] } else { TABLE[at - own.len()] };
+        all[at] = if at < own.len() { own[at] } else if at < own.len()+TABLE.len() { TABLE[at - own.len()] } else { crate::shell::assembly::SCENES[at-own.len()-TABLE.len()] };
         at += 1;
     }
     all
