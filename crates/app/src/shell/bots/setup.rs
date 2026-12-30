@@ -9,6 +9,7 @@ pub(super) struct Setup {
     path: Option<String>,
     worker: Option<Worker>,
     pub(super) installing: Option<Like>,
+    pub(super) installed: Option<Like>,
     pub(super) failed: Option<(Like, String)>,
 }
 
@@ -88,7 +89,10 @@ pub(super) fn poll(s: &mut State) -> bool {
                 home.dirs = dirs;
                 programs::scan(s);
             }
-            if let Some(like) = like { s.bots.places.installed(like); }
+            if let Some(like) = like {
+                s.bots.setup.installed = Some(like);
+                s.bots.places.installed(like);
+            }
         }
     }
     true

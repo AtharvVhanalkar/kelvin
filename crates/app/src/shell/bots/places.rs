@@ -180,7 +180,7 @@ fn missing(s: &State, like: Like) -> El {
     let line = |words: &str| text(words).key("bots-add-missing").font(ty::BODY).color(s.theme.c.ink).wrap().min_w(0.0).shrink();
     row().gap(step::S3).flex_wrap().items_center().pt(step::S3).children(match withheld(like) {
         Some(why) => vec![line(why)],
-        None => vec![line(&format!("Kelvin did not find {} on this computer.", like.shown())), get_it(s, like)],
+        None => vec![get_it(s, like)],
     })
 }
 
@@ -253,10 +253,10 @@ fn account_row(s: &State, account: &Account) -> El {
                 .on_press(move |s: &mut State| programs::allow(&mut s.bots, &key))
         }
         Standing::Unchecked if s.bots.found.checking => word("Checking…", c.ink_muted),
-        Standing::Unchecked => el(),
+        Standing::Unchecked if account.like.is_none() || account.like != s.bots.setup.installed => el(),
         Standing::Ready => word("Ready", c.ink_muted),
         Standing::Limit => word("Limit reached", c.warning),
-        Standing::SignedOut => {
+        Standing::SignedOut | Standing::Unchecked => {
             let key = account.key.clone();
             button(&s.theme.kit, format!("bots-sign-in-{key}"), "Sign in", Weight::Secondary)
                 .label(format!("Sign in to {}", account.name))
