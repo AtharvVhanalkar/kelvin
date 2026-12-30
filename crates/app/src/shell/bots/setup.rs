@@ -13,7 +13,11 @@ pub(super) struct Setup {
 
 pub(super) fn start(s: &mut State, like: Option<Like>) {
     let setup = &mut s.bots.setup;
-    if setup.worker.is_some() || kelvin_engine::offline::network_is_forbidden() { return; }
+    if setup.worker.is_some() { return; }
+    if kelvin_engine::offline::network_is_forbidden() {
+        setup.failed = like.map(|like| (like, "Kelvin is offline. Connect to install an agent.".into()));
+        return;
+    }
     setup.checked = true;
     match Worker::start(like, setup.path.clone(), s.waker.clone()) {
         Ok(worker) => {

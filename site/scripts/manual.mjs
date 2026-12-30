@@ -100,6 +100,8 @@ const searchCopy = {
     'Build a schematic in Kelvin. Place symbols, connect wires and buses, label nets, annotate parts and run electrical rule checks.'],
   board: ['PCB layout and routing | Kelvin manual',
     'Place footprints, route tracks, tune lengths and fill copper zones. Learn when to use interactive routing and how to review an autorouter preview.'],
+  assembly: ['Multi-board PCB assembly | Kelvin manual',
+    'Place several KiCad boards in one product, check the wiring and fit between them, and make a parts list, an illustrated guide and a box-build package.'],
   '3d': ['PCB 3D viewer and studio stills | Kelvin manual',
     'View a board in 3D, set the lighting and capture studio stills of the whole board or one chip, in the app or from the command line.'],
   checks: ['PCB design and electrical rule checks | Kelvin DRC and ERC',
