@@ -79,6 +79,7 @@ enum Ask {
     Convert,
     CheckOldFiles,
     OpenProject,
+    NewAssembly,
     OpenDemo,
     Folder,
     TemplateFolder,
@@ -412,6 +413,7 @@ pub fn run(s: &mut State, action: Action) {
         Action::NewProject => start(s),
         Action::CloneProject => repository::show(s),
         Action::OpenProject => s.manager.ask = Some(Ask::OpenProject),
+        Action::NewAssembly => s.manager.ask = Some(Ask::NewAssembly),
         Action::OpenDemoProject => s.manager.ask = Some(Ask::OpenDemo),
         Action::CloseProject => {
             if crate::shell::workspace::nothing_to_close(s) {
@@ -532,6 +534,10 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                     open(s, &path, false);
                 }
             });
+        }
+        Ask::NewAssembly => {
+            let board = s.board().is_some().then(|| crate::shell::workspace::opened_file(s)).flatten().map(|file| file.with_extension("kicad_pro"));
+            crate::shell::assembly::new(s, tx, board.into_iter().collect());
         }
         Ask::NewJobset => {
             let options = FileDialogOptions { title: "Create New Jobset".into(), directory: project.as_deref().and_then(Path::parent).map(Path::to_path_buf), ..Default::default() }.filter("Jobset file", &["kicad_jobset"]);

@@ -12,6 +12,7 @@ export const PAGES = [
   { file: 'window.md', slug: 'window', label: 'The window', sub: 'Views, split view, search' },
   { file: 'schematic.md', slug: 'schematic', label: 'Schematic editing', sub: 'Place, wire, annotate' },
   { file: 'board.md', slug: 'board', label: 'Board and routing', sub: 'Place, route, fill, tune' },
+  { file: 'assembly.md', slug: 'assembly', label: 'Several boards', sub: 'Placement, wiring, fit and build files' },
   { file: '3d.md', slug: '3d', label: '3D view', sub: 'Studio stills and lighting' },
   { file: 'checks.md', slug: 'checks', label: 'Checks', sub: 'DRC, ERC and parity' },
   { file: 'fabrication.md', slug: 'fabrication', label: 'Fabrication output', sub: 'Gerbers, fab bundle, 3D' },

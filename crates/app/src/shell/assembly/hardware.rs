@@ -3,22 +3,30 @@ use super::*;
 use crate::theme::space;
 use rune::{El, col};
 
-fn add(s: &mut State, role: Role, name: String, shape: Option<Shape>, holes: Vec<PartRef>) {
+const SCREWS: [(f64, f64, f64); 6] = [(5., 9.5, 3.7), (4., 8., 3.1), (3., 5.6, 2.4), (2.5, 5., 2.1), (2., 4., 1.6), (1.6, 3.2, 1.3)];
+const SCREW_LENGTH: f64 = 6.;
+
+fn add(s: &mut State, role: Role, name: String, shape: Option<Shape>) {
     change(s, move |p| {
-        let mut places = vec![];
-        for hole in &holes {
-            let Some((link, _, fp)) = p.loaded.part(hole) else { return };
-            places.push(Pose { at: link.world(fp.pos, 0.), turn: link.pose.turn });
-        }
-        if places.is_empty() {
-            places.push(Pose { at: [0.; 3], turn: [0.; 3] });
-        }
-        let a = &mut p.loaded.assembly;
-        let id = unique(a, &format!("{role:?}").to_lowercase());
-        p.selected = a.boards.len() + a.things.iter().map(|t| t.places.len()).sum::<usize>();
-        a.things.push(Thing { id, name, role, shape, places, quantity: None, holes, grips: vec![], supply: None });
-        p.mode = Mode::Place;
+        let start = Pose { at: [0.; 3], turn: [0.; 3] };
+        put(p, role, name, shape, vec![start], vec![]);
     });
+}
+
+fn put(p: &mut Product, role: Role, name: String, shape: Option<Shape>, places: Vec<Pose>, holes: Vec<PartRef>) {
+    let a = &mut p.loaded.assembly;
+    let id = unique(a, &format!("{role:?}").to_lowercase());
+    p.selected = a.boards.len() + a.things.iter().map(|t| t.places.len()).sum::<usize>();
+    a.things.push(Thing { id, name, role, shape, places, quantity: None, holes, grips: vec![], supply: None });
+    p.mode = Mode::Place;
+}
+
+fn drill(fp: &kelvin_engine::pcb::footprint::Footprint) -> f64 {
+    fp.pads.iter().map(|pad| pad.padstack.drill.size.x).max().unwrap_or(0) as f64 / 1e6
+}
+
+fn screw_for(drill: f64) -> Option<usize> {
+    SCREWS.iter().position(|(thread, ..)| *thread <= drill - 0.1 + 1e-9)
 }
 
 pub(super) fn free(p: &Product, b: &BoardLink) -> Vec<PartRef> {
@@ -27,18 +35,34 @@ pub(super) fn free(p: &Product, b: &BoardLink) -> Vec<PartRef> {
         .board
         .footprints
         .iter()
-        .filter(|fp| fp.reference().starts_with('H') && fp.pads.iter().any(|pad| pad.padstack.drill.size.x >= 1_000_000))
+        .filter(|fp| fp.reference().starts_with('H') && screw_for(drill(fp)).is_some())
         .map(|fp| PartRef { board: b.id.clone(), reference: fp.reference().to_owned() })
         .filter(|part| !p.loaded.assembly.things.iter().any(|t| t.holes.contains(part)))
         .collect()
 }
 
-fn screw() -> Shape {
-    Shape::Screw { thread: 2.5, length: 6., head: 4.5, head_height: 1.7 }
+fn screw(size: usize) -> (String, Shape) {
+    let (thread, head, head_height) = SCREWS[size];
+    (format!("M{thread} × {SCREW_LENGTH} mm screw"), Shape::Screw { thread, length: SCREW_LENGTH, head, head_height })
 }
 
 pub(super) fn fit(s: &mut State, holes: Vec<PartRef>) {
-    add(s, Role::Screw, "M2.5 × 6 mm screw".into(), Some(screw()), holes);
+    change(s, move |p| {
+        for size in 0..SCREWS.len() {
+            let (mut places, mut taken) = (vec![], vec![]);
+            for hole in &holes {
+                let Some((link, _, fp)) = p.loaded.part(hole) else { continue };
+                if screw_for(drill(fp)) == Some(size) {
+                    places.push(Pose { at: link.world(fp.pos, 0.), turn: link.pose.turn });
+                    taken.push(hole.clone());
+                }
+            }
+            if !taken.is_empty() {
+                let (name, shape) = screw(size);
+                put(p, Role::Screw, name, Some(shape), places, taken);
+            }
+        }
+    });
 }
 
 fn step(_s: &mut State, tx: &mut Tx, role: Role) {
@@ -50,7 +74,7 @@ fn step(_s: &mut State, tx: &mut Tx, role: Role) {
             p.error = "Choose a STEP file on the assembly drive.".into();
             return;
         };
-        add(s, role, path.file_stem().unwrap_or_default().to_string_lossy().into_owned(), Some(Shape::Step { file }), vec![]);
+        add(s, role, path.file_stem().unwrap_or_default().to_string_lossy().into_owned(), Some(Shape::Step { file }));
     });
 }
 
@@ -104,8 +128,11 @@ pub(super) fn menu(s: &State, p: &Product) -> El {
         let label = if count == 1 { format!("Screw in {}", holes[0]) } else { format!("Screws in the {count} free holes of {}", b.id) };
         menu = menu.child(button(s, label, move |s, _| fit(s, holes.clone())).key(format!("asm-fill-{}", b.id)));
     }
+    for size in [2, 3] {
+        let (name, shape) = screw(size);
+        menu = menu.child(button(s, name.clone(), move |s, _| add(s, Role::Screw, name.clone(), Some(shape.clone()))).key(format!("asm-add-screw-{size}")));
+    }
     for (name, role, shape) in [
-        ("M2.5 × 6 mm screw", Role::Screw, Some(screw())),
         ("6 mm standoff", Role::Standoff, Some(Shape::Tube { outer: 5., inner: 2.7, length: 6. })),
         ("M2.5 insert", Role::Insert, Some(Shape::Tube { outer: 4., inner: 2.5, length: 4. })),
         ("Cable", Role::Cable, None),
@@ -115,7 +142,7 @@ pub(super) fn menu(s: &State, p: &Product) -> El {
         if role == Role::Cable {
             menu = menu.child(header("Other parts"));
         }
-        menu = menu.child(button(s, name, move |s, _| add(s, role, name.into(), shape.clone(), vec![])).key(format!("asm-add-{role:?}")));
+        menu = menu.child(button(s, name, move |s, _| add(s, role, name.into(), shape.clone())).key(format!("asm-add-{role:?}")));
     }
     menu.child(button(s, "Add STEP file", |s, tx| step(s, tx, Role::Other)))
         .child(header("Case"))

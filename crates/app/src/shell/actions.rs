@@ -626,6 +626,7 @@ impl State {
             | Action::NewProject
             | Action::CloneProject
             | Action::OpenProject
+            | Action::NewAssembly
             | Action::CloseProject
             | Action::OpenDemoProject
             | Action::ArchiveProject
