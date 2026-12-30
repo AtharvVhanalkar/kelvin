@@ -344,6 +344,7 @@ pub fn measure(board: &Board, cache: &mut ModelCache) -> Measurements {
 }
 
 fn is_connector(reference: &str) -> bool {
+    let reference = reference.rsplit_once(':').map_or(reference, |(_, name)| name);
     let numbered = |word: &str| reference.strip_prefix(word).is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()));
     ["J", "P", "CON"].into_iter().any(numbered) || reference.starts_with("USB") || reference.starts_with("CN")
 }

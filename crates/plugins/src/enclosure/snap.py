@@ -63,13 +63,13 @@ def snaps(base, inside):
                 at = center - 5.3
                 pose = rot * bd.Pos(at, edge, 0)
                 a,b,_,d,e,_ = corners(pose * clear)
-                if any(x < d + AIR and u > a - AIR and y < e + AIR and v > b - AIR for _,x,y,_,u,v,_ in p["parts"]):
+                if any(f > low - AIR and x < d + AIR and u > a - AIR and y < e + AIR and v > b - AIR for _,x,y,_,u,v,f in p["parts"]):
                     continue
                 if any(a-2-r/2 < x < d+2+r/2 and b-2-r/2 < y < e+2+r/2 for x,y,r in p["holes"]):
                     continue
                 if not outline.rect:
                     wall_strip = pose * block(-3, 0, low, length + 2, 0.8, high)
-                    if size_of(less(wall_strip, [base])) > 0.001 or size_of((pose * hook) & base) > 2:
+                    if size_of(less(wall_strip, [base])) > 0.001 or common(pose * hook, base)[0] > 2:
                         continue
                 used.append(center)
                 trims.append(pose * clear)

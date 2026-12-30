@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, channel};
@@ -159,7 +158,7 @@ fn measuring(engine: &Engine, permissions: &Permissions, args: Value) -> Result<
         let mut reply = measured.told(refs.as_deref());
         scene.describe(&mut reply);
         if let Some(saved) = saved {
-            reply["saved"] = json!({ "request": saved.request, "changed": measured.changed(&saved.board) });
+            reply["saved"] = json!({ "request": saved.request, "changed": scene.changed(&saved) });
         }
         Ok(Made::said(reply))
     }))
@@ -173,7 +172,6 @@ fn building(engine: &Engine, state: &HostState, args: Value) -> Result<Work, Fai
     let before = saved(engine);
     let request = asked("case_build", args, before.as_ref())?;
     let table = super::product::Input::of(engine, permissions, OP)?;
-    let known = before.map(|saved| saved.files).unwrap_or_default();
     let folder = engine.design().dir.join(FOLDER);
     let allowed = permissions.level().is_some() || permissions.has(Permission::Network);
     Ok(Box::new(move |stop| {
@@ -181,6 +179,7 @@ fn building(engine: &Engine, state: &HostState, args: Value) -> Result<Work, Fai
         let plan = scene.plan(&request, OP)?;
         fetch_tools(OP, allowed, stop)?;
         let built = build(&plan, stop).map_err(|error| failed(OP, error))?;
+        let known = before.as_ref().map_or(&[][..], |saved| saved.files.as_slice());
         for (name, _) in &built.files {
             if !known.contains(name) && folder.join(name).symlink_metadata().is_ok() {
                 return Err(refused(OP, format!("case/{name} exists and is not from an earlier case build; name the piece differently")));
@@ -229,9 +228,9 @@ fn building(engine: &Engine, state: &HostState, args: Value) -> Result<Work, Fai
             if !words.is_empty() { reply[key] = json!(words); }
         }
         if !measured.missing_models.is_empty() { reply["no_model"] = measured.guessed(); }
-        let assembly = scene.attach(&built, &mut reply, OP)?;
-        let saved = measured.saved(&request, &built);
-        let gone = known.into_iter().filter(|name| own(name) && !saved.files.contains(name)).collect();
+        let mut saved = measured.saved(&request, &built);
+        let assembly = scene.attach(&built, before.as_ref(), &mut saved, &mut reply, OP)?;
+        let gone = known.iter().filter(|name| own(name) && !saved.files.contains(name)).cloned().collect();
         let mut files = built.files;
         files.push((SAVED.to_owned(), json!(saved).to_string().into_bytes()));
         Ok(Made { assembly, reply, files, gone })
@@ -261,7 +260,7 @@ fn checking(engine: &Engine, permissions: &Permissions, args: Value) -> Result<W
         let mut reply = json!({ "files": scene.hits(OP, &files, args.shift, args.turn, &heights)? });
         let measured = &scene.measured;
         scene.describe(&mut reply);
-        if let Some(saved) = saved.filter(|_| own_case) { reply["changed"] = json!(measured.changed(&saved.board)); }
+        if let Some(saved) = saved.filter(|_| own_case) { reply["changed"] = json!(scene.changed(&saved)); }
         if !measured.missing_models.is_empty() { reply["no_model"] = measured.guessed(); }
         Ok(Made::said(reply))
     }))

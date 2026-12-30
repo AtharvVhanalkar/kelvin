@@ -641,13 +641,21 @@ def made_shell():
             stands.append(tube(x, y, d - 0.3, lower - 0.1, upper + 0.8))
             presses.append(tube(x, y, wide, upper + 0.1, rim + crown + 0.1))
             taps.append(tube(x, y, d + 0.3, upper - 0.5, min(upper + 1.6, rim)))
-    if not holes:
+    for name, points, lower, upper, count in p["plates"]:
+        if count:
+            continue
+        board = Outline({"points": points})
+        ledge = less(board.slab(0.75, floor - 0.1, lower), [board.slab(-1.2, floor - 1, lower + 1)])
+        clamp = less(board.slab(0.75, upper + 0.1, rim + crown + 0.1), [board.slab(-1.0, upper, top)])
+        stands.append(ledge)
+        presses.append(clamp)
+    if not holes and not p["plates"]:
         stands.append(less(outline.outer(gap + 0.1, floor - 0.1, seat), [outline.slab(-1.2, floor - 1, seat + 1)]))
         presses.append(less(outline.outer(gap - FIT, 0.1, rim - lip + 0.1), [outline.slab(-1.0, 0, rim)]))
     pads = []
     if join == "snap":
         pads = [block(a - 0.3, b - 0.3, floor, d + 0.3, e + 0.3, rim)
-                for a,b,d,e in p["pads"] if a < x0 + 2 or b < y0 + 2 or d > x1 - 2 or e > y1 - 2
+                for a,b,d,e in p["pads"] if any(not row[4] for row in p["plates"]) or a < x0 + 2 or b < y0 + 2 or d > x1 - 2 or e > y1 - 2
                 or any(a - r/2 - 2 < x < d + r/2 + 2 and b - r/2 - 2 < y < e + r/2 + 2 for x,y,r in holes)]
     stand = less(plus(None, stands), [under] + pads)
     press = plus(None, presses) if presses else None
@@ -757,7 +765,13 @@ try:
             if volume > 0.05:
                 problems.append(f"{name} blocks the plug of {o['part']} at {where}")
     if "base" in pieces and p["drops"]:
-        path = [("the board", less(outline.slab(0, seat + 0.01, rim + 1), [tube(x, y, d, seat - 1, rim + 2) for x, y, d in p["holes"]]))]
+        path = []
+        start = 0
+        for name, points, lower, upper, count in p["plates"] or [("the board", None, seat, 0, len(p["holes"]))]:
+            plate = Outline({"points": points}) if points else outline
+            drills = [tube(x, y, d, seat - 1, rim + 2) for x, y, d in p["holes"][start:start + count]]
+            path.append((name, less(plate.slab(0, lower + 0.01, rim + 1), drills)))
+            start += count
         path += [(name, block(a + 0.05, b + 0.05, max(c, floor), d - 0.05, e - 0.05, rim + 1)) for name, a, b, c, d, e, f in p["parts"] if a < x0 or b < y0 or d > x1 or e > y1]
         for name, way in path:
             volume, where = common(pieces["base"], way)
