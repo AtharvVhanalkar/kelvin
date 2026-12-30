@@ -162,6 +162,20 @@ fn nets_key(revision: u64, scope: &Scope) -> String {
     format!("{revision}|{scope:?}")
 }
 
+fn first_reading(s: &State) -> bool {
+    let a = &s.tools.autoroute;
+    let scope_of = |key: &str| key.split_once('|').map(|(_, scope)| scope.to_owned());
+    let unread = |held: &Option<String>, wanted: String| held.as_deref().and_then(scope_of) != scope_of(&wanted);
+    a.reading && match &a.options.scope {
+        Scope::Whole => a.whole.is_none(),
+        Scope::Selected => {
+            let ids = routable(s);
+            !ids.is_empty() && unread(&a.selected_for, selected_key(0, &ids))
+        }
+        Scope::Nets(set) => !set.is_empty() && unread(&a.nets_for, nets_key(0, &a.options.scope)),
+    }
+}
+
 fn needs(s: &State) -> (bool, bool, bool) {
     let revision = revision_of(s);
     let ids = routable(s);
@@ -360,7 +374,7 @@ fn count_of(s: &State) -> usize {
 
 fn status_text(s: &State) -> String {
     let a = &s.tools.autoroute;
-    if a.reading {
+    if first_reading(s) {
         return "Reading the board".to_string();
     }
     if a.found().is_none()
@@ -841,7 +855,7 @@ fn right_cell(s: &State) -> El {
         .child(el().w(1.0).h_full().fill(c.rule))
         .child(col().key("autoroute-right-col").grow(1.0).min_w(0.0).min_h(0.0).h_full()
             .child(col().key("autoroute-right-body").grow(1.0).min_w(0.0).min_h(0.0).px(8.0).pt(4.0).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(16.0)
-                .children(a.reading.then(|| el().h(2.0).w_full().my(4.0).fill(c.rule)))
+                .children(first_reading(s).then(|| el().h(2.0).w_full().my(4.0).fill(c.rule)))
                 .child(check_row(s, "autoroute-shove", "Allow moving existing tracks", o.shove, Vec::new(), toggle_shove).help("Off: every track and via on the board stays exactly as it is."))
                 .child(disclosure(s, "autoroute-more", "More options", None, a.more, toggle_more))
                 .children(a.more.then(|| more_rows)))
