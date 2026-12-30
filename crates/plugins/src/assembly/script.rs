@@ -113,6 +113,10 @@ fn failed(error: impl std::fmt::Display) -> Failure {
 }
 
 impl Pending {
+    pub(crate) fn case(path: PathBuf, before: Assembly, after: Assembly) -> Self {
+        Self { path, before, after }
+    }
+
     pub(crate) fn save(self, state: &mut HostState) -> Result<(), Failure> {
         let op = "kelvin.assembly.change";
         if state.reach.dry { return Ok(()); }

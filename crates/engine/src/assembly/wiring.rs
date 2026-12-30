@@ -131,7 +131,8 @@ fn conflict(trace: &Trace, pins: &Pins, mapped: &BTreeMap<&PinRef, &PinRef>) -> 
     let mut known = None;
     let mut unknown = None;
     let mut signals = Vec::new();
-    for id in &trace.pins {
+    let (linked, onboard): (Vec<_>, Vec<_>) = trace.pins.iter().partition(|id| mapped.contains_key(id));
+    for id in linked.into_iter().chain(onboard) {
         let p = &pins[id];
         let kind = p.kind.split('+').next().unwrap_or_default();
         if matches!(kind, "power_out" | "output") {
@@ -201,7 +202,14 @@ pub fn check(loaded: &Loaded) -> Report {
     let mut report = Report::default();
     let pins = collect(loaded);
     let skip = mapping(loaded, &pins, &mut report);
-    let mapped = loaded.assembly.links.iter().flat_map(|l| l.pins.iter().flat_map(|[a, b]| [(a, b), (b, a)])).collect();
+    let mapped = loaded
+        .assembly
+        .links
+        .iter()
+        .flat_map(|link| &link.pins)
+        .filter(|[a, b]| pins.contains_key(a) && pins.contains_key(b))
+        .flat_map(|[a, b]| [(a, b), (b, a)])
+        .collect();
     let mut swaps = BTreeMap::new();
     for trace in pins::components(loaded, &pins) {
         if trace.pins.iter().any(|p| skip.contains(p)) {
