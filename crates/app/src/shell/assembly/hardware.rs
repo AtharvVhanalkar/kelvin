@@ -77,7 +77,12 @@ fn import_case(s: &mut State) {
 
 pub(super) fn menu(s: &State, p: &Product) -> El {
     let screw = Shape::Screw { thread: 2.5, length: 6., head: 4.5, head_height: 1.7 };
-    let mut menu = col().px(space::ROW_PAD).py(space::ROW_PAD).fill(s.theme.c.panel);
+    let mut menu = col()
+        .w_full()
+        .px(space::ROW_PAD)
+        .py(space::ROW_PAD)
+        .fill(s.theme.c.panel)
+        .child(crate::shell::parts::section_heading(&s.theme.c, "Add hardware").px(space::ROW_PAD).py(space::ROW_PAD));
     for (name, role, shape) in [
         ("M2.5 × 6 mm screw", Role::Screw, Some(screw.clone())),
         ("6 mm standoff", Role::Standoff, Some(Shape::Tube { outer: 5., inner: 2.7, length: 6. })),
@@ -110,5 +115,5 @@ pub(super) fn menu(s: &State, p: &Product) -> El {
             }));
         }
     }
-    crate::shell::chrome::scrolled(col().min_h(0.).shrink()).child(menu)
+    menu
 }

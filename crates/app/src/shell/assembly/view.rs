@@ -176,7 +176,7 @@ fn inspector(s: &State, p: &Product) -> El {
                     .items_center()
                     .gap(space::ROW_PAD)
                     .h(space::PRIMARY_H)
-                    .child(text(name).font(ty::LABEL).color(c.ink_muted).w(space::ROW_H * 3.))
+                    .child(text(name).font(ty::LABEL).color(c.ink_muted).w(space::ROW_H * 2.))
                     .child(value),
             );
         }
@@ -309,8 +309,16 @@ fn panel(s: &State, width: f32, body: El) -> El {
 pub(in crate::shell) fn view(s: &State, p: &Product, cx: &rune::Cx<State>, frame: &frame::Frame) -> El {
     let c = &s.theme.c;
     let title = super::super::titlebar::view(s, cx, frame);
-    let right = if p.hide_checks { 0. } else { super::super::checks::PANEL_W };
-    let room = frame.window[0] - super::super::layers_panel::WIDTH - right;
+    let compact = frame.window[0] < super::super::titlebar::NARROW;
+    let left = if compact { space::HEADER_H * 5. } else { super::super::layers_panel::WIDTH };
+    let right = if p.hide_checks {
+        0.
+    } else if compact {
+        super::super::layers_panel::WIDTH
+    } else {
+        super::super::checks::PANEL_W
+    };
+    let room = frame.window[0] - left - right;
     let mut actions = row().items_center().gap(crate::theme::step::S1);
     for (redo, glyph, label, empty) in [(false, &icons::BACK, "Undo", p.undo.is_empty()), (true, &icons::FORWARD, "Redo", p.redo.is_empty())] {
         let item = chrome::icon_button(c, format!("asm-{label}"), glyph, space::ICON_BUTTON, false)
@@ -342,7 +350,7 @@ pub(in crate::shell) fn view(s: &State, p: &Product, cx: &rune::Cx<State>, frame
             .items_center()
             .px(space::DIALOG_PAD)
             .h(space::HEADER_H)
-            .child(text("Assembly").font(ty::BODY_STRONG).color(c.ink))
+            .children((!p.loaded.boards.is_empty() && matches!(p.mode, Mode::Place | Mode::Hardware)).then(|| canvas::controls(s, p)))
             .child(spacer())
             .child(actions),
     );
@@ -376,10 +384,8 @@ pub(in crate::shell) fn view(s: &State, p: &Product, cx: &rune::Cx<State>, frame
     middle = middle.child(spacer());
     if p.mode == Mode::Make {
         middle = middle.child(make::view(s, p));
-    } else if p.mode == Mode::Hardware {
-        middle = middle.child(hardware::menu(s, p));
     } else if p.mode == Mode::Connect {
-        middle = middle.child(canvas::view(s, p, room.min((frame.window[1] * 0.40) * 1.5))).child(connections::view(s, p));
+        middle = middle.child(canvas::view(s, p, room.min((frame.window[1] * 0.35) * 1.5))).child(connections::view(s, p));
     } else if p.loaded.assembly.boards.is_empty() {
         let opened: Vec<_> = s
             .workspace
@@ -403,7 +409,7 @@ pub(in crate::shell) fn view(s: &State, p: &Product, cx: &rune::Cx<State>, frame
             .child(button(s, "Choose a KiCad project", choose_board).fill(c.raised).border(0.5, c.edge))
             .child(if available { use_open } else { chrome::disabled_with(use_open, Some("Open a board in another tab first.")) });
     } else {
-        middle = middle.child(canvas::view(s, p, room.min((frame.window[1] - frame::BAR_H - space::CONTROL * 5.) * 1.5)));
+        middle = middle.child(canvas::view(s, p, room.min((frame.window[1] - frame::BAR_H - space::CONTROL * 3.) * 1.5)));
     }
     let mut palette = row().items_center().gap(crate::theme::step::S1);
     for (name, mode, glyph) in [
@@ -425,7 +431,7 @@ pub(in crate::shell) fn view(s: &State, p: &Product, cx: &rune::Cx<State>, frame
         .w_full()
         .grow(1.)
         .min_h(0.)
-        .child(panel(s, super::super::layers_panel::WIDTH, inspector(s, p)))
+        .child(panel(s, left, if p.mode == Mode::Hardware { hardware::menu(s, p) } else { inspector(s, p) }))
         .child(middle)
         .children((!p.hide_checks).then(|| panel(s, right, checks(s, p))));
     col()

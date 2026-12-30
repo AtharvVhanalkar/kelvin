@@ -28,8 +28,8 @@ enum Navigation {
 
 use super::*;
 use crate::theme::{radius, space, text as ty};
-use kelvin_engine::pcb::footprint_bbox::{BoardVisibility, compute_bounding_box};
-use rune::{Drag, El, Phase, Pixels, SurfaceFit, col, el, row, text};
+use kelvin_engine::pcb::board_bbox::board_edges_bbox;
+use rune::{Drag, El, Phase, Pixels, SurfaceFit, el, row, text};
 
 #[derive(Default)]
 pub(super) struct Canvas {
@@ -161,7 +161,7 @@ pub(super) fn draw(p: &mut Product, scene: std::sync::Arc<render::Scene>) {
 
 fn bounds(l: &Loaded, b: &BoardLink) -> Option<[[f64; 2]; 2]> {
     let board = &l.boards.get(&b.id)?.board;
-    let rect = compute_bounding_box(board, &BoardVisibility::default(), true, true);
+    let rect = board_edges_bbox(board);
     let (a, z) = (rect.origin(), rect.end());
     let mut low = [f64::INFINITY; 2];
     let mut high = [f64::NEG_INFINITY; 2];
@@ -434,6 +434,51 @@ pub(super) fn view(s: &State, p: &Product, width: f32) -> El {
                 .child(text(mark.clone()).font(ty::MONO).color(c.ink)),
         );
     }
+    if let Some(pose) = p.pose()
+        && p.marked.is_empty()
+        && p.canvas.preview.is_none()
+    {
+        let unit = space::ICON_BUTTON;
+        let [mut x, mut y] = project(pose.at);
+        if let Some(b) = p.loaded.assembly.boards.get(p.selected)
+            && let Some(one) = p.loaded.boards.get(&b.id)
+        {
+            let rect = board_edges_bbox(&one.board);
+            let (lo, hi) = (rect.origin(), rect.end());
+            let corners = [[lo.x, lo.y], [hi.x, lo.y], [hi.x, hi.y], [lo.x, hi.y]].map(|[x, y]| project(b.world(kelvin_engine::geom::V2 { x, y }, 0.)));
+            let mut outline = rune::Shape::new();
+            for i in 0..4 {
+                outline = outline.line(corners[i], corners[(i + 1) % 4], 1.5, rune::LineCap::Round, c.accent);
+            }
+            image = image.child(rune::canvas(outline).size(w, h).absolute(0., 0.).inert());
+            y = corners.iter().map(|v| v[1]).fold(f32::NEG_INFINITY, f32::max) + unit;
+        }
+        x = x.clamp(unit * 1.5, (w - unit * 1.5).max(unit * 1.5));
+        y = y.clamp(unit / 2., (h - unit / 2.).max(unit / 2.));
+        for (name, mode, glyph, dx, dy) in [
+            ("Move", Mode::Plane, &icons::CROSS_FULL, 0., 0.),
+            ("Height", Mode::Height, &icons::MOVE_UP, -1., 0.),
+            ("Turn", Mode::Turn, &icons::ROTATE_Z_CCW, 1., 0.),
+        ] {
+            image = image.child(
+                chrome::icon_button(c, format!("asm-handle-{name}"), glyph, unit, false)
+                    .label(name)
+                    .help(name)
+                    .fill(c.overlay)
+                    .border(0.5, c.edge)
+                    .absolute(x + (dx - 0.5) * unit, y + (dy - 0.5) * unit)
+                    .on_drag(move |s: &mut State, d: &mut Drag, tx| {
+                        tx.instant();
+                        drag(s, d, mode, w, h);
+                    }),
+            );
+        }
+    }
+    image
+}
+
+pub(super) fn controls(s: &State, p: &Product) -> El {
+    let c = &s.theme.c;
     let mut controls = row().items_center();
     for (name, nav, glyph) in
         [("Move", Navigation::Move, &icons::POINTER), ("Orbit", Navigation::Orbit, &icons::ROTATE_Z_CCW), ("Pan", Navigation::Pan, &icons::CROSS_FULL)]
@@ -464,31 +509,6 @@ pub(super) fn view(s: &State, p: &Product, width: f32) -> El {
             }),
         );
     }
-    if let Some(pose) = p.pose()
-        && p.marked.is_empty()
-        && p.canvas.preview.is_none()
-    {
-        let [x, y] = project(pose.at);
-        let unit = space::ICON_BUTTON;
-        for (name, mode, glyph, dx, dy) in [
-            ("Move", Mode::Plane, &icons::CROSS_FULL, 0., 0.),
-            ("Height", Mode::Height, &icons::MOVE_UP, 0., -1.),
-            ("Turn", Mode::Turn, &icons::ROTATE_Z_CCW, 1., 0.),
-        ] {
-            image = image.child(
-                chrome::icon_button(c, format!("asm-handle-{name}"), glyph, unit, false)
-                    .label(name)
-                    .help(name)
-                    .fill(c.overlay)
-                    .border(1., c.accent)
-                    .absolute(x + (dx - 0.5) * unit, y + (dy - 0.5) * unit)
-                    .on_drag(move |s: &mut State, d: &mut Drag, tx| {
-                        tx.instant();
-                        drag(s, d, mode, w, h);
-                    }),
-            );
-        }
-    }
     for thing in p.loaded.assembly.things.iter().filter(|t| t.role == Role::Case) {
         let id = thing.id.clone();
         let hidden = p.canvas.hidden.contains(&id);
@@ -503,5 +523,5 @@ pub(super) fn view(s: &State, p: &Product, width: f32) -> El {
             redraw(s);
         }));
     }
-    col().items_center().child(image).child(chrome::surface(c).px(crate::theme::step::S1).py(crate::theme::step::S1).child(controls))
+    controls
 }

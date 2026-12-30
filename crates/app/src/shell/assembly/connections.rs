@@ -95,10 +95,10 @@ pub(super) fn import(_s: &mut State, tx: &mut Tx) {
 pub(super) fn view(s: &State, p: &Product) -> El {
     let c = &s.theme.c;
     let l = &p.loaded;
-    let mut body = col().w_full().gap(space::ROW_PAD).px(space::DIALOG_PAD).py(space::DIALOG_PAD).child(
+    let mut body = col().w_full().gap(crate::theme::step::S1).px(space::DIALOG_PAD).py(space::ROW_PAD).child(
         row().items_center().child(text("Connections").font(ty::BODY_STRONG).color(c.ink)).child(rune::spacer()).child(button(s, "Import pin map", import)),
     );
-    let mut ends = col().w_full();
+    let mut ends = row().flex_wrap().gap(space::DIALOG_PAD).w_full();
     for b in &l.assembly.boards {
         let Some(board) = l.boards.get(&b.id) else { continue };
         let mut line = row().items_center().child(text(b.id.clone()).font(ty::MONO).color(c.ink_muted));
