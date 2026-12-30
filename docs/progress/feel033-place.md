@@ -37,3 +37,11 @@ The same runs include two literal searches. The slowest remaining frame is 56.88
 ## Regression checks
 
 WSL Ubuntu ran the existing search and library tests. A forced 0603 imperial substitution failed the package check in `swapped-package.log`. Overwriting a newer library listing with an older result lost R_Tiny and failed in `late-preview.log`. The first runs also showed two missing KiCad QA inputs in the reference copy. I copied the source fixtures including the CADSTAR companion file, checked that plugin row separately, and reran the affected suite after restoring the fixes. All nine passed in `refresh-restored.log`. Test counts are unchanged.
+
+## Library repair and pointer placement
+
+In pc-place8 the symbol and footprint pickers kept the query after enabling a library, but Enter left both projects empty. After restoring focus to the search field, pc-angle2 and pc-angle3 both saved R22 with value 10k and the imperial 0603 footprint on the board and schematic. I inspected the chooser on return from the library dialog, including the cancel path.
+
+Closing the picker with the pointer changed the board from 120% to 117% during placement. In pc-angle-probe the saved coordinates differed from the Enter path in all five drop sequences. The canvas now takes focus immediately. In pc-angle3 all five pairs matched, including rotated placement, bypassing the grid and dropping three parts.
+
+In pc-angle-matrix0 double-clicking either package size left the picker open. In pc-angle4b the same four drops saved R22 on the board and sheet with the selected footprint. The imperial part uses R_0603_1608Metric and the metric part uses R_0201_0603Metric. Neither of the two disabled-library cases saved a resistor. I inspected s-double-wait and b-double-wait before and after and checked all six saved files.

@@ -43,6 +43,7 @@ pub struct Chooser {
     pub total: usize,
     pub cursor: usize,
     revealed: Option<usize>,
+    resume_filter: bool,
     pub power: bool,
     pub unfold: Option<Unfold>,
     pub blocks: Option<Blocks>,
@@ -80,7 +81,7 @@ pub struct Unfold {
 impl Chooser {
     fn new(power: bool) -> Chooser {
         let start = if power { "power " } else { "" };
-        Chooser { filter: TextEdit::new(start), hits: Vec::new(), total: 0, cursor: 0, revealed: None, power, unfold: None, blocks: None, footprint: String::new(), drawn: false, footprints: false, for_field: None, tab3d: false, expanded: Vec::new(), columns_open: false, keep: false, all_units: true, symbol_status: String::new(), footprint_status: "", footprint_drawn: false, units_open: Vec::new(), online: Default::default(), choices: Vec::new(), lookup: lookup::Lookup::default(), previewed: None, preview_at: None }
+        Chooser { filter: TextEdit::new(start), hits: Vec::new(), total: 0, cursor: 0, revealed: None, resume_filter: false, power, unfold: None, blocks: None, footprint: String::new(), drawn: false, footprints: false, for_field: None, tab3d: false, expanded: Vec::new(), columns_open: false, keep: false, all_units: true, symbol_status: String::new(), footprint_status: "", footprint_drawn: false, units_open: Vec::new(), online: Default::default(), choices: Vec::new(), lookup: lookup::Lookup::default(), previewed: None, preview_at: None }
     }
 
     pub fn hit(&self) -> Option<&SearchHit> {
@@ -805,6 +806,9 @@ pub fn pick(s: &mut State, index: Option<usize>) {
 
 pub fn reveal(s: &mut State, tx: &mut rune::Tx) {
     let Some(chooser) = s.chooser.as_mut() else { return };
+    if s.library_tables.is_none() && std::mem::take(&mut chooser.resume_filter) {
+        tx.focus_when_shown(FILTER, false);
+    }
     if chooser.revealed == Some(chooser.cursor) {
         return;
     }

@@ -49,7 +49,10 @@ fn rows(s: &State, chooser: &Chooser, room: f32) -> El {
             .press(c.pressed)
             .focus_selected(lit)
             .label(hit.name.clone())
-            .on_press(move |s: &mut State| pick(s, Some(i)));
+            .on_press_tx(move |s: &mut State, tx| {
+                pick(s, Some(i));
+                focus_canvas(s, tx);
+            });
         let base = if chooser.browsing() { base.on_secondary_press(|s: &mut State, at, _| crate::shell::palette::menu::open_tree_menu(s, [at.x, at.y], None, None)) } else { base };
         if header {
             return base.cursor(Cursor::Default).child(el().grow(1.0).min_w(0.0).child(crate::shell::chrome::Cut::Middle.text(hit.name.clone()).font(ty::LABEL_STRONG).color(c.ink_muted)));
@@ -113,6 +116,10 @@ fn choice_row(s: &State, chooser: &Chooser, i: usize) -> El {
         .on_press_tx(move |s: &mut State, tx| {
             super::select_at(s, i);
             tx.focus(FILTER, false);
+        })
+        .on_double_press_tx(move |s: &mut State, tx| {
+            pick(s, Some(i));
+            focus_canvas(s, tx);
         })
         .child(text(name).font(ty::LABEL_STRONG).color(if found { c.ink } else { c.ink_muted }))
         .child(crate::shell::chrome::Cut::Tail.text(detail.clone()).font(ty::LABEL).color(c.ink_muted))
@@ -188,7 +195,12 @@ fn preview(s: &State, chooser: &Chooser) -> El {
         };
         if let Some((kind, id, label)) = missing {
             let manage = rune_kit::Button::new(label).variant(rune_kit::ButtonVariant::Neutral)
-                .on_press(move |s: &mut State| s.open_library_tables(kind))
+                .on_press(move |s: &mut State| {
+                    if let Some(chooser) = &mut s.chooser {
+                        chooser.resume_filter = true;
+                    }
+                    s.open_library_tables(kind);
+                })
                 .build(&s.theme.kit).key("chooser-manage-library");
             return col().w(300.0).gap(spacing::S2)
                 .child(text(format!("Couldn’t load {id}.")).font(ty::LABEL).color(c.ink).wrap())
@@ -283,6 +295,7 @@ fn preview(s: &State, chooser: &Chooser) -> El {
 
 pub(super) fn focus_canvas(s: &State, tx: &mut rune::Tx) {
     if s.chooser.is_none() && let Some(canvas) = crate::shell::canvas_key(s) {
+        tx.instant();
         tx.focus(canvas, false);
     }
 }
