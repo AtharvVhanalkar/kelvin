@@ -1,10 +1,12 @@
 pub mod access;
+pub mod assembly_guide;
 pub mod attach;
 pub mod autoroute;
 pub mod ax;
 pub mod board_checks;
 mod board_command;
 pub mod bots;
+mod box_build;
 pub mod talk;
 pub mod check;
 pub mod claim;
