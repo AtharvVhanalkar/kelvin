@@ -29,7 +29,14 @@ impl Table {
             let cells = row
                 .iter()
                 .map(|s| {
-                    let prefix = if s.trim_start().starts_with(['=', '+', '-', '@']) { "'" } else { "" };
+                    let prefix = if s.trim_start().starts_with(['=', '+', '-', '@'])
+                        && !(s.chars().all(|c| c.is_ascii_digit() || matches!(c, '+' | '-' | '.' | 'V'))
+                            && assembly::wiring::nominal_voltage(s).is_some())
+                    {
+                        "'"
+                    } else {
+                        ""
+                    };
                     format!("\"{prefix}{}\"", s.replace('"', "\"\""))
                 })
                 .collect::<Vec<_>>();
@@ -137,16 +144,24 @@ pub(crate) fn generate(product: &Loaded, units: u32, letter: bool, package: bool
     let mut errors = vec![];
     let mut notes = Vec::new();
     issues.sort_by_key(|f| f.severity != Severity::Unchecked);
+    let mut missing = BTreeMap::<String, Vec<String>>::new();
     for f in issues {
+        if let (Severity::Unchecked, assembly::Kind::ModelMissing, [assembly::Place::Part(part)]) = (f.severity, f.kind, f.places.as_slice()) {
+            missing.entry(part.board.clone()).or_default().push(part.reference.clone());
+            continue;
+        }
         if f.severity == Severity::Error {
             errors.push(f.message.clone());
         }
         notes.push(format!("{:?}: {}", f.severity, f.message));
     }
+    for (board, refs) in missing {
+        notes.push(format!("Unchecked: {board} lacks 3D models for {}. Confirm fit by hand.", refs.join(", ")));
+    }
     let mut files = BTreeMap::new();
     for item in &product.assembly.things {
         if item.shape.is_none() || item.places.is_empty() {
-            notes.push(format!("Unchecked: {} has no placed model. Confirm its fit by hand.", item.id));
+            notes.push(format!("Unchecked: no placed model for {}. Confirm fit by hand.", item.id));
         }
     }
     if package {
@@ -165,7 +180,7 @@ pub(crate) fn generate(product: &Loaded, units: u32, letter: bool, package: bool
     let operations = plan::build(product, units, &rows)?;
     notes.extend(operations.iter().filter_map(|o| o.review.clone()));
     let table = wires::table(product, units);
-    let parts = plan::parts(&rows);
+    let parts = plan::parts(&rows, false);
     files.insert("parts.csv".into(), parts.csv());
     files.insert("wiring.csv".into(), table.csv());
     let mut questions = vec![];
@@ -196,7 +211,8 @@ pub(crate) fn generate(product: &Loaded, units: u32, letter: bool, package: bool
     if !errors.is_empty() {
         notes.insert(0, "Do not build until you resolve the errors below.".into());
     }
-    notes.push("Fit parts from above unless the step says otherwise. Kelvin compares each part’s outline from the insertion side before and after placement at 1024 pixels. Check tool clearance and flexible leads by hand.".into());
+    notes.extend(questions);
+    notes.push("Fit parts from above unless the step says otherwise. The guide checks for obstructions along that path. Check tool clearance and flexible leads by hand.".into());
     notes.push("Coordinates are in mm, right, back and up. Apply turns about X, Y and Z in order. Use the board origin on its top face.".into());
     let quantity = if units == 1 { "1 unit".to_string() } else { format!("{units} units") };
     let mut sections = vec![Section {
@@ -229,7 +245,7 @@ pub(crate) fn generate(product: &Loaded, units: u32, letter: bool, package: bool
                 marked.push(id.clone());
             }
         }
-        let hidden_now: Vec<_> = hidden.iter().cloned().collect();
+        let mut hidden_now: Vec<_> = hidden.iter().cloned().collect();
         for id in added {
             access::check(&product.assembly, &model, &hidden_now, id)?;
         }
@@ -261,6 +277,12 @@ pub(crate) fn generate(product: &Loaded, units: u32, letter: bool, package: bool
                 lines.push("Minimum length is the straight pin distance. Colours are suggestions.".into());
             }
             tables.push(pins);
+        }
+        if op.step.shows.is_empty() && op.links.is_empty() {
+            hidden_now.extend(product.assembly.things.iter().filter(|t| plan::lid(t)).map(|t| t.id.clone()));
+            if !hidden_now.is_empty() {
+                lines.push("Lid hidden to show the boards.".into());
+            }
         }
         let image = if marked.is_empty() && !op.step.shows.is_empty() {
             lines.push("Unchecked: no placed model for this item.".into());

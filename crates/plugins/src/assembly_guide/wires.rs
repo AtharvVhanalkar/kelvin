@@ -57,8 +57,17 @@ pub(super) fn test(product: &Loaded) -> String {
             if let Some(v) = nominal_voltage(net)
                 && v != 0.
             {
-                let mut probes = board.board.footprints.iter().filter(|fp| fp.reference().starts_with(['J','P']) || fp.reference().starts_with("TP"))
-                    .flat_map(|fp| fp.pads.iter().filter(|pad| board.board.net_name(pad.net) == net && !pad.number.is_empty()).map(|pad| format!("{id}:{}.{}", fp.reference(), pad.number)))
+                let mut probes = board
+                    .board
+                    .footprints
+                    .iter()
+                    .filter(|fp| fp.reference().starts_with(['J', 'P']) || fp.reference().starts_with("TP"))
+                    .flat_map(|fp| {
+                        fp.pads
+                            .iter()
+                            .filter(|pad| board.board.net_name(pad.net) == net && !pad.number.is_empty())
+                            .map(|pad| format!("{id}:{}.{}", fp.reference(), pad.number))
+                    })
                     .collect::<Vec<_>>();
                 probes.sort();
                 probes.dedup();
@@ -92,14 +101,25 @@ pub(super) fn mark_pins(view: &mut Loaded, links: &[String], marked: &mut Vec<St
         poses.push(Pose { at: board.world(pad.pos, height), turn: board.pose.turn });
     }
     let has_first = !first.is_empty();
-    for (places, shape) in [(first, Shape::Block { size: [1.9,1.9,0.3] }), (others, Shape::Tube { outer: 1.9, inner: 0.85, length: 0.3 })] {
-        if places.is_empty() { continue }
+    for (places, shape) in [(first, Shape::Block { size: [1.9, 1.9, 0.3] }), (others, Shape::Tube { outer: 1.9, inner: 0.85, length: 0.3 })] {
+        if places.is_empty() {
+            continue;
+        }
         let mut id = "guide-pins".to_owned();
-        while view.boards.contains_key(&id) || view.assembly.things.iter().any(|t| t.id == id) { id.push('_'); }
+        while view.boards.contains_key(&id) || view.assembly.things.iter().any(|t| t.id == id) {
+            id.push('_');
+        }
         marked.push(id.clone());
         view.assembly.things.push(Thing {
-            id, name: "Pin locations".into(), role: Role::Other, shape: Some(shape), places,
-            quantity: None, holes: vec![], grips: vec![], supply: None,
+            id,
+            name: "Pin locations".into(),
+            role: Role::Other,
+            shape: Some(shape),
+            places,
+            quantity: None,
+            holes: vec![],
+            grips: vec![],
+            supply: None,
         });
     }
     has_first

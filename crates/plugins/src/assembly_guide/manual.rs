@@ -164,7 +164,7 @@ impl Print<'_> {
 
     fn table(&mut self, label: &str, table: &Table) {
         let widths: &[f64] = match table.header.len() {
-            5 => &[47., 49., 52., 15., 15.],
+            5 => &[42., 57., 49., 15., 15.],
             8 => &[23., 28., 28., 25., 22., 24., 14., 14.],
             _ => unreachable!("parts or wiring"),
         };
@@ -181,9 +181,9 @@ impl Print<'_> {
         }
         header(self);
         for row in &table.rows {
-            let cells: Vec<_> = row.iter().zip(widths).map(|(c, w)| self.wrap(c, w - 2., 2.35, false)).collect();
+            let cells: Vec<_> = row.iter().zip(widths).map(|(c, w)| self.wrap(c, w - 3., 2.35, false)).collect();
             let n = cells.iter().map(Vec::len).max().unwrap_or(1);
-            if self.y + n as f64 * 5. > 254. && self.y > 36. {
+            if self.y + n as f64 * 4.65 > 254. && self.y > 36. {
                 self.page(label);
                 header(self);
             }
@@ -199,9 +199,9 @@ impl Print<'_> {
                     }
                     x += w;
                 }
-                self.y += 5.;
+                self.y += 4.65;
             }
-            self.y += 2.5;
+            self.y += 2.;
         }
         self.y += 5.;
     }

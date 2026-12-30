@@ -260,25 +260,11 @@ pub(crate) fn parse<T: serde::de::DeserializeOwned>(op: &str, args: Value) -> Re
 }
 
 fn writes_or_starts(op: &str) -> Option<&'static str> {
-    Some(match op {
-        "file_write" => "kelvin.write",
-        "export_fab" => "kelvin.export.fab",
-        "fab_check" => "kelvin.fab.check",
-        "export_ibom" => "kelvin.export.ibom",
-        "export_model" => "kelvin.export.model",
-        "export_render3d" => "kelvin.export.render3d",
-        "export_layers" => "kelvin.export.layers",
-        "panel_write" => "kelvin.panel.write",
-        "part_import" => "kelvin.parts.import",
-        "part_zip" => "kelvin.parts.importZip",
-        "part_create" => "kelvin.parts.create",
-        "blender_open" => "kelvin.blender.open",
-        "assembly_guide" => "kelvin.assembly.guide",
-        "assembly_package" => "kelvin.assembly.package",
-        "assembly_change" => "kelvin.assembly.change",
-        "case_build" => "kelvin.case.build",
-        _ => return None,
-    })
+    matches!(op,
+        "file_write" | "export_fab" | "fab_check" | "export_ibom" | "export_model" | "export_render3d" | "export_layers"
+        | "panel_write" | "part_import" | "part_zip" | "part_create" | "blender_open"
+        | "assembly_guide" | "assembly_package" | "assembly_change" | "case_build"
+    ).then(|| crate::reference::kelvin_name(op))
 }
 
 #[derive(PartialEq)]

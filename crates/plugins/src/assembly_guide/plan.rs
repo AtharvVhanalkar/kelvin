@@ -22,6 +22,11 @@ fn orientation(p: Pose) -> String {
     if p.turn == [0.; 3] { format!("({x}, {y}, {z}) mm, top face up") } else { format!("({x}, {y}, {z}) mm, turns ({a}, {b}, {c}) deg") }
 }
 
+pub(super) fn lid(t: &Thing) -> bool {
+    let name = format!("{} {}", t.id, t.name).to_lowercase();
+    t.role == Role::Case && name.split(|c: char| !c.is_alphanumeric()).any(|w| matches!(w, "lid" | "cover" | "top"))
+}
+
 fn item(t: &Thing, lid: bool, lid_screw: bool) -> (u8, String, String) {
     let (rank, verb, note) = match t.role {
         Role::Case if lid => (90, "Close", "Keep wires clear of the seam."),
@@ -39,10 +44,8 @@ fn item(t: &Thing, lid: bool, lid_screw: bool) -> (u8, String, String) {
     };
     let holes = t.holes.iter().map(ToString::to_string).collect::<Vec<_>>();
     let mut text = format!("{verb} {}. {note}", t.name);
-    if let Some(Shape::Screw { thread, length, .. }) = t.shape
-        && !t.name.contains(&format!("M{thread}"))
-    {
-        text.push_str(&format!(" Use M{thread} x {length} mm screws."));
+    if let Some(Shape::Screw { thread, length, .. }) = t.shape {
+        text = format!("Use M{thread} × {length} mm screws. {note}");
     }
     if matches!(t.role, Role::Screw | Role::Insert | Role::Nut | Role::Washer)
         && !t.places.is_empty()
@@ -56,7 +59,9 @@ fn item(t: &Thing, lid: bool, lid_screw: bool) -> (u8, String, String) {
     if !t.grips.is_empty() {
         text.push_str(&format!(" Engage {}.", t.grips.join(", ")));
     }
-    if t.holes.len() != t.places.len() || t.places.iter().any(|p| p.turn_only([0., 0., 1.])[2].abs() < 0.99) {
+    if (t.holes.len() != t.places.len() || t.places.iter().any(|p| p.turn_only([0., 0., 1.])[2].abs() < 0.99))
+        && !(t.role == Role::Case && t.places.len() == 1 && t.places[0].at == [0.; 3] && t.places[0].turn == [0.; 3])
+    {
         for (i, pose) in t.places.iter().enumerate() {
             text.push_str(&format!(" {}: {}.", i + 1, orientation(*pose)));
         }
@@ -68,12 +73,12 @@ fn key(row: &Row) -> (String, String, String) {
     if row.number.is_empty() { (row.name.clone(), row.note.clone(), String::new()) } else { (String::new(), String::new(), row.number.clone()) }
 }
 
-pub(super) fn parts(rows: &[Row]) -> Table {
+pub(super) fn parts(rows: &[Row], compact: bool) -> Table {
     let mut table = Table::new(&["Part", "Maker / number", "Used at", "Each", "Total"]);
     for row in rows {
         let number = if row.number.trim().is_empty() { "Number missing" } else { &row.number };
         let mut source = format!("{} {number}", row.maker).trim().to_string();
-        if !row.note.is_empty() {
+        if !row.note.is_empty() && (!compact || row.role.is_some()) {
             source.push_str(&format!(" ({})", row.note));
         }
         table.rows.push(vec![row.name.clone(), source, row.used.join(", "), row.per_unit.to_string(), row.total.to_string()]);
@@ -96,15 +101,7 @@ pub(super) fn build(product: &Loaded, units: u32, rows: &[Row]) -> Result<Vec<Op
         }
         *remaining.entry(key(row)).or_insert(0i64) += i64::from(row.per_unit);
     }
-    let lids: BTreeSet<_> = a
-        .things
-        .iter()
-        .filter(|t| {
-            let name = format!("{} {}", t.id, t.name).to_lowercase();
-            t.role == Role::Case && ["lid", "cover", "top"].iter().any(|word| name.split(|c: char| !c.is_alphanumeric()).any(|w| w == *word))
-        })
-        .map(|t| &t.id)
-        .collect();
+    let lids: BTreeSet<_> = a.things.iter().filter(|t| lid(t)).map(|t| &t.id).collect();
     for board in &a.boards {
         let mut one = product.clone();
         one.boards.retain(|id, _| id == &board.id);
@@ -127,6 +124,12 @@ pub(super) fn build(product: &Loaded, units: u32, rows: &[Row]) -> Result<Vec<Op
         one.assembly.things = vec![t.clone()];
         one.assembly.links.clear();
         let (rank, title, mut text) = item(t, lids.contains(&t.id), t.grips.iter().any(|id| lids.contains(id)));
+        if lid(t) {
+            text = format!("Seat {}. Attach any internal test leads before closing the case.", t.name);
+            if !a.links.is_empty() {
+                text.push_str(" Keep wires clear of the seam.");
+            }
+        }
         let links: Vec<_> = a.links.iter().filter(|l| l.thing.as_ref() == Some(&t.id)).collect();
         let model = match &t.shape {
             Some(Shape::Step { file }) => Some(digest(&std::fs::read(product.dir.join(file)).map_err(|e| format!("Check {file}: {e}"))?)),
@@ -194,11 +197,11 @@ pub(super) fn build(product: &Loaded, units: u32, rows: &[Row]) -> Result<Vec<Op
             step.edited = true;
             step.id = edit.id;
         }
-        ops.push(Operation { step, parts: parts(&used), links, review, removed: false });
+        ops.push(Operation { step, parts: parts(&used, true), links, review, removed: false });
     }
     for step in old {
         let review = Some(format!("Review the removed item in '{}'. Do not follow this step.", step.title));
-        ops.insert(0, Operation { step, parts: parts(&[]), links: vec![], review, removed: true });
+        ops.insert(0, Operation { step, parts: parts(&[], true), links: vec![], review, removed: true });
     }
     if let Some((part, n)) = remaining.iter().find(|(_, n)| **n != 0) {
         return Err(format!("The steps and parts list differ by {n} for {part:?}. Check the assembly."));
