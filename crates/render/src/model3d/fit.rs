@@ -75,16 +75,20 @@ pub fn bounds(model: &S3dModel) -> [Point; 2] {
 }
 
 fn board_plate(board: &Board) -> Option<Solid> {
+    plate(board, SEATED)
+}
+
+pub(super) fn plate(board: &Board, seat: f64) -> Option<Solid> {
     let (ok, mut poly) = board_polygon_outlines(board, false);
     if !ok { return None; }
     let mut drilled = ShapePolySet::new();
     for pad in board.footprints.iter().flat_map(|fp| &fp.pads) {
-        transform_hole_to_polygon(pad, &mut drilled, (SEATED * 1e6) as i32, ARC_LOW_DEF, ErrorLoc::Outside);
+        transform_hole_to_polygon(pad, &mut drilled, (seat * 1e6) as i32, ARC_LOW_DEF, ErrorLoc::Outside);
     }
     poly.boolean_subtract(&drilled);
     poly.cache_triangulation(false, false);
     let poly = &poly;
-    let half = f64::from(board.design.board_thickness) / 2e6 - SEATED;
+    let half = f64::from(board.design.board_thickness) / 2e6 - seat;
     let place = |p: V2| [f64::from(p.x) / 1e6, -f64::from(p.y) / 1e6];
     let mut tris = Vec::new();
     for index in 0..poly.triangulated_poly_count() {
@@ -133,7 +137,7 @@ fn hitting(plate: Option<&Solid>, parts: &Bodies, enclosure: &Solid) -> Vec<Stri
     board.into_iter().chain(parts.iter().filter(|(_, bodies, _)| bodies.iter().any(|body| intersects(body, enclosure))).map(|(name, ..)| (*name).to_owned())).collect()
 }
 
-fn block([low, high]: [Point; 2]) -> Solid {
+pub(super) fn block([low, high]: [Point; 2]) -> Solid {
     let mut tris: Vec<Triangle> = (0..3).flat_map(|axis| [low, high].map(|end| {
         let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
         let corner = |a: Point, b: Point| { let mut p = end; (p[u], p[v]) = (a[u], b[v]); p };
@@ -185,19 +189,19 @@ pub fn check(
     report
 }
 
-fn sub(a: Point, b: Point) -> Point {
+pub(super) fn sub(a: Point, b: Point) -> Point {
     std::array::from_fn(|i| a[i] - b[i])
 }
 
-fn dot(a: Point, b: Point) -> f64 {
+pub(super) fn dot(a: Point, b: Point) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-fn cross([x, y, z]: Point, [u, v, w]: Point) -> Point {
+pub(super) fn cross([x, y, z]: Point, [u, v, w]: Point) -> Point {
     [y * w - z * v, z * u - x * w, x * v - y * u]
 }
 
-fn solid(model: &S3dModel, instance: Option<&ModelInstance>) -> Option<Solid> {
+pub(super) fn solid(model: &S3dModel, instance: Option<&ModelInstance>) -> Option<Solid> {
     let mut tris = Vec::new();
     for mesh in &model.meshes {
         let mut points = Vec::with_capacity(mesh.positions.len());
@@ -246,19 +250,19 @@ fn solid(model: &S3dModel, instance: Option<&ModelInstance>) -> Option<Solid> {
     Some(Solid { tris, tree })
 }
 
-struct Solid {
-    tris: Vec<Triangle>,
-    tree: Tree,
+pub(super) struct Solid {
+    pub(super) tris: Vec<Triangle>,
+    pub(super) tree: Tree,
 }
 
-struct Tree {
-    low: Point,
-    high: Point,
-    children: Option<Box<[Tree; 2]>>,
+pub(super) struct Tree {
+    pub(super) low: Point,
+    pub(super) high: Point,
+    pub(super) children: Option<Box<[Tree; 2]>>,
 }
 
 impl Tree {
-    fn build(tris: &mut [Triangle]) -> Self {
+    pub(super) fn build(tris: &mut [Triangle]) -> Self {
         let mut low = [f64::INFINITY; 3];
         let mut high = [f64::NEG_INFINITY; 3];
         for p in tris.iter().flatten() {
@@ -348,7 +352,7 @@ fn overlap(a: Triangle, b: Triangle) -> bool {
     })
 }
 
-fn leaves(b: &Solid, p: Point, axis: usize, side: f64) -> bool {
+pub(super) fn leaves(b: &Solid, p: Point, axis: usize, side: f64) -> bool {
     let (across, up) = ((axis + 1) % 3, (axis + 2) % 3);
     let mut odd = false;
     b.tree.visit(
