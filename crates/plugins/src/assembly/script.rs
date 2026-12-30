@@ -62,6 +62,7 @@ struct Request {
     board: Option<String>,
     show: Vec<String>,
     patch: Option<Patch>,
+    scope: Option<Scope>,
     severity: Option<Severity>,
     kind: Option<Kind>,
     query: Option<String>,
@@ -88,7 +89,9 @@ fn read(product: &Loaded, args: &Request) -> Result<Value, String> {
                         let key = format!("{id}:{reference}");
                         if !reference.starts_with(['J','P']) && !model.links.iter().flat_map(|l| l.pins.iter().flatten()).any(|p| p.part.to_string() == key) { continue; }
                         let pins: Vec<_> = part.pads.iter().filter(|pad| !pad.number.is_empty()).map(|pad| (&pad.number, one.board.net_name(pad.net.max(0)))).collect();
-                        rows.push(json!([key, pins]));
+                        let mut seen = std::collections::BTreeSet::new();
+                        let unique: Vec<_> = pins.into_iter().filter(|pair| seen.insert(*pair)).collect();
+                        rows.push(json!([key, unique]));
                     }
                 }
                 json!(rows)
@@ -136,14 +139,17 @@ fn run(dir: PathBuf, op: &str, args: Request) -> Result<Made, String> {
     confined(&dir, &path)?;
     let model = assembly::read(&path).map_err(|e| e.to_string())?;
     validate(&dir, &model)?;
+    if op == "assembly_read" && !args.show.iter().any(|s| s == "connectors") {
+        return read(&Loaded { dir, assembly: model, boards: Default::default(), missing: vec![] }, &args).map(Made::said);
+    }
     let product = Loaded::of(dir.clone(), model);
     if !product.missing.is_empty() && op != "assembly_check" { return Err(product.missing[0].message.clone()); }
     let reply = match op {
         "assembly_read" => read(&product, &args)?,
         "assembly_trace" => json!(trace(&product, args.query.as_deref().ok_or("Give a pin or net.")?)),
-        "assembly_bom" => json!(bom::rows(&product, args.units.unwrap_or(1).checked_sub(1).ok_or("Give a positive quantity.")? + 1)),
+        "assembly_bom" => json!(bom::rows(&product, std::num::NonZeroU32::new(args.units.unwrap_or(1)).ok_or("Give a positive quantity.")?.get())),
         "assembly_check" => {
-            let mut report = check(&product);
+            let mut report = scoped(&product, args.scope);
             report.findings.retain(|f| args.severity.is_none_or(|s| f.severity == s) && args.kind.is_none_or(|k| f.kind == k));
             json!(report.findings)
         }
@@ -171,7 +177,9 @@ pub(crate) fn begin(op: &str, engine: &Engine, state: &HostState, args: Value) -
     if op == "assembly_change" {
         state.gate(op)?;
         state.permissions.require(Permission::ProjectWrite, op)?;
-        state.permissions.require(Permission::FilesWrite, op)?;
+        if !matches!(state.permissions.task, Some(crate::policy::Job::Whole | crate::policy::Job::Design)) {
+            state.permissions.require(Permission::FilesWrite, op)?;
+        }
     }
     let args = parse(op, args)?;
     let dir = engine.design().dir.canonicalize().map_err(failed)?;

@@ -3,15 +3,32 @@ use std::path::{Path, PathBuf};
 use kelvin_engine::assembly::{self, Assembly, Loaded, Report, Shape, revision, wiring};
 use kelvin_render::model3d::assembly::{caches, fit};
 
+#[derive(Clone, Copy, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Scope { Wiring, Fit, Changes }
+
 pub fn check(product: &Loaded) -> Report {
+    scoped(product, None)
+}
+
+fn scoped(product: &Loaded, scope: Option<Scope>) -> Report {
     let mut report = wiring::check(product);
     for finding in &product.missing {
         if !report.findings.contains(finding) {
             report.findings.push(finding.clone());
         }
     }
-    report.findings.extend(fit(product, &mut caches(product)).findings);
-    report.findings.extend(revision::changes(product, &report));
+    if scope == Some(Scope::Wiring) { return report; }
+    let geometric = fit(product, &mut caches(product));
+    if scope == Some(Scope::Fit) {
+        report.findings.retain(|finding| product.missing.contains(finding));
+    }
+    report.findings.extend(geometric.findings);
+    if scope != Some(Scope::Fit) {
+        let changes = revision::changes(product, &report);
+        if scope == Some(Scope::Changes) { report.findings.retain(|finding| product.missing.contains(finding)); }
+        report.findings.extend(changes);
+    }
     report
 }
 
@@ -48,6 +65,7 @@ pub fn validate(root: &Path, product: &Assembly) -> Result<(), String> {
     }
     for thing in &product.things {
         if let Some(Shape::Step { file }) = &thing.shape {
+            if Path::new(file).is_absolute() { return Err(format!("Use a relative STEP path for {}.", thing.id)); }
             confined(root, &root.join(file))?;
         }
     }

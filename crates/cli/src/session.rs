@@ -273,7 +273,7 @@ fn crew_tool() -> Tool<Session> {
 
 fn call_crew(session: &mut Session, _: &str, args: Value) -> Result<ToolOutput, String> {
     let job = session.run_job.clone();
-    if !args["take"].is_null() {
+    if !args["take"].is_null() || !args["product"].is_null() {
         session.require(Level::Design, "take")?;
         if session.has_unsaved() {
             return Err("crew: take merges into the saved files, and this design has unsaved changes. Save or undo them first.".to_owned());
@@ -283,6 +283,7 @@ fn call_crew(session: &mut Session, _: &str, args: Value) -> Result<ToolOutput, 
     let here = crew::Here { engine: session.engine.as_ref(), project: session.opened.as_deref() };
     let reply = crew::call(&mut member.journal, &member.caller, args, &here, &|| job.cancelled())?;
     if reply["reloaded"] == true {
+        if let Some(file) = reply["assembly"].as_str() { session.opened = Some(file.into()); }
         session.reload()?;
     }
     Ok(ToolOutput::json(reply))

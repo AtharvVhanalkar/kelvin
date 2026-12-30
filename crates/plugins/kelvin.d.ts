@@ -493,7 +493,7 @@ interface KelvinAssembly {
   /** Positions in mm, turns in degrees about x then y then z. Link and thing replace by id, opening by part. Example: return kelvin.assembly.change({move:[{id:"main",at:[0,12,3]}]}) */
   change(patch: {add?: AssemblyBoard[]; move?: {id:string; at?:AssemblyPoint; turn?:AssemblyPoint}[]; link?: AssemblyLink[]; unlink?: string[]; thing?: AssemblyThing[]; opening?: AssemblyOpening[]}, file?: string): {caused: AssemblyFinding[]; cleared: AssemblyFinding[]};
   /** Wiring, fit and changes since acceptance. Example: return kelvin.assembly.check({severity:"unchecked"}) */
-  check(options?: {file?: string; severity?: AssemblyFinding["severity"]; kind?: string}): AssemblyFinding[];
+  check(options?: {file?: string; scope?: "wiring"|"fit"|"changes"; severity?: AssemblyFinding["severity"]; kind?: string}): AssemblyFinding[];
   /** Follow a pin or net across boards. Example: return kelvin.assembly.trace("main:J1.3") */
   trace(query: string, file?: string): {nets: [string,string][]; pins: string[]; links: string[]}[];
   /** Parts for one or more products. Example: return kelvin.assembly.bom(10) */
