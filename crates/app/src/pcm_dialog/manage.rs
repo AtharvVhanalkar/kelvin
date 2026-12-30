@@ -102,7 +102,7 @@ impl State {
         let Some(manage) = pcm.manage.take() else { return };
         let last = pcm.repositories.get(pcm.selected_repository).map(|(id, ..)| id.clone());
         pcm.setup.repositories = manage.rows.clone();
-        pcm.repositories = pcm.setup.manager().0.repositories;
+        pcm.repositories = pcm.setup.sources();
         pcm.selected_repository = last.and_then(|id| pcm.repositories.iter().position(|(existing, ..)| *existing == id)).unwrap_or(0);
         pcm.selected = None;
         pcm.version = None;

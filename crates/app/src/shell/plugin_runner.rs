@@ -5,10 +5,12 @@ use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 
 use kelvin_api::plugin::{ActionHandle, Killer, MAX_OUTPUT_LEN, PluginActionScope, PluginManager, PluginRuntimeType, Spawned, drain, plugin_directories as api_plugin_directories, python_environments_path};
-use kelvin_engine::project::env_vars::stock_data_dir;
+use kelvin_engine::project::env_vars::{Environment, stock_data_dir};
+use kelvin_engine::project::pcm::{held_plugin_folders, third_party_path};
+use kelvin_engine::project::user_settings_dir;
 use kelvin_engine::project::platform::user_document_path;
 use serde_json::Value;
 
@@ -50,6 +52,8 @@ pub struct Plugins {
     pub entries: Vec<Entry>,
     pub trace: String,
     running: Option<Running>,
+    refresh: Option<Receiver<Refresh>>,
+    refresh_again: bool,
     api: Option<Box<PluginManager>>,
     api_actions: BTreeMap<usize, String>,
     icons: Option<Box<HashMap<String, rune::Pixels>>>,
@@ -165,13 +169,22 @@ pub(super) fn python_program() -> PathBuf {
     kelvin_plugins::python_program()
 }
 
+fn held_folders() -> Vec<PathBuf> {
+    let third_party = third_party_path(&Environment::from_process());
+    let Some(root) = third_party else { return Vec::new() };
+    match user_settings_dir() {
+        Some(settings) => held_plugin_folders(&settings, &root),
+        None => vec![root.join("plugins")],
+    }
+}
+
 fn plugin_directories() -> [String; 3] {
     let text = |path: Option<PathBuf>| path.map(|path| path.to_string_lossy().into_owned()).unwrap_or_default();
     let documents = user_document_path();
     [
         text(stock_data_dir().map(|stock| stock.join("scripting")).filter(|path| path.is_dir())),
         text(documents.as_ref().map(|documents| documents.join("scripting"))),
-        text(documents.map(|documents| documents.join("3rdparty").join("plugins"))),
+        text(third_party_path(&Environment::from_process()).map(|third| third.join("plugins"))),
     ]
 }
 
@@ -191,6 +204,8 @@ impl State {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         kelvin_engine::offline::tell_child(&mut command);
+        let held = serde_json::to_string(&held_folders()).map_err(|error| format!("Could not read plugin trust. {error}"))?;
+        command.env("KELVIN_HELD_PLUGINS", held);
         if let Some(program) = kelvin_plugins::kelvin_program() {
             command.env("KELVIN_BINARY", program);
         }
@@ -306,87 +321,158 @@ impl Drop for Plugins {
     }
 }
 
-impl State {
-    pub fn refresh_plugins(&mut self) {
-        let outcome = self.runner(&["list"]).and_then(|mut command| command.output().map_err(|error| format!("Python did not start: {error}")));
-        let swig = match outcome {
-            Ok(output) if output.status.success() => {
-                let text = String::from_utf8_lossy(&output.stdout);
-                self.plugins.trace = parse_trace(&text);
-                Ok((parse_entries(&text), parse_icons(&text)))
-            }
-            Ok(output) => Err(last_lines(&output.stderr)),
-            Err(message) => Err(message),
-        };
-        let schema = stock_data_dir().map(|stock| stock.join("schemas").join("api.v1.schema.json")).filter(|schema| schema.is_file());
-        let directories = api_plugin_directories(stock_data_dir().map(|stock| stock.join("plugins")).filter(|path| path.is_dir()));
-        self.install_plugin_lists(swig, schema.as_deref(), &directories);
-    }
+enum Refresh {
+    Listed(Listing),
+    Ready,
+}
 
-    fn install_plugin_lists(&mut self, swig: Result<(Vec<Entry>, Vec<(String, PathBuf)>), String>, schema: Option<&Path>, directories: &[PathBuf]) {
-        let mut messages = Vec::new();
-        let api = schema.map(|schema| self.load_api_plugins(schema, directories, &mut messages)).unwrap_or_default();
-        let mut icon_files: Vec<(String, PathBuf)> = Vec::new();
-        let mut entries = match swig {
-            Ok((entries, icons)) => {
-                icon_files = icons;
-                entries
-            }
-            Err(message) if api.is_empty() => {
-                self.say(Kind::Refusal { near: None }, REFRESH_TITLE, message);
-                return;
-            }
-            Err(message) => {
-                messages.push(message);
-                Vec::new()
-            }
-        };
-        self.plugins.api_actions.clear();
-        for (identifier, mut entry, icon) in api {
-            icon_files.extend(icon.map(|file| (entry.path.clone(), file)));
-            entry.index = entries.len();
-            self.plugins.api_actions.insert(entry.index, identifier);
-            entries.push(entry);
+#[derive(Default)]
+struct Listing {
+    entries: Vec<Entry>,
+    trace: String,
+    icons: HashMap<String, rune::Pixels>,
+    api: Option<Box<PluginManager>>,
+    messages: Vec<String>,
+}
+
+impl Listing {
+    fn scan(mut command: Command) -> Result<Self, String> {
+        let child = kelvin_api::plugin::spawn_initialized(&mut command).map_err(|error| format!("Python did not start. {error}"))?;
+        let (status, text) = child.output_timeout(std::time::Duration::from_secs(60));
+        if status.timed_out {
+            return Err("Plugin discovery timed out. Check the interpreter in Preferences.".into());
         }
-        self.plugins.icons = Some(Box::new(icon_files.into_iter().filter_map(|(path, file)| Some((path, decode_icon(&file)?))).collect()));
-        self.plugins.entries = entries;
-        let count = self.plugins.entries.len();
-        messages.insert(0, format!("{count} action plugin{} found.", if count == 1 { "" } else { "s" }));
-        self.say(Kind::Info, REFRESH_TITLE, messages.join(" "));
+        if status.code != 0 {
+            return Err(last_lines(status.error.as_bytes()));
+        }
+        if !text.trim_end().ends_with(']') {
+            return Err("Python did not return a complete plugin list.".into());
+        }
+        let icons = parse_icons(&text).into_iter().filter_map(|(path, file)| Some((path, decode_icon(&file)?))).collect();
+        Ok(Self { trace: parse_trace(&text), entries: parse_entries(&text), icons, ..Self::default() })
     }
 
-    fn load_api_plugins(&mut self, schema: &Path, directories: &[PathBuf], messages: &mut Vec<String>) -> Vec<(String, Entry, Option<PathBuf>)> {
-        let interpreter = self.python_interpreter();
-        let Some(environments) = python_environments_path() else { return Vec::new() };
-        let mut manager = match PluginManager::new(schema, &interpreter, &environments) {
+    fn load_api(&mut self, schema: &Path, interpreter: &Path, directories: &[PathBuf]) {
+        let Some(environments) = python_environments_path() else { return };
+        let mut manager = match PluginManager::new(schema, interpreter, &environments) {
             Ok(manager) => manager,
             Err(error) => {
-                messages.push(format!("The schema of the plugin files did not load: {error:?}."));
-                return Vec::new();
+                self.messages.push(format!("Could not load the plugin schema. {error:?}"));
+                return;
             }
         };
-        messages.extend(manager.reload_plugins(directories));
-        drop(manager.start_jobs());
-        let entries = manager
-            .get_actions_for_scope(PluginActionScope::Pcb)
-            .into_iter()
-            .map(|action| {
-                let plugin_name = manager.get_action(&action.identifier).map(|(plugin, _)| plugin.name.clone()).unwrap_or_default();
-                let entry = Entry {
-                    index: 0,
-                    name: action.name.clone(),
-                    category: String::new(),
-                    class_name: plugin_name,
-                    description: action.description.clone(),
-                    path: action.identifier.clone(),
-                    show_toolbar_button: action.show_button,
-                };
-                let icon = action.icon_dark.first().or(action.icon_light.first()).cloned();
-                (action.identifier.clone(), entry, icon)
-            })
-            .collect();
-        self.plugins.api = Some(Box::new(manager));
-        entries
+        manager.set_held(held_folders());
+        self.messages.extend(manager.reload_plugins(directories));
+        for action in manager.plugins().flat_map(|plugin| &plugin.actions) {
+            if let Some(icon) = action.icon_dark.first().or(action.icon_light.first()).and_then(|file| decode_icon(file)) {
+                self.icons.insert(action.identifier.clone(), icon);
+            }
+        }
+        self.api = Some(Box::new(manager));
+    }
+}
+
+impl State {
+    pub fn refresh_plugins(&mut self) {
+        if self.plugins.refresh.is_some() {
+            self.plugins.refresh_again = true;
+            return;
+        }
+        let (tx, rx) = channel();
+        self.plugins.refresh = Some(rx);
+        let interpreter = self.python_interpreter();
+        let command = self.runner(&["list"]);
+        let wake = self.waker.clone();
+        let scan = move || {
+            let mut list = command.and_then(Listing::scan).unwrap_or_else(|message| Listing { messages: vec![message], ..Listing::default() });
+            if let Some(stock) = stock_data_dir() {
+                let schema = stock.join("schemas").join("api.v1.schema.json");
+                if schema.is_file() {
+                    let directories = api_plugin_directories(Some(stock.join("plugins")));
+                    list.load_api(&schema, &interpreter, &directories);
+                }
+            }
+            let jobs = list.api.as_ref().map(|manager| manager.pending_jobs());
+            if tx.send(Refresh::Listed(list)).is_err() { return; }
+            if let Some(wake) = &wake { wake(); }
+            if let Some(jobs) = jobs { jobs(); }
+            if tx.send(Refresh::Ready).is_ok() && let Some(wake) = wake { wake(); }
+        };
+        if rune::is_headless() || cfg!(test) {
+            scan();
+            self.take_plugin_refresh();
+        } else {
+            kelvin_engine::threads::run_on_thread_or_here("kelvin-plugin-list", scan);
+        }
+    }
+
+    pub(super) fn take_plugin_refresh(&mut self) -> bool {
+        let mut changed = false;
+        while let Some(refresh) = &self.plugins.refresh {
+            match refresh.try_recv() {
+                Err(TryRecvError::Empty) => break,
+                Ok(Refresh::Listed(list)) => {
+                    self.install_plugin_lists(list);
+                    changed = true;
+                }
+                ready => {
+                    self.plugins.refresh = None;
+                    if std::mem::take(&mut self.plugins.refresh_again) {
+                        self.refresh_plugins();
+                        return true;
+                    }
+                    if !matches!(ready, Ok(Refresh::Ready)) {
+                        self.say(Kind::Refusal { near: None }, REFRESH_TITLE, "Plugin setup stopped. Reload plugins to retry.");
+                    } else {
+                        self.add_api_actions();
+                        let count = self.plugins.entries.len();
+                        let messages = self.plugins.api.as_ref().map(|api| api.take_messages()).unwrap_or_default();
+                        if !messages.is_empty() {
+                            self.plugins.trace.push_str(&messages.join("\n"));
+                        }
+                        let detail = if self.plugins.trace.is_empty() { "" } else { " See Preferences for details." };
+                        self.say(Kind::Info, REFRESH_TITLE, format!("{count} action plugin{} found.{detail}", if count == 1 { "" } else { "s" }));
+                    }
+                    self.sync_plugin_list();
+                    self.pcm_plugins_loaded();
+                    return true;
+                }
+            }
+        }
+        changed
+    }
+
+    fn install_plugin_lists(&mut self, list: Listing) {
+        self.plugins.trace = list.trace;
+        if !list.messages.is_empty() {
+            self.plugins.trace.push_str(&list.messages.join("\n"));
+        }
+        self.plugins.api_actions.clear();
+        self.plugins.entries = list.entries;
+        self.plugins.icons = Some(Box::new(list.icons));
+        self.plugins.api = list.api;
+        self.add_api_actions();
+        self.sync_plugin_list();
+    }
+
+    fn add_api_actions(&mut self) {
+        let Some(api) = self.plugins.api.as_ref() else { return };
+        let mut next = self.plugins.entries.iter().map(|entry| entry.index + 1).max().unwrap_or(0);
+        for action in api.get_actions_for_scope(PluginActionScope::Pcb) {
+            if self.plugins.api_actions.values().any(|id| *id == action.identifier) { continue; }
+            let Some((plugin, _)) = api.get_action(&action.identifier) else { continue };
+            self.plugins.api_actions.insert(next, action.identifier.clone());
+            self.plugins.entries.push(Entry {
+                index: next,
+                name: action.name.clone(),
+                category: String::new(),
+                class_name: plugin.name.clone(),
+                description: action.description.clone(),
+                path: action.identifier.clone(),
+                show_toolbar_button: action.show_button,
+            });
+            next += 1;
+        }
     }
 
     fn run_api_plugin(&mut self, index: usize, identifier: &str) {
@@ -538,6 +624,9 @@ impl State {
                 return;
             }
         };
+        if !entry.path.is_empty() {
+            command.env("KELVIN_ACTION_PLUGIN", serde_json::json!([entry.path, entry.class_name, entry.name]).to_string());
+        }
         if let Some((socket, token)) = &live {
             command.env("KICAD_API_SOCKET", socket).env("KICAD_API_TOKEN", token);
         }
@@ -652,7 +741,9 @@ exit 3
             std::fs::set_permissions(folder.join(script_name), std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         let swig = vec![Entry { index: 0, name: "Round Tracks".to_owned(), category: String::new(), class_name: String::new(), description: String::new(), path: String::new(), show_toolbar_button: false }];
-        s.install_plugin_lists(Ok((swig, Vec::new())), Some(&schema), &[root]);
+        let mut list = Listing { entries: swig, ..Listing::default() };
+        list.load_api(&schema, &s.python_interpreter(), &[root]);
+        s.install_plugin_lists(list);
         assert_eq!(s.plugins.entries.len(), 2);
         let entry = s.plugins.entries[1].clone();
         assert_eq!((entry.index, entry.name.as_str(), entry.description.as_str(), entry.show_toolbar_button), (1, "Run", "Runs", true));

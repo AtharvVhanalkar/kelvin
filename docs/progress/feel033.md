@@ -197,3 +197,7 @@ The first schematic script tapped a row beyond the visible navigator and selecte
 ## Setup calculations
 
 [Board and schematic input](feel033-settings.md) covers live results and validation on the edited pages, 19 successful reopens and 26 refusals that left the board and project intact. [First launch](feel033-start.md#fewer-writes-while-starting) now saves related preferences in one update.
+
+## Plugin installation and recovery
+
+[Installation and recovery](feel033-plugins.md) records 120 separate Linux launches for 20 pinned archives, 110 Windows captures, trust and rollback, and the two Board2Pdf pages. The missing runtime and execution of each package remain separate from installing it.

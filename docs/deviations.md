@@ -2072,3 +2072,21 @@ KiCad 10.0.8 rebuilds net classes, stackup and board finish from the dialog cont
 - Outputs: only which documents the import opens. A project whose names match imports as in KiCad.
 - Test: none; `board.v2` and case-changed copies of the eDP project were imported by hand on Linux.
 - Decided: orchestrator, 2026-12-27.
+
+## Lane plugin setup
+
+### A failed package update keeps the installed version, and a new plugin waits for trust
+
+- Lane: feel033-plugins
+- Reason class: loses or corrupts work
+- KiCad source: `kicad/pcm/pcm_task_manager.cpp` (`installDownloadedPackage`, `InstallFromFile`)
+- KiCad does: an update removes the installed version before it extracts the new one. When extraction fails, it removes the package folders, so the working version is gone. A newly installed Python plugin runs at the next plugin reload.
+- Kelvin does: `ContentManager::place` (`crates/engine/src/project/pcm.rs`) sets the installed folders aside and puts them back when the install fails. A newly installed package with a `plugins` folder is listed in `untrusted_plugins.json`, and neither plugin loader runs it until the user presses "Trust and enable". Plugins installed before this keep running.
+- Why: a failed download or a broken archive must not take away a working plugin, and third-party code must not run before the user allows it.
+- Outputs: the installed files and `installed_packages.json` equal KiCad's after a successful install. `untrusted_plugins.json` is Kelvin's own file.
+- Test: `install_from_file_reads_its_metadata_and_folders_without_records_count_as_installed`
+- Decided: 2026-12-29, the owner's approval of the 0.3.3 UX plan.
+
+## Board2Pdf plot settings
+
+Board2Pdf 2.0.0 uses the CLI version to choose the KiCad color profile. In a Kelvin session it wrote a profile under 0.3 while the plot engine read 10.0, so black-and-white exports contained color. For the child process of com.gitlab.dennevi.Board2Pdf, the CLI reports its KiCad compatibility version and reads a private plot profile. The standard CLI still reports Kelvin's version. No user's KiCad color settings change. See [the two-page reproduction](progress/feel033-plugins.md).

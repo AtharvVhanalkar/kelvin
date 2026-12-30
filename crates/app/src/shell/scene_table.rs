@@ -1726,7 +1726,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &bots::scenes::joined::<{ OWN.len(
     ("pcm-pending", crate::pcm_dialog::scenes::pending),
     ("pcm-progress", crate::pcm_dialog::scenes::progress),
     ("pcm-progress-failed", crate::pcm_dialog::scenes::progress_failed),
-    ("pcm-progress-download", crate::pcm_dialog::scenes::progress_download),
+    ("pcm-progress-download", crate::pcm_dialog::scenes::progress_download), ("pcm-setup", crate::pcm_dialog::scenes::setup), ("pcm-trust", crate::pcm_dialog::scenes::trust),
     ("pcm-repositories", stage::pcm_repositories),
     ("destination-folder", crate::destination_dialog::scenes::folder),
     ("destination-archive", crate::destination_dialog::scenes::archive),

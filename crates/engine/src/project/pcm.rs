@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 kicad/pcm/pcm.cpp and kicad/pcm/pcm_task_manager.cpp.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -48,6 +48,7 @@ pub enum PcmError {
     Metadata(String),
     Escapes(String),
     Extract,
+    SetAside(String),
 }
 
 impl fmt::Display for PcmError {
@@ -62,6 +63,7 @@ impl fmt::Display for PcmError {
             PcmError::Metadata(message) => write!(f, "{message}"),
             PcmError::Escapes(name) => write!(f, "Package archive entry '{name}' would be extracted outside of the package directory."),
             PcmError::Extract => write!(f, "Error extracting file!"),
+            PcmError::SetAside(what) => write!(f, "{what}"),
         }
     }
 }
@@ -96,20 +98,16 @@ pub fn platform() -> &'static str {
     }
 }
 
+pub fn meets_api_version(version: &PackageVersion) -> bool {
+    parse_version_tuple(&version.kicad_version, 0) <= KICAD_VERSION
+        && version.kicad_version_max.as_deref().is_none_or(|max| parse_version_tuple(max, 999) >= KICAD_VERSION)
+}
+
 pub fn prepare_package(package: &mut Package) {
     for version in &mut package.versions {
         let (major, minor, patch) = parse_version_tuple(&version.version, 0);
         version.parsed_version = (version.version_epoch.unwrap_or(0), major, minor, patch);
-        version.compatible = true;
-        if parse_version_tuple(&version.kicad_version, 0) > KICAD_VERSION {
-            version.compatible = false;
-        }
-        if version.kicad_version_max.as_deref().is_some_and(|max| parse_version_tuple(max, 999) < KICAD_VERSION) {
-            version.compatible = false;
-        }
-        if !version.platforms.is_empty() && !version.platforms.iter().any(|p| p == platform()) {
-            version.compatible = false;
-        }
+        version.compatible = meets_api_version(version) && (version.platforms.is_empty() || version.platforms.iter().any(|p| p == platform()));
     }
     package.versions.sort_by(|a, b| b.parsed_version.cmp(&a.parsed_version));
 }
@@ -217,6 +215,130 @@ pub fn third_party_path(environment: &Environment) -> Option<PathBuf> {
     match environment.get(&versioned_env_var_name("3RD_PARTY")) {
         Some(dir) => Some(PathBuf::from(dir)),
         None => Some(user_document_path()?.join("3rdparty")),
+    }
+}
+
+const HELD_FILE: &str = "untrusted_plugins.json";
+
+pub fn held_packages(settings_dir: &Path) -> std::io::Result<BTreeSet<String>> {
+    match std::fs::read(settings_dir.join(HELD_FILE)) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(std::io::Error::other),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(BTreeSet::new()),
+        Err(error) => Err(error),
+    }
+}
+
+fn set_held(settings_dir: &Path, package_id: &str, held: bool) -> std::io::Result<()> {
+    std::fs::create_dir_all(settings_dir)?;
+    let lock = std::fs::OpenOptions::new().write(true).create(true).truncate(false).open(settings_dir.join("plugin-trust.lock"))?;
+    lock.lock()?;
+    let mut all = held_packages(settings_dir)?;
+    let changed = if held { all.insert(package_id.to_string()) } else { all.remove(package_id) };
+    if !changed {
+        return Ok(());
+    }
+    crate::atomic_file::write(&settings_dir.join(HELD_FILE), serde_json::to_string_pretty(&all)?.as_bytes())
+}
+
+pub fn write_install_log(settings_dir: &Path, reports: &[Report]) -> std::io::Result<PathBuf> {
+    let mut text = String::new();
+    for report in reports {
+        match report {
+            Report::Info(message) => text.push_str(message),
+            Report::Error(message) => {
+                text.push_str("Error: ");
+                text.push_str(message);
+            }
+        }
+        text.push('\n');
+    }
+    std::fs::create_dir_all(settings_dir)?;
+    let path = settings_dir.join("pcm-install.log");
+    crate::atomic_file::write(&path, text.as_bytes())?;
+    Ok(path)
+}
+
+pub fn trust_package(settings_dir: &Path, package_id: &str) -> std::io::Result<()> {
+    set_held(settings_dir, package_id, false)
+}
+
+pub fn package_plugin_folder(third_party: &Path, package_id: &str) -> PathBuf {
+    third_party.join("plugins").join(package_id.replace('.', "_"))
+}
+
+pub fn held_plugin_folders(settings_dir: &Path, third_party: &Path) -> Vec<PathBuf> {
+    match held_packages(settings_dir) {
+        Ok(held) => held.iter().map(|id| package_plugin_folder(third_party, id)).collect(),
+        Err(_) => vec![third_party.join("plugins")],
+    }
+}
+
+struct SetAside {
+    root: PathBuf,
+    moved: Vec<(PathBuf, PathBuf)>,
+}
+
+impl SetAside {
+    fn take(third_party: &Path, package_id: &str) -> Result<SetAside, PcmError> {
+        let clean_id = package_id.replace('.', "_");
+        let root = third_party.join(".rollback").join(format!("{clean_id}-{}-{}", now(), std::process::id()));
+        let mut aside = SetAside { root, moved: Vec::new() };
+        for dir in PACKAGE_DIRECTORIES {
+            let original = third_party.join(dir).join(&clean_id);
+            if !original.is_dir() {
+                continue;
+            }
+            let saved = aside.root.join(dir);
+            if let Err(error) = std::fs::create_dir_all(&aside.root).and_then(|()| std::fs::rename(&original, &saved)) {
+                let what = format!("The installed version could not be set aside, so nothing was changed: {}: {error}. Close the programs that use it, then try again.", original.display());
+                aside.restore();
+                return Err(PcmError::SetAside(what));
+            }
+            aside.moved.push((original, saved));
+        }
+        Ok(aside)
+    }
+
+    fn keep(&self, third_party: &Path, keep: &[Regex]) -> std::io::Result<()> {
+        for (original, saved) in &self.moved {
+            let (mut files, mut dirs) = (Vec::new(), Vec::new());
+            collect(saved, &mut files, &mut dirs);
+            for file in files {
+                let Ok(inside) = Path::new(&file).strip_prefix(saved) else { continue };
+                let target = original.join(inside);
+                let relative = target.strip_prefix(third_party).unwrap_or(&target).to_string_lossy().replace('\\', "/");
+                if keep.iter().any(|re| re.is_match(&relative)) {
+                    if let Some(parent) = target.parent() {
+                        std::fs::create_dir_all(parent)?;
+                    }
+                    std::fs::copy(&file, &target)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn restore(self) -> Vec<Report> {
+        let mut reports = Vec::new();
+        for (original, saved) in &self.moved {
+            if original.exists() {
+                let _ = crate::fs_retry::remove_dir_all(original);
+            }
+            if let Err(error) = std::fs::rename(saved, original) {
+                reports.push(Report::Error(format!("The previous version is kept in '{}' and could not be moved back: {error}", saved.display())));
+            }
+        }
+        if reports.is_empty() {
+            self.discard();
+        }
+        reports
+    }
+
+    fn discard(&self) {
+        let _ = crate::fs_retry::remove_dir_all(&self.root);
+        if let Some(parent) = self.root.parent() {
+            let _ = std::fs::remove_dir(parent);
+        }
     }
 }
 
@@ -572,21 +694,57 @@ impl ContentManager {
             )));
         }
         let mut reports = Vec::new();
-        if update {
-            reports.push(Report::Info(format!("Removing previous version of package '{}'.", package.name)));
-            reports.extend(self.delete_package_directories(&package.identifier, &keep_on_update(package, pkgver)));
+        self.place(package, &pkgver.version, &keep_on_update(package, pkgver), repository_id, archive, update, Some(format!("Installing package '{}'.", package.name)), &mut reports)?;
+        Ok(reports)
+    }
+
+    fn place(&mut self, package: &Package, version: &str, keep: &[Regex], repository_id: &str, archive: &[u8], replace: bool, installing: Option<String>, reports: &mut Vec<Report>) -> Result<(), PcmError> {
+        let identifier = &package.identifier;
+        let fresh = !self.installed.contains_key(identifier);
+        let has_plugin = zip::entries(archive).map_err(|_| PcmError::Extract)?.iter().any(|entry| split_archive_entry_name(&entry.name).is_some_and(|parts| parts.len() > 1 && parts[0] == "plugins"));
+        let needs_trust = has_plugin && (fresh || !package_plugin_folder(&self.third_party, identifier).is_dir());
+        if needs_trust {
+            set_held(&self.settings_dir, identifier, true).map_err(|error| PcmError::SetAside(format!("Nothing was installed: the list of plugins that wait for your trust could not be saved: {error}")))?;
         }
-        reports.push(Report::Info(format!("Installing package '{}'.", package.name)));
-        match self.extract(archive, &package.identifier) {
+        let aside = if replace {
+            reports.push(Report::Info(format!("Removing previous version of package '{}'.", package.name)));
+            let aside = SetAside::take(&self.third_party, identifier)?;
+            reports.extend(aside.moved.iter().map(|(original, _)| Report::Info(format!("Removing directory {}", original.display()))));
+            Some(aside)
+        } else {
+            None
+        };
+        reports.extend(installing.map(Report::Info));
+        let outcome = aside.as_ref().map_or(Ok(()), |aside| aside.keep(&self.third_party, keep).map_err(|_| PcmError::Extract)).and_then(|()| self.extract(archive, identifier));
+        match outcome {
             Ok(()) => {
-                self.mark_installed(package, &pkgver.version, repository_id);
+                if let Some(aside) = &aside {
+                    aside.discard();
+                }
+                self.mark_installed(package, version, repository_id);
             }
             Err(error) => {
-                self.delete_package_directories(&package.identifier, &[]);
                 reports.push(Report::Error(error.to_string()));
+                match aside {
+                    Some(aside) if !aside.moved.is_empty() => {
+                        let restored = aside.restore();
+                        if restored.is_empty() {
+                            reports.push(Report::Info(format!("Kept the previous version of {}.", package.name)));
+                        }
+                        reports.extend(restored);
+                    }
+                    _ => {
+                        reports.extend(self.delete_package_directories(identifier, &[]));
+                        if needs_trust && !package_plugin_folder(&self.third_party, identifier).exists()
+                            && let Err(error) = set_held(&self.settings_dir, identifier, false)
+                        {
+                            reports.push(Report::Error(format!("Could not remove the cancelled installation from plugin settings. {error}")));
+                        }
+                    }
+                }
             }
         }
-        Ok(reports)
+        Ok(())
     }
 
     pub fn download_and_install(&mut self, repository_id: &str, package_id: &str, version: &str, update: bool) -> Result<Vec<Report>, PcmError> {
@@ -626,27 +784,23 @@ impl ContentManager {
         }
         let update = self.installed.contains_key(&package.identifier);
         let mut reports = Vec::new();
-        if update {
-            reports.push(Report::Info(format!("Removing previous version of package '{}'.", package.name)));
-            reports.extend(self.delete_package_directories(&package.identifier, &keep_on_update(&package, &package.versions[0])));
-        }
-        match self.extract(archive, &package.identifier) {
-            Ok(()) => {
-                let version = package.versions[0].version.clone();
-                self.mark_installed(&package, &version, "");
-            }
-            Err(error) => {
-                self.delete_package_directories(&package.identifier, &[]);
-                reports.push(Report::Error(error.to_string()));
-            }
-        }
+        let number = package.versions[0].version.clone();
+        let keep = keep_on_update(&package, &package.versions[0]);
+        self.place(&package, &number, &keep, "", archive, update, None, &mut reports)?;
         Ok((package, update, reports))
     }
 
     pub fn uninstall(&mut self, package_id: &str) -> Vec<Report> {
         let name = self.installed.get(package_id).map_or_else(|| package_id.to_string(), |e| e.package.name.clone());
         let mut reports = self.delete_package_directories(package_id, &[]);
+        if package_plugin_folder(&self.third_party, package_id).exists() {
+            reports.push(Report::Error(format!("Could not remove {name}. Close the plugin and retry.")));
+            return reports;
+        }
         self.mark_uninstalled(package_id);
+        if let Err(error) = set_held(&self.settings_dir, package_id, false) {
+            reports.push(Report::Error(format!("Could not update the list of plugins that wait for your trust: {error}")));
+        }
         reports.push(Report::Info(format!("Package {name} uninstalled")));
         reports
     }

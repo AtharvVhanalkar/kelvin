@@ -2,6 +2,8 @@
 
 
 mod manage;
+pub mod preflight;
+mod recovery;
 pub mod scenes;
 #[cfg(test)]
 mod tests;
@@ -55,7 +57,7 @@ impl Category {
 }
 
 pub fn installed_data_source_labels(setup: &Setup) -> Vec<String> {
-    let mut labels: Vec<String> = work::installed_rows(setup)
+    let mut labels: Vec<String> = work::installed_rows(&mut setup.manager().0)
         .into_iter()
         .filter(|row| category_of(&row.package) == Category::DataSources)
         .map(|row| {
@@ -146,14 +148,14 @@ pub struct Pcm {
     pub repositories: Vec<(String, String, String)>,
     pub selected_repository: usize,
     pub repository_rows: Vec<Row>,
-    pub installed_rows: Vec<Row>,
+    pub installed: work::Inventory,
     pub repository_icons: HashMap<String, Pixels>,
-    pub installed_icons: HashMap<String, Pixels>,
     pub category: Category,
     pub filter: TextEdit,
     pub selected: Option<String>,
     pub version: Option<String>,
     pub version_confirm: Option<String>,
+    pub versions_open: bool,
     pub show_all_versions: bool,
     pub pending: Vec<Pending>,
     pub status: Option<(String, bool)>,
@@ -163,6 +165,13 @@ pub struct Pcm {
     pub cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
     pub confirm_close: bool,
     pub manage: Option<manage::Manage>,
+    pub probe: Option<preflight::Probe>,
+    pub java: Option<u32>,
+    pub wake: Option<rune::Waker>,
+    pub side: Vec<Receiver<recovery::Side>>,
+    pub working: Option<&'static str>,
+    pub offer_wx: bool,
+    pub failed_log: Option<PathBuf>,
     pub inbox: Option<Receiver<work::Message>>,
     pub kit: Kit,
 }
@@ -191,9 +200,9 @@ pub fn decode_icons(png: &BTreeMap<String, Vec<u8>>) -> HashMap<String, Pixels> 
 impl Pcm {
     pub fn icon(&self, package: &str) -> Option<&Pixels> {
         if self.category == Category::Installed {
-            self.installed_icons.get(package)
+            self.installed.icons.get(package)
         } else {
-            self.repository_icons.get(package).or_else(|| self.installed_icons.get(package))
+            self.repository_icons.get(package).or_else(|| self.installed.icons.get(package))
         }
     }
 
@@ -203,12 +212,15 @@ impl Pcm {
             other => Some(other),
         };
         let mut rows: Vec<&Row> = match self.category {
-            Category::Installed => self.installed_rows.iter().collect(),
-            Category::Pending => self.repository_rows.iter().chain(self.installed_rows.iter()).filter(|row| self.pending.iter().any(|p| p.package.identifier == row.package.identifier)).collect(),
+            Category::Installed => self.installed.rows.iter().collect(),
+            Category::Pending => self.repository_rows.iter().chain(self.installed.rows.iter()).filter(|row| self.pending.iter().any(|p| p.package.identifier == row.package.identifier)).collect(),
             _ => self.repository_rows.iter().filter(|row| Some(category_of(&row.package)) == wanted).collect(),
         };
         let search = self.filter.text.trim();
-        if search.chars().count() > 2 {
+        if !search.is_empty() && search.chars().count() < 3 {
+            let partial = search.to_lowercase();
+            rows.retain(|row| row.package.name.to_lowercase().contains(&partial) || row.package.identifier.rsplit('.').next().is_some_and(|name| name.to_lowercase().contains(&partial)));
+        } else if !search.is_empty() {
             let mut ranked: Vec<(i32, usize, &Row)> = rows.iter().enumerate().map(|(index, row)| (search_rank(&row.package, search), index, *row)).filter(|(rank, ..)| *rank > 0).collect();
             ranked.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
             rows = ranked.into_iter().map(|(.., row)| row).collect();
@@ -221,7 +233,7 @@ impl Pcm {
 
     pub fn count(&self, category: Category) -> usize {
         match category {
-            Category::Installed => self.installed_rows.len(),
+            Category::Installed => self.installed.rows.len(),
             Category::Pending => self.pending.len(),
             other => self.repository_rows.iter().filter(|row| category_of(&row.package) == other).count(),
         }
@@ -267,29 +279,31 @@ impl Pcm {
 impl State {
     pub fn open_pcm(&mut self) {
         match Setup::from_environment() {
-            Ok(setup) => self.open_pcm_with(setup),
+            Ok(setup) => {
+                self.open_pcm_with(setup);
+                self.pcm_category(Category::Plugins);
+            }
             Err(message) => self.say(crate::shell::feedback::Kind::Refusal { near: None }, TITLE, message),
         }
     }
 
     pub fn open_pcm_with(&mut self, setup: Setup) {
-        let (manager, _) = setup.manager();
         let last = kelvin_engine::project::history::ManagerSettings::load().settings.values.pcm_last_selected_repo_id;
-        let repositories = manager.repositories;
+        let repositories = setup.sources();
         let selected_repository = repositories.iter().position(|(id, ..)| *id == last).unwrap_or(0);
         let mut pcm = Pcm {
             setup,
             repositories,
             selected_repository,
             repository_rows: Vec::new(),
-            installed_rows: Vec::new(),
+            installed: work::Inventory::default(),
             repository_icons: HashMap::new(),
-            installed_icons: HashMap::new(),
             category: Category::Libraries,
             filter: TextEdit::new(""),
             selected: None,
             version: None,
             version_confirm: None,
+            versions_open: false,
             show_all_versions: false,
             pending: Vec::new(),
             status: None,
@@ -299,11 +313,19 @@ impl State {
             cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
             confirm_close: false,
             manage: None,
+            probe: None,
+            java: None,
+            wake: self.waker.clone(),
+            side: Vec::new(),
+            working: None,
+            offer_wx: false,
+            failed_log: None,
             inbox: None,
             kit: kit(&self.theme.c),
         };
-        pcm.installed_rows = work::installed_rows(&pcm.setup);
-        pcm.installed_icons = decode_icons(&work::installed_icons(&pcm.setup));
+        let own_interpreter = self.ui.common.api_interpreter_path.is_empty() && std::env::var_os("KELVIN_PYTHON").is_none();
+        pcm.offer_wx = own_interpreter && !cfg!(target_os = "linux");
+        recovery::start_probe(&mut pcm, self.python_interpreter());
         self.pcm = Some(Box::new(pcm));
         self.ui.palette_open = false;
         self.pcm_load(false);
@@ -314,7 +336,7 @@ impl State {
             preferences.data_sources.replace(None);
         }
         let Some(pcm) = self.pcm.as_mut() else { return };
-        if pcm.progress.as_ref().is_some_and(|progress| !progress.finished) {
+        if recovery::saving(pcm) || pcm.progress.as_ref().is_some_and(|progress| !progress.finished) {
             return;
         }
         if pcm.manage.is_some() {
@@ -334,13 +356,14 @@ impl State {
 
     pub fn pcm_load(&mut self, discard: bool) {
         let pcm = panel(self);
-        let Some((id, ..)) = pcm.repositories.get(pcm.selected_repository).cloned() else {
+        let repository = pcm.repositories.get(pcm.selected_repository).map(|(id, ..)| id.clone());
+        if repository.is_none() {
             pcm.repository_rows.clear();
-            return;
-        };
-        pcm.loading = true;
+            pcm.repository_icons.clear();
+        }
+        pcm.loading = repository.is_some();
         pcm.status = None;
-        work::spawn(pcm, work::Job::Load { repository: id, discard });
+        work::spawn(pcm, work::Job::Load { repository, discard });
         self.pcm_drain();
     }
 
@@ -349,7 +372,11 @@ impl State {
         pcm.repository_menu = false;
         if index < pcm.repositories.len() && index != pcm.selected_repository {
             pcm.selected_repository = index;
-            pcm.selected = None;
+            if !matches!(pcm.category, Category::Installed | Category::Pending) {
+                pcm.selected = None;
+            }
+            pcm.repository_rows.clear();
+            pcm.repository_icons.clear();
             let id = pcm.repositories[index].0.clone();
             let mut settings = kelvin_engine::project::history::ManagerSettings::load();
             settings.settings.values.pcm_last_selected_repo_id = id;
@@ -361,26 +388,20 @@ impl State {
     pub fn pcm_category(&mut self, category: Category) {
         let pcm = panel(self);
         pcm.category = category;
-        let first = pcm.rows().first().map(|row| row.package.identifier.clone());
-        pcm.selected = first;
-        pcm.version = None;
-        pcm.sync_version();
+        pcm.select_first();
     }
 
     pub fn pcm_filter_changed(&mut self) {
-        let pcm = panel(self);
-        let first = pcm.rows().first().map(|row| row.package.identifier.clone());
-        pcm.selected = first;
-        pcm.version = None;
-        pcm.sync_version();
+        panel(self).select_first();
     }
 
     pub fn pcm_select_package(&mut self, id: &str) {
+        panel(self).select(id);
+    }
+
+    pub fn pcm_toggle_versions(&mut self) {
         let pcm = panel(self);
-        pcm.selected = Some(id.to_owned());
-        pcm.version = None;
-        pcm.version_confirm = None;
-        pcm.sync_version();
+        pcm.versions_open = !pcm.versions_open;
     }
 
     pub fn pcm_select_version(&mut self, version: &str) {
@@ -394,6 +415,17 @@ impl State {
         pcm.show_all_versions = !pcm.show_all_versions;
     }
 
+    pub fn pcm_primary(&mut self) {
+        let pcm = panel(self);
+        let install = pcm.pending.is_empty() && pcm.selected_row().is_some_and(|row| {
+            preflight::is_plugin(&row.package) && row.state == PackageState::Available
+        });
+        self.pcm_run_action(false);
+        if install && !panel(self).pending.is_empty() {
+            self.pcm_apply();
+        }
+    }
+
     pub fn pcm_run_action(&mut self, confirmed: bool) {
         let pcm = panel(self);
         let Some(row) = pcm.selected_row().cloned() else { return };
@@ -402,14 +434,14 @@ impl State {
         let compatible = row.package.versions.iter().find(|v| v.version == version).is_some_and(|v| v.compatible);
         let confirmed = confirmed || pcm.version_confirm.as_deref() == Some(version.as_str());
         if kind != Kind::Uninstall && !compatible && !confirmed {
-            pcm.status = Some(("This package version is incompatible with your Kelvin version or platform. Press Install again to install it anyway.".to_owned(), true));
+            pcm.status = Some(("This version may not work on your system. Choose a compatible version or confirm to continue.".to_owned(), true));
             pcm.version_confirm = Some(version);
             return;
         }
         self.pcm_queue(&row, kind, &version);
     }
 
-    fn pcm_queue(&mut self, row: &Row, kind: Kind, version: &str) {
+    pub(super) fn pcm_queue(&mut self, row: &Row, kind: Kind, version: &str) {
         let pcm = panel(self);
         pcm.pending.retain(|p| p.package.identifier != row.package.identifier);
         pcm.version_confirm = None;
@@ -436,14 +468,14 @@ impl State {
         let pinned = !row.pinned;
         let (mut manager, _) = pcm.setup.manager();
         manager.set_pinned(&row.package.identifier, pinned);
-        let saved = manager.save_installed_packages();
-        for rows in [&mut pcm.repository_rows, &mut pcm.installed_rows] {
+        if let Err(error) = manager.save_installed_packages() {
+            pcm.status = Some((format!("Could not save this pin. {error}"), true));
+            return;
+        }
+        for rows in [&mut pcm.repository_rows, &mut pcm.installed.rows] {
             for entry in rows.iter_mut().filter(|entry| entry.package.identifier == row.package.identifier) {
                 entry.pinned = pinned;
             }
-        }
-        if let Err(error) = saved {
-            self.say(crate::shell::feedback::Kind::Refusal { near: None }, TITLE, format!("Could not save the list of installed packages: {error}"));
         }
     }
 
@@ -456,6 +488,7 @@ impl State {
             Some(_) => {}
             None => pcm.pending.clear(),
         }
+        if pcm.category == Category::Pending && pcm.selected_row().is_none() { pcm.select_first(); }
     }
 
     pub fn pcm_apply(&mut self) {
@@ -465,6 +498,7 @@ impl State {
         }
         let queue = pcm.pending.clone();
         pcm.cancel.store(false, std::sync::atomic::Ordering::Relaxed);
+        pcm.failed_log = None;
         pcm.progress = Some(Progress { steps: queue.iter().map(|p| (format!("{} {}", p.kind.label(), p.package.name), Step::Waiting)).collect(), reports: Vec::new(), finished: false, downloaded: 0, download_total: 0 });
         let cancel = pcm.cancel.clone();
         work::spawn(pcm, work::Job::Apply(queue, cancel));
@@ -482,9 +516,10 @@ impl State {
                 Report::Error(message) => Some(view::error_words(&*pcm, message)),
                 Report::Info(_) => None,
             });
+            let again = if pcm.pending.is_empty() { "" } else { " The change is still pending, so you can retry it." };
             let words = match cause {
-                Some(cause) => format!("Not applied: {}. {cause}", names.join(", ")),
-                None => format!("Not applied: {}.", names.join(", ")),
+                Some(cause) => format!("Not applied: {}. {cause}{again}", names.join(", ")),
+                None => format!("Not applied: {}.{again}", names.join(", ")),
             };
             Some((words, true))
         });
@@ -511,9 +546,10 @@ impl State {
 
     pub fn pcm_install_file(&mut self, path: PathBuf) {
         let pcm = panel(self);
-        if pcm.progress.is_some() {
+        if pcm.progress.is_some() || recovery::saving(pcm) {
             return;
         }
+        pcm.failed_log = None;
         pcm.cancel.store(false, std::sync::atomic::Ordering::Relaxed);
         pcm.progress = Some(Progress { steps: vec![(format!("Install {}", path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()), Step::Waiting)], reports: Vec::new(), finished: false, downloaded: 0, download_total: 0 });
         let cancel = pcm.cancel.clone();
@@ -559,10 +595,23 @@ impl State {
 }
 
 impl Pcm {
-    pub fn sync_version(&mut self) {
-        let Some(row) = self.selected_row().cloned() else { return };
-        if self.version.is_none() {
-            self.version = self.preferred_version(&row);
-        }
+    pub fn installed_plugin(&self) -> Option<&preflight::Installed> {
+        self.installed.plugins.get(self.selected.as_ref()?)
+    }
+
+    pub fn select_first(&mut self) {
+        let first = self.rows().first().map(|row| row.package.identifier.clone());
+        self.set_selection(first);
+    }
+
+    pub fn select(&mut self, identifier: &str) {
+        self.set_selection(Some(identifier.to_owned()));
+    }
+
+    fn set_selection(&mut self, id: Option<String>) {
+        self.selected = id;
+        self.version_confirm = None;
+        self.versions_open = false;
+        self.version = self.selected_row().and_then(|row| self.preferred_version(row));
     }
 }

@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 import traceback
 
@@ -110,6 +111,19 @@ def run_plugin(options, rest):
     path = rest[1] if len(rest) == 2 else None
     application = _wx_application()
     plugins = _registered(options, application)
+    if expected := os.environ.get("KELVIN_ACTION_PLUGIN"):
+        identity = json.loads(expected)
+        matches = []
+        for i, candidate in enumerate(plugins):
+            try:
+                if [candidate.GetPluginPath(), candidate.GetClassName(), candidate.GetName()] == identity:
+                    matches.append(i)
+            except Exception:
+                traceback.print_exc(file=sys.stderr)
+        if len(matches) != 1:
+            print("The plugin list changed. Reload plugins and try again.", file=sys.stderr)
+            return 2
+        index = matches[0]
     if not 0 <= index < len(plugins):
         print(f"no plugin with index {index}", file=sys.stderr)
         return 2

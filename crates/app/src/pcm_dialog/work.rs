@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 kicad/pcm/pcm_task_manager.cpp (RunQueue, DownloadAndInstall, Uninstall, InstallFromFile) and kicad/pcm/dialogs/dialog_pcm.cpp (setRepositoryData, setInstalledPackages) on a worker thread.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
@@ -10,12 +10,12 @@ use kelvin_engine::project::archiver::Report;
 use kelvin_engine::project::backup::sha256_hex;
 use kelvin_engine::project::env_vars::{Environment, versioned_env_var_name};
 use kelvin_engine::project::history::ManagerSettings;
-use kelvin_engine::project::pcm::{ContentManager, PackageState, download, third_party_path, user_cache_path};
+use kelvin_engine::project::pcm::{ContentManager, PackageState, download, held_packages, repository_id, third_party_path, user_cache_path, write_install_log};
 use kelvin_engine::project::pcm_data::PackageType;
 use kelvin_engine::project::pcm_libraries::load_global_tables;
 use kelvin_engine::project::user_settings_dir;
 
-use super::{Kind, Pcm, Pending, Row, Step};
+use super::{Category, Kind, Pcm, Pending, Row, Step, preflight};
 use crate::shell::State;
 
 const DOWNLOAD_LIMIT: u64 = 1 << 30;
@@ -44,6 +44,10 @@ impl Setup {
         let _ = load_global_tables(&self.settings_dir, &environment);
     }
 
+    pub(super) fn sources(&self) -> Vec<(String, String, String)> {
+        self.repositories.iter().map(|(name, url)| (repository_id(url), name.clone(), url.clone())).collect()
+    }
+
     pub fn manager(&self) -> (ContentManager, Vec<Report>) {
         let (mut manager, reports) = ContentManager::new(self.third_party.clone(), self.settings_dir.clone(), self.cache_dir.clone());
         manager.set_repository_list(&self.repositories);
@@ -57,22 +61,55 @@ pub fn repository_list() -> Vec<(String, String)> {
 }
 
 pub enum Job {
-    Load { repository: String, discard: bool },
+    Load { repository: Option<String>, discard: bool },
     Apply(Vec<Pending>, Arc<AtomicBool>),
     InstallFile(PathBuf, Arc<AtomicBool>),
     Fetch(String),
 }
 
 pub enum Message {
-    Loaded { repository: String, result: Result<Vec<Row>, String>, reports: Vec<Report>, icons: BTreeMap<String, Vec<u8>> },
+    Local(Inventory),
+    Loaded { repository: String, result: Result<Vec<Row>, String>, reports: Vec<Report>, icons: HashMap<String, rune::Pixels> },
     Step { index: usize, step: Step, reports: Vec<Report> },
     Bytes { downloaded: u64, total: u64 },
-    Applied { queued: bool, installed: Vec<Row>, icons: BTreeMap<String, Vec<u8>> },
+    Applied { queued: bool, installed: Inventory, show: Option<String>, log: Option<PathBuf> },
     Fetched { url: String, result: Result<String, String> },
 }
 
-pub fn installed_rows(setup: &Setup) -> Vec<Row> {
-    let (mut manager, _) = setup.manager();
+#[derive(Default)]
+pub struct Inventory {
+    pub rows: Vec<Row>,
+    pub icons: HashMap<String, rune::Pixels>,
+    pub plugins: BTreeMap<String, preflight::Installed>,
+    pub trust: Option<Result<BTreeSet<String>, String>>,
+}
+
+impl Inventory {
+    fn read(setup: &Setup) -> Self {
+        let (mut manager, _) = setup.manager();
+        let rows = installed_rows(&mut manager);
+        let icons = super::decode_icons(&manager.installed_package_icons());
+        let trust = held_packages(&setup.settings_dir).map_err(|error| error.to_string());
+        let plugins = rows.iter().filter(|row| preflight::is_plugin(&row.package)).filter_map(|row| {
+            let id = &row.package.identifier;
+            kelvin_api::plugin::setup::scan(&setup.third_party, id).map(|plugin| (id.clone(), plugin))
+        }).collect();
+        Self { rows, icons, plugins, trust: Some(trust) }
+    }
+
+    pub fn held(&self, id: &str) -> bool {
+        matches!(&self.trust, Some(Ok(held)) if held.contains(id))
+    }
+
+    pub fn trust_error(&self) -> Option<&str> {
+        match &self.trust {
+            Some(Err(message)) => Some(message),
+            _ => None,
+        }
+    }
+}
+
+pub fn installed_rows(manager: &mut ContentManager) -> Vec<Row> {
     let entries: Vec<_> = manager.installed_packages().into_iter().cloned().collect();
     entries
         .into_iter()
@@ -84,12 +121,7 @@ pub fn installed_rows(setup: &Setup) -> Vec<Row> {
         .collect()
 }
 
-pub fn installed_icons(setup: &Setup) -> BTreeMap<String, Vec<u8>> {
-    setup.manager().0.installed_package_icons()
-}
-
-fn load(setup: &Setup, repository: &str, discard: bool) -> (Result<Vec<Row>, String>, Vec<Report>) {
-    let (mut manager, mut reports) = setup.manager();
+fn load(manager: &mut ContentManager, repository: &str, discard: bool, mut reports: Vec<Report>) -> (Result<Vec<Row>, String>, Vec<Report>) {
     if discard {
         manager.discard_repository_cache(repository);
     }
@@ -113,9 +145,29 @@ fn load(setup: &Setup, repository: &str, discard: bool) -> (Result<Vec<Row>, Str
     (Ok(rows), reports)
 }
 
+fn finish_step(manager: &ContentManager, tx: &Sender<Message>, index: usize, outcome: Result<Vec<Report>, String>, errors: &mut Vec<Report>) -> bool {
+    let mut reports = outcome.unwrap_or_else(|error| vec![Report::Error(error)]);
+    if let Err(error) = manager.save_installed_packages() {
+        reports.push(Report::Error(format!("Could not save the list of installed packages. {error}")));
+    }
+    let failed = reports.iter().any(|r| matches!(r, Report::Error(_)));
+    if failed { errors.extend(reports.iter().cloned()); }
+    let step = if failed { Step::Failed } else { Step::Done };
+    let _ = tx.send(Message::Step { index, step, reports });
+    !failed
+}
+
+fn applied(setup: &Setup, tx: &Sender<Message>, queued: bool, show: Option<String>, errors: &[Report]) {
+    let log = if errors.is_empty() { None } else { write_install_log(&setup.settings_dir, errors).ok() };
+    let installed = Inventory::read(setup);
+    let _ = tx.send(Message::Applied { queued, installed, show, log });
+}
+
 fn apply(setup: &Setup, queue: &[Pending], cancel: &AtomicBool, tx: &Sender<Message>) {
     let (mut manager, _) = setup.manager();
     let mut cached: Vec<String> = Vec::new();
+    let mut errors = Vec::new();
+    let mut show = None;
     for (index, action) in queue.iter().enumerate() {
         if cancel.load(Ordering::Relaxed) {
             for later in index..queue.len() {
@@ -152,51 +204,50 @@ fn apply(setup: &Setup, queue: &[Pending], cancel: &AtomicBool, tx: &Sender<Mess
                 }
             }
         };
-        let (step, reports) = match outcome {
-            Ok(reports) => (if reports.iter().any(|r| matches!(r, Report::Error(_))) { Step::Failed } else { Step::Done }, reports),
-            Err(message) => (Step::Failed, vec![Report::Error(message)]),
-        };
-        let mut reports = reports;
-        if let Err(error) = manager.save_installed_packages() {
-            reports.push(Report::Error(format!("Could not save the list of installed packages: {error}")));
+        if finish_step(&manager, tx, index, outcome, &mut errors) && queue.len() == 1 && action.kind != Kind::Uninstall && preflight::is_plugin(&action.package) {
+            show = Some(action.package.identifier.clone());
         }
-        let _ = tx.send(Message::Step { index, step, reports });
     }
     setup.update_library_tables();
-    let _ = tx.send(Message::Applied { queued: true, installed: installed_rows(setup), icons: installed_icons(setup) });
+    applied(setup, tx, true, show, &errors);
 }
 
 fn install_file(setup: &Setup, path: &Path, cancel: &AtomicBool, tx: &Sender<Message>) {
     let bytes = std::fs::read(path);
     if cancel.load(Ordering::Relaxed) {
         let _ = tx.send(Message::Step { index: 0, step: Step::Cancelled, reports: vec![Report::Info("Cancelled by you.".to_owned())] });
-        let _ = tx.send(Message::Applied { queued: false, installed: installed_rows(setup), icons: installed_icons(setup) });
+        applied(setup, tx, false, None, &[]);
         return;
     }
     let (mut manager, _) = setup.manager();
     let _ = tx.send(Message::Step { index: 0, step: Step::Running, reports: Vec::new() });
     let outcome = bytes.map_err(|error| format!("The package archive could not be opened: {error}. Download it again.")).and_then(|bytes| manager.install_from_file(&bytes).map_err(|e| e.to_string()));
-    let (step, reports) = match outcome {
-        Ok((_, _, reports)) => (if reports.iter().any(|r| matches!(r, Report::Error(_))) { Step::Failed } else { Step::Done }, reports),
-        Err(message) => (Step::Failed, vec![Report::Error(message)]),
-    };
-    let mut reports = reports;
-    if let Err(error) = manager.save_installed_packages() {
-        reports.push(Report::Error(format!("Could not save the list of installed packages: {error}")));
-    }
-    let _ = tx.send(Message::Step { index: 0, step, reports });
+    let mut show = None;
+    let mut errors = Vec::new();
+    let result = outcome.map(|(package, _, reports)| {
+        if preflight::is_plugin(&package) { show = Some(package.identifier); }
+        reports
+    });
+    if !finish_step(&manager, tx, 0, result, &mut errors) { show = None; }
     setup.update_library_tables();
-    let _ = tx.send(Message::Applied { queued: false, installed: installed_rows(setup), icons: installed_icons(setup) });
+    applied(setup, tx, false, show, &errors);
 }
 
 pub fn spawn(pcm: &mut Pcm, job: Job) {
     let (tx, rx): (Sender<Message>, Receiver<Message>) = channel();
     pcm.inbox = Some(rx);
     let setup = pcm.setup.clone();
-    let run = move || match job {
+    let local = pcm.installed.trust.is_none() || matches!(job, Job::Load { discard: true, .. });
+    let wake = pcm.wake.clone();
+    let dispatch = move || match job {
         Job::Load { repository, discard } => {
-            let (result, reports) = load(&setup, &repository, discard);
-            let icons = if result.is_ok() { setup.manager().0.repository_package_icons(&repository) } else { BTreeMap::new() };
+            if local {
+                let _ = tx.send(Message::Local(Inventory::read(&setup)));
+            }
+            let Some(repository) = repository else { return };
+            let (mut manager, messages) = setup.manager();
+            let (result, reports) = load(&mut manager, &repository, discard, messages);
+            let icons = if result.is_ok() { super::decode_icons(&manager.repository_package_icons(&repository)) } else { HashMap::new() };
             let _ = tx.send(Message::Loaded { repository, result, reports, icons });
         }
         Job::Apply(queue, cancel) => apply(&setup, &queue, &cancel, &tx),
@@ -207,9 +258,12 @@ pub fn spawn(pcm: &mut Pcm, job: Job) {
         }
     };
     if rune::is_headless() || cfg!(test) {
-        run();
+        dispatch();
     } else {
-        kelvin_engine::threads::run_on_thread_or_here("kelvin-pcm", run);
+        kelvin_engine::threads::run_on_thread_or_here("kelvin-pcm", move || {
+            dispatch();
+            if let Some(wake) = wake { wake(); }
+        });
     }
 }
 
@@ -222,10 +276,11 @@ pub fn download_to(url: &str, hash: Option<&str>, path: &Path) -> Result<(), Str
 }
 
 pub fn poll(s: &mut State) -> bool {
+    let side = super::recovery::drain(s);
     if s.pcm.as_ref().is_none_or(|pcm| pcm.inbox.is_none()) {
-        return false;
+        return side;
     }
-    drain(s)
+    drain(s) | side
 }
 
 pub fn drain(s: &mut State) -> bool {
@@ -244,23 +299,27 @@ pub fn drain(s: &mut State) -> bool {
         };
         changed = true;
         match message {
+            Message::Local(installed) => {
+                pcm.installed = installed;
+                if pcm.category == Category::Installed && pcm.selected.is_none() {
+                    pcm.select_first();
+                }
+            }
             Message::Loaded { repository, result, reports, icons } => {
                 if pcm.repositories.get(pcm.selected_repository).is_some_and(|(id, ..)| *id == repository) {
                     pcm.loading = false;
                     match result {
                         Ok(rows) => {
                             pcm.repository_rows = rows;
-                            pcm.repository_icons = super::decode_icons(&icons);
+                            pcm.repository_icons = icons;
                             pcm.status = reports.iter().find_map(|r| match r {
                                 Report::Error(text) => Some((text.clone(), true)),
                                 Report::Info(_) => None,
                             });
                             let known = pcm.selected.as_deref().is_some_and(|id| pcm.rows().iter().any(|row| row.package.identifier == id));
                             if !known {
-                                pcm.selected = pcm.rows().first().map(|row| row.package.identifier.clone());
-                                pcm.version = None;
+                                pcm.select_first();
                             }
-                            pcm.sync_version();
                         }
                         Err(message) => {
                             pcm.repository_rows.clear();
@@ -287,15 +346,23 @@ pub fn drain(s: &mut State) -> bool {
                     progress.reports.extend(reports);
                 }
             }
-            Message::Applied { queued, installed, icons } => {
-                pcm.installed_rows = installed;
-                pcm.installed_icons = super::decode_icons(&icons);
+            Message::Applied { queued, installed, show, log } => {
+                pcm.installed = installed;
                 if let Some(progress) = pcm.progress.as_mut() {
                     if queued {
                         let mut steps = progress.steps.iter();
-                        pcm.pending.retain(|_| steps.next().is_some_and(|(_, step)| *step == Step::Cancelled));
+                        pcm.pending.retain(|_| steps.next().is_some_and(|(_, step)| matches!(step, Step::Cancelled | Step::Failed)));
                     }
                     progress.finished = true;
+                    pcm.failed_log = log;
+                }
+                if let Some(identifier) = show {
+                    pcm.progress = None;
+                    pcm.filter = rune::TextEdit::new("");
+                    pcm.category = Category::Installed;
+                    pcm.select(&identifier);
+                } else if pcm.selected_row().is_none() {
+                    pcm.select_first();
                 }
                 reload = true;
             }

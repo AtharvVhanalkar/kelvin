@@ -112,6 +112,7 @@ impl Shared {
                 continue;
             }
             let plugin_path = plugin.base_path().to_path_buf();
+            let _ = fs::remove_file(super::setup_log_path(&self.environments, identifier));
             let Some(environment) = python::python_environment(&self.environments, identifier) else { continue };
             if self.offline {
                 self.refuse(identifier);
@@ -205,11 +206,19 @@ impl Shared {
         kelvin_engine::offline::record_refusal(&format!("pip {identifier}"));
     }
 
+    fn log(&mut self, identifier: &str, text: &str) {
+        if let Err(error) = fs::create_dir_all(&self.environments).and_then(|()| fs::write(super::setup_log_path(&self.environments, identifier), text)) {
+            self.messages.push(format!("Plugin '{identifier}': its setup log could not be saved: {error}"));
+        }
+    }
+
     fn report_offline(&mut self, identifier: &str) {
+        self.log(identifier, &format!("failed\nThe Python environment is not made, {}", kelvin_engine::offline::REFUSAL));
         self.messages.push(format!("Plugin '{identifier}': its Python environment is not made, {}", kelvin_engine::offline::REFUSAL));
     }
 
     fn report(&mut self, job: &Job, message: &str) {
+        self.log(&job.identifier, &format!("failed\n{message}"));
         self.messages.push(format!("Plugin '{}': {message}", job.identifier));
     }
 
@@ -266,6 +275,7 @@ impl Shared {
             JobType::SetupEnv => self.jobs.push_back(Job { kind: JobType::InstallRequirements, ..job.clone() }),
             JobType::InstallRequirements => {
                 self.ready.insert(job.identifier.clone());
+                self.log(&job.identifier, "ok\n");
                 self.busy.remove(&job.identifier);
             }
         }
