@@ -17,8 +17,10 @@ Boxes: 8 cores each, made 30 December about 15:10, deleted by themselves after 2
 
 Merge order: wiring, fit, snap, agents, guide, app. Then the acceptance test of the contract on the merged branch, a review by someone who did not write the code, the full suites, `mac-check`, and pictures for the owner.
 
-Open before the merge into main:
+State on 30 December, 16:50:
 
-- `cargo xtask words` fails on main too, with 4 problems: a stale entry for pcm_dialog/mod.rs, and raw errors in pcm_dialog/view.rs:388, checks/library.rs:259 and tools/snap_grid.rs:296.
-- For main as well: e1712b4659 (track direction without a board) and the stale line in the undo test of export/fab_check.rs.
-- Branch main-fixes (Arnav's five pull requests, the wording fixes and the tests that failed on main) goes into main first, then main into 060-assembly.
+- main holds pull request 286 (Arnav's speed work and the fixes for main) and is merged into this branch.
+- The acceptance test of the contract passes on the command line with the real part models (7 wiring faults, board overlap, 2 screws, low lid, repair). `kelvin assembly check` exits with 3 when something is unchecked; not built yet at this commit.
+- app: sent back for a second round (look of the app, board graphics, hardware moves with its board, grouped findings, a connector turned away from its opening).
+
+Open: the app's second round, an independent review of the whole branch, the full suites, the three systems through a pull request (the Mac mini has no disk space for mac-check), pictures for the owner.
