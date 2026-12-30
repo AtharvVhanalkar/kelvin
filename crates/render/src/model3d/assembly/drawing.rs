@@ -83,7 +83,7 @@ impl Scene {
         shot: &Shot,
         points: &mut [Point],
     ) -> Result<Vec<u8>, String> {
-        self.viewport(assembly, shot, points, 1., [0.; 2])
+        self.viewport(assembly, shot, points, 1., [0.; 2], None)
     }
 
     pub fn viewport(
@@ -93,6 +93,7 @@ impl Scene {
         points: &mut [Point],
         zoom: f64,
         pan: [f64; 2],
+        fixed: Option<[Point; 4]>,
     ) -> Result<Vec<u8>, String> {
         let (w, h) = shot.size;
         if w == 0 || h == 0 || u64::from(w) * u64::from(h) > 40_000_000 {
@@ -166,14 +167,15 @@ impl Scene {
         };
         let scale =
             zoom * 0.9 * (f64::from(w) / (high[0] - low[0])).min(f64::from(h) / (high[1] - low[1]));
-        let center = |i: usize| (low[i] + high[i]) / 2.;
-        let screen = |[x, y, z]: Point| {
-            [
-                (x - center(0)) * scale + f64::from(w) * (0.5 + pan[0]),
-                (y - center(1)) * scale + f64::from(h) * (0.5 + pan[1]),
-                z * scale,
-            ]
+        let (scale, offset) = if let Some([o, x, y, _]) = fixed {
+            ((x[0] - o[0]).hypot(y[0] - o[0]), [o[0], o[1]])
+        } else {
+            let offset = std::array::from_fn(|i| {
+                [f64::from(w), f64::from(h)][i] * (0.5 + pan[i]) - (low[i] + high[i]) * scale / 2.
+            });
+            (scale, offset)
         };
+        let screen = |[x, y, z]: Point| [x * scale + offset[0], y * scale + offset[1], z * scale];
         for p in points {
             *p = screen(view(*p));
         }
@@ -189,7 +191,9 @@ impl Scene {
                 frame.draw(tri.map(|p| screen(project(p))), color);
             }
         }
-        frame.shade();
+        if fixed.is_none() {
+            frame.shade();
+        }
         Ok(frame.rgba)
     }
 

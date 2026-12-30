@@ -12,9 +12,9 @@ struct Camera {
     zoom: f64,
 }
 impl Camera {
-    fn render(self, scene: &render::Scene, a: &Assembly, shot: &render::Shot) -> Picture {
+    fn render(self, scene: &render::Scene, a: &Assembly, shot: &render::Shot, fixed: Option<Basis>) -> Picture {
         let mut basis = [[0.; 3], [1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
-        let rgba = scene.viewport(a, shot, &mut basis, self.zoom.exp(), self.pan)?;
+        let rgba = scene.viewport(a, shot, &mut basis, self.zoom.exp(), self.pan, fixed)?;
         Ok((rgba, basis))
     }
 }
@@ -112,11 +112,12 @@ pub(super) fn redraw(s: &mut State) {
     }
     let shot = p.canvas.shot(p);
     let camera = p.canvas.camera;
+    let fixed = p.canvas.preview.map(|_| p.canvas.basis);
     let wake = s.waker.clone();
     let (send, recv) = mpsc::channel();
     p.canvas.next = Some(recv);
     std::thread::spawn(move || {
-        if send.send(camera.render(&scene, &a, &shot)).is_ok()
+        if send.send(camera.render(&scene, &a, &shot, fixed)).is_ok()
             && let Some(wake) = wake
         {
             wake();
@@ -151,7 +152,7 @@ pub(super) fn draw(p: &mut Product, scene: std::sync::Arc<render::Scene>) {
     if let Some(scene) = &p.canvas.scene
         && !p.loaded.boards.is_empty()
     {
-        let result = p.canvas.camera.render(scene, &p.loaded.assembly, &p.canvas.shot(p));
+        let result = p.canvas.camera.render(scene, &p.loaded.assembly, &p.canvas.shot(p), None);
         if let Err(e) = p.canvas.put(result) {
             p.error = e;
         }
@@ -235,16 +236,16 @@ fn snap(p: &Product, pose: &mut Pose, threshold: f64) -> String {
     for i in 0..2 {
         pose.at[i] += delta[i];
     }
-    if cue.is_empty() {
+    {
         let nearest = targets
             .iter()
             .map(|(_, other)| {
-                let gap = |i: usize| (area[0][i] - other[1][i]).max(other[0][i] - area[1][i]).max(0.);
+                let gap = |i: usize| (area[0][i] + delta[i] - other[1][i]).max(other[0][i] - area[1][i] - delta[i]).max(0.);
                 gap(0).hypot(gap(1))
             })
             .min_by(f64::total_cmp);
         if let Some(distance) = nearest {
-            return format!("Gap {}", mm(distance));
+            return if cue.is_empty() { format!("Gap {}", mm(distance)) } else { format!("{cue} · Gap {}", mm(distance)) };
         }
     }
     cue
