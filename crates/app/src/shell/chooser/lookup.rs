@@ -39,13 +39,22 @@ impl Chooser {
         if self.choices.is_empty() {
             return;
         }
-        let symbol = self.symbols();
-        let Some(waker) = waker else {
-            for choice in &mut self.choices {
-                choice.resolve(libraries, symbol);
+        match waker {
+            Some(waker) => self.check_parts(libraries, waker),
+            None => {
+                let symbol = self.symbols();
+                for choice in &mut self.choices {
+                    choice.resolve(libraries, symbol);
+                }
             }
-            return;
-        };
+        }
+    }
+
+    fn check_parts(&mut self, libraries: &LibraryManager, waker: rune::Waker) {
+        let symbol = self.symbols();
+        for choice in self.choices.iter_mut().filter(|choice| choice.availability != Availability::Ready) {
+            choice.availability = Availability::Checking;
+        }
         self.lookup.worker.set_waker(waker);
         self.lookup.worker.request((libraries.share(), self.choices.clone()), move |(manager, mut choices)| {
             for choice in &mut choices {
@@ -129,6 +138,9 @@ pub(super) fn take(s: &mut State, tx: &mut rune::Tx) -> bool {
         && engine.libraries().adopt(updated)
     {
         chooser.previewed = None;
+        if !chooser.choices.is_empty() && let Some(waker) = s.waker.clone() {
+            chooser.check_parts(engine.libraries(), waker);
+        }
         filter(s);
         return true;
     }

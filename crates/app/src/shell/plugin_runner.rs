@@ -656,8 +656,8 @@ impl State {
         }
     }
 
-    pub(crate) fn plugin_locks_board(&self) -> bool {
-        self.plugins.running.as_ref().is_some_and(|run| run.live_from_undo_depth.is_some())
+    pub(crate) fn live_undo_start(&self) -> Option<usize> {
+        self.plugins.running.as_ref().and_then(|run| run.live_from_undo_depth)
     }
 
     pub(crate) fn autoroute_locks_board(&self) -> bool {
