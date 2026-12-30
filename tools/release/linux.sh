@@ -58,11 +58,12 @@ mkdir -p "$pkg" "$out"
 t package cargo run -q "${flags[@]}" --locked --bin xtask -- package "$pkg/Kelvin" --stock-from /mnt/c/kelvin-build/kicad-stock/share/kicad --ngspice-from "$ngspice/usr/lib/x86_64-linux-gnu"
 cd "$pkg"
 t archive tar -I "xz -T0 -6" -cf "$archive" Kelvin
-mkdir unpacked shots
-t unpack-check tar -xf "$archive" -C unpacked
-t package-check bash -c 'cd "$1" && cargo run -q "${@:3}" --locked --bin xtask -- package-check "$2"' _ "$src" "$pkg/unpacked/Kelvin" "${flags[@]}" | tee "$pkg/check.log"
+mkdir shots
+t unpack-check tar -xf "$archive" -C shots
+t package-check bash -c 'cd "$1" && cargo run -q "${@:3}" --locked --bin xtask -- package-check "$2"' _ "$src" "$pkg/shots/Kelvin" "${flags[@]}" | tee "$pkg/check.log"
 
-t unpack-shots tar -xf "$archive" -C shots
+rm -f "shots/Kelvin/state/running-$version"
+t same-files diff -qr --no-dereference Kelvin shots/Kelvin
 unit=$(echo shots/Kelvin/app-*)
 libraries=$(ldd "$unit/bin/kelvin-app" "$unit/bin/kelvin")
 for lib in libxcb-xkb.so.1 libxkbcommon-x11.so.0; do test -s "$unit/lib/x11/$lib"; done

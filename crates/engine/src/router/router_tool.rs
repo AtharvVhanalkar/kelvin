@@ -147,7 +147,7 @@ impl RouterTool {
             original_active_layer: F_CU,
             dirty: false,
             vias_at_least_board_minimum: false,
-            ghosts: GhostFinder::default(),
+            ghosts: GhostFinder::of(board, project),
             patience: Patience::default(),
             start_with_via: false,
             layer_pairs,
