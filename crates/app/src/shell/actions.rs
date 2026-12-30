@@ -668,7 +668,7 @@ impl State {
             Action::EmbeddedFiles => self.open_embedded_files(),
             Action::ShowBusSyntaxHelp => self.show_bus_syntax_help(),
             Action::ConvertImage => self.open_image_converter(),
-            Action::PluginContentManager => self.open_pcm(),
+            Action::PluginContentManager | Action::ManagePlugins => self.open_pcm(),
             Action::OpenPluginDirectory => self.open_plugin_directory(),
             Action::RefreshPlugins => self.refresh_plugins(),
             Action::ShowPythonConsole => self.toggle_python_console(),
