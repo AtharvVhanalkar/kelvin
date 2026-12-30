@@ -76,8 +76,7 @@ fn mapping(loaded: &Loaded, pins: &Pins, report: &mut Report) -> BTreeSet<PinRef
                     places.extend(pair.iter().filter(|p| *p != pin));
                 }
             }
-            let others =
-                places[1..].iter().map(ToString::to_string).collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>().join(", ");
+            let others = places[1..].iter().map(ToString::to_string).collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>().join(", ");
             let context = if others.is_empty() { link.id.clone() } else { format!("{} ({others})", link.id) };
             report.findings.push(finding(Kind::PinMissing, Severity::Error, format!("{context}: {pin} {why}."), &places));
         }
@@ -153,9 +152,7 @@ fn conflict(trace: &Trace, pins: &Pins, mapped: &BTreeMap<&PinRef, &PinRef>) -> 
             }
         }
         let label = p.label();
-        let supply = rail(&label).or_else(|| {
-            if kind.starts_with("power_") { rail(&signals::name(&p.function)).or(Some(Rail::Unknown)) } else { None }
-        });
+        let supply = rail(&label).or_else(|| if kind.starts_with("power_") { rail(&signals::name(&p.function)).or(Some(Rail::Unknown)) } else { None });
         match supply {
             Some(Rail::Known(v)) => {
                 if let Some((other, w)) = known {
@@ -191,9 +188,7 @@ fn conflict(trace: &Trace, pins: &Pins, mapped: &BTreeMap<&PinRef, &PinRef>) -> 
                 continue;
             }
 
-            if !pins[*a].net.is_empty() && signals::name(&pins[*a].net).is_empty()
-                || !pins[*b].net.is_empty() && signals::name(&pins[*b].net).is_empty()
-            {
+            if !pins[*a].net.is_empty() && signals::name(&pins[*a].net).is_empty() || !pins[*b].net.is_empty() && signals::name(&pins[*b].net).is_empty() {
                 continue;
             }
             if crossed(x, y) {
@@ -231,7 +226,20 @@ pub fn check(loaded: &Loaded) -> Report {
                 if let Some(index) = swaps.remove(&opposite) {
                     let first: &mut Finding = &mut report.findings[index];
                     first.places.extend_from_slice(&issue.places);
-                    first.message = format!("{} and {} are crossed. Swap pins {} and {} on {}.",match &first.places[0] { Place::Pin(p)=> p,_=>unreachable!() },a,b.pin,match &first.places[1] { Place::Pin(p)=> &p.pin,_=>unreachable!() },b.part);
+                    first.message = format!(
+                        "{} and {} are crossed. Swap pins {} and {} on {}.",
+                        match &first.places[0] {
+                            Place::Pin(p) => p,
+                            _ => unreachable!(),
+                        },
+                        a,
+                        b.pin,
+                        match &first.places[1] {
+                            Place::Pin(p) => &p.pin,
+                            _ => unreachable!(),
+                        },
+                        b.part
+                    );
                     continue;
                 }
                 swaps.insert(key, report.findings.len());

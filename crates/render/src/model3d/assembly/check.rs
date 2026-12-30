@@ -161,35 +161,81 @@ impl Scene {
                         name(&v.body.place)
                     }
                 };
-                let owner = |v: &Placed| v.thing.map_or_else(|| Some(v.body.id().to_owned()), |t| {
-                    let hole=t.holes.get(v.body.index)?;
-                    let (link,_,fp)=loaded.part(hole)?;
-                    let expected=link.world(fp.pos,0.);
-                    let actual=t.places.get(v.body.index)?.at;
-                    ((expected[0]-actual[0]).hypot(expected[1]-actual[1]) < 1e-6).then(||hole.board.clone())
-                });
-                let boards=matches!((&x.body.place,&y.body.place),(Place::Board(_),Place::Board(_)));
-                let message=if boards {
-                    let (gap,dir)=if w<=h { (w,if x.node.low[0] <= y.node.low[0] {"right"} else {"left"}) } else { (h,if x.node.low[1] <= y.node.low[1] {"back"} else {"forward"}) };
-                    let gap=(gap*1000.).ceil()/1000.;
-                    format!("{} and {} overlap. Move {} {gap} mm {dir}.",label(x),label(y),label(y))
-                } else {
-                    format!("{} meets {}. Overlap {w:.3} × {h:.3} × {z:.3} mm.",label(x),label(y))
+                let owner = |v: &Placed| {
+                    v.thing.map_or_else(
+                        || Some(v.body.id().to_owned()),
+                        |t| {
+                            let hole = t.holes.get(v.body.index)?;
+                            let (link, _, fp) = loaded.part(hole)?;
+                            let expected = link.world(fp.pos, 0.);
+                            let actual = t.places.get(v.body.index)?.at;
+                            ((expected[0] - actual[0]).hypot(expected[1] - actual[1]) < 1e-6)
+                                .then(|| hole.board.clone())
+                        },
+                    )
                 };
-                let mut owners=[owner(x),owner(y)];
+                let boards = matches!(
+                    (&x.body.place, &y.body.place),
+                    (Place::Board(_), Place::Board(_))
+                );
+                let message = if boards {
+                    let (gap, dir) = if w <= h {
+                        (
+                            w,
+                            if x.node.low[0] <= y.node.low[0] {
+                                "right"
+                            } else {
+                                "left"
+                            },
+                        )
+                    } else {
+                        (
+                            h,
+                            if x.node.low[1] <= y.node.low[1] {
+                                "back"
+                            } else {
+                                "forward"
+                            },
+                        )
+                    };
+                    let gap = (gap * 1000.).ceil() / 1000.;
+                    format!(
+                        "{} and {} overlap. Move {} {gap} mm {dir}.",
+                        label(x),
+                        label(y),
+                        label(y)
+                    )
+                } else {
+                    format!(
+                        "{} meets {}. Overlap {w:.3} × {h:.3} × {z:.3} mm.",
+                        label(x),
+                        label(y)
+                    )
+                };
+                let mut owners = [owner(x), owner(y)];
                 owners.sort();
-                collisions.push((boards,owners,Finding {
-                    kind: Kind::Overlap,
-                    severity: Severity::Error,
-                    places: vec![x.body.place.clone(), y.body.place.clone()],
-                    at: Some(d.points[0]),
-                    message,
-                }));
+                collisions.push((
+                    boards,
+                    owners,
+                    Finding {
+                        kind: Kind::Overlap,
+                        severity: Severity::Error,
+                        places: vec![x.body.place.clone(), y.body.place.clone()],
+                        at: Some(d.points[0]),
+                        message,
+                    },
+                ));
             }
         }
-        let boards: std::collections::BTreeSet<_> = collisions.iter().filter(|c|c.0).map(|c|c.1.clone()).collect();
-        for (direct,pair,finding) in collisions {
-            if direct || !boards.contains(&pair) { findings.push(finding); }
+        let boards: std::collections::BTreeSet<_> = collisions
+            .iter()
+            .filter(|c| c.0)
+            .map(|c| c.1.clone())
+            .collect();
+        for (direct, pair, finding) in collisions {
+            if direct || !boards.contains(&pair) {
+                findings.push(finding);
+            }
         }
         Report { findings }
     }
@@ -254,16 +300,25 @@ fn holes(loaded: &Loaded, out: &mut Vec<Finding>) {
             if offset.is_some_and(|d| d <= play + 1e-7) {
                 continue;
             }
-            if let Some(d) = offset && along.abs() > 0.999999 && d > 0. {
-                let shift = sub(pose.at,center).map(|v| (v * 1e6).round() as i64);
-                let key = (&hole.board,shift, (play*1e6).round() as i64);
+            if let Some(d) = offset
+                && along.abs() > 0.999999
+                && d > 0.
+            {
+                let shift = sub(pose.at, center).map(|v| (v * 1e6).round() as i64);
+                let key = (&hole.board, shift, (play * 1e6).round() as i64);
                 if let Some(&idx) = shifts.get(&key) {
                     let first: &mut Finding = &mut out[idx];
                     first.places.push(Place::Part(hole.clone()));
-                    first.message=format!("{} {} miss the holes of {} by {} mm.", first.places.len()-1, t.id, hole.board, (d*1e6).round()/1e6);
+                    first.message = format!(
+                        "{} {} miss the holes of {} by {} mm.",
+                        first.places.len() - 1,
+                        t.id,
+                        hole.board,
+                        (d * 1e6).round() / 1e6
+                    );
                     continue;
                 }
-                shifts.insert(key,out.len());
+                shifts.insert(key, out.len());
             }
             let detail = offset.map_or_else(
                 || "runs parallel to the board".to_owned(),

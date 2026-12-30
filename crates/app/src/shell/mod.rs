@@ -1441,7 +1441,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     let [window_w, window_h] = cx.layout_size("shell").unwrap_or([width, height]);
     let frame = frame::Frame::of(s, [width, height]);
-    if let Some(p) = &s.product && !s.manager.shown { return overlays::over(assembly::view(s, p, &frame), s, cx, [window_w, window_h], false); }
+    if let Some(p) = &s.product && !s.manager.shown { return overlays::over(assembly::view(s, p, cx, &frame), s, cx, [window_w, window_h], false); }
     if s.bots.shown {
         let root = bots::root(s, cx, &frame).children(crate::update_notice::card(s).map(|card| col().pin(None, None, Some(space::EDGE), Some(90.0)).child(card)));
         return overlays::over(root, s, cx, [window_w, window_h], false);

@@ -30,23 +30,29 @@ impl super::Assembly {
     pub fn place_board(&mut self, index: usize, pose: Pose) {
         let board = &mut self.boards[index];
         let old = std::mem::replace(&mut board.pose, pose);
-        let [x, y, z] = [[1.,0.,0.],[0.,1.,0.],[0.,0.,1.]];
-        let axes = [x,y,z].map(|v| old.turn_only(v));
-        let rotate = |v: [f64;3]| pose.turn_only(axes.map(|a| a[0]*v[0]+a[1]*v[1]+a[2]*v[2]));
+        let [x, y, z] = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
+        let axes = [x, y, z].map(|v| old.turn_only(v));
+        let rotate = |v: [f64; 3]| pose.turn_only(axes.map(|a| a[0] * v[0] + a[1] * v[1] + a[2] * v[2]));
         for thing in &mut self.things {
-            if thing.role == super::Role::Case { continue; }
+            if thing.role == super::Role::Case {
+                continue;
+            }
             for (hole, part) in thing.holes.iter().zip(&mut thing.places) {
-                if hole.board != board.id { continue; }
-                if old.turn == pose.turn {
-                    for i in 0..3 { part.at[i] += pose.at[i] - old.at[i]; }
+                if hole.board != board.id {
                     continue;
                 }
-                let offset = rotate(std::array::from_fn(|i| part.at[i]-old.at[i]));
-                part.at = std::array::from_fn(|i| pose.at[i]+offset[i]);
-                let [u,v,w] = [x,y,z].map(|axis| rotate(part.turn_only(axis)));
+                if old.turn == pose.turn {
+                    for i in 0..3 {
+                        part.at[i] += pose.at[i] - old.at[i];
+                    }
+                    continue;
+                }
+                let offset = rotate(std::array::from_fn(|i| part.at[i] - old.at[i]));
+                part.at = std::array::from_fn(|i| pose.at[i] + offset[i]);
+                let [u, v, w] = [x, y, z].map(|axis| rotate(part.turn_only(axis)));
                 let cos = u[0].hypot(u[1]);
-                let (rx,rz) = if cos < 1e-10 { (0., (-v[0]).atan2(v[1])) } else { (v[2].atan2(w[2]),u[1].atan2(u[0])) };
-                part.turn = [rx,(-u[2]).atan2(cos),rz].map(f64::to_degrees);
+                let (rx, rz) = if cos < 1e-10 { (0., (-v[0]).atan2(v[1])) } else { (v[2].atan2(w[2]), u[1].atan2(u[0])) };
+                part.turn = [rx, (-u[2]).atan2(cos), rz].map(f64::to_degrees);
             }
         }
     }
