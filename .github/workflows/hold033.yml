@@ -1,0 +1,17 @@
+name: codex hold 033
+on: {push: {branches: [033-codex-hold]}}
+jobs:
+  hold:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy: {fail-fast: false, matrix: {os: [windows-latest, windows-2022]}}
+    defaults: {run: {shell: bash}}
+    env: {PYTHONIOENCODING: utf-8, PYTHONUTF8: "1"}
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm i -g @openai/codex@latest; codex --version; npm root -g; find "$(cygpath "$(npm root -g)")/@openai" -name 'codex*.exe' | head
+      - run: |
+          exe=$(find "$(cygpath "$(npm root -g)")/@openai" -name codex.exe | head -1); exe=$(cygpath -w "$exe")
+          for p in kelvin read-only; do echo "=========== $p"; python tools/hold/probe.py "$exe" $p || true; done
+      - if: always()
+        run: net user; ls "$USERPROFILE/.codex" || true
