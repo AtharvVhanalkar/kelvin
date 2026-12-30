@@ -231,28 +231,35 @@ pub fn check(loaded: &Loaded) -> Report {
             continue;
         }
         if let Some(issue) = conflict(&trace, &pins, &mapped) {
-            if matches!(issue.kind, Kind::SwappedPair | Kind::SignalMismatch)
-                && let [Place::Pin(a), Place::Pin(b)] = issue.places.as_slice()
+            if matches!(issue.kind, Kind::SwappedPair | Kind::SignalMismatch | Kind::SupplyConflict)
+                && let [Place::Pin(first), Place::Pin(second)] = issue.places.as_slice()
+                && first.part != second.part
+                && pins[first].label() != pins[second].label()
+                && mapped.get(first) == Some(&second)
             {
-                let key = (issue.kind == Kind::SwappedPair, a.part.clone(), b.part.clone(), pins[a].label(), pins[b].label());
-                let opposite = (issue.kind == Kind::SwappedPair, a.part.clone(), b.part.clone(), pins[b].label(), pins[a].label());
+                let (a, b) = if first.part < second.part { (first, second) } else { (second, first) };
+                let key = (a.part.clone(), b.part.clone(), pins[a].label(), pins[b].label());
+                let opposite = (a.part.clone(), b.part.clone(), pins[b].label(), pins[a].label());
                 if let Some(index) = swaps.remove(&opposite) {
-                    let first: &mut Finding = &mut report.findings[index];
-                    first.places.extend_from_slice(&issue.places);
-                    first.message = format!(
-                        "{} and {} are crossed. Swap pins {} and {} on {}.",
-                        match &first.places[0] {
-                            Place::Pin(p) => p,
-                            _ => unreachable!(),
-                        },
-                        a,
-                        b.pin,
-                        match &first.places[1] {
-                            Place::Pin(p) => &p.pin,
-                            _ => unreachable!(),
-                        },
-                        b.part
-                    );
+                    let earlier: &mut Finding = &mut report.findings[index];
+                    let Some(other) = earlier.places.iter().find_map(|place| match place {
+                        Place::Pin(p) if p.part == b.part => Some(p),
+                        _ => None,
+                    }) else {
+                        unreachable!()
+                    };
+                    let fix = format!("Swap pins {} and {} on {}.", other.pin, b.pin, b.part);
+                    if issue.kind == Kind::SupplyConflict || earlier.kind == Kind::SupplyConflict {
+                        earlier.kind = Kind::SupplyConflict;
+                        earlier.message = format!(
+                            "{} {} {fix}",
+                            earlier.message.trim_end_matches(" Check the pin map."),
+                            issue.message.trim_end_matches(" Check the pin map.")
+                        );
+                    } else {
+                        earlier.message = format!("{} and {} are crossed. {fix}", describe(other, &pins), describe(b, &pins));
+                    }
+                    earlier.places.extend_from_slice(&issue.places);
                     continue;
                 }
                 swaps.insert(key, report.findings.len());

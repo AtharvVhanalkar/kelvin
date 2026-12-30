@@ -91,7 +91,7 @@ impl Product {
                 !report.findings.iter().any(|issue| {
                     change.places == issue.places && change.message.ends_with(&issue.message)
                         || change.kind == Kind::ConnectionChanged
-                            && matches!(issue.kind, Kind::SwappedPair | Kind::SignalMismatch)
+                            && matches!(issue.kind, Kind::SwappedPair | Kind::SignalMismatch | Kind::SupplyConflict)
                             && issue.places.len() == 4
                             && change.places.iter().all(|pin| issue.places.contains(pin))
                 })
