@@ -210,7 +210,7 @@ impl Scene {
                     continue;
                 }
             };
-            let mut named = Named { part: Some(name), side: Some(edge), ..Named::default() };
+            let mut named = Named { part: Some(name), side: Some(edge), r: Some(0.8), ..Named::default() };
             if edge == Edge::Top {
                 let plug = o.plug.unwrap_or_default();
                 named.size = Some([size(0).max(plug[0]) + 1.0, size(1).max(plug[1]) + 1.0]);
