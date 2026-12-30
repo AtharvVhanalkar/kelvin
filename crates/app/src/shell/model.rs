@@ -559,6 +559,12 @@ pub fn length(nm: i64, units: Units) -> (String, &'static str) {
     (message_text_from_value(&PCB_IU_SCALE, units.eda(), nm as f64, false, EdaDataType::Distance), units.short_name())
 }
 
+pub(super) fn compact_length(nm: i64, units: Units) -> String {
+    let (number, unit) = length(nm, units);
+    let value = if number.contains('.') { number.trim_end_matches('0').trim_end_matches('.') } else { &number };
+    format!("{value} {unit}")
+}
+
 pub fn field_length(nm: i64, units: Units) -> String {
     string_from_value(&PCB_IU_SCALE, units.eda(), nm as f64, false, EdaDataType::Distance)
 }

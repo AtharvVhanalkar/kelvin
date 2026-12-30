@@ -143,3 +143,7 @@ Windows pyapi2 on pic_programmer made 5,029 calls. Before the fix, 4,916 agreed,
 [Undo and draft results](feel033-undo.md) now cover the independent save points of a board and its sheets. On WSL Ubuntu, 37 of 40 tests passed after the first fix. All three board-project comparisons found the same two extra severity keys at lines 111 or 118. Commit 61d48d0d5e had registered both newer net-chain checks in the list also used to supply missing KiCad 10 settings. I kept the checks available and excluded them only from the defaults that Kelvin supplies for missing fields.
 
 All 42 selected tests passed after that change. The three project and local settings comparisons, a test with explicit chain severities and undo, and a test for preserving present parameters all passed. See `implementation/partial-after.log` and `implementation/saved-settings.log`. This checks the fixtures. The full project corpus has not been rerun.
+
+## Routing through two vias
+
+[Route, refill and undo](feel033-routing.md) records the track pick, layer preview, affected zone and byte comparisons. Both automatic and manual refill cleared the two new clearance violations. Automatic refill takes one Undo with the route.

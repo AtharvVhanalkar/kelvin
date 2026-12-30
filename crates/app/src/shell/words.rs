@@ -19,8 +19,9 @@ const REPORTS_NO_OP: [&str; 9] = [
     "sheet.cleanup_pins",
 ];
 
-const ANSWERED_IN_PLACE: [&str; 33] = [
+const ANSWERED_IN_PLACE: [&str; 34] = [
     "zone.merge_filled",
+    "zone.fill_dirty",
     "board.add_",
     "board_item.",
     "footprint_item.",

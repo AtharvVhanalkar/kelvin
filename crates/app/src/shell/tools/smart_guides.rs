@@ -14,7 +14,7 @@ use kelvin_engine::settings::layer_ids::{LAYER_FOOTPRINTS_BK, LAYER_FOOTPRINTS_F
 use kelvin_engine::pcb::text::Text;
 use rune::{El, LineCap, Shape, canvas, col, row, text};
 
-use super::super::model::length_text;
+use super::super::model::compact_length;
 use super::super::pcb::visible_layers;
 use super::super::{BOARD, State, View};
 use super::box_grid::BoxGrid;
@@ -429,7 +429,7 @@ pub fn overlay(s: &State, guided: &Guided) -> Vec<El> {
         }
         labelled[axis] = true;
         let middle = [0, 1].map(|i| (from[i].clamp(0.0, viewport[i]) + to[i].clamp(0.0, viewport[i])) / 2.0);
-        let said = |word: &str, value: i64| format!("{word} {}", tidy(&length_text(value, s.doc.cursor.units)));
+        let said = |word: &str, value: i64| format!("{word} {}", compact_length(value, s.doc.cursor.units));
         let lines: Vec<String> = std::iter::once(said("Gap", length)).chain(pitch.map(|pitch| said("Pitch", pitch))).collect();
         labels.push(length_pill(s, format!("guide-gap-{axis}"), middle, axis, lines));
     };
@@ -500,14 +500,6 @@ fn centred_on(s: &State, [x, y]: [f32; 2], axis: usize, glyphs: usize, rows: usi
             holder.pin(Some(left(x - TICK - 4.0 - room_x)), Some(top), None, None).w(room_x).h(room_y).items_center().justify_end()
         }
     }
-}
-
-fn tidy(said: &str) -> String {
-    let Some((value, unit)) = said.split_once(' ') else { return said.to_owned() };
-    if !value.contains('.') {
-        return said.to_owned();
-    }
-    format!("{} {unit}", value.trim_end_matches('0').trim_end_matches('.'))
 }
 
 fn gap_ends(s: &State, gap: &Gap) -> ([f32; 2], [f32; 2]) {

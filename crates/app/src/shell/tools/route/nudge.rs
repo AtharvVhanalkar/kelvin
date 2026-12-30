@@ -78,6 +78,7 @@ fn drag(s: &mut State, ids: &[Kiid], layer: &str, from: V2, delta: V2) {
         && let Some(applied) = &step.applied
     {
         s.refresh_after(&applied.diff);
+        s.refill_after_route();
         return;
     }
     let cancelled = engine.route_step("route.cancel", &json!({}));

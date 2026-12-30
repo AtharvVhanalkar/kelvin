@@ -1,11 +1,11 @@
 use rune::{Color, Cursor, El, col, el, icon, row, spacer, text};
 
-use super::chrome::{caps, icon_button};
+use super::chrome::{Weight, button_caps, caps, icon_button};
 use super::frame::{self, Frame};
 use super::history;
 use super::hud;
 use super::keymap::Action;
-use super::model::length;
+use super::model::compact_length;
 use super::status_flash::{Field, lit, mark, transient};
 use super::{State, View, icons, mode_chip, tools, view_strip, viewer3d};
 use crate::theme::{LayerPalette, motion, radius, space, step, text as ty};
@@ -119,6 +119,18 @@ fn corner_chips(s: &State) -> Vec<El> {
     {
         chips.push(mode_chip::mode_chip(c, &format!("{name} hidden"), "Show layers").cursor(Cursor::Pointer).hover(c.active).press(c.pressed).on_press(|s: &mut State| s.run(Action::ToggleLayers)));
     }
+    if s.ui.view == View::Board
+        && s.tools.active.is_none()
+        && s.checks.fill.is_none()
+        && s.board_lock().is_none()
+        && !s.view_only()
+        && s.engine.as_ref().is_some_and(|engine| !engine.dirty_zones().is_empty() && engine.stale_pours().next().is_some())
+    {
+        let fill = Action::Command("pcbnew.ZoneFiller.zoneFillAll");
+        chips.push(button_caps(&s.theme.kit, c, "refill-zones", "Refill zones", s.keymap.caps(fill), Weight::Secondary)
+            .help("Copper is out of date. Refill all zones.")
+            .on_press(move |s: &mut State| s.run(fill)));
+    }
     if s.tools.active.is_none() && !super::agentbar::occupies_palette(s) && chips.is_empty() {
         chips.extend(crate::update_notice::notice(s));
     }
@@ -137,9 +149,7 @@ fn corners(s: &State, frame: &Frame) -> El {
         return el().key("status-corners").size(0.0, 0.0);
     }
     let layout = view_strip::corners_for(s, frame.focus_rect(s)[2]);
-    let (grid, unit) = length(s.grid(), s.doc.cursor.units);
-    let grid = if grid.contains('.') { grid.trim_end_matches('0').trim_end_matches('.') } else { &grid };
-    let value = format!("{grid} {unit}");
+    let value = compact_length(s.grid(), s.doc.cursor.units);
     let chip = |key: &'static str, open: bool| {
         row().key(key).h(space::ROW_H).px(step::S2).gap(step::S1H).items_center().radius(radius::ROW).fill(if open { c.active } else { Color::TRANSPARENT }).hover(c.hover).press(c.pressed).cursor(Cursor::Pointer).motion(motion::FAST).focusable(true).role("button")
     };
@@ -187,9 +197,7 @@ pub fn view(s: &State, frame: &Frame) -> El {
     }
     let c = &s.theme.c;
     let canvas = !s.manager.shown;
-    let (grid, unit) = length(s.grid(), s.doc.cursor.units);
-    let grid = if grid.contains('.') { grid.trim_end_matches('0').trim_end_matches('.') } else { &grid };
-    let grid_value = format!("{grid} {unit}");
+    let grid_value = compact_length(s.grid(), s.doc.cursor.units);
     let origin = canvas.then(|| s.display_origin_name()).flatten();
     let grid_label = s.tr("Grid");
     let zoom_label = s.tr("Zoom");

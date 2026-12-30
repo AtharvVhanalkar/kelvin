@@ -12,7 +12,7 @@ use crate::shell::{self, State, View, props};
 use crate::theme::{radius, space, stroke, text as ty};
 
 struct Seen {
-    name: String,
+    name: Option<String>,
     rows: Vec<(String, String)>,
 }
 
@@ -70,7 +70,7 @@ impl State {
         };
         let rows: Vec<(String, String)> = groups.iter().flat_map(|group| &group.props).filter_map(|p| Some((p.name.clone(), self.said_value(&p.value)?))).collect();
         let name = rows.iter().find(|(name, _)| name == "Reference").map(|(_, value)| value.clone()).filter(|value| !value.is_empty());
-        Some(Seen { name: name.unwrap_or_else(|| "Item".to_owned()), rows })
+        Some(Seen { name, rows })
     }
 
     fn said_value(&self, value: &PropValue) -> Option<String> {
@@ -119,9 +119,11 @@ impl State {
             return self.note_history_message(description);
         };
         let board = doc == DocId::Board;
-        let name = primary.name.as_str();
+        let name = primary.name.as_deref().unwrap_or_default();
         let several = count > 1;
-        let title = if several {
+        let title = if name.is_empty() {
+            description
+        } else if several {
             let subject = if count == parts {
                 format!("{count} {}", if board { "footprints" } else { "symbols" })
             } else if parts == 1 && connections {
@@ -147,7 +149,7 @@ impl State {
                 _ => format!("{name} removed"),
             }
         };
-        let show = if targets.len() == 1 { format!("Show {name}") } else { "Show".to_owned() };
+        let show = if targets.len() == 1 && !name.is_empty() { format!("Show {name}") } else { "Show".to_owned() };
         if let Some(engine) = &self.engine {
             targets.retain(|&key| engine.design().locate(doc, key).is_some());
         }

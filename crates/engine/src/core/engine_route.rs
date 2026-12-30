@@ -319,7 +319,10 @@ impl Engine {
         let label = "Routing".to_string();
         let diff = self.diff(&pickers);
         let clean = self.record(&pickers, &diff);
-        self.push_entry(label.clone(), Author::Human, pickers, Named::default(), runs::Dirty::between(self.dirty_zones.clone(), self.dirty_zones.clone()), clean);
+        let before = self.dirty_zones.clone();
+        pcb_zone_damage::mark_dirty(&self.design, &pickers, &mut self.dirty_zones);
+        let dirty = runs::Dirty::between(before, self.dirty_zones.clone());
+        self.push_entry(label.clone(), Author::Human, pickers, Named::default(), dirty, clean);
         self.edits.note(self.revision, Some(Author::Human), &label, &diff);
         Ok(Applied { revision: self.revision, description: label, diff, output })
     }

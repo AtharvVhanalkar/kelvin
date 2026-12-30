@@ -5,7 +5,6 @@
 
 use std::collections::VecDeque;
 
-use kelvin_engine::action::grid_helper::GridHelperGrids;
 use kelvin_engine::core::{Call, CommandError};
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
@@ -27,6 +26,8 @@ mod bodies;
 pub(in crate::shell) mod nudge;
 pub(super) use autoroute::{apply_autoroute, commit_routes};
 mod ghost;
+mod pointer;
+use pointer::{drag_fix_args, move_args, pointer_args, snapped};
 mod ribbon;
 mod inspector;
 mod loan;
@@ -214,7 +215,7 @@ pub fn start(s: &mut State, diff_pair: bool) {
     let Some(point) = s.ui.pointer else { return };
     moved(s, point, Mods::default());
     if diff_pair || !ribbon::begin(s) {
-        begin(s);
+        begin(s, Some((point, Mods::default())));
     }
 }
 
@@ -286,7 +287,7 @@ fn advance(s: &mut State) {
         if let Some(layer) = original {
             s.doc.active_layer = layer;
         }
-        begin(s);
+        begin(s, None);
         if route(s).is_some_and(|r| r.starting.is_some()) {
             return;
         }
@@ -789,6 +790,9 @@ fn shown(s: &mut State, name: &str, result: Result<kelvin_engine::core::RouteSte
                 advance(s);
             }
             refresh_hud(s);
+            if applied && !step.routing && route(s).is_none_or(|r| !r.routing && r.starting.is_none()) {
+                s.refill_after_route();
+            }
             true
         }
         Err(error) => {
@@ -838,13 +842,17 @@ fn highlight(s: &mut State, nets: &[i32]) {
     }
 }
 
-fn begin(s: &mut State) {
+fn begin(s: &mut State, source: Option<([f32; 2], Mods)>) {
     let Some(&(cursor, _)) = route(s).and_then(|r| r.cursor.as_ref()) else { return };
     let Some(layer) = s.doc.layer(s.doc.active_layer).map(|l| l.name.clone()) else { return };
     let via = route(s).is_some_and(|r| std::mem::take(&mut r.start_with_via));
     let diff_pair = route(s).is_some_and(|r| r.diff_pair);
     let mode = s.tools.router_mode.name();
-    let args = json!({ "at": at(s, cursor), "layer": layer, "via": via, "mode": mode, "diff_pair": diff_pair });
+    let mut args = source.map_or_else(|| json!({ "at": at(s, cursor) }), |(point, mods)| pointer_args(s, cursor, point, mods));
+    args["layer"] = json!(layer);
+    args["via"] = json!(via);
+    args["mode"] = json!(mode);
+    args["diff_pair"] = json!(diff_pair);
     if start_lent(s, "route.start", args.clone(), cursor) {
         return;
     }
@@ -867,7 +875,7 @@ pub fn prime(s: &mut State, point: [f32; 2], mods: Mods) {
         return;
     }
     moved(s, point, mods);
-    begin(s);
+    begin(s, Some((point, mods)));
 }
 
 pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
@@ -877,23 +885,12 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     moved_to(s, point, mods, true)
 }
 
-fn snapped(s: &mut State, point: [f32; 2], mods: Mods) -> Option<V2> {
-    let mut snapper = route(s).map(|r| r.snapper.clone()).unwrap_or_default();
-    let kind = if route(s).is_some_and(|r| r.placing_via) { GridHelperGrids::Vias } else { GridHelperGrids::Wires };
-    let (cursor, anchor) = grid::best_snap_on(s, world(s, point), mods, &mut snapper, &|_| true, kind);
-    let r = route(s)?;
-    r.snapper = snapper;
-    r.cursor = Some((cursor, anchor));
-    r.moved = r.dragging;
-    Some(cursor)
-}
-
 fn moved_to(s: &mut State, point: [f32; 2], mods: Mods, lending: bool) -> bool {
     forget_ended(s);
     let Some(cursor) = snapped(s, point, mods) else { return false };
     let Some(r) = route(s) else { return false };
     if r.routing || r.starting.is_some() {
-        let args = move_args(at(s, cursor), mods);
+        let args = move_args(pointer_args(s, cursor, point, mods), mods);
         if lending && s.waker.is_some() && !s.loads_wait {
             send_move(s, args);
         } else {
@@ -928,22 +925,14 @@ pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
                     step(s, "route.drag_fix", drag_fix_args(at(s, cursor), mods));
                 }
             } else if !r.routing {
-                begin(s);
+                begin(s, Some(([d.x, d.y], mods)));
             } else if clicks >= 2 {
                 step(s, "route.finish", json!({}));
             } else {
-                step(s, "route.fix", json!({ "at": at(s, cursor) }));
+                step(s, "route.fix", pointer_args(s, cursor, [d.x, d.y], mods));
             }
         }
     }
-}
-
-pub(super) fn move_args(at: Value, mods: Mods) -> Value {
-    json!({ "at": at, "push_parts": mods.alt })
-}
-
-pub(super) fn drag_fix_args(at: Value, mods: Mods) -> Value {
-    json!({ "at": at, "commit_anyway": mods.cmd })
 }
 
 pub fn cancel(s: &mut State) {

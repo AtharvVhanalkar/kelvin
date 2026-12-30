@@ -524,10 +524,26 @@ impl State {
         if !self.may_send_away() {
             return false;
         }
-        let calls = vec![call.clone()];
-        match self.engine_command(&calls, false) {
+        self.send_single(call.clone(), false);
+        true
+    }
+
+    pub(super) fn refill_after_route(&mut self) {
+        if self.ui.pcbnew.editing_auto_fill_zones && self.engine.as_ref().is_some_and(|engine| !engine.dirty_zones().is_empty()) {
+            let call = Call { command: "zone.fill_dirty".into(), args: json!({}) };
+            if self.may_go_away() {
+                self.send_single(call, true);
+            } else if let Err(why) = self.engine_apply_with(call, true) {
+                self.say(Kind::Refusal { near: None }, "Zones need a refill", why);
+            }
+        }
+    }
+
+    fn send_single(&mut self, call: Call, append_undo: bool) {
+        let calls = vec![call];
+        match self.engine_command(&calls, append_undo) {
             Ok(command) => {
-                let preview = if self.hide_deleted(call) { Preview::Hidden } else { Preview::None };
+                let preview = if self.hide_deleted(&calls[0]) { Preview::Hidden } else { Preview::None };
                 self.send_away(preview, None, move |engine| {
                     let applied = command.run(engine);
                     Returned::Call(calls, applied)
@@ -535,7 +551,6 @@ impl State {
             }
             Err(error) => self.say(Kind::Refusal { near: None }, "Not done", error),
         }
-        true
     }
 
     pub(crate) fn send_history_away(&mut self, redo: bool) -> bool {

@@ -2,9 +2,9 @@ use kelvin_app::canvas::guides::{Ray, Slant, Slanted};
 use kelvin_engine::geom::V2;
 use rune::{El, LineCap, Shape};
 
-use super::{CASING, LINE, TICK, length_pill, tidy};
+use super::{CASING, LINE, TICK, length_pill};
 use crate::shell::State;
-use crate::shell::model::{field_angle, length_text};
+use crate::shell::model::{compact_length, field_angle};
 use crate::shell::tools::draw_marks::{dashed, value_pill};
 use crate::shell::tools::screen;
 
@@ -26,7 +26,7 @@ fn degrees(ray: &Ray) -> f64 {
 }
 
 fn said(s: &State, nm: f64) -> String {
-    tidy(&length_text((nm / ROUND).round() as i64 * ROUND as i64, s.doc.cursor.units))
+    compact_length((nm / ROUND).round() as i64 * ROUND as i64, s.doc.cursor.units)
 }
 
 fn words(s: &State, slanted: &Slanted) -> Vec<String> {

@@ -7,12 +7,13 @@ use kelvin_engine::pcb::footprint::Footprint;
 use kelvin_engine::pcb::item_bbox::pad_bbox;
 use kelvin_engine::pcb::impedance::{track_impedance, LineModel, NoImpedance, TrackImpedance};
 use kelvin_engine::router::pns_kicad_iface::{PreviewItem, PreviewShape};
+use kelvin_engine::router::pns_via::ViaType;
 use kelvin_engine::router::router_tool::{RouteMeter, RouteNet};
 use rune::{El, LineCap, Shape, canvas, col, el, row, text};
 
 use super::super::State;
 use super::super::chrome::{Cut, surface};
-use super::super::model::LayerId;
+use super::super::model::{LayerId, compact_length};
 use super::box_grid::BoxGrid;
 use super::{board, editor, measure, screen, world};
 use crate::theme::{motion, radius, step, text as ty};
@@ -25,7 +26,6 @@ const WIDTH: f32 = 204.0;
 const PAD_Y: f32 = 7.0;
 const GAP: f32 = 2.0;
 const ROW: f32 = 16.0;
-const SMALL_ROW: f32 = 14.0;
 const VIOLATION: i32 = -100;
 const SMALLEST_CLEARANCE: f64 = 1.0;
 const LOOK_BACK: f32 = 60.0;
@@ -222,10 +222,18 @@ pub fn halos(s: &State, hud: &Hud) -> Vec<El> {
     vec![canvas(ring).key("route-halo-ring").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).transition(motion::at_once())]
 }
 
+pub struct ViaLines {
+    pub target: LayerId,
+    pub title: String,
+    pub size: String,
+}
+
 pub struct Lines {
+    pub via: Option<ViaLines>,
     pub layer: String,
     pub length: String,
-    pub size: String,
+    pub width: String,
+    pub gap: Option<String>,
     pub impedance: Option<String>,
     pub model: String,
     pub pad_exits: &'static str,
@@ -248,10 +256,7 @@ pub fn lines(s: &State, hud: &Hud) -> Option<Lines> {
     let board = s.board()?;
     let units = measure::units(s);
     let length = |nm: i64| measure::dimension_label("", nm as f64, units, true);
-    let size = match meter.pair_gap {
-        None => format!("{} wide", length(i64::from(meter.width))),
-        Some(gap) => format!("{} wide, {} gap", measure::dimension_label("", f64::from(meter.width), units, false), length(i64::from(gap))),
-    };
+    let size = |nm: i32| compact_length(i64::from(nm), s.doc.cursor.units);
     let (impedance, model) = match &hud.impedance {
         Some(Ok(z)) => {
             let kind = if meter.pair_gap.is_some() { " diff" } else { "" };
@@ -287,7 +292,23 @@ pub fn lines(s: &State, hud: &Hud) -> Option<Lines> {
         format!("{} traces, {}", meter.nets.len(), measure::short_range(shortest as f64, longest as f64, units))
     });
     let pad_exits = if meter.pad_entry { "Straight pad exits" } else { "Free pad exits" };
-    Some(Lines { layer: board.layer_name(meter.layer).to_string(), length: length(meter.length), size, impedance, model, pad_exits, total, pair, ribbon })
+    let via = meter.via.as_ref().map(|via| {
+        let kind = match via.kind {
+            ViaType::Blind => "Blind via",
+            ViaType::Buried => "Buried via",
+            ViaType::Microvia => "Microvia",
+            ViaType::Through | ViaType::NotDefined => "Via",
+        };
+        let layer = board.layer_name(via.target);
+        let diameter = size(via.diameter);
+        let drill = size(via.drill);
+        ViaLines {
+            target: LayerId(via.target.0 as u8),
+            title: format!("{kind} to {layer}"),
+            size: format!("Ø{diameter} · {drill} drill"),
+        }
+    });
+    Some(Lines { via, layer: board.layer_name(meter.layer).to_string(), length: length(meter.length), width: size(meter.width), gap: meter.pair_gap.map(size), impedance, model, pad_exits, total, pair, ribbon })
 }
 
 fn highlighted(s: &State) -> Vec<El> {
@@ -358,13 +379,24 @@ pub fn card(s: &State, hud: &Hud, blocked: Option<&str>, cursor: V2, items: &[Pr
     let figure = |words: String, color| el().child(text(words).font(ty::FIGURE).color(color));
     let strong = |words: String| el().child(text(words).font(ty::LABEL_STRONG.features("'tnum' 1")).color(c.ink));
     let between = |left: El, right: El| row().h(ROW).items_center().justify_between().gap(8.0).child(left).child(right);
-    let swatch = el().w(8.0).h(8.0).radius(radius::MARK).fill(s.layer_color(LayerId(meter.layer.0 as u8))).a11y_hidden();
-    let layer = row().items_center().gap(6.0).min_w(0.0).child(swatch).child(Cut::Middle.text(lines.layer).font(ty::LABEL_STRONG).color(c.ink));
+    let layer_label = |id, name| {
+        let swatch = el().w(8.0).h(8.0).radius(radius::MARK).fill(s.layer_color(id)).a11y_hidden();
+        row().items_center().gap(6.0).min_w(0.0).child(swatch).child(Cut::Middle.text(name).font(ty::LABEL_STRONG).color(c.ink))
+    };
+    let layer = layer_label(LayerId(meter.layer.0 as u8), lines.layer);
     let ohms = lines.impedance.unwrap_or_default();
-    let size = el().min_w(0.0).child(Cut::Tail.text(lines.size).font(ty::FIGURE).color(c.ink_muted));
+    let size = match lines.gap {
+        Some(gap) => format!("{} wide, {gap} gap", lines.width),
+        None => format!("{} wide", lines.width),
+    };
+    let size = el().min_w(0.0).child(Cut::Tail.text(size).font(ty::FIGURE).color(c.ink_muted));
     let one_line = |words: String, font, color| row().items_center().min_w(0.0).child(Cut::Middle.text(words).font(font).color(color));
     let named = if lines.ribbon.is_some() { Vec::new() } else { highlighted(s) };
     let mut rows: Vec<(f32, El)> = named.into_iter().map(|name| (ROW, name)).collect();
+    if let Some(via) = lines.via {
+        rows.push((ROW, layer_label(via.target, via.title)));
+        rows.push((ROW, one_line(via.size, ty::FIGURE, c.ink_muted)));
+    }
     match lines.pair {
         Some(pair) => {
             let [p, n] = pair.nets;
@@ -381,13 +413,8 @@ pub fn card(s: &State, hud: &Hud, blocked: Option<&str>, cursor: V2, items: &[Pr
         None => {
             rows.push((ROW, between(layer, strong(lines.length))));
             rows.push((ROW, between(size, figure(ohms, c.ink))));
-            if let Some(total) = lines.total {
-                rows.push((ROW, one_line(total, ty::FIGURE, c.ink_muted)));
-            }
         }
     }
-    rows.push((SMALL_ROW, one_line(lines.model, ty::MICRO, c.ink_muted)));
-    rows.push((SMALL_ROW, one_line(lines.pad_exits.to_owned(), ty::MICRO, c.ink_muted)));
     let finish = s.keymap.caps(crate::shell::keymap::Action::RouteAttemptFinish).join(" ");
     if !ghost.is_empty() && !finish.is_empty() {
         rows.push((ROW, between(strong(format!("{finish} finishes it")), figure(ghost_words(s, ghost), c.ink_muted))));
