@@ -6,7 +6,7 @@ use kelvin_engine::assembly::{Loaded, Role, Shape};
 use kelvin_engine::fab::{bundle, checks::Level, house::{House, safe_name}};
 use kelvin_engine::geom::V2;
 use kelvin_engine::pcb::{export::{DateTime, archive, step::{mesh_formats::write_stl, model::{Body, Material, Part}}}, model3d::step::load_text};
-use sha2::{Digest, Sha256};
+use kelvin_engine::project::backup::sha256_hex;
 
 type Files = BTreeMap<String, Vec<u8>>;
 
@@ -51,6 +51,7 @@ pub(crate) fn collect(product: &Loaded, scratch: &Path, files: &mut Files, notes
         }
     }
     let mut specs = String::new();
+    let saved = crate::enclosure::saved(&product.dir);
     for (i, t) in product.assembly.things.iter().filter(|t| t.role == Role::Case).enumerate() {
         let Some(Shape::Step { file }) = &t.shape else {
             errors.push(format!("Attach a STEP file for {} to make the case.", t.id));
@@ -66,11 +67,16 @@ pub(crate) fn collect(product: &Loaded, scratch: &Path, files: &mut Files, notes
         let stem = format!("case/{:02}-{}", i+1, safe_name(&t.id));
         files.insert(format!("{stem}.step"), bytes);
         files.insert(format!("{stem}.stl"), stl);
-        let spec = t.supply.as_ref().map_or("", |s| s.note.as_str());
-        specs.push_str(&format!("{stem}  {}\nMaterial, process and colour: {spec}\n", t.name));
-        if spec.is_empty() {
+        let piece = path.file_stem().and_then(|v| v.to_str()).unwrap_or_default();
+        let finish = |key: &str| saved.as_ref().and_then(|s| s.request[key][piece].as_str()).unwrap_or("confirm");
+        let supplied = t.supply.as_ref().map_or("", |s| s.note.as_str());
+        let spec = if supplied.is_empty() {
+            format!("Material: {}. Process: {}. Colour: {}.", finish("materials"), finish("process"), finish("colors"))
+        } else { format!("Material, process and colour: {supplied}") };
+        specs.push_str(&format!("{stem}  {}\n{spec}\n", t.name));
+        if spec.contains("confirm") {
             notes.push(format!("Unchecked: confirm material, process and colour for {}.", t.id));
-            specs.push_str("Confirm all three before production.\n");
+
         }
     }
     if specs.is_empty() { errors.push("Add the enclosure STEP files before packing.".into()); }
@@ -78,22 +84,29 @@ pub(crate) fn collect(product: &Loaded, scratch: &Path, files: &mut Files, notes
     Ok(())
 }
 
-pub(crate) fn write(path: &Path, mut files: Files) -> Result<(), String> {
+pub(crate) fn pack(mut files: Files) -> Result<Vec<u8>, String> {
     let mut manifest = String::new();
     for (name, bytes) in &files {
-        manifest.push_str(&format!("{:x}  {name}\n", Sha256::digest(bytes)));
+        manifest.push_str(&format!("{}  {name}\n", sha256_hex(bytes)));
     }
     files.insert("SHA256SUMS".into(), manifest.into_bytes());
     let entries: Vec<_> = files.iter().map(|(name, data)| (name.as_str(), data.as_slice())).collect();
     let zip = archive::zip(&entries, &DateTime::now()).map_err(|_| "The package exceeds ZIP limits.")?;
+    let read = archive::unzip(&zip).ok_or("Cannot reopen the package.")?;
+    if read.len() != files.len() || read.into_iter().collect::<Files>() != files {
+        return Err("The archived files differ from the manifest. Check the source files.".into());
+    }
+    Ok(zip)
+}
+
+pub(crate) fn write(path: &Path, zip: &[u8]) -> Result<(), String> {
     let mut out = fs::File::create_new(path).map_err(|e| format!("Choose a new ZIP path. {}: {e}", path.display()))?;
     let result = (|| {
         use std::io::Write;
-        out.write_all(&zip).and_then(|_| out.sync_all()).map_err(|e| e.to_string())?;
+        out.write_all(zip).and_then(|_| out.sync_all()).map_err(|e| e.to_string())?;
         drop(out);
         let bytes = fs::read(path).map_err(|e| e.to_string())?;
-        let read = archive::unzip(&bytes).ok_or("Cannot reopen the package.")?;
-        if read.len() != files.len() || read.into_iter().collect::<Files>() != files {
+        if bytes != zip {
             return Err("The written files differ from the manifest. Check the disk.".to_string());
         }
         Ok(())

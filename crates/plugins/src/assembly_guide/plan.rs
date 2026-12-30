@@ -10,12 +10,14 @@ pub(super) struct Operation {
     pub parts: Table,
     pub links: Vec<String>,
     pub review: Option<String>,
+    pub removed: bool,
 }
 
 fn orientation(p: Pose) -> String {
     let [x, y, z] = p.at;
     let [a, b, c] = p.turn;
-    format!("({x:.2}, {y:.2}, {z:.2}) mm, turns ({a}, {b}, {c}) deg")
+    if p.turn == [0.; 3] { format!("({x}, {y}, {z}) mm, top face up") }
+    else { format!("({x}, {y}, {z}) mm, turns ({a}, {b}, {c}) deg") }
 }
 
 fn item(t: &Thing, lid: bool, lid_screw: bool) -> (u8, String, String) {
@@ -35,20 +37,25 @@ fn item(t: &Thing, lid: bool, lid_screw: bool) -> (u8, String, String) {
     };
     let holes = t.holes.iter().map(ToString::to_string).collect::<Vec<_>>();
     let mut text = format!("{verb} {}. {note}", t.name);
-    if let Some(Shape::Screw { thread, length, .. }) = t.shape {
+    if let Some(Shape::Screw { thread, length, .. }) = t.shape && !t.name.contains(&format!("M{thread}")) {
         text.push_str(&format!(" Use M{thread} x {length} mm screws."));
+    }
+    if matches!(t.role, Role::Screw | Role::Insert | Role::Nut | Role::Washer) && !t.places.is_empty() && t.places.iter().all(|p| p.turn_only([0.,0.,1.])[2] < -0.99) {
+        text.push_str(" Fit from below.");
     }
     if !holes.is_empty() { text.push_str(&format!(" Use {}.", holes.join(", "))); }
     if !t.grips.is_empty() { text.push_str(&format!(" Engage {}.", t.grips.join(", "))); }
-    for (i, pose) in t.places.iter().enumerate() {
-        text.push_str(&format!(" {}: {}.", i + 1, orientation(*pose)));
+    if t.holes.len() != t.places.len() || t.places.iter().any(|p| p.turn_only([0.,0.,1.])[2].abs() < 0.99) {
+        for (i, pose) in t.places.iter().enumerate() {
+            text.push_str(&format!(" {}: {}.", i + 1, orientation(*pose)));
+        }
     }
     (rank, format!("{verb} {}", t.id), text)
 }
 
 fn key(row: &Row) -> (String, String, String) {
-    let name = if row.number.is_empty() { row.name.clone() } else { String::new() };
-    (name, row.maker.clone(), row.number.clone())
+    if row.number.is_empty() { (row.name.clone(), row.note.clone(), String::new()) }
+    else { (String::new(), String::new(), row.number.clone()) }
 }
 
 pub(super) fn parts(rows: &[Row]) -> Table {
@@ -90,7 +97,7 @@ pub(super) fn build(product: &Loaded, units: u32, rows: &[Row]) -> Result<Vec<Op
             text.push_str(&format!(" Align {} with the {} opening.", o.part, format!("{:?}", o.face).to_lowercase()));
         }
         let parts = bom::rows(&one, units);
-        let id = signature(&board.id, &(board, &text, bom::rows(&one, 1)))?;
+        let id = signature(&format!("board:{}", board.id), &(board, &text, bom::rows(&one, 1)))?;
         planned.push((30, Step { id, title: format!("Place {}", board.id), text, shows: vec![board.id.clone()], edited: false }, parts, vec![]));
     }
     for t in &a.things {
@@ -99,11 +106,20 @@ pub(super) fn build(product: &Loaded, units: u32, rows: &[Row]) -> Result<Vec<Op
         one.assembly.boards.clear();
         one.assembly.things = vec![t.clone()];
         one.assembly.links.clear();
-        let (rank, title, text) = item(t, lids.contains(&t.id), t.grips.iter().any(|id| lids.contains(id)));
+        let (rank, title, mut text) = item(t, lids.contains(&t.id), t.grips.iter().any(|id| lids.contains(id)));
         let links: Vec<_> = a.links.iter().filter(|l| l.thing.as_ref() == Some(&t.id)).collect();
-        let id = signature(&t.id, &(t, &links))?;
+        let model = match &t.shape {
+            Some(Shape::Step { file }) => Some(digest(&std::fs::read(product.dir.join(file)).map_err(|e| format!("Check {file}: {e}"))?)),
+            _ => None,
+        };
+        let id = signature(&format!("item:{}", t.id), &(t, &links, model))?;
         let parts = bom::rows(&one, units);
         let count = t.quantity.map_or(t.places.len().max(1), |n| n as usize);
+        let wires: usize = links.iter().filter(|l| l.kind == LinkKind::Wires).map(|l| l.pins.len()).sum();
+        if wires > 0 {
+            text = format!("With power off, connect each {} as shown. Check both ends against the table before applying power.", t.name);
+        }
+        if wires > 0 && wires != count { return Err(format!("{} has {wires} wire pairs but {count} wires. Check the parts list.", t.id)); }
         if count == 0 || count < t.places.len() || parts.iter().map(|p| p.per_unit as usize).sum::<usize>() != count {
             return Err(format!("Check the quantity and placements for {}.", t.id));
         }
@@ -114,13 +130,9 @@ pub(super) fn build(product: &Loaded, units: u32, rows: &[Row]) -> Result<Vec<Op
             if !a.things.iter().any(|t| t.id == *id) { return Err(format!("Add {id} to the parts list for {}.", link.id)); }
             continue
         }
-        let text = match link.kind {
-            LinkKind::Mate => "Align pin 1 on both connectors. Press straight in.",
-            LinkKind::Cable => "Check the cable direction against the pin table. Seat both ends.",
-            LinkKind::Wires => "Keep power off. Route each wire before cutting. Add slack for bends and stripping. Check both ends against the table.",
-        };
+        let text = "Align pin 1 on both connectors. Press straight in.";
         let shows = link.pins.iter().flatten().map(|pin| pin.part.board.clone()).collect::<BTreeSet<_>>().into_iter().collect();
-        let step = Step { id: signature(&link.id, link)?, shows, title: format!("Connect {}", link.id), text: text.into(), edited: false };
+        let step = Step { id: signature(&format!("link:{}", link.id), link)?, shows, title: format!("Connect {}", link.id), text: text.into(), edited: false };
         planned.push((60, step, vec![], vec![link.id.clone()]));
     }
     planned.sort_by_key(|op| op.0);
@@ -134,7 +146,7 @@ pub(super) fn build(product: &Loaded, units: u32, rows: &[Row]) -> Result<Vec<Op
         }
         let mut review = None;
         let base = step.id.rsplit_once('#').expect("generated id").0;
-        if let Some(i) = old.iter().position(|s| s.id == base || s.id.rsplit_once('#').is_some_and(|(id, _)| id == base)) {
+        if let Some(i) = old.iter().position(|s| s.id == base || base.split_once(':').is_some_and(|(_, id)| id == s.id) || s.id.rsplit_once('#').is_some_and(|(id, _)| id == base)) {
             let edit = old.remove(i);
             if edit.id != step.id { review = Some(format!("Review the edited step for {base}. Its parts or instructions changed.")); }
             step.title = edit.title;
@@ -142,11 +154,11 @@ pub(super) fn build(product: &Loaded, units: u32, rows: &[Row]) -> Result<Vec<Op
             step.edited = true;
             step.id = edit.id;
         }
-        ops.push(Operation { step, parts: parts(&used), links, review });
+        ops.push(Operation { step, parts: parts(&used), links, review, removed: false });
     }
     for step in old {
         let review = Some(format!("Review the removed item in '{}'. Do not follow this step.", step.title));
-        ops.insert(0, Operation { step, parts: parts(&[]), links: vec![], review });
+        ops.insert(0, Operation { step, parts: parts(&[]), links: vec![], review, removed: true });
     }
     if let Some((part, n)) = remaining.iter().find(|(_, n)| **n != 0) {
         return Err(format!("The steps and parts list differ by {n} for {part:?}. Check the assembly."));

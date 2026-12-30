@@ -1,0 +1,72 @@
+use std::path::Path;
+
+use kelvin_ax::assembly;
+use kelvin_engine::assembly::{Loaded, Severity, bom};
+use kelvin_render::model3d::assembly::{Shot, caches, picture};
+use serde_json::{Value, json};
+
+pub const USAGE: &str = "usage: kelvin assembly check FILE [--json]
+       kelvin assembly trace FILE NET_OR_PIN [--json]
+       kelvin assembly bom FILE [--units N] [--json]
+       kelvin assembly guide FILE [-o DIR] [--units N] [--letter] [--save-steps]
+       kelvin assembly package FILE [-o FILE.zip] [--units N] [--letter]
+       kelvin assembly picture FILE -o IMAGE.png [--hide ID] [--mark ID] [--json]";
+
+fn execute(args: &[&str]) -> Result<(Value, bool), String> {
+    let mut words = args.iter().copied().filter(|word| *word != "--json");
+    let command = words.next().ok_or(USAGE)?;
+    let file = Path::new(words.next().ok_or(USAGE)?);
+    let mut shot = Shot { size: (1600, 1000), tilt_degrees: 35., turn_degrees: 25., hidden: vec![], marked: vec![], apart: 0. };
+    let mut units = 1;
+    let mut output = None;
+    let mut query = None;
+    while let Some(arg) = words.next() {
+        match (command, arg) {
+            ("bom", "--units") => units = words.next().and_then(|n| n.parse::<u32>().ok()).filter(|n| *n > 0).ok_or("Give a positive number of units.")?,
+            ("picture", "--hide") => shot.hidden.push(words.next().ok_or(USAGE)?.to_owned()),
+            ("picture", "--mark") => shot.marked.push(words.next().ok_or(USAGE)?.to_owned()),
+            ("picture", "--output" | "-o") => output = Some(Path::new(words.next().ok_or(USAGE)?)),
+            ("trace", name) if query.is_none() => query = Some(name),
+            _ => return Err(USAGE.into()),
+        }
+    }
+    let product = Loaded::open(file).map_err(|error| format!("Check {}. {error}", file.display()))?;
+    if command != "check" && !product.missing.is_empty() {
+        return Ok((json!(product.missing), true));
+    }
+    match command {
+        "check" => {
+            let report = assembly::check(&product);
+            let failed = report.findings.iter().any(|f| f.severity == Severity::Error);
+            Ok((json!(report), failed))
+        }
+        "trace" => {
+            let name = query.ok_or(USAGE)?;
+            let rows = assembly::trace(&product, name);
+            if rows.is_empty() { return Err(format!("No trace for {name}. Check the net or use board:reference.pin.")); }
+            Ok((json!(rows), false))
+        }
+        "bom" => Ok((json!(bom::rows(&product, units)), false)),
+        "picture" => {
+            let path = output.filter(|path| path.extension().is_some_and(|ext| ext == "png")).ok_or(USAGE)?;
+            let bytes = picture(&product, &mut caches(&product), &shot)?;
+            kelvin_engine::atomic_file::write_output(path, &bytes).map_err(|error| error.to_string())?;
+            Ok((json!({"file":path}), false))
+        }
+        _ => Err(USAGE.into()),
+    }
+}
+
+pub fn run(args: &[&str]) -> i32 {
+    let json = args.contains(&"--json");
+    match execute(args) {
+        Ok((value, failed)) => {
+            if json { println!("{value}"); } else { println!("{value:#}"); }
+            i32::from(failed)
+        }
+        Err(error) => {
+            if json { println!("{}", json!({"error":error})); } else { eprintln!("{error}"); }
+            2
+        }
+    }
+}
