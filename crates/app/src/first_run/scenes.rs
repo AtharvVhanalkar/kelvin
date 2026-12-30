@@ -97,7 +97,8 @@ pub fn kicad(s: &mut State) {
 
 pub fn choose_parts(s: &mut State) {
     kicad(s);
-    s.first_run_choose_parts();
+    s.first_run_toggle(Part::Keys);
+    s.first_run_toggle(Part::Colours);
 }
 
 pub fn two_versions(s: &mut State) {

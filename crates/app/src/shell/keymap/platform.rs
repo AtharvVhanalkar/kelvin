@@ -88,6 +88,17 @@ impl Keymap {
         Keymap::in_settings_dir(preset, user_settings_dir().as_deref())
     }
 
+    pub(crate) fn select(preset: Preset, dir: Option<&Path>, previous: Preset) -> Keymap {
+        let mut keymap = if let Some(dir) = dir {
+            save_preset_in(dir, preset);
+            Self::in_settings_dir(preset, Some(dir))
+        } else {
+            Self::new(preset)
+        };
+        keymap.previous = Some(previous);
+        keymap
+    }
+
     pub fn at_start(settings_dir: Option<&Path>) -> Keymap {
         Keymap::in_settings_dir(settings_dir.map_or(Preset::Kelvin, saved_preset_in), settings_dir)
     }
@@ -118,13 +129,6 @@ impl crate::State {
     }
 
     pub(in crate::shell) fn use_keymap_in(&mut self, preset: Preset, dir: Option<&Path>) {
-        let previous = Some(self.keymap.preset);
-        if let Some(dir) = dir {
-            save_preset_in(dir, preset);
-            self.keymap = Keymap::in_settings_dir(preset, Some(dir));
-        } else {
-            self.keymap = Keymap::new(preset);
-        }
-        self.keymap.previous = previous;
+        self.keymap = Keymap::select(preset, dir, self.keymap.preset);
     }
 }

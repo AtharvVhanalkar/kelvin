@@ -17,7 +17,11 @@ AI is optional. Designing, checking, and exporting a board need no AI, no accoun
 
 ## Turn AI on or off
 
-The first-run screen asks **Use AI in Kelvin?** with three choices: **Agent mode** (bots plan, draw, lay out and check boards with you, and Kelvin opens with them), **Only in the editor** (a chat beside your board) and **No AI**. With the first two it then asks how much electronics you know, so that bots choose their words and questions to suit you. **Preferences > Common > AI and agents** changes both. You can also switch AI off and on from the command palette:
+During a KiCad import, **Use AI in Kelvin?** offers three choices. **Agent mode** opens Kelvin with bots that plan, draw, lay out and check boards. **Only in the editor** keeps the board in front with chat beside it. **No AI** skips the agent setup.
+
+The first two choices show which agent configurations Kelvin can update. You can choose how much technical detail you want in replies. Review those choices before you finish the import.
+
+Use **Preferences > Common > AI and agents** to change either setting later. The command palette also has two shortcuts.
 
 - **Turn AI off** closes the agent bar, stops listening for agents, and ends running sessions. If Kelvin is set up in agents outside it, it then asks **Remove Kelvin from your agents too?** and lists their configuration files. Choose **Remove** or **Keep them**.
 - **Turn AI on** restores them.

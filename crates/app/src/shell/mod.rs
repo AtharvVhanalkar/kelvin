@@ -591,7 +591,7 @@ pub fn init() -> State {
     s.calculator = calculator.map(Box::new);
     s.ui.advanced = kelvin_engine::project::advanced_config::AdvancedConfig::from_user_settings();
     s.load_app_settings();
-    s.check_first_run();
+    s.check_first_run(path.as_deref());
     if let (true, Some((width, height))) = (args.headless(), args.size) {
         s.ui.window_size = [width, height];
         let [_, _, free_w, free_h] = frame::Frame::of(&s, s.ui.window_size).free();
@@ -1337,7 +1337,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         return drawing_sheet_editor::poll(s, now, tx);
     }
     crate::intro::poll(s, now, tx);
-    let first_run = crate::first_run::poll(s, now, tx);
+    let first_run = crate::first_run::poll(s, tx);
     let restyled = s.follow_system_appearance();
     let before = s.ui.now;
     s.ui.now = now;
@@ -1436,11 +1436,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if !modal_open(s) && !s.confirm.is_open() && let Some(compare) = crate::vcs::compare::view(s, cx) {
         return compare.children(palette::menu::text_menu::layer(s, cx.layout_size("compare").unwrap_or([1440.0, 900.0])));
     }
-    let [window_w, window_h] = cx.layout_size("shell").unwrap_or([1440.0, 900.0]);
-    if s.first_run.is_some() {
-        return crate::first_run::root(s, [window_w, window_h], cx.is_reduced_motion());
-    }
     let (width, height) = cx.viewport();
+    if s.first_run.is_some() {
+        return crate::first_run::root(s, [width, height], cx.is_reduced_motion());
+    }
+    let [window_w, window_h] = cx.layout_size("shell").unwrap_or([width, height]);
     let frame = frame::Frame::of(s, [width, height]);
     if s.bots.shown {
         let root = bots::root(s, cx, &frame).children(crate::update_notice::card(s).map(|card| col().pin(None, None, Some(space::EDGE), Some(90.0)).child(card)));

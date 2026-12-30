@@ -5,7 +5,7 @@ The owner approved the 12 before-and-after workflows on 29 December. Integration
 ## In progress
 
 - Integrated selection, command search, clipboard placement, value traversal, input fixes, labels, View only, grouped Checks, safe grid alignment, Undo, draft recovery, [wiring and copper feedback](feel033-wiring.md), [routing and refill](feel033-routing.md), [placement](feel033-place.md) and [board rotation](feel033-rotation.md). Evidence and known limitations follow.
-- [Responsive panels and project view memory](feel033-workspace.md) work in single and split views. Fix the coordinate parser, first launch and title bar. Finish the review of proposed edits and plugin setup. Then replay the integrated candidate.
+- [Responsive panels and project view memory](feel033-workspace.md) work in single and split views. The title bar, coordinate parser and [first launch](feel033-start.md) have working passes. Finish proposal review, setup values and plugin tasks, then replay the integrated candidate.
 - Replay the saved inputs on b670284999 and the candidate using private demo copies. Record real screenshots, failed paths, accessibility output, checks and any platform limitations. A generated mockup does not prove behavior.
 
 ## Evidence
