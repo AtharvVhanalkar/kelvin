@@ -486,6 +486,39 @@ fn waiting_in_a_window(owner: &str, width: f32, height: f32) -> rune::Runtime<St
 }
 
 #[test]
+fn highlighted_chat_text_is_copied_beside_a_board_with_a_selected_part_and_while_the_input_has_the_keyboard() {
+    let mut rt = runtime(1440.0, 900.0);
+    rt.update(|s: &mut State, _| {
+        s.install(open::open(Path::new(crate::test_ref::demo_for("chat-copy", "pic_programmer/pic_programmer.kicad_pro")), s.look(), None).unwrap());
+        s.manager.shown = false;
+        super::scenes::chat(s);
+        s.agent_bar.history.active.turns.last_mut().unwrap().outcome = Outcome::Failed("OpenCode needs an upgrade".into());
+        let part = s.engine.as_ref().unwrap().design().pcb().footprints[0].uuid;
+        s.set_selection(std::collections::HashSet::from([part]));
+    });
+    frames(&mut rt, 30);
+    let clipboard = rune::clipboard::memory();
+    rt.use_clipboard(&clipboard);
+    let [x, y, _, height] = rt.elements().iter().find(|e| e.text.as_deref() == Some("OpenCode needs an upgrade")).expect("the error is on screen").rect;
+    let copy = rune::KeyEvent { key: rune::Key::Command('c'), mods: rune::Mods { cmd: true, ..Default::default() } };
+    for typing in [true, false] {
+        clipboard.set_text("before");
+        if !typing {
+            rt.update(|_, tx| tx.blur());
+        }
+        for _ in 0..3 {
+            rt.pointer_move(x + 8.0, y + height / 2.0);
+            rt.pointer_down(x + 8.0, y + height / 2.0);
+            rt.pointer_up(x + 8.0, y + height / 2.0);
+        }
+        frames(&mut rt, 2);
+        rt.key(copy.clone());
+        frames(&mut rt, 2);
+        assert_eq!(clipboard.text().as_deref().map(String::as_str), Some("OpenCode needs an upgrade"), "typing: {typing}");
+    }
+}
+
+#[test]
 fn closing_the_bar_with_escape_never_settles_a_waiting_proposal() {
     let mut rt = waiting_in_a_window("escape", 1440.0, 900.0);
     let start = u2_x(&rt.state);
