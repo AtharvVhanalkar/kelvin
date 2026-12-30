@@ -286,7 +286,7 @@ fn locate(s: &mut State, tx: &mut Tx) {
             && s.checks.library.selected.as_ref() == Some(&key) && s.checks.running.is_none() && !s.checks_out_of_date() => show_preview(s, tx, path),
         Ok(Some(_)) => s.say(Kind::Info, "Selection changed", "Select the library again to review its links."),
         Ok(None) => {}
-        Err(error) => s.say(Kind::Refusal { near: None }, "Can\u{2019}t open the file picker", error.to_string()),
+        Err(_) => s.say(Kind::Refusal { near: None }, "Can\u{2019}t open the file picker", "Close other dialogs, then try again."),
     };
     match kind {
         LibraryKind::Footprint => tx.open_folder(options, chosen),
