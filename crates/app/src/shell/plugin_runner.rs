@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 
 use kelvin_api::plugin::{ActionHandle, Killer, MAX_OUTPUT_LEN, PluginActionScope, PluginManager, PluginRuntimeType, Spawned, drain, plugin_directories as api_plugin_directories, python_environments_path};
+use kelvin_engine::core::Author;
 use kelvin_engine::project::env_vars::{Environment, stock_data_dir};
 use kelvin_engine::project::pcm::{held_plugin_folders, third_party_path};
 use kelvin_engine::project::user_settings_dir;
@@ -52,6 +53,7 @@ pub struct Plugins {
     icons: Option<Box<HashMap<String, rune::Pixels>>>,
     api_run: Option<Box<ApiRun>>,
     pub(crate) lingering: Vec<Killer>,
+    pub(crate) window_edits: Option<(PathBuf, usize)>,
     #[cfg(test)]
     pub(crate) third_party: Option<PathBuf>,
 }
@@ -637,6 +639,19 @@ impl State {
         false
     }
 
+    fn fold_window_edits(&mut self) {
+        let Some((file, from)) = &mut self.plugins.window_edits else { return };
+        if let Some(engine) = self.engine.as_mut().filter(|engine| engine.design().board.as_ref().is_some_and(|(open, _)| open == file)) {
+            let depth = engine.undo_depth();
+            let own = engine.history_entries().take(depth).enumerate().filter(|(_, (_, author, _))| matches!(author, Author::Human)).last().map_or(0, |(at, _)| at + 1);
+            *from = (*from).min(depth).max(own);
+            engine.merge_undo_since(*from, "Apply Action Script");
+        }
+        if self.plugins.lingering.iter().all(Killer::exited) {
+            self.plugins.window_edits = None;
+        }
+    }
+
     pub(crate) fn plugin_locks_board(&self) -> bool {
         self.plugins.running.as_ref().is_some_and(|run| run.live_from_undo_depth.is_some())
     }
@@ -739,6 +754,7 @@ impl State {
     }
 
     pub fn take_plugin_run(&mut self) -> bool {
+        self.fold_window_edits();
         if let Some(run) = self.plugins.api_run.as_mut() {
             let messages: Vec<String> = run.reports.try_iter().collect();
             let finished = run.handle.thread.is_finished();
@@ -768,6 +784,7 @@ impl State {
         if let Some(depth) = live_from_undo_depth {
             if let Some(engine) = self.engine.as_mut() {
                 engine.merge_undo_since(depth, "Apply Action Script");
+                self.plugins.window_edits = engine.design().board.as_ref().map(|(file, _)| (file.clone(), depth));
             }
             self.sync_api_server();
             let text = if stopped { "Stopped.".to_owned() } else { outcome.map_or_else(|message| message, |()| "Finished.".to_owned()) };

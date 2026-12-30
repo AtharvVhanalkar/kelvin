@@ -125,6 +125,7 @@ pub const BOARD: &[Menu] = &[
     Menu(
         "View",
         &[
+            L("kelvin.View.viewOnly", "View Only"),
             S(
                 "Panels",
                 &[
@@ -377,6 +378,7 @@ pub const SCHEMATIC: &[Menu] = &[
     Menu(
         "View",
         &[
+            L("kelvin.View.viewOnly", "View Only"),
             S(
                 "Panels",
                 &[

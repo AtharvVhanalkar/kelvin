@@ -64,6 +64,7 @@ pub(super) fn bar_key_on(s: &mut State, ev: &rune::KeyEvent, tx: &mut rune::Tx, 
 
 pub(in crate::shell) fn checked(s: &State, action: Action) -> Option<bool> {
     match action {
+        Action::ViewOnly => Some(s.view_only()),
         Action::ToggleInspector => Some(super::super::super::dock::side_visible(s, super::super::super::dock::Side::Right)),
         Action::ToggleLeftDock => Some(super::super::super::dock::side_visible(s, super::super::super::dock::Side::Left)),
         Action::ProjectFiles => Some(super::super::super::dock::files::shown(s)),

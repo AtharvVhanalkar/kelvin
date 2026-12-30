@@ -17,6 +17,7 @@ const TITLE_CHAR_W: f32 = 8.0;
 const TITLE_CHROME_W: f32 = 56.0;
 const RIGHT_UNMEASURED: f32 = 400.0;
 const TOGGLE_BESIDE_TITLE: f32 = space::ROW_H + 8.0;
+const OPEN_TOGGLE_INSET: f32 = 36.0;
 const SPLIT_ANCHOR: &str = "view-split";
 
 pub fn mac_titlebar() -> rune::Titlebar {
@@ -288,15 +289,15 @@ pub fn view(s: &State, cx: &Cx<State>, frame: &Frame) -> El {
     let window_w = cx.layout_size("shell").map_or(1440.0, |[w, _]| w);
     let editing = !s.manager.shown;
     let home = s.manager.shown && s.engine.is_none();
-    let left = if editing { 0.0 } else { frame.sidebar };
+    let left = frame.sidebar;
     let local = |x: f32| x - left;
-    let toggle_x = lead_start(cx);
-    let title_x = if editing { toggle_x + TOGGLE_BESIDE_TITLE } else if left > 0.0 { left + 12.0 } else { bare_title_x(cx, !home) };
+    let toggle_x = (left - OPEN_TOGGLE_INSET).max(lead_start(cx));
+    let title_x = if editing { (left + 12.0).max(toggle_x + TOGGLE_BESIDE_TITLE) } else if left > 0.0 { left + 12.0 } else { bare_title_x(cx, !home) };
     let right_w = cx.layout_size("bar-right").map_or(RIGHT_UNMEASURED, |[w, _]| w);
     let switch_end = window_w - space::EDGE - right_w - GAP;
     let touring = s.tour.is_some();
-    let lock = editing && !touring && (s.engine.is_some() || s.away.is_some());
-    let reserve = if lock { super::view_only::width(s) + GAP } else { 0.0 };
+    let lock = editing && !touring && s.view_only();
+    let reserve = if lock { super::view_only::CHIP_W + GAP } else { 0.0 };
     let switch_start = title_x + TITLE_MIN + reserve + GAP;
     let full = hud::switch_w(s);
     let switch_w = if switch_end - switch_start >= full { full } else { hud::collapsed_w() };

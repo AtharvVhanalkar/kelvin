@@ -129,7 +129,10 @@ fn field_keys(s: &mut State, name: &str, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if matches!(&ev.key, Key::Text(t) if t == "e") && s.ui.inspect.field.text == s.ui.inspect.original && super::tools::inplace::pressed_again(s, tx) {
         return true;
     }
+    let free_text = s.edits_free_text();
     match ev.key {
+        Key::Enter if free_text && (ev.mods.shift || ev.mods.alt) => return false,
+        Key::Up | Key::Down if free_text => return false,
         Key::Enter => {
             if s.commit_edit(tx) {
                 tx.focus(cell_key(name), true);
@@ -178,13 +181,13 @@ fn field(s: &State, name: &str, c: &Colors, unit: Option<String>) -> El {
     let input = text_input(&s.ui.inspect.field, face).color(c.ink)
         .key(FIELD)
         .label(name.to_owned())
-        .single_line()
         .grow(1.0)
         .min_w(0.0)
         .caret(c.accent, c.text_selection)
         .on_edit(|s: &mut State| &mut s.ui.inspect.field)
         .on_input_change(|s: &mut State, _| s.ui.inspect.error = None)
         .on_input_key(move |s: &mut State, ev, tx| field_keys(s, &keys_for, ev, tx));
+    let input = if s.edits_free_text() { input.help("Shift+Enter starts a new line") } else { input.single_line() };
     row().items_center().gap(crate::theme::step::S1).grow(1.0).min_w(0.0)
         .px(space::ROW_PAD)
         .py(3.0)

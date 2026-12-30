@@ -1,8 +1,8 @@
 use kelvin_engine::core::{Engine, VIEW_ONLY};
-use rune::{Color, Cursor, El, Icon, el, icon, row, text};
+use rune::{Cursor, El, el, icon, row, text};
 use rune_kit::glyphs;
 
-use super::chrome::{icon_button, pressable};
+use super::chrome::pressable;
 use super::feedback::Kind;
 use super::keymap::Action;
 use super::{State, tools};
@@ -96,16 +96,7 @@ impl State {
     }
 }
 
-const CHIP_W: f32 = 132.0;
-static UNLOCKED: Icon = Icon {
-    name: "design-unlocked",
-    view: 16.0,
-    body: r#"<rect x="3.5" y="7" width="9" height="7" rx="1" stroke="currentColor"/><path d="M5.5 7V4.5a2.5 2.5 0 0 1 5 0" stroke="currentColor" stroke-linecap="round"/>"#,
-};
-
-pub(super) fn width(s: &State) -> f32 {
-    if s.view_only() { CHIP_W } else { space::ROW_H }
-}
+pub(super) const CHIP_W: f32 = 132.0;
 
 pub(super) fn control(s: &State) -> El {
     let c = &s.theme.c;
@@ -113,16 +104,6 @@ pub(super) fn control(s: &State) -> El {
         tx.instant();
         s.run(Action::ViewOnly);
     };
-    if !s.view_only() {
-        return icon_button(c, "view-only".into(), &UNLOCKED, space::ROW_H, false)
-            .fill(Color::TRANSPARENT)
-            .role("switch")
-            .checked(false)
-            .label("View only")
-            .help("Turn on View only")
-            .help_keys(s.keymap.caps(Action::ViewOnly))
-            .on_press_tx(press);
-    }
     pressable(row().key("view-only").w(CHIP_W).h(space::ROW_H).px(space::ROW_PAD).gap(step::S1H).items_center().radius(radius::CHIP).fill(c.active), c)
         .cursor(Cursor::Pointer)
         .motion(motion::FAST)

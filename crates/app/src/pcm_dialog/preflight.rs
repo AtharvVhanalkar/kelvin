@@ -82,7 +82,7 @@ pub fn checks(package: &Package, version: &PackageVersion, probe: Option<&Probe>
             list.push(if probe.wx { check("wxPython", Ready, "Ready") } else { check("wxPython", Needed, hint) });
         }
         if package.identifier == "com.github.yaqwsx.kikit" {
-            list.push(if probe.kikit { check("KiKit", Ready, "Ready") } else { check("KiKit", Needed, "Install the kikit package in this Python environment.") });
+            list.push(if probe.kikit { check("KiKit", Ready, "Ready") } else { check("KiKit", Needed, format!("In a terminal, run \"{}\" -m pip install kikit", probe.interpreter.display())) });
         }
     }
     if package.identifier == "app.freerouting.kicad-plugin" && probe.is_some() {

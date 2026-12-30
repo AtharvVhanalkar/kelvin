@@ -79,6 +79,15 @@ impl State {
         Doc { schematic: self.ui.view == View::Schematic, units, origin: Some(self.display_origin_transforms()) }
     }
 
+    pub(super) fn edits_free_text(&self) -> bool {
+        use kelvin_engine::properties::ItemRef;
+        if self.ui.inspect.row.as_deref() != Some("Text") {
+            return false;
+        }
+        let picked = self.picked(&self.ui.inspect.ids);
+        !picked.is_empty() && picked.iter().all(|picked| matches!(picked.item, ItemRef::PcbText(_) | ItemRef::PcbTextBox(_) | ItemRef::PcbTableCell(_) | ItemRef::SchText(_) | ItemRef::SchTextBox(_)))
+    }
+
     fn picked(&self, ids: &[Kiid]) -> Vec<Picked<'_>> {
         let Some(engine) = &self.engine else { return Vec::new() };
         let design = engine.design();

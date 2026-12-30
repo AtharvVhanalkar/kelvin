@@ -682,7 +682,13 @@ mod tests {
         let (after, moved) = state(&s);
         assert_eq!(after, depth + 1, "the end of the commit writes one entry");
         assert_ne!(moved, start, "the footprint is where the user dropped it");
-        assert_eq!(s.engine.as_mut().unwrap().undo().expect("the entry").description, "Undo Moved by script");
+        s.plugins.window_edits = Some((directory.join("pic_programmer.kicad_pcb"), depth));
+        let second = kelvin_engine::core::Call { command: "item.move".into(), args: serde_json::json!({ "ids": [footprint.to_string()], "dx": 1_000_000, "dy": 0 }) };
+        let agent = kelvin_engine::core::Author::Agent { name: "script".to_owned() };
+        s.engine.as_mut().unwrap().apply(kelvin_engine::core::Transaction { label: "Moved by window".to_owned(), author: agent, calls: vec![second] }).unwrap();
+        s.take_plugin_run();
+        assert_eq!(state(&s).0, depth + 1, "edits from a plugin window that stays open join the run's undo step");
+        assert_eq!(s.engine.as_mut().unwrap().undo().expect("the entry").description, "Undo Apply Action Script");
         let _ = std::fs::remove_dir_all(&directory);
     }
 
