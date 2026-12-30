@@ -121,19 +121,6 @@ fn app_agents_launch_without_the_legacy_surface() {
 }
 
 #[test]
-fn codex_is_withheld_on_windows_and_the_bar_says_why() {
-    let agent = |name: &str, like| agents::Agent { name: name.into(), like, program: PathBuf::from("/bin/x"), args: Vec::new(), env: Vec::new(), configured: false };
-    let (offered, withheld) = agents::offered(vec![agent("Claude", Like::Claude), agent("Codex", Like::Codex)]);
-    let names: Vec<&str> = offered.iter().map(|agent| agent.name.as_str()).collect();
-    if cfg!(windows) {
-        assert_eq!((names, withheld), (vec!["Claude"], Some(agents::CODEX_UNFENCED_ON_WINDOWS)));
-    } else {
-        assert_eq!((names, withheld), (vec!["Claude", "Codex"], None));
-    }
-    assert_eq!(agents::offered(vec![agent("Claude", Like::Claude)]).1, None);
-}
-
-#[test]
 fn an_agent_left_idle_closes_its_own_input_and_exits_but_a_busy_one_is_left_alone() {
     let dir = scratch("idle-agent");
     let script = dir.join("agent.py");

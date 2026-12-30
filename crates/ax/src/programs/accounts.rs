@@ -57,7 +57,7 @@ fn check_dir(path: &Path) -> io::Result<()> {
 }
 
 pub fn list(config: &Path, dirs: &[PathBuf]) -> io::Result<Vec<Agent>> {
-    let mut found = agents::offered(agents::detect(dirs)).0;
+    let mut found = agents::detect(dirs);
     let mut named = Vec::new();
     for agent in &found {
         if matches!(agent.like, Like::Droid | Like::Acp) {
@@ -105,8 +105,7 @@ pub fn add(config: &Path, dirs: &[PathBuf], like: Like, name: &str) -> io::Resul
     if !valid(name) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    let agent = agents::offered(agents::detect(dirs))
-        .0
+    let agent = agents::detect(dirs)
         .into_iter()
         .find(|agent| agent.like == like)
         .ok_or(io::ErrorKind::NotFound)?;
@@ -159,7 +158,7 @@ pub fn sign_in(agent: &Agent) -> Option<String> {
         for (key, value) in &agent.env {
             body.push_str(&format!("$env:{key}={}; ", quote(value)));
         }
-        command.push_str("pwsh -NoProfile -Command ");
+        command.push_str("powershell.exe -NoProfile -Command ");
         command.push_str(&quote(&format!("{body}& {program}{args}")));
     } else {
         command.push_str("/usr/bin/env -i ");
