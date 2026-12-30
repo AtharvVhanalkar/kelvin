@@ -137,7 +137,7 @@ fn run(dir: PathBuf, op: &str, args: Request) -> Result<Made, String> {
     let reply = match op {
         "assembly_read" => read(&product, &args)?,
         "assembly_trace" => json!(trace(&product, args.query.as_deref().ok_or("Give a pin or net.")?)),
-        "assembly_bom" => json!(bom::rows(&product, args.units.unwrap_or(1).checked_sub(1).ok_or("Give a positive quantity.")? + 1)),
+        "assembly_bom" => json!(bom::rows(&product, std::num::NonZeroU32::new(args.units.unwrap_or(1)).ok_or("Give a positive quantity.")?.get())),
         "assembly_check" => {
             let mut report = check(&product);
             report.findings.retain(|f| args.severity.is_none_or(|s| f.severity == s) && args.kind.is_none_or(|k| f.kind == k));
@@ -167,7 +167,9 @@ pub(crate) fn begin(op: &str, engine: &Engine, state: &HostState, args: Value) -
     if op == "assembly_change" {
         state.gate(op)?;
         state.permissions.require(Permission::ProjectWrite, op)?;
-        state.permissions.require(Permission::FilesWrite, op)?;
+        if !matches!(state.permissions.task, Some(crate::policy::Job::Whole | crate::policy::Job::Design)) {
+            state.permissions.require(Permission::FilesWrite, op)?;
+        }
     }
     let args = parse(op, args)?;
     let dir = engine.design().dir.canonicalize().map_err(failed)?;
