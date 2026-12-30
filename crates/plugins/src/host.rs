@@ -273,6 +273,8 @@ fn writes_or_starts(op: &str) -> Option<&'static str> {
         "part_zip" => "kelvin.parts.importZip",
         "part_create" => "kelvin.parts.create",
         "blender_open" => "kelvin.blender.open",
+        "assembly_guide" => "kelvin.assembly.guide",
+        "assembly_package" => "kelvin.assembly.package",
         "assembly_change" => "kelvin.assembly.change",
         "case_build" => "kelvin.case.build",
         _ => return None,

@@ -1,4 +1,4 @@
-use kelvin_engine::assembly::{LinkKind, Loaded, PinRef};
+use kelvin_engine::assembly::{LinkKind, Loaded, PinRef, Pose, Role, Shape, Thing};
 
 use kelvin_engine::assembly::wiring::nominal_voltage;
 use super::Table;
@@ -6,7 +6,8 @@ use super::Table;
 fn endpoint(product: &Loaded, pin: &PinRef) -> Option<(String, [f64; 3])> {
     let (link, board, part) = product.part(&pin.part)?;
     let pad = part.pads.iter().find(|p| p.number == pin.pin)?;
-    Some((board.net_name(pad.net).to_owned(), link.world(pad.pos, 0.0)))
+    let z = if part.layer == kelvin_engine::pcb::layer::B_CU { -f64::from(board.design.board_thickness) / 1e6 } else { 0. };
+    Some((board.net_name(pad.net).to_owned(), link.world(pad.pos, z)))
 }
 
 fn colour(net: &str, index: usize) -> &'static str {
@@ -67,7 +68,6 @@ pub(super) fn test(product: &Loaded) -> String {
 }
 
 pub(super) fn markers(product: &Loaded, links: &[String]) -> Option<kelvin_engine::assembly::Thing> {
-    use kelvin_engine::assembly::{Pose, Role, Shape, Thing};
     let places: Vec<_> = product.assembly.links.iter().filter(|link| links.contains(&link.id))
         .flat_map(|link| link.pins.iter().flatten())
         .filter_map(|pin| {
@@ -81,4 +81,19 @@ pub(super) fn markers(product: &Loaded, links: &[String]) -> Option<kelvin_engin
     let mut id = "guide-pins".to_owned();
     while product.boards.contains_key(&id) || product.assembly.things.iter().any(|t| t.id == id) { id.push('_'); }
     Some(Thing { id, name: "Pin locations".into(), role: Role::Other, shape: Some(Shape::Tube { outer: 1.9, inner: 0.85, length: 0.3 }), places, quantity: None, holes: vec![], grips: vec![], supply: None })
+}
+
+pub(super) fn include_loose_parts(product: &mut Loaded) -> Result<(), String> {
+    let a = &mut product.assembly;
+    let mut ids: std::collections::BTreeSet<_> = a.boards.iter().map(|b| b.id.clone()).chain(a.things.iter().map(|t| t.id.clone())).chain(a.links.iter().map(|l| l.id.clone())).collect();
+    for link in &mut a.links {
+        if link.thing.is_some() || link.kind == LinkKind::Mate { continue }
+        let mut id = format!("{}-leads", link.id);
+        while !ids.insert(id.clone()) { id.push('_'); }
+        let (name, count) = if link.kind == LinkKind::Wires { ("Wire", link.pins.len()) } else { ("Cable", 1) };
+        let quantity = u32::try_from(count).map_err(|_| "Reduce the wire count.")?;
+        link.thing = Some(id.clone());
+        a.things.push(Thing { id, name: format!("{name} for {}", link.id), role: Role::Cable, shape: None, places: vec![], quantity: Some(quantity), holes: vec![], grips: vec![], supply: None });
+    }
+    Ok(())
 }

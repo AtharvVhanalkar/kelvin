@@ -66,6 +66,7 @@ struct Request {
     kind: Option<Kind>,
     query: Option<String>,
     units: Option<u32>,
+    letter: bool,
 }
 
 fn read(product: &Loaded, args: &Request) -> Result<Value, String> {
@@ -143,6 +144,12 @@ fn run(dir: PathBuf, op: &str, args: Request) -> Result<Made, String> {
             report.findings.retain(|f| args.severity.is_none_or(|s| f.severity == s) && args.kind.is_none_or(|k| f.kind == k));
             json!(report.findings)
         }
+        "assembly_guide" | "assembly_package" => {
+            let (files, steps) = crate::assembly_guide::generate(&product, args.units.unwrap_or(1), args.letter, op == "assembly_package")?;
+            let mut made = Made::said(json!({"steps":steps.len()}));
+            made.files = files.into_iter().collect();
+            return Ok(made);
+        }
         "assembly_change" => {
             let mut after = product.assembly.clone();
             args.patch.ok_or("Give a patch.")?.apply(&mut after)?;
@@ -164,6 +171,10 @@ fn run(dir: PathBuf, op: &str, args: Request) -> Result<Made, String> {
 pub(crate) fn begin(op: &str, engine: &Engine, state: &HostState, args: Value) -> Result<Work, Failure> {
     state.permissions.require(Permission::BoardRead, op)?;
     state.permissions.require(Permission::FilesRead, op)?;
+    if matches!(op, "assembly_guide" | "assembly_package") {
+        state.gate(op)?;
+        state.permissions.require(Permission::FilesWrite, op)?;
+    }
     if op == "assembly_change" {
         state.gate(op)?;
         state.permissions.require(Permission::ProjectWrite, op)?;

@@ -54,8 +54,8 @@ fn item(t: &Thing, lid: bool, lid_screw: bool) -> (u8, String, String) {
 }
 
 fn key(row: &Row) -> (String, String, String) {
-    let name = if row.number.is_empty() { row.name.clone() } else { String::new() };
-    (name, row.maker.clone(), row.number.clone())
+    if row.number.is_empty() { (row.name.clone(), row.note.clone(), String::new()) }
+    else { (String::new(), String::new(), row.number.clone()) }
 }
 
 pub(super) fn parts(rows: &[Row]) -> Table {
@@ -106,7 +106,7 @@ pub(super) fn build(product: &Loaded, units: u32, rows: &[Row]) -> Result<Vec<Op
         one.assembly.boards.clear();
         one.assembly.things = vec![t.clone()];
         one.assembly.links.clear();
-        let (rank, title, text) = item(t, lids.contains(&t.id), t.grips.iter().any(|id| lids.contains(id)));
+        let (rank, title, mut text) = item(t, lids.contains(&t.id), t.grips.iter().any(|id| lids.contains(id)));
         let links: Vec<_> = a.links.iter().filter(|l| l.thing.as_ref() == Some(&t.id)).collect();
         let model = match &t.shape {
             Some(Shape::Step { file }) => Some(digest(&std::fs::read(product.dir.join(file)).map_err(|e| format!("Check {file}: {e}"))?)),
@@ -116,6 +116,9 @@ pub(super) fn build(product: &Loaded, units: u32, rows: &[Row]) -> Result<Vec<Op
         let parts = bom::rows(&one, units);
         let count = t.quantity.map_or(t.places.len().max(1), |n| n as usize);
         let wires: usize = links.iter().filter(|l| l.kind == LinkKind::Wires).map(|l| l.pins.len()).sum();
+        if wires > 0 {
+            text = format!("With power off, connect each {} as shown. Check both ends against the table before applying power.", t.name);
+        }
         if wires > 0 && wires != count { return Err(format!("{} has {wires} wire pairs but {count} wires. Check the parts list.", t.id)); }
         if count == 0 || count < t.places.len() || parts.iter().map(|p| p.per_unit as usize).sum::<usize>() != count {
             return Err(format!("Check the quantity and placements for {}.", t.id));
@@ -127,11 +130,7 @@ pub(super) fn build(product: &Loaded, units: u32, rows: &[Row]) -> Result<Vec<Op
             if !a.things.iter().any(|t| t.id == *id) { return Err(format!("Add {id} to the parts list for {}.", link.id)); }
             continue
         }
-        let text = match link.kind {
-            LinkKind::Mate => "Align pin 1 on both connectors. Press straight in.",
-            LinkKind::Cable => "Check the cable direction against the pin table. Seat both ends.",
-            LinkKind::Wires => "Keep power off. Route each wire before cutting. Add slack for bends and stripping. Check both ends against the table.",
-        };
+        let text = "Align pin 1 on both connectors. Press straight in.";
         let shows = link.pins.iter().flatten().map(|pin| pin.part.board.clone()).collect::<BTreeSet<_>>().into_iter().collect();
         let step = Step { id: signature(&format!("link:{}", link.id), link)?, shows, title: format!("Connect {}", link.id), text: text.into(), edited: false };
         planned.push((60, step, vec![], vec![link.id.clone()]));
