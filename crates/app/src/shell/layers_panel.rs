@@ -9,6 +9,7 @@ pub mod viewports;
 #[cfg(test)]
 mod foot_tests;
 
+use kelvin_engine::pcb::layer_direction::TrackDirection;
 use kelvin_render::pcb::HighContrastMode;
 use rune::{Color, Cursor, El, col, el, icon, row, spacer, text};
 use rune_kit::{Checkbox, glyphs};
@@ -94,7 +95,8 @@ fn layer_row(s: &State, l: &LayerRow, index: usize) -> El {
     } else {
         color_mark
     };
-    row().key(format!("layer{}", id.0))
+    let direction = (id.is_copper() && s.ui.view == View::Board).then(|| layer_menu::direction(s, id)).flatten();
+    let line = row().key(format!("layer{}", id.0))
         .h(space::ROW_H)
         .pl(8.0)
         .pr(2.0)
@@ -111,10 +113,22 @@ fn layer_row(s: &State, l: &LayerRow, index: usize) -> El {
         .child(color_mark)
         .child(weighted(&l.name, ty::LABEL, ty::LABEL_STRONG, active, ink))
         .child(spacer())
+        .children(direction.map(|direction| {
+            let (mark, words) = match direction {
+                TrackDirection::Horizontal => ("H", "Prefers horizontal tracks"),
+                TrackDirection::Vertical => ("V", "Prefers vertical tracks"),
+            };
+            text(mark).label(words).help(words).font(ty::FIGURE).color(c.ink)
+        }))
         .children((l.opacity != 100).then(|| {
             text(format!("{}%", l.opacity)).help(format!("{}% opacity", l.opacity)).font(ty::FIGURE).color(c.ink)
         }))
-        .child(eye)
+        .child(eye);
+    if id.is_copper() && s.ui.view == View::Board {
+        line.on_secondary_press(move |s: &mut State, at, _| layer_menu::open_on(s, [at.x, at.y], id))
+    } else {
+        line
+    }
 }
 
 fn activate(s: &mut State, id: LayerId) {

@@ -568,6 +568,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::setup::COMPONENT_CLASSES,
     super::setup::CUSTOM_RULES,
     super::setup::LAYERS,
+    super::track_direction::SET_TRACK_DIRECTION,
     super::setup::DEFAULTS,
     super::setup::STACKUP,
     super::setup::FINISH,
