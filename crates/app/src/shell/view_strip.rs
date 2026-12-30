@@ -80,7 +80,7 @@ const SEPARATOR: f32 = 9.0;
 const SLOT: f32 = space::STRIP_GAP;
 const PADDING: f32 = 2.0 * step::S1;
 const CORNER_W: f32 = 120.0;
-const GROUPED_W: f32 = 32.0;
+const COMPACT_W: f32 = 80.0;
 const CORNER_GAP: f32 = 8.0;
 const MIN_PALETTE_W: f32 = 340.0;
 const WIDE_PALETTE_W: f32 = 480.0;
@@ -328,10 +328,13 @@ pub(super) fn bottom_row(s: &State, frame: &frame::Frame, key: &'static str, str
     frame.pin_in_focus(s, stack, None, Some(0.0), Some(frame::PALETTE_BOTTOM), Some(0.0))
 }
 
-pub(super) struct Corners {
-    pub grouped: bool,
-    pub cursor: bool,
-    pub reserve: f32,
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Corners {
+    Menu,
+    Stacked,
+    Compact,
+    Full,
+    Cursor,
 }
 
 fn cursor_w(s: &State) -> f32 {
@@ -341,15 +344,15 @@ fn cursor_w(s: &State) -> f32 {
 pub(super) fn corners_for(s: &State, focus_w: f32) -> Corners {
     let beside = |reserve: f32| focus_w - 2.0 * (space::EDGE + reserve + CORNER_GAP);
     if super::agentbar::occupies_palette(s) && beside(CORNER_W) < super::agentbar::WIDTH {
-        return Corners { grouped: true, cursor: false, reserve: GROUPED_W };
-    }
-    let with_cursor = CORNER_W + CORNER_GAP + cursor_w(s);
-    if beside(with_cursor) >= WIDE_PALETTE_W {
-        Corners { grouped: false, cursor: true, reserve: with_cursor }
+        Corners::Menu
+    } else if beside(CORNER_W + CORNER_GAP + cursor_w(s)) >= WIDE_PALETTE_W {
+        Corners::Cursor
     } else if beside(CORNER_W) >= MIN_PALETTE_W {
-        Corners { grouped: false, cursor: false, reserve: CORNER_W }
+        Corners::Full
+    } else if beside(COMPACT_W) >= 240.0 {
+        Corners::Compact
     } else {
-        Corners { grouped: true, cursor: false, reserve: GROUPED_W }
+        Corners::Stacked
     }
 }
 
@@ -359,5 +362,16 @@ pub(super) fn corners_shown(s: &State, frame: &frame::Frame) -> bool {
 
 pub(super) fn palette_room(s: &State, frame: &frame::Frame) -> f32 {
     let focus_w = frame.focus_rect(s)[2];
-    if corners_shown(s, frame) { (focus_w - 2.0 * (space::EDGE + corners_for(s, focus_w).reserve + CORNER_GAP)).max(0.0) } else { (focus_w - 2.0 * space::EDGE).max(0.0) }
+    let reserve = if corners_shown(s, frame) {
+        match corners_for(s, focus_w) {
+            Corners::Menu => 32.0 + CORNER_GAP,
+            Corners::Stacked => 0.0,
+            Corners::Compact => COMPACT_W + CORNER_GAP,
+            Corners::Full => CORNER_W + CORNER_GAP,
+            Corners::Cursor => CORNER_W + cursor_w(s) + 2.0 * CORNER_GAP,
+        }
+    } else {
+        0.0
+    };
+    (focus_w - 2.0 * (space::EDGE + reserve)).max(0.0)
 }

@@ -5,6 +5,7 @@ use super::frame::{self, Frame};
 use super::history;
 use super::hud;
 use super::keymap::Action;
+use super::view_strip::Corners;
 use super::model::compact_length;
 use super::status_flash::{Field, lit, mark, transient};
 use super::{State, View, icons, mode_chip, tools, view_strip, viewer3d};
@@ -164,14 +165,15 @@ fn corners(s: &State, frame: &Frame) -> El {
         return el().key("status-corners").size(0.0, 0.0);
     }
     let layout = view_strip::corners_for(s, frame.focus_rect(s)[2]);
+    let compact = matches!(layout, Corners::Compact | Corners::Stacked);
     let value = compact_length(s.grid(), s.doc.cursor.units);
     let chip = |key: &'static str, open: bool| {
-        row().key(key).h(space::ROW_H).px(step::S2).gap(step::S1H).items_center().radius(radius::ROW).fill(if open { c.active } else { Color::TRANSPARENT }).hover(c.hover).press(c.pressed).cursor(Cursor::Pointer).motion(motion::FAST).focusable(true).role("button")
+        row().key(key).h(space::ROW_H).px(step::S2).gap(step::S1H).items_center().radius(radius::ROW).fill(if open { c.active } else if compact { c.panel.alpha(0.94) } else { Color::TRANSPARENT }).hover(c.hover).press(c.pressed).cursor(Cursor::Pointer).motion(motion::FAST).focusable(true).role("button")
     };
     let open = |anchor: &str| s.palette.menu.as_ref().is_some_and(|menu| menu.anchor == Some(anchor));
     let mut left: Vec<El> = Vec::new();
     let mut right: Vec<El> = Vec::new();
-    if layout.grouped {
+    if layout == Corners::Menu {
         left.push(icon_button(c, "status-view".into(), &icons::ZOOM_FIT, space::ICON_BUTTON, open("status-view")).label("Grid and zoom").help("Grid and zoom").on_press(|s: &mut State| super::palette::menu::toggle_view(s, "status-view")));
     } else {
         left.push(
@@ -180,15 +182,17 @@ fn corners(s: &State, frame: &Frame) -> El {
                 .help("Grid")
                 .on_press(|s: &mut State| super::palette::menu::toggle_grid(s, "status-grid"))
                 .on_secondary_press(|s: &mut State, _, _| super::palette::menu::toggle_grid(s, "status-grid"))
-                .child(text(s.tr("Grid")).font(ty::LABEL).color(c.ink_muted))
+                .children((!compact).then(|| text(s.tr("Grid")).font(ty::LABEL).color(c.ink_muted)))
                 .child(text(value).font(ty::FIGURE).color(c.ink))
-                .child(icon(&icons::CHEVRON_DOWN, 10.0).color(c.ink_muted)),
+                .children((!compact).then(|| icon(&icons::CHEVRON_DOWN, 10.0).color(c.ink_muted))),
         );
-        if layout.cursor {
+        if layout == Corners::Cursor {
             left.push(text(hud::cursor_sizing(s)).live_text(&s.cursor).font(ty::MONO).color(c.ink_muted).key("rail-cursor"));
         }
-        let fit = s.action_name(Action::ZoomFitObjects);
-        right.push(icon_button(c, "status-fit".into(), &icons::ZOOM_FIT, space::ICON_BUTTON, false).label(&fit).help(fit).help_keys(s.keymap.caps(Action::ZoomFitObjects)).on_press(|s: &mut State| s.run(Action::ZoomFitObjects)));
+        if layout != Corners::Compact {
+            let fit = s.action_name(Action::ZoomFitObjects);
+            right.push(icon_button(c, "status-fit".into(), &icons::ZOOM_FIT, space::ICON_BUTTON, false).label(&fit).help(fit).help_keys(s.keymap.caps(Action::ZoomFitObjects)).on_press(|s: &mut State| s.run(Action::ZoomFitObjects)));
+        }
         right.push(
             chip("status-zoom", open("status-zoom"))
                 .label("Zoom, choose level")
@@ -196,7 +200,7 @@ fn corners(s: &State, frame: &Frame) -> El {
                 .on_press(|s: &mut State| super::palette::menu::toggle_zoom(s, "status-zoom"))
                 .on_secondary_press(|s: &mut State, _, _| super::palette::menu::toggle_zoom(s, "status-zoom"))
                 .child(text("00000%").live_text(&s.zoom).font(ty::FIGURE).color(c.ink).key("rail-zoom"))
-                .child(icon(&icons::CHEVRON_DOWN, 10.0).color(c.ink_muted)),
+                .children((!compact).then(|| icon(&icons::CHEVRON_DOWN, 10.0).color(c.ink_muted))),
         );
     }
     let bar = row().key("status-bar").w_full().h(space::ROW_H).gap(step::S2).items_center().children(left).child(spacer()).children(right);
@@ -206,7 +210,8 @@ fn corners(s: &State, frame: &Frame) -> El {
     let stack = col().key("status-corners")
         .w((frame.focus_rect(s)[2] - 2.0 * space::EDGE).max(0.0))
         .gap(space::BUTTON_GAP).child(row().w_full().justify_end().child(notices(s))).children(modes).children(angle).child(bar);
-    frame.pin_in_focus(s, stack, None, Some(space::EDGE), Some(frame::PALETTE_BOTTOM + (space::CONTROL - space::ROW_H) / 2.0), Some(space::EDGE))
+    let bottom = if layout == Corners::Stacked { frame::ABOVE_PALETTE } else { frame::PALETTE_BOTTOM + (space::CONTROL - space::ROW_H) / 2.0 };
+    frame.pin_in_focus(s, stack, None, Some(space::EDGE), Some(bottom), Some(space::EDGE))
 }
 
 pub fn view(s: &State, frame: &Frame) -> El {

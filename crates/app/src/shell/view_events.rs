@@ -1,6 +1,39 @@
 // Port of KiCad 10.0.8 common/tool/common_tools.cpp (COMMON_TOOLS::GridPreset, ZoomPreset, doZoomToPreset, CenterContents, doCenter).
 
-use super::{State, View};
+use super::{BOARD, FOOTPRINT, GERBER, SHEET, SYMBOL, State};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum View {
+    Board,
+    Schematic,
+    Gerber,
+    Board3d,
+    Footprint,
+    Symbol,
+}
+
+impl View {
+    pub fn name(self) -> &'static str {
+        match self {
+            View::Board => "board",
+            View::Schematic => "schematic",
+            View::Gerber => "Gerber",
+            View::Board3d => "3D",
+            View::Footprint => "footprint",
+            View::Symbol => "symbol",
+        }
+    }
+
+    pub(crate) fn canvas(self) -> usize {
+        match self {
+            View::Board | View::Board3d => BOARD,
+            View::Schematic => SHEET,
+            View::Gerber => GERBER,
+            View::Footprint => FOOTPRINT,
+            View::Symbol => SYMBOL,
+        }
+    }
+}
 
 pub fn grid_slot(view: View) -> usize {
     view.canvas()

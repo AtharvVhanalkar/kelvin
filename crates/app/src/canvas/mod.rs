@@ -15,8 +15,8 @@ pub use compositor::{CanvasCompositor, slot_rect};
 pub use wheel::{DragAction, Gesture, NEUTRAL_ZOOM_SPEED, STEP_POINTS, Scroll, ZoomController, modifier_held, steady_factor};
 
 pub const CANVAS_MARK: u32 = 0x6B76;
-const MIN_POINTS_PER_NM: f64 = 1e-7;
-const MAX_POINTS_PER_NM: f64 = 20.0;
+pub const MIN_POINTS_PER_NM: f64 = 1e-7;
+pub const MAX_POINTS_PER_NM: f64 = 20.0;
 const COAST_SECONDS: f64 = 0.14;
 const COAST_STOP_POINTS_PER_SECOND: f64 = 4.0;
 const COAST_START_POINTS_PER_SECOND: f64 = 900.0;

@@ -60,28 +60,23 @@ fn toggle(s: &State, key: &str, glyph: &'static rune::Icon, name: &str, on: bool
     let button = icon_button(c, key.into(), glyph, space::ROW_H, on).fill(Color::TRANSPARENT).role("switch").label(name).checked(on);
     match off {
         Some(reason) => disabled_with(button, Some(reason)),
-        None => button.help(s.action_name(action)).help_keys(s.keymap.caps(action)).on_press_tx(move |s: &mut State, tx| {
-            if tx.by_keys() {
+        None => {
+            let help = match (action, on) {
+                (Action::ToggleLeftDock, true) => s.tr("Hide Sidebar"),
+                (Action::ToggleInspector, true) => s.tr("Hide Properties"),
+                _ => s.tr(&s.keymap.binding(action).name),
+            };
+            button.help(help).help_keys(s.keymap.caps(action)).on_press_tx(move |s: &mut State, tx| {
                 tx.instant();
-            }
-            super::dock::run_by_key(s, tx.by_keys(), action);
-        }),
+                super::dock::run_by_key(s, tx.by_keys(), action);
+            })
+        }
     }
 }
 
-fn dock_toggle(s: &State, key: &str, glyph: &'static rune::Icon, name: &str, side: super::dock::Side, action: Action, off: Option<&'static str>) -> El {
-    let on = super::dock::stored_open(s, side);
-    toggle(s, key, glyph, name, on, action, off)
-}
-
-fn hidden_reason(s: &State, side: super::dock::Side, width: f32, none: &'static str) -> Option<&'static str> {
-    if !super::dock::has_content(s, side) {
-        Some(none)
-    } else if super::dock::stored_open(s, side) && width <= 0.0 && !(side == super::dock::Side::Left && super::dock::properties::can_give_way(s)) {
-        Some("Hidden while the window is this narrow")
-    } else {
-        None
-    }
+fn sidebar(s: &State, frame: &Frame) -> El {
+    let reason = (!super::dock::has_content(s, super::dock::Side::Left)).then_some("This view has no sidebar");
+    toggle(s, "bar-sidebar", &icons::SIDEBAR, "Sidebar", frame.sidebar > 0.0, Action::ToggleLeftDock, reason)
 }
 
 fn title_button(s: &State, room: f32) -> El {
@@ -202,9 +197,7 @@ fn checks_button(s: &State, window_w: f32) -> El {
         .cursor(Cursor::Pointer)
         .motion(motion::FAST)
         .on_press_tx(|s: &mut State, tx| {
-            if tx.by_keys() {
-                tx.instant();
-            }
+            tx.instant();
             super::dock::run_by_key(s, tx.by_keys(), Action::ToggleChecks);
         });
     let mut help = s.action_name(Action::ToggleChecks);
@@ -247,9 +240,7 @@ fn split_control(s: &State, frame: &Frame) -> Option<El> {
         .help(help)
         .help_keys(s.keymap.caps(Action::SplitView))
         .on_press_tx(|s: &mut State, tx| {
-            if tx.by_keys() {
-                tx.instant();
-            }
+            tx.instant();
             super::dock::run_by_key(s, tx.by_keys(), Action::SplitView);
         })
         .on_secondary_press(|s: &mut State, _, _| toggle_split_menu(s));
@@ -284,6 +275,10 @@ fn right_cluster(s: &State, window_w: f32, editing: bool, frame: &Frame) -> El {
         .children(crate::ai_switch::agent_mode(s).then(|| super::agentbar::tasks::switch(s, window_w >= NARROW)))
         .children(split_control(s, frame).filter(|_| !touring))
         .child(hud::search_trigger(s).mr(4.0))
+        .children((editing && super::dock::narrow(s) && super::dock::properties::docked(s)).then(|| {
+            let on = frame.inspector > 0.0 && !super::dock::checks_open(s);
+            toggle(s, "bar-inspector", &icons::INSPECTOR, "Properties", on, Action::ToggleInspector, None)
+        }))
         .children(editing.then(|| checks_button(s, window_w)))
         .children(super::tour::leave_button(s))
 }
@@ -338,8 +333,7 @@ pub fn view(s: &State, cx: &Cx<State>, frame: &Frame) -> El {
             .child(text("Menu").font(ty::BODY_MEDIUM).color(c.ink));
         stop(button, 1).absolute(local(space::EDGE), ITEM_Y)
     });
-    let sidebar_off = hidden_reason(s, super::dock::Side::Left, frame.sidebar, "This view has no sidebar");
-    let sidebar = editing.then(|| stop(dock_toggle(s, "bar-sidebar", &icons::SIDEBAR, "Sidebar", super::dock::Side::Left, Action::ToggleLeftDock, sidebar_off), 1).absolute(local(toggle_x), ITEM_Y));
+    let sidebar = editing.then(|| stop(sidebar(s, frame), 1).absolute(local(toggle_x), ITEM_Y));
     band(c, frame.bar_x())
         .children(menu)
         .children(sidebar)

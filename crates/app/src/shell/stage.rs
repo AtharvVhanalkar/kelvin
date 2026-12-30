@@ -865,6 +865,7 @@ pub fn view(s: &State, frame: &Frame, scale: f32) -> El {
     let fits = |shown: &super::first_picture::Shown| shown.fits([free_w, free_h], scale, s.adapter);
     let area = el()
         .key("canvas")
+        .instant_changes()
         .pin(Some(free_x), Some(free_y), Some(frame.inspector), Some(frame.dock + frame.rail))
         .fill(s.theme.c.ground)
         .clip_rounded(0.0);

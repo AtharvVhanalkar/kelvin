@@ -294,38 +294,7 @@ const SCH_IU_NM: i32 = 100;
 
 pub static STARTED: OnceLock<Instant> = OnceLock::new();
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum View {
-    Board,
-    Schematic,
-    Gerber,
-    Board3d,
-    Footprint,
-    Symbol,
-}
-
-impl View {
-    pub fn name(self) -> &'static str {
-        match self {
-            View::Board => "board",
-            View::Schematic => "schematic",
-            View::Gerber => "Gerber",
-            View::Board3d => "3D",
-            View::Footprint => "footprint",
-            View::Symbol => "symbol",
-        }
-    }
-
-    pub(crate) fn canvas(self) -> usize {
-        match self {
-            View::Board | View::Board3d => BOARD,
-            View::Schematic => SHEET,
-            View::Gerber => GERBER,
-            View::Footprint => FOOTPRINT,
-            View::Symbol => SYMBOL,
-        }
-    }
-}
+pub use view_events::View;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum List {
@@ -355,11 +324,13 @@ pub enum List {
 classified! {
 pub struct Ui {
     Tab pub view: View,
-    Window pub panels: bool,
+    Tab pub panels: bool,
     Window pub layers_open: bool,
     Window pub inspector_open: bool,
     Window pub show_empty_fields: bool,
-    Window pub docks: Box<[dock::Layout; 6]>, Window pub files_tab: bool,
+    Tab pub docks: Box<[dock::Layout; 6]>,
+    Tab pub split_dock: Option<dock::Layout>,
+    Window pub files_tab: bool,
     Tab pub dock_offsets: [Option<dock::Offset>; 5],
     Window pub action_by_key: bool,
     Window pub window_size: [f32; 2],
@@ -687,7 +658,9 @@ impl State {
                 layers_open: true,
                 inspector_open: true,
                 show_empty_fields: false,
-                docks: Box::new(dock::Layout::all_defaults()), files_tab: false,
+                docks: Box::new(dock::Layout::all_defaults()),
+                split_dock: None,
+                files_tab: false,
                 dock_offsets: [None; 5],
                 action_by_key: false,
                 window_size: [1440.0, 900.0],
@@ -999,10 +972,13 @@ impl State {
         if opened.connected {
             self.refresh_net_colors();
         }
-        self.ui.view = if self.sheets.is_some() && (opened.requested_schematic || !self.board_drawn() || self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).is_some_and(|(file, _)| !file.exists())) { View::Schematic } else { View::Board };
-        if let Some(view) = self.keep_view.take() {
-            self.ui.view = view;
-        }
+        let requested = self.keep_view.take().or(opened.requested_view);
+        let board_exists = self.board_drawn() && self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).is_none_or(|(file, _)| file.exists());
+        self.ui.view = match requested {
+            Some(view) if view != View::Schematic || self.sheets.is_some() => view,
+            _ if self.sheets.is_some() && !board_exists => View::Schematic,
+            _ => View::Board,
+        };
         self.opening = Opening::Ready;
         self.ui.dock_offsets.fill(None);
         self.fit(View::Board, false);
@@ -1013,7 +989,7 @@ impl State {
         crate::dialogs::pcb::migrate_3d_models::after_load(self);
         self.start_first_save_backup();
         workspace::sync::baseline(self);
-        workspace::split_memory::restore(self);
+        workspace::split_memory::restore(self, requested);
         self.clear_checks_for_a_new_document(); self.remember_what_was_opened(); self.repaint_if_opened_in(opened.appearance); self.simulator_run_if_example(); old_files::report_converted(self);
         kelvin_engine::trace::mark("install: done");
     }
@@ -1140,7 +1116,7 @@ impl State {
         self.idle_units[self.ui.view as usize] = (self.doc.cursor.units, self.imperial_unit);
         (self.doc.cursor.units, self.imperial_unit) = self.idle_units[view as usize];
         self.ui.view = view;
-        if split_open { workspace::split::view_changed(self); }
+        if split_open { workspace::split::refocused(self); }
         self.checks_follow_view(view); self.xray_follows_view(view);
         self.ui.marquee = None;
         let marked = std::mem::take(&mut self.probe_other);

@@ -153,7 +153,7 @@ pub(in crate::shell) fn drawing_left(s: &State, width: f32) -> Option<f32> {
     Some(if width < 820.0 { 0.0 } else { start + ((width - start) * 0.415).clamp(340.0, 500.0) })
 }
 
-pub(super) fn inspecting(s: &State) -> bool {
+pub(in crate::shell) fn inspecting(s: &State) -> bool {
     s.agent_bar.workspace.as_ref().is_some_and(|work| work.inspection.is_some())
 }
 
@@ -174,6 +174,7 @@ pub(super) fn inspect(s: &mut State) {
         stop_inspecting(s);
         return;
     }
+    super::super::workspace::split_memory::save_views(s);
     let saved = Inspection { sheet: s.sheets.as_ref().map(|s| (s.current, s.entered)), follow: None, view: s.ui.view, cameras: s.bookmarks() };
     editing(s).inspection = Some(saved);
     let view = if s.pcb.is_some() { View::Board } else { View::Schematic };
