@@ -228,7 +228,7 @@ fn codex_head(work: &str) -> Vec<String> {
 
 impl Agent {
     pub fn use_search_path(&mut self, dirs: &[PathBuf]) {
-        if self.configured { return; }
+        if self.env.iter().any(|(key, _)| key.eq_ignore_ascii_case("PATH")) { return; }
         let inherited = std::env::var_os("PATH").unwrap_or_default();
         let fallback = std::env::split_paths(&inherited).filter(|dir| dir.is_absolute() && !dirs.contains(dir));
         let search = dirs.iter().filter(|dir| dir.is_absolute()).cloned().chain(fallback);

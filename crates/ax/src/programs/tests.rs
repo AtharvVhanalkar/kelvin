@@ -48,6 +48,24 @@ fn only_agents_on_the_given_folders_are_found_and_a_listed_key_comes_from_the_en
         let listed = agents::listed(detected, own);
         assert_eq!(listed.iter().filter(|agent| agent.name == "Codex").map(|agent| agent.configured).collect::<Vec<_>>(), [true], "the user's own Codex replaces the detected one");
     }
+    #[cfg(unix)]
+    {
+        std::fs::write(&codex, "#!/usr/bin/env kelvin-test-node\nprintf ready\n").unwrap();
+        let local = dir.join("home/.local/bin");
+        std::fs::create_dir_all(&local).unwrap();
+        std::os::unix::fs::symlink("/bin/sh", local.join("kelvin-test-node")).unwrap();
+        let bare = || vec![("PATH".to_owned(), "/usr/bin:/bin".to_owned())];
+        let codexes = agents::detect(&dirs).into_iter().filter(|agent| agent.like == Like::Codex).chain(agents::configured(&config, &dirs, lookup).unwrap());
+        for mut agent in codexes {
+            agent.use_search_path(&dirs);
+            let output = run::command(&agent.program, &[] as &[&str], &agent.environment(bare())).output().unwrap();
+            assert_eq!(output.stdout, b"ready", "PR 288: an agent opened from the Finder finds the program that runs it: {output:?}");
+        }
+        let mut own = agents::configured(&config, &dirs, lookup).unwrap().remove(0);
+        own.env.extend(bare());
+        own.use_search_path(&dirs);
+        assert!(own.environment(Vec::new()).contains(&bare()[0]), "a PATH from the agent's own settings stays");
+    }
     kelvin_engine::fs_retry::remove_dir_all(&dir).unwrap();
 }
 
