@@ -1,11 +1,14 @@
 def snaps(base, inside):
     process = p["snap_process"]
     stock, limit, modulus, friction = {
-        "fdm": ("PC/ABS, flat layers", 0.009, 1800, 0.35),
-        "nylon": ("unfilled dry PA6", 0.016, 1600, 0.30),
-        "molded": ("PC/ABS", 0.015, 2100, 0.35),
+        "fdm": ("PC/ABS, flat layers", 0.025 * 0.6 * 0.6, 1800, 0.35),
+        "nylon": ("unfilled dry PA6", 0.04 * 0.4, 1600, 0.30),
+        "molded": ("PC/ABS", 0.025 * 0.6, 2100, 0.35),
     }[process]
-    length, thickness, width, bite = 12.0, 1.2, 3.2, 0.45
+    safe = max(1, (corner or 0) - reach + 1)
+    length = min(12.0, max(7.0, max(x1 - x0, y1 - y0) - 2 * safe - 6))
+    thickness, width, bite = 1.2, 3.2, 0.45
+    stop_gap = 0.08
     air = max(FIT, 0.3 if process == "fdm" else 0.2)
     strain = 1.5 * bite * thickness / length**2
     force = modulus * width * thickness**3 * bite / (4 * length**3)
@@ -38,16 +41,17 @@ def snaps(base, inside):
     hook = plus(beam, [nose])
     pocket = block(length - 1.5 - air, -0.1, z - fall - air,
                    length + 1.5 + air, bite + air if p["permanent"] else wall + 1,
-                   z + bite / math.tan(math.radians(back)) + 0.08)
+                   z + bite / math.tan(math.radians(back)) + stop_gap)
     clear = block(-3.6, -2.55, 0, length + 2.2, 0.1, rim + 0.01)
     trims, windows, arms = [], [], []
+    if not outline.rect:
+        travel = block(-3, -2.2, low, length + 1.5, -0.01, high)
     sides = (("back", 0, y1 + gap, x0, x1), ("front", 180, -y0 + gap, -x1, -x0),
              ("left", 90, -x0 + gap, y0, y1), ("right", -90, x1 + gap, -y1, -y0))
     for side, angle, edge, start, end in sides:
         sign = 1 if side in ("back", "left") else -1
-        safe = max(1, (corner or 0) - reach + 1)
         span = end - start - 2 * safe
-        if span < 18:
+        if span < length + 6:
             continue
         rot = bd.Rot(0, 0, angle)
         count = min(8, math.ceil(span / 65))
@@ -56,11 +60,11 @@ def snaps(base, inside):
             mid = start + safe + (i + 0.5) * span / count
             for delta in range(int(min(span, 65)) + 1):
                 center = mid + (-1 if delta % 2 else 1) * math.ceil(delta / 2)
-                if min(center - start, end - center) < safe + 9 or any(abs(center - v) < 19 for v in used):
+                if min(center - start, end - center) < safe + length / 2 + 3 or any(abs(center - v) < length + 7 for v in used):
                     continue
                 if any(o["side"] == side and abs(sign * center - o["at"][0]) < 10 + max(o["size"][0], o["plug"][0]) / 2 for o in p["openings"]):
                     continue
-                at = center - 5.3
+                at = center - (length - 1.4) / 2
                 pose = rot * bd.Pos(at, edge, 0)
                 a,b,_,d,e,_ = corners(pose * clear)
                 if any(f > low - AIR and x < d + AIR and u > a - AIR and y < e + AIR and v > b - AIR for _,x,y,_,u,v,f in p["parts"]):
@@ -69,7 +73,7 @@ def snaps(base, inside):
                     continue
                 if not outline.rect:
                     wall_strip = pose * block(-3, 0, low, length + 2, 0.8, high)
-                    if size_of(less(wall_strip, [base])) > 0.001 or common(pose * hook, base)[0] > 2:
+                    if size_of(less(wall_strip, [base])) > 0.001 or common(pose * travel, base)[0] > 0.001:
                         continue
                 used.append(center)
                 trims.append(pose * clear)
@@ -77,9 +81,9 @@ def snaps(base, inside):
                 arms.append(pose * hook)
                 along = near(sign * (at + length))
                 hooks.append(dict(side=side, at=[along, near(z)], used_pct=near(100 * strain / limit),
-                                  close_n=push(lead), hold_n=push(back), gap=0.08))
+                                  close_n=push(lead), hold_n=push(back), gap=stop_gap))
                 if strain > limit:
-                    problems.append(f"{side} hook at {along} mm exceeds the strain limit. Use molded plastic or screws.")
+                    problems.append(f"{side} hook at {along} mm needs {near(100 * strain / limit)}% of the strain limit. Allow more straight wall or use screws.")
                 break
     if len({h["side"] for h in hooks}) < 2:
         problems.append("Too little straight wall for hooks on two sides. Move openings, enlarge the case or use screws.")

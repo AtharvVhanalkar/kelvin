@@ -102,24 +102,26 @@ impl Scene {
             let (table, m) = Table { board: board.board.clone(), cache }.measured();
             let size = m.board.as_ref().ok_or_else(|| format!("Close the outline on {}.", link.id))?;
             let points = polygon(&board.board).ok_or_else(|| format!("Close the outline on {}.", link.id))?;
-            let world: Vec<_> = points
-                .iter()
-                .map(|[x, y]| {
-                    let [x, y, _] = link.pose.place([x - link.origin[0], y + link.origin[1], 0.0]);
-                    [x, y]
-                })
-                .collect();
-            let normal = link.pose.turn_only([0.0, 0.0, 1.0]);
-            if normal[2].abs() < 0.999999 {
-                return Err(format!("{} needs angled supports. Lay it flat before building the case.", link.id));
+            let mut surfaces = Vec::with_capacity(2 * points.len());
+            let mut low = f64::INFINITY;
+            let mut high = f64::NEG_INFINITY;
+            for z in [0.0, -size.thickness] {
+                for [x, y] in &points {
+                    let [x, y, z] = link.pose.place([x - link.origin[0], y + link.origin[1], z]);
+                    low = low.min(z);
+                    high = high.max(z);
+                    surfaces.push([x, y]);
+                }
             }
-            let z = link.pose.at[2];
-            let other = z - normal[2] * size.thickness;
-            top = top.max(z.max(other));
-            bottom = bottom.min(z.min(other));
-            boards[&link.id] = json!({"box":bounds(&world).map(short),"z":[short(z.min(other)),short(z.max(other))],"above":short(m.above),"below":short(m.below),"holes":m.holes.len(),"missing":m.missing_models});
-            all.extend_from_slice(&world);
-            plates.push((link.id.clone(), world, z.min(other), z.max(other), m.holes.len()));
+            top = top.max(high);
+            bottom = bottom.min(low);
+            boards[&link.id] = json!({
+                "box": bounds(&surfaces).map(short), "z":[short(low),short(high)],
+                "above":short(m.above), "below":short(m.below), "holes":m.holes.len(), "missing":m.missing_models,
+            });
+            all.extend_from_slice(&surfaces);
+            surfaces.truncate(points.len());
+            plates.push((link.id.clone(), surfaces, low, high, m.holes.len()));
             tables.push((table, m));
         }
         if tables.is_empty() {
@@ -258,6 +260,12 @@ impl Scene {
         let mut ask = request.clone();
         if let Some(product) = &self.product {
             if ask.shell != Some(false) {
+                if let Some(link) = product.model.boards.iter().find(|link| link.pose.turn_only([0.0, 0.0, 1.0])[2].abs() < 0.999999) {
+                    return Err(refused(
+                        op,
+                        format!("{} needs angled supports. Lay it flat or shape the supports with shell off.", link.id),
+                    ));
+                }
                 if product.plates.iter().any(|plate| plate.4 == 0) {
                     ask.join.get_or_insert(Join::Snap);
                 }
@@ -358,7 +366,7 @@ impl Scene {
             let reference = key.parse::<PartRef>().map_err(|_| refused(op, format!("Check the hole {key}.")))?;
             let pose = Pose { at: [hole.x + origin[0], hole.y + origin[1], z + origin[2]], turn: [180.0, 0.0, 0.0] };
             let id = format!("case-screw-{thread}-{length}");
-            if let Some(thing) = things.iter_mut().find(|t| t.id == id) {
+            if let Some(thing) = things.iter_mut().find(|t| t.id == id && t.role == Role::Screw) {
                 thing.places.push(pose);
                 thing.holes.push(reference);
             } else {

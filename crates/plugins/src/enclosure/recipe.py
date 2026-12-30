@@ -641,15 +641,25 @@ def made_shell():
             stands.append(tube(x, y, d - 0.3, lower - 0.1, upper + 0.8))
             presses.append(tube(x, y, wide, upper + 0.1, rim + crown + 0.1))
             taps.append(tube(x, y, d + 0.3, upper - 0.5, min(upper + 1.6, rim)))
+    def fence(board, lower, upper):
+        def offset(by, start, end):
+            face = bd.offset(board.grown(0), by, kind=bd.Kind.ARC)
+            return bd.Pos(0, 0, start) * bd.extrude(face, end - start)
+        rail = offset(0.75, lower - 0.1, lower + min(0.8, (upper - lower) * 0.6))
+        inner = offset(max(FIT, 0.25), lower - 0.2, upper + 0.1)
+        ways = keepouts(z_low=lower - 0.2, z_high=upper + 0.1,
+                        only=lambda a,b,c,d,e,f: c < upper and f > lower)
+        return less(rail, [inner, ways])
     for name, points, lower, upper, count in p["plates"]:
         if count:
             continue
         board = Outline({"points": points})
         ledge = less(board.slab(0.75, floor - 0.1, lower), [board.slab(-1.2, floor - 1, lower + 1)])
         clamp = less(board.slab(0.75, upper + 0.1, rim + crown + 0.1), [board.slab(-1.0, upper, top)])
-        stands.append(ledge)
+        stands.extend([ledge, fence(board, lower, upper)])
         presses.append(clamp)
     if not holes and not p["plates"]:
+        stands.append(fence(outline, seat, 0))
         stands.append(less(outline.outer(gap + 0.1, floor - 0.1, seat), [outline.slab(-1.2, floor - 1, seat + 1)]))
         presses.append(less(outline.outer(gap - FIT, 0.1, rim - lip + 0.1), [outline.slab(-1.0, 0, rim)]))
     pads = []
