@@ -480,6 +480,23 @@ fn everywhere(action: crate::shell::keymap::Action) -> bool {
     matches!(action, Action::AgentWorkspace | Action::Palette | Action::OpenPreferences | Action::Hotkeys | Action::QuitEditor | Action::OpenProject | Action::NewProject | Action::CloseProject)
 }
 
+pub(in crate::shell) const NOT_HERE: &str = "Open a board first.";
+pub(in crate::shell) const SUGGESTED: [crate::shell::keymap::Action; 8] = {
+    use crate::shell::keymap::Action;
+    [Action::Save, Action::ToggleChecks, Action::AgentWorkspace, Action::NewAssembly, Action::OpenProject, Action::NewProject, Action::BrowseProject, Action::OpenPreferences]
+};
+
+pub(in crate::shell) fn offers(action: crate::shell::keymap::Action) -> bool {
+    use crate::shell::keymap::Action;
+    everywhere(action)
+        || SUGGESTED.contains(&action)
+        || matches!(
+            action,
+            Action::NewTab | Action::NextTab | Action::PreviousTab | Action::OpenDemoProject | Action::About | Action::WhatsNew | Action::ReportBug | Action::GettingStarted | Action::HelpOnline | Action::GetInvolved | Action::Donate
+                | Action::AppearanceLight | Action::AppearanceDark | Action::SwitchKeymap | Action::WorkLikeKicad | Action::WorkLikeKelvin | Action::ComingFromKicad | Action::TurnAiOn | Action::TurnAiOff | Action::ConnectAgentOutside
+        )
+}
+
 pub(in crate::shell) fn key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let typing = s.product.as_ref().is_some_and(|p| p.edit.is_some()) && !ev.mods.ctrl && !ev.mods.cmd;
     if !typing && let Some(action) = s.keymap.actions(ev, tx, s.area()).into_iter().find(|action| everywhere(*action)) {

@@ -427,7 +427,8 @@ pub fn run(s: &mut State, action: Action) {
         Action::ArchiveProject if s.manager.project().is_some() => s.manager.ask = Some(Ask::Archive),
         Action::UnarchiveProject => s.manager.ask = Some(Ask::Unarchive),
         Action::BrowseProject => {
-            if let Some(dir) = browse_directory(s.manager.project()) {
+            let assembly = s.product.as_ref().and_then(|product| product.path.parent()).map(std::path::Path::to_path_buf);
+            if let Some(dir) = assembly.or_else(|| browse_directory(s.manager.project())) {
                 files::launch(&dir);
             }
         }

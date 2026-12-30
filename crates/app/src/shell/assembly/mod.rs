@@ -10,7 +10,7 @@ mod connections;
 mod hardware;
 mod make;
 mod view;
-pub(super) use view::{key, page};
+pub(super) use view::{NOT_HERE, SUGGESTED, key, offers, page};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
@@ -57,6 +57,10 @@ fn backup(path: &Path) -> PathBuf {
 impl Product {
     pub fn dirty(&self) -> bool {
         self.saved.as_ref() != Some(&self.loaded.assembly)
+    }
+
+    pub(super) fn has_history(&self, redo: bool) -> bool {
+        !(if redo { &self.redo } else { &self.undo }).is_empty()
     }
 
     pub(crate) fn discard(&mut self) {

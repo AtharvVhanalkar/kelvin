@@ -20,6 +20,7 @@ impl State {
             match a {
                 Action::Save => { assembly::save(self); return; }
                 Action::Undo | Action::Redo => { assembly::history(self,a==Action::Redo); return; }
+                Action::ToggleChecks => { if let Some(p) = self.product.as_mut() { p.hide_checks = !p.hide_checks; } return; }
                 _ => {}
             }
         }
