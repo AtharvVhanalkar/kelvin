@@ -1,6 +1,6 @@
 use super::view::button;
 use super::*;
-use crate::theme::{space, text as ty};
+use crate::theme::{radius, space, text as ty};
 use kelvin_engine::pcb::footprint_bbox::{BoardVisibility, compute_bounding_box};
 use rune::{Drag, El, Phase, Pixels, SurfaceFit, col, el, row, text};
 
@@ -13,7 +13,7 @@ pub(super) struct Canvas {
     preview: Option<Pose>,
     pending: bool,
     tilt: bool,
-    scene: Option<std::sync::Arc<render::Scene>>,
+    pub(super) scene: Option<std::sync::Arc<render::Scene>>,
     next: Option<mpsc::Receiver<Result<Vec<u8>, String>>>,
 }
 
@@ -27,9 +27,6 @@ enum Mode {
 const SIZE: (u32, u32) = (1200, 800);
 
 impl Canvas {
-    pub(super) fn install(&mut self, scene: render::Scene) {
-        self.scene = Some(std::sync::Arc::new(scene));
-    }
     fn shot(&self, marked: &[String]) -> render::Shot {
         render::Shot {
             size: SIZE,
@@ -102,8 +99,8 @@ pub(super) fn poll(s: &mut State) -> bool {
     true
 }
 
-pub(super) fn draw(p: &mut Product, scene: render::Scene) {
-    p.canvas.scene = Some(std::sync::Arc::new(scene));
+pub(super) fn draw(p: &mut Product, scene: std::sync::Arc<render::Scene>) {
+    p.canvas.scene = Some(scene);
     if let Some(scene) = &p.canvas.scene
         && !p.loaded.boards.is_empty()
     {
@@ -248,7 +245,7 @@ fn drag(s: &mut State, d: &mut Drag, mode: Mode, scale: f64, center: [f64; 2]) {
 pub(super) fn view(s: &State, p: &Product, width: f32) -> El {
     let c = &s.theme.c;
     let w = width.max(space::ROW_H);
-    let h = w * SIZE.1 as f32 / SIZE.0 as f32;
+    let h = (w * SIZE.1 as f32 / SIZE.0 as f32).max(space::FIELD_H);
     let mut lo = [f64::INFINITY; 2];
     let mut hi = [f64::NEG_INFINITY; 2];
     for b in &p.loaded.assembly.boards {
@@ -284,6 +281,42 @@ pub(super) fn view(s: &State, p: &Product, width: f32) -> El {
     } else {
         image = image.child(text(if p.checking.is_some() { "Loading models…" } else { "Choose a board project." }).font(ty::LABEL).color(c.ink_muted));
     }
+    let project = |[x, y, z]: [f64; 3]| {
+        let (sin, cos) = if p.canvas.tilt { (0., 1.) } else { 35_f64.to_radians().sin_cos() };
+        [w / 2. + ((x - center[0]) * scale) as f32, h / 2. - (((y - center[1]) * cos + z * sin) * scale) as f32]
+    };
+    if let Some(pose) = p.canvas.preview {
+        let [x, y] = project(pose.at);
+        let size = space::ROW_PAD;
+        image = image.child(el().size(size, size).absolute(x - size / 2., y - size / 2.).radius(radius::FULL).fill(c.accent)).child(
+            row()
+                .absolute(x.clamp(0., (w - space::ROW_H * 6.).max(0.)), (y - space::HEADER_H).max(0.))
+                .px(space::ROW_PAD)
+                .h(space::FIELD_H)
+                .items_center()
+                .fill(c.raised)
+                .radius(radius::FIELD)
+                .child(text(p.canvas.measure.clone()).font(ty::MONO).color(c.ink)),
+        );
+    }
+    for (index, mark) in p.marked.iter().enumerate() {
+        let Ok(pin) = mark.parse::<PinRef>() else { continue };
+        let Some((link, _, fp)) = p.loaded.part(&pin.part) else { continue };
+        let Some(pad) = fp.pads.iter().find(|pad| pad.number == pin.pin) else { continue };
+        let [x, y] = project(link.world(pad.pos, 0.));
+        let size = space::ROW_PAD;
+        let dy = if index % 2 == 0 { -space::HEADER_H } else { space::DIALOG_PAD };
+        image = image.child(el().size(size, size).absolute(x - size / 2., y - size / 2.).radius(radius::FULL).fill(c.error)).child(
+            row()
+                .absolute((x - space::ROW_H).clamp(0., (w - space::ROW_H * 4.).max(0.)), (y + dy).clamp(0., h - space::FIELD_H))
+                .h(space::FIELD_H)
+                .px(space::ROW_PAD)
+                .items_center()
+                .radius(radius::FIELD)
+                .fill(c.raised)
+                .child(text(mark.clone()).font(ty::MONO).color(c.ink)),
+        );
+    }
     let mut controls = row().items_center().child(button(s, if p.canvas.tilt { "Angled view" } else { "Top" }, |s, _| {
         if let Some(p) = s.product.as_mut() {
             p.canvas.tilt = !p.canvas.tilt;
@@ -297,6 +330,7 @@ pub(super) fn view(s: &State, p: &Product, width: f32) -> El {
                 .px(space::ROW_PAD)
                 .items_center()
                 .hover(c.hover)
+                .press(c.pressed)
                 .label(name)
                 .on_drag(move |s: &mut State, d: &mut Drag, tx| {
                     tx.instant();
@@ -319,5 +353,5 @@ pub(super) fn view(s: &State, p: &Product, width: f32) -> El {
             redraw(s);
         }));
     }
-    col().items_center().child(image).child(text(p.canvas.measure.clone()).font(ty::MONO).color(c.ink)).child(controls)
+    col().items_center().child(image).child(controls)
 }

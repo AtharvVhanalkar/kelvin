@@ -1,7 +1,7 @@
 use super::*;
 use crate::shell::{frame, parts};
 use crate::theme::{radius, space, text as ty};
-use rune::{Cursor, El, Key, KeyEvent, ScrollSpec, col, row, spacer, text};
+use rune::{Cursor, El, Key, KeyEvent, col, row, spacer, text};
 
 pub(super) fn button(s: &State, name: impl Into<String>, action: impl Fn(&mut State, &mut Tx) + 'static) -> El {
     let c = &s.theme.c;
@@ -121,6 +121,7 @@ fn checks(s: &State, p: &Product) -> El {
                     .px(space::ROW_PAD)
                     .py(space::ROW_PAD)
                     .hover(c.hover)
+                    .press(c.pressed)
                     .role("button")
                     .focusable(true)
                     .label(f.message.clone())
@@ -135,7 +136,13 @@ fn checks(s: &State, p: &Product) -> El {
             );
         }
     }
-    if p.checking.is_none() && !p.changes.is_empty() && !p.loaded.boards.is_empty() && p.report.findings.is_empty() && p.error.is_empty() {
+    if p.checking.is_none()
+        && (p.loaded.assembly.accepted.is_none() || !p.changes.is_empty())
+        && !p.loaded.boards.is_empty()
+        && p.report.findings.is_empty()
+        && p.error.is_empty()
+        && !p.recovery
+    {
         list = list.child(button(s, "Accept revision", |s, _| {
             change(s, |p| {
                 let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs().to_string();
@@ -147,7 +154,7 @@ fn checks(s: &State, p: &Product) -> El {
 }
 
 fn panel(s: &State, width: f32, body: El) -> El {
-    col().w(width).h_full().fill(s.theme.c.panel).scroll(ScrollSpec { stick_bottom: false }).child(body)
+    crate::shell::chrome::scrolled(col().w(width).h_full().fill(s.theme.c.panel)).child(body)
 }
 
 pub(in crate::shell) fn view(s: &State, p: &Product, frame: &frame::Frame) -> El {

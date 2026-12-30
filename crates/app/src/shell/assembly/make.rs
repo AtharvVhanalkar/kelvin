@@ -2,7 +2,7 @@ use super::view::button;
 use super::*;
 use crate::shell::{feedback::Kind, palette::form_export};
 use crate::theme::{space, text as ty};
-use rune::{El, ScrollSpec, col, row, spacer, text};
+use rune::{El, col, row, spacer, text};
 
 fn export(s: &mut State, tx: &mut Tx, package: bool) {
     let Some(p) = s.product.as_mut() else { return };
@@ -57,5 +57,5 @@ pub(super) fn view(s: &State, p: &Product) -> El {
         "Box-build package",
         |s, tx| export(s, tx, true),
     )));
-    col().w_full().min_h(0.).shrink().scroll(ScrollSpec { stick_bottom: false }).child(list)
+    crate::shell::chrome::scrolled(col().w_full().min_h(0.).shrink()).child(list)
 }

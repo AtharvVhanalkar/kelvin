@@ -32,7 +32,7 @@ pub struct Product {
     changes: Vec<Finding>,
     canvas: canvas::Canvas,
     again: bool,
-    checking: Option<mpsc::Receiver<(Report, Vec<Finding>, render::Scene)>>,
+    checking: Option<mpsc::Receiver<(Report, Vec<Finding>, std::sync::Arc<render::Scene>)>>,
     error: String,
     edit: Option<(usize, String)>,
     first: Option<PartRef>,
@@ -61,19 +61,20 @@ impl Product {
             return;
         }
         let loaded = self.loaded.clone();
+        let scene = self.canvas.scene.clone();
         let (send, recv) = mpsc::channel();
         self.checking = Some(recv);
         std::thread::spawn(move || {
             let mut report = wiring::check(&loaded);
-            let mut caches = render::caches(&loaded);
-            report.findings.extend(render::fit(&loaded, &mut caches).findings);
+            let scene = scene.unwrap_or_else(|| std::sync::Arc::new(render::scene(&loaded, &mut render::caches(&loaded))));
+            report.findings.extend(scene.fit(&loaded).findings);
             for missing in &loaded.missing {
                 if !report.findings.contains(missing) {
                     report.findings.push(missing.clone());
                 }
             }
             let changes = revision::changes(&loaded, &report);
-            if send.send((report, changes, render::scene(&loaded, &mut caches))).is_ok()
+            if send.send((report, changes, scene)).is_ok()
                 && let Some(wake) = wake
             {
                 wake();
@@ -106,7 +107,7 @@ pub(super) fn poll(s: &mut State) -> bool {
                 p.start(s.waker.clone());
                 return true;
             }
-            p.canvas.install(scene);
+            p.canvas.scene = Some(scene);
             p.report = report;
             p.changes = changes;
         }
@@ -144,6 +145,12 @@ fn change(s: &mut State, f: impl FnOnce(&mut Product)) {
     if p.loaded.assembly == before.assembly {
         return;
     }
+    if before.assembly.boards.len() != p.loaded.assembly.boards.len()
+        || before.assembly.things.len() != p.loaded.assembly.things.len()
+        || before.dir != p.loaded.dir
+    {
+        p.canvas.scene = None;
+    }
     p.undo.push(before);
     p.redo.clear();
     changed(s);
@@ -153,6 +160,7 @@ pub(super) fn history(s: &mut State, redo: bool) {
     let Some(p) = s.product.as_mut() else { return };
     let (from, to) = if redo { (&mut p.redo, &mut p.undo) } else { (&mut p.undo, &mut p.redo) };
     if let Some(next) = from.pop() {
+        p.canvas.scene = None;
         to.push(std::mem::replace(&mut p.loaded, next));
         changed(s);
         refresh(s);
@@ -184,7 +192,7 @@ pub(super) fn save(s: &mut State) -> bool {
             p.error.clear();
             let copy = backup(&p.path);
             if copy.exists()
-                && let Err(e) = std::fs::remove_file(&copy)
+                && let Err(e) = kelvin_engine::fs_retry::remove_file(&copy)
             {
                 p.error = format!("Saved. Remove the old copy at {}. {e}", copy.display());
             }
@@ -414,7 +422,7 @@ fn scene(s: &mut State, name: &str) {
             p.start(None);
         }
         if let Some(rx) = p.checking.take()
-            && let Ok((report, changes, scene)) = rx.recv()
+            && let Ok((report, changes, scene)) = rx.recv_timeout(std::time::Duration::from_secs(90))
         {
             canvas::draw(p, scene);
             p.report = report;
@@ -438,21 +446,7 @@ pub(super) fn refresh(s: &mut State) {
         }
     }
     if updated {
+        p.canvas.scene = None;
         p.start(s.waker.clone());
     }
-}
-
-pub(super) fn reply(loaded: &Loaded, focus: Option<&str>) -> Result<image::RgbaImage, String> {
-    let mut caches = render::caches(loaded);
-    let scene = render::scene(loaded, &mut caches);
-    let shot = render::Shot {
-        size: (1200, 800),
-        tilt_degrees: 35.,
-        turn_degrees: 0.,
-        hidden: vec![],
-        marked: focus.unwrap_or_default().split_whitespace().map(str::to_owned).collect(),
-        apart: 0.,
-    };
-    image::RgbaImage::from_raw(shot.size.0, shot.size.1, scene.rgba(&loaded.assembly, &shot)?)
-        .ok_or_else(|| "Cannot draw the assembly. Open the assembly to check its boards.".into())
 }

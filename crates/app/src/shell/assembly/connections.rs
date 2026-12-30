@@ -1,7 +1,8 @@
 use super::view::button;
 use super::*;
 use crate::theme::{radius, space, text as ty};
-use rune::{El, ScrollSpec, col, el, row, text};
+use rune::{El, col, el, row, text};
+use std::fs;
 
 fn pins(l: &Loaded, part: &PartRef) -> Vec<PinRef> {
     let Some((_, _, fp)) = l.part(part) else { return vec![] };
@@ -44,14 +45,16 @@ pub(super) fn import(_s: &mut State, tx: &mut Tx) {
     tx.open_file(options, |s: &mut State, result, _| {
         let Ok(Some(path)) = result else { return };
         let Some(p) = s.product.as_mut() else { return };
-        let read = || -> Result<Vec<[PinRef; 2]>, String> {
-            let data = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+        let loaded = p.loaded.clone();
+        let file = path.clone();
+        let read = move || -> Result<Vec<[PinRef; 2]>, String> {
+            let data = fs::read_to_string(&file).map_err(|e| e.to_string())?;
             let mut pairs = vec![];
             for (i, row) in kelvin_engine::csv::parse_csv(data.as_bytes(), b',').iter().enumerate() {
                 let [left, right] = row.as_slice() else { return Err(format!("Enter two pins on line {}.", i + 1)) };
                 let pair = [left.trim().parse::<PinRef>()?, right.trim().parse::<PinRef>()?];
                 for pin in &pair {
-                    if !pins(&p.loaded, &pin.part).contains(pin) {
+                    if !pins(&loaded, &pin.part).contains(pin) {
                         return Err(format!("Check pin {pin} on line {}.", i + 1));
                     }
                 }
@@ -62,26 +65,33 @@ pub(super) fn import(_s: &mut State, tx: &mut Tx) {
             }
             Ok(pairs)
         };
-        match read() {
-            Ok(pairs) => {
-                let existing = p
-                    .loaded
-                    .assembly
-                    .links
-                    .iter()
-                    .find(|l| l.pins.first().is_some_and(|a| a[0].part == pairs[0][0].part && a[1].part == pairs[0][1].part));
-                let mut link = existing.cloned().unwrap_or_else(|| Link {
-                    id: unique(&p.loaded.assembly, "link"),
-                    kind: LinkKind::Wires,
-                    pins: vec![],
-                    unused: vec![],
-                    thing: None,
-                });
-                link.pins = pairs;
-                p.proposal = Some(link);
-                p.error.clear();
+        let destination = path.clone();
+        let done = move |s: &mut State, result: Result<Vec<[PinRef; 2]>, String>| {
+            let Some(p) = s.product.as_mut() else { return };
+            match result {
+                Ok(pairs) => {
+                    let existing = p
+                        .loaded
+                        .assembly
+                        .links
+                        .iter()
+                        .find(|l| l.pins.first().is_some_and(|a| a[0].part == pairs[0][0].part && a[1].part == pairs[0][1].part));
+                    let mut link = existing.cloned().unwrap_or_else(|| Link {
+                        id: unique(&p.loaded.assembly, "link"),
+                        kind: LinkKind::Wires,
+                        pins: vec![],
+                        unused: vec![],
+                        thing: None,
+                    });
+                    link.pins = pairs;
+                    p.proposal = Some(link);
+                    p.error.clear();
+                }
+                Err(e) => p.error = format!("Cannot import {}. {e}", path.display()),
             }
-            Err(e) => p.error = format!("Cannot import {}. {e}", path.display()),
+        };
+        if let Err(error) = crate::shell::palette::form_export::off_the_frame(s, "Import pin map", destination, read, done) {
+            s.say(crate::shell::feedback::Kind::LoadFailed, "Cannot import pin map", error);
         }
     });
 }
@@ -112,7 +122,7 @@ pub(super) fn view(s: &State, p: &Product) -> El {
     for link in p.proposal.iter().chain(l.assembly.links.iter().filter(|l| p.proposal.as_ref().is_none_or(|draft| draft.id != l.id))) {
         let draft = p.proposal.as_ref() == Some(link);
         let edit = link.clone();
-        let mut head = row().items_center().child(text(link.id.clone()).font(ty::BODY_STRONG).color(c.ink));
+        let mut head = row().flex_wrap().items_center().child(text(link.id.clone()).font(ty::BODY_STRONG).color(c.ink));
         if draft {
             for (label, kind) in [("Wires", LinkKind::Wires), ("Cable", LinkKind::Cable), ("Mate", LinkKind::Mate)] {
                 let item = button(s, label, move |s, _| {
@@ -167,6 +177,7 @@ pub(super) fn view(s: &State, p: &Product) -> El {
                             .iter()
                             .find(|t| t.pins.contains(&pin))
                             .map_or_else(|| vec![pin.to_string()], |t| t.pins.iter().map(ToString::to_string).collect());
+                        canvas::redraw(s);
                     }
                 }))
                 .child(el().grow(1.).h(1.0).fill(color))
@@ -193,5 +204,5 @@ pub(super) fn view(s: &State, p: &Product) -> El {
     if !p.marked.is_empty() {
         body = body.child(text(p.marked.join("   ")).font(ty::MONO).color(c.ink).wrap());
     }
-    col().w_full().min_h(0.).shrink().scroll(ScrollSpec { stick_bottom: false }).child(body)
+    crate::shell::chrome::scrolled(col().w_full().min_h(0.).shrink()).child(body)
 }
