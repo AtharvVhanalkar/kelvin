@@ -85,7 +85,7 @@ impl Canvas {
             tilt_degrees: if self.tilt { 0. } else { 45. + self.camera.pitch },
             turn_degrees: if self.tilt { 0. } else { 24. + self.camera.yaw },
             hidden,
-            marked: marked.iter().map(|m| m.rsplit_once('.').map_or(m.clone(), |(part, _)| part.to_owned())).collect(),
+            marked: marked.iter().filter(|_| self.contact.is_none()).map(|m| m.rsplit_once('.').map_or(m.clone(), |(part, _)| part.to_owned())).collect(),
             apart: 0.,
         }
     }
@@ -452,9 +452,21 @@ pub(super) fn view(s: &State, p: &Product, width: f32) -> El {
     if let Some(at) = p.canvas.contact
         && !p.marked.is_empty()
     {
-        let [x, y] = project(at);
         let size = space::ROW_H;
-        image = image.child(el().absolute(x - size / 2., y - size / 2.).size(size, size).radius(radius::FULL).border(2., c.error).inert()).child(
+        let mut area = p.loaded.assembly.boards.iter().filter(|b| p.marked.contains(&b.id)).filter_map(|b| bounds(&p.loaded, b));
+        let [x, y] = if let (Some([a, b]), Some([c0, d])) = (area.next(), area.next())
+            && p.canvas.tilt
+        {
+            let [x0, y0] = project([a[0].max(c0[0]), a[1].max(c0[1]), at[2]]);
+            let [x1, y1] = project([b[0].min(d[0]), b[1].min(d[1]), at[2]]);
+            image = image.child(el().absolute(x0.min(x1), y0.min(y1)).size((x1 - x0).abs(), (y1 - y0).abs()).border(2., c.error).inert());
+            [(x0 + x1) / 2., (y0 + y1) / 2.]
+        } else {
+            let [x, y] = project(at);
+            image = image.child(el().absolute(x - size / 2., y - size / 2.).size(size, size).radius(radius::FULL).border(2., c.error).inert());
+            [x, y]
+        };
+        image = image.child(
             row()
                 .absolute(x - size, y + size / 2.)
                 .h(space::FIELD_H)

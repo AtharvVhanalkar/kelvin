@@ -474,17 +474,23 @@ pub(in crate::shell) fn key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     };
     if ev.mods.ctrl || ev.mods.cmd {
-        match &ev.key {
-            Key::Text(t) if t.eq_ignore_ascii_case("s") => {
+        let letter = match &ev.key {
+            Key::Command(c) => *c,
+            Key::Text(t) if t.len() == 1 => t.as_bytes()[0] as char,
+            Key::Tab => {
+                workspace::step(s, !ev.mods.shift);
+                return true;
+            }
+            _ => return false,
+        };
+        match letter.to_ascii_lowercase() {
+            's' => {
                 if commit(s) {
                     save(s);
                 }
             }
-            Key::Text(t) if t.eq_ignore_ascii_case("z") => history(s, ev.mods.shift),
-            Key::Text(t) if t.eq_ignore_ascii_case("y") => history(s, true),
-            Key::Tab => {
-                workspace::step(s, !ev.mods.shift);
-            }
+            'z' => history(s, ev.mods.shift),
+            'y' => history(s, true),
             _ => return false,
         }
     } else if p.edit.is_some() {
