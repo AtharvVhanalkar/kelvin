@@ -289,7 +289,17 @@ fn install(s: &mut State, path: PathBuf, loaded: Loaded, saved: bool) {
 }
 
 pub(crate) fn new(_s: &mut State, tx: &mut Tx, boards: Vec<PathBuf>) {
-    let options = FileDialogOptions { title: "New assembly".into(), ..Default::default() }.filter("Kelvin assembly", &[EXTENSION]);
+    let first = boards.first();
+    let options = FileDialogOptions {
+        title: "New assembly".into(),
+        directory: first.and_then(|board| board.parent()).map(Path::to_path_buf),
+        file_name: Some(match first.and_then(|board| board.file_stem()) {
+            Some(stem) => format!("{} assembly.{EXTENSION}", stem.to_string_lossy()),
+            None => format!("Assembly.{EXTENSION}"),
+        }),
+        ..Default::default()
+    }
+    .filter("Kelvin assembly", &[EXTENSION]);
     tx.save_file(options, move |s: &mut State, result, _| {
         let Ok(Some(mut path)) = result else { return };
         if !matches(&path) {
@@ -336,6 +346,8 @@ fn unique(a: &Assembly, stem: &str) -> String {
     id
 }
 
+const GAP: f64 = 20.;
+
 fn add_board(s: &mut State, file: &Path) {
     use kelvin_engine::pcb::footprint_bbox::{BoardVisibility, compute_bounding_box};
     change(s, |p| {
@@ -343,10 +355,8 @@ fn add_board(s: &mut State, file: &Path) {
             p.error = "Choose a project on the assembly drive.".into();
             return;
         };
-        let a = &mut p.loaded.assembly;
-        let id = unique(a, &file.file_stem().unwrap_or_default().to_string_lossy());
-        let pose = Pose { at: [a.boards.len() as f64 * 100., 0., 0.], turn: [0.; 3] };
-        let mut link = BoardLink { id: id.clone(), project, origin: [0.; 2], pose };
+        let id = unique(&p.loaded.assembly, &file.file_stem().unwrap_or_default().to_string_lossy());
+        let mut link = BoardLink { id: id.clone(), project, origin: [0.; 2], pose: Pose { at: [0.; 3], turn: [0.; 3] } };
         let mut source = Loaded::of(p.loaded.dir.clone(), Assembly { boards: vec![link.clone()], ..Default::default() });
         let Some(board) = source.boards.remove(&id) else {
             p.error = format!("Cannot read {}. Choose a project with a board.", file.display());
@@ -354,9 +364,13 @@ fn add_board(s: &mut State, file: &Path) {
         };
         let center = compute_bounding_box(&board.board, &BoardVisibility::default(), true, true).center();
         link.origin = [center.x as f64 / 1e6, center.y as f64 / 1e6];
-        p.selected = a.boards.len();
-        a.boards.push(link);
         p.loaded.boards.insert(id, board);
+        let right = p.loaded.assembly.boards.iter().filter_map(|other| canvas::bounds(&p.loaded, other)).map(|area| area[1][0]).reduce(f64::max);
+        if let (Some(right), Some(area)) = (right, canvas::bounds(&p.loaded, &link)) {
+            link.pose.at[0] = (right + GAP - area[0][0]).ceil();
+        }
+        p.selected = p.loaded.assembly.boards.len();
+        p.loaded.assembly.boards.push(link);
     });
 }
 
@@ -366,7 +380,9 @@ pub(crate) fn new_button(s: &State) -> rune::El {
 
 pub(crate) fn choose_board(s: &mut State, tx: &mut Tx) {
     let first = workspace::opened_file(s).map(|file| file.with_extension("kicad_pro"));
-    let options = FileDialogOptions { title: "Add another board".into(), ..Default::default() }.filter("KiCad project", &["kicad_pro"]);
+    let file = s.product.as_ref().map(|p| p.path.clone()).or_else(|| first.clone());
+    let directory = file.as_deref().and_then(Path::parent).map(|dir| dir.parent().unwrap_or(dir).to_path_buf());
+    let options = FileDialogOptions { title: "Add another board".into(), directory, ..Default::default() }.filter("KiCad project", &["kicad_pro"]);
     tx.open_file(options, move |s: &mut State, result, tx| {
         let Ok(Some(path)) = result else { return };
         if s.product.is_some() {
