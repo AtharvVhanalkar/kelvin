@@ -147,6 +147,7 @@ fn changed(s: &mut State) {
     let Some(p) = s.product.as_mut() else { return };
     p.generation += 1;
     p.edit = None;
+    p.canvas.contact = None;
     p.marked.clear();
     s.doc.dirty = p.dirty();
     if !p.path.as_os_str().is_empty() && !p.recovery {
