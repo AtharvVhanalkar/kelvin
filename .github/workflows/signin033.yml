@@ -65,4 +65,4 @@ jobs:
           echo inside-work > inside.txt
           work=$(pwd -W)
           exe=$(cygpath -m "$(dirname "$(command -v codex)")")
-          MSYS2_ARG_CONV_EXCL='*' codex sandbox -c 'default_permissions="kelvin"' -c "permissions.kelvin.filesystem={\":minimal\"=\"read\",\"$work\"=\"read\",\"$exe\"=\"read\"}" -P kelvin -C "$work" -- cmd.exe /d /c type inside.txt
+          MSYS2_ARG_CONV_EXCL='*' codex sandbox -c features.prefer_mxc=true -c 'default_permissions="kelvin"' -c "permissions.kelvin.filesystem={\":minimal\"=\"read\",\"$work\"=\"read\",\"$exe\"=\"read\"}" -P kelvin -C "$work" -- cmd.exe /d /c type inside.txt

@@ -159,7 +159,7 @@ pub fn sign_in(agent: &Agent) -> Option<String> {
         for (key, value) in &agent.env {
             body.push_str(&format!("$env:{key}={}; ", quote(value)));
         }
-        command.push_str("pwsh -NoProfile -Command ");
+        command.push_str("powershell.exe -NoProfile -Command ");
         command.push_str(&quote(&format!("{body}& {program}{args}")));
     } else {
         command.push_str("/usr/bin/env -i ");
