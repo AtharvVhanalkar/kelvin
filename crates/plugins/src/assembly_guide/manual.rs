@@ -95,7 +95,11 @@ pub(super) fn html(name: &str, sections: &[Section]) -> String {
             for row in &table.rows {
                 out.push_str("<tr>");
                 for (cell, h) in row.iter().zip(&table.header) {
-                    out.push_str(&format!(r#"<td data-label="{}">{}</td>"#, escape_html(h), escape_html(cell)));
+                    let mut value = escape_html(cell);
+                    if value.contains('_') {
+                        value = format!("<span>{}</span>", value.replace('_', "_<wbr>"));
+                    }
+                    out.push_str(&format!(r#"<td data-label="{}">{value}</td>"#, escape_html(h)));
                 }
                 out.push_str("</tr>");
             }
