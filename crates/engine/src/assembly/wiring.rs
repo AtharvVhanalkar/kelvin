@@ -76,8 +76,7 @@ fn mapping(loaded: &Loaded, pins: &Pins, report: &mut Report) -> BTreeSet<PinRef
                     places.extend(pair.iter().filter(|p| *p != pin));
                 }
             }
-            let others =
-                places[1..].iter().map(ToString::to_string).collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>().join(", ");
+            let others = places[1..].iter().map(ToString::to_string).collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>().join(", ");
             let context = if others.is_empty() { link.id.clone() } else { format!("{} ({others})", link.id) };
             report.findings.push(finding(Kind::PinMissing, Severity::Error, format!("{context}: {pin} {why}."), &places));
         }
@@ -153,9 +152,7 @@ fn conflict(trace: &Trace, pins: &Pins, mapped: &BTreeMap<&PinRef, &PinRef>) -> 
             }
         }
         let label = p.label();
-        let supply = rail(&label).or_else(|| {
-            if kind.starts_with("power_") { rail(&signals::name(&p.function)).or(Some(Rail::Unknown)) } else { None }
-        });
+        let supply = rail(&label).or_else(|| if kind.starts_with("power_") { rail(&signals::name(&p.function)).or(Some(Rail::Unknown)) } else { None });
         match supply {
             Some(Rail::Known(v)) => {
                 if let Some((other, w)) = known {
@@ -191,10 +188,21 @@ fn conflict(trace: &Trace, pins: &Pins, mapped: &BTreeMap<&PinRef, &PinRef>) -> 
                 continue;
             }
 
-            if !pins[*a].net.is_empty() && signals::name(&pins[*a].net).is_empty()
-                || !pins[*b].net.is_empty() && signals::name(&pins[*b].net).is_empty()
-            {
+            if !pins[*a].net.is_empty() && signals::name(&pins[*a].net).is_empty() || !pins[*b].net.is_empty() && signals::name(&pins[*b].net).is_empty() {
                 continue;
+            }
+            for (source, signal, voltage, other) in [(*a, *b, x, y), (*b, *a, y, x)] {
+                if let Some(Rail::Known(volts)) = rail(voltage)
+                    && volts != 0.
+                    && rail(other).is_none()
+                {
+                    return Some(finding(
+                        Kind::SupplyConflict,
+                        Severity::Error,
+                        format!("{source} sends a {volts} V supply to signal pin {}. Check the pin map.", describe(signal, pins)),
+                        &[source, signal],
+                    ));
+                }
             }
             if crossed(x, y) {
                 return Some(pair(a, b, Kind::SwappedPair, "the pair is crossed"));
@@ -223,15 +231,35 @@ pub fn check(loaded: &Loaded) -> Report {
             continue;
         }
         if let Some(issue) = conflict(&trace, &pins, &mapped) {
-            if issue.kind == Kind::SwappedPair
-                && let [Place::Pin(a), Place::Pin(b)] = issue.places.as_slice()
+            if matches!(issue.kind, Kind::SwappedPair | Kind::SignalMismatch | Kind::SupplyConflict)
+                && let [Place::Pin(first), Place::Pin(second)] = issue.places.as_slice()
+                && first.part != second.part
+                && pins[first].label() != pins[second].label()
+                && mapped.get(first) == Some(&second)
             {
+                let (a, b) = if first.part < second.part { (first, second) } else { (second, first) };
                 let key = (a.part.clone(), b.part.clone(), pins[a].label(), pins[b].label());
                 let opposite = (a.part.clone(), b.part.clone(), pins[b].label(), pins[a].label());
                 if let Some(index) = swaps.remove(&opposite) {
-                    let first: &mut Finding = &mut report.findings[index];
-                    first.places.extend_from_slice(&issue.places);
-                    first.message.push_str(&format!(" {} meets {}.", describe(a, &pins), describe(b, &pins)));
+                    let earlier: &mut Finding = &mut report.findings[index];
+                    let Some(other) = earlier.places.iter().find_map(|place| match place {
+                        Place::Pin(p) if p.part == b.part => Some(p),
+                        _ => None,
+                    }) else {
+                        unreachable!()
+                    };
+                    let fix = format!("Swap pins {} and {} on {}.", other.pin, b.pin, b.part);
+                    if issue.kind == Kind::SupplyConflict || earlier.kind == Kind::SupplyConflict {
+                        earlier.kind = Kind::SupplyConflict;
+                        earlier.message = format!(
+                            "{} {} {fix}",
+                            earlier.message.trim_end_matches(" Check the pin map."),
+                            issue.message.trim_end_matches(" Check the pin map.")
+                        );
+                    } else {
+                        earlier.message = format!("{} and {} are crossed. {fix}", describe(other, &pins), describe(b, &pins));
+                    }
+                    earlier.places.extend_from_slice(&issue.places);
                     continue;
                 }
                 swaps.insert(key, report.findings.len());

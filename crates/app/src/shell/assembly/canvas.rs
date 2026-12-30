@@ -1,12 +1,48 @@
 use super::view::button;
+use crate::shell::{chrome, icons};
+
+type Basis = [[f64; 3]; 4];
+type Picture = Result<(Vec<u8>, Basis), String>;
+
+#[derive(Clone, Copy, Default)]
+struct Camera {
+    yaw: f32,
+    pitch: f32,
+    pan: [f64; 2],
+    zoom: f64,
+}
+impl Camera {
+    fn render(self, scene: &render::Scene, a: &Assembly, shot: &render::Shot, fixed: Option<Basis>) -> Picture {
+        let mut basis = [[0.; 3], [1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
+        let mut rgba = scene.viewport(a, shot, &mut basis, self.zoom.exp(), self.pan, fixed)?;
+        for pixel in rgba.chunks_exact_mut(4) {
+            if pixel == [247, 248, 250, 255] {
+                pixel.fill(0);
+            }
+        }
+        Ok((rgba, basis))
+    }
+}
+#[derive(Clone, Copy, PartialEq, Default)]
+enum Navigation {
+    #[default]
+    Move,
+    Orbit,
+    Pan,
+}
+
 use super::*;
 use crate::theme::{radius, space, text as ty};
-use kelvin_engine::pcb::footprint_bbox::{BoardVisibility, compute_bounding_box};
-use rune::{Drag, El, Phase, Pixels, SurfaceFit, col, el, row, text};
+use kelvin_engine::pcb::board_bbox::board_edges_bbox;
+use rune::{Drag, El, Phase, Pixels, SurfaceFit, el, row, text};
 
 #[derive(Default)]
 pub(super) struct Canvas {
     pixels: Option<Pixels>,
+    camera: Camera,
+    start: Camera,
+    navigation: Navigation,
+    basis: Basis,
     hidden: Vec<String>,
     drag: Option<(Pose, Mode)>,
     measure: String,
@@ -14,7 +50,7 @@ pub(super) struct Canvas {
     pending: bool,
     pub(super) tilt: bool,
     pub(super) scene: Option<std::sync::Arc<render::Scene>>,
-    next: Option<mpsc::Receiver<Result<Vec<u8>, String>>>,
+    next: Option<mpsc::Receiver<Picture>>,
 }
 
 #[derive(Clone, Copy)]
@@ -31,28 +67,24 @@ impl Canvas {
         let mut hidden = self.hidden.clone();
         let marked = &p.marked;
         let pins: Vec<_> = marked.iter().filter_map(|m| m.parse::<PinRef>().ok()).collect();
-        if !pins.is_empty() {
+        if !pins.is_empty() && p.mode != super::Mode::Connect {
             let a = &p.loaded.assembly;
             hidden.extend(a.things.iter().map(|t| t.id.clone()));
             hidden.extend(a.boards.iter().filter(|b| !pins.iter().any(|pin| pin.part.board == b.id)).map(|b| b.id.clone()));
         }
         render::Shot {
             size: SIZE,
-            tilt_degrees: if self.tilt { 0. } else { 35. },
-            turn_degrees: 0.,
+            tilt_degrees: if self.tilt { 0. } else { 45. + self.camera.pitch },
+            turn_degrees: if self.tilt { 0. } else { 24. + self.camera.yaw },
             hidden,
             marked: marked.iter().map(|m| m.rsplit_once('.').map_or(m.clone(), |(part, _)| part.to_owned())).collect(),
             apart: 0.,
         }
     }
 
-    fn put(&mut self, result: Result<Vec<u8>, String>) -> Result<(), String> {
-        let mut data = result?;
-        for pixel in data.chunks_exact_mut(4) {
-            if pixel == [247, 248, 250, 255] {
-                pixel.fill(0);
-            }
-        }
+    fn put(&mut self, result: Picture) -> Result<(), String> {
+        let (data, basis) = result?;
+        self.basis = basis;
         let pixels = Pixels::new();
         pixels.set(SIZE.0, SIZE.1, data);
         self.pixels = Some(pixels);
@@ -70,20 +102,22 @@ pub(super) fn redraw(s: &mut State) {
         return;
     }
     p.canvas.pending = false;
-    let original = p.pose();
+    let mut a = p.loaded.assembly.clone();
     if let Some(pose) = p.canvas.preview {
-        p.set_pose(pose);
-    }
-    let a = p.loaded.assembly.clone();
-    if let Some(pose) = original {
-        p.set_pose(pose);
+        if p.selected < a.boards.len() {
+            a.place_board(p.selected, pose);
+        } else if let Some(part) = a.things.iter_mut().flat_map(|t| &mut t.places).nth(p.selected - a.boards.len()) {
+            *part = pose;
+        }
     }
     let shot = p.canvas.shot(p);
+    let camera = p.canvas.camera;
+    let fixed = p.canvas.preview.map(|_| p.canvas.basis);
     let wake = s.waker.clone();
     let (send, recv) = mpsc::channel();
     p.canvas.next = Some(recv);
     std::thread::spawn(move || {
-        if send.send(scene.rgba(&a, &shot)).is_ok()
+        if send.send(camera.render(&scene, &a, &shot, fixed)).is_ok()
             && let Some(wake) = wake
         {
             wake();
@@ -118,7 +152,7 @@ pub(super) fn draw(p: &mut Product, scene: std::sync::Arc<render::Scene>) {
     if let Some(scene) = &p.canvas.scene
         && !p.loaded.boards.is_empty()
     {
-        let result = scene.rgba(&p.loaded.assembly, &p.canvas.shot(p));
+        let result = p.canvas.camera.render(scene, &p.loaded.assembly, &p.canvas.shot(p), None);
         if let Err(e) = p.canvas.put(result) {
             p.error = e;
         }
@@ -127,7 +161,7 @@ pub(super) fn draw(p: &mut Product, scene: std::sync::Arc<render::Scene>) {
 
 fn bounds(l: &Loaded, b: &BoardLink) -> Option<[[f64; 2]; 2]> {
     let board = &l.boards.get(&b.id)?.board;
-    let rect = compute_bounding_box(board, &BoardVisibility::default(), true, true);
+    let rect = board_edges_bbox(board);
     let (a, z) = (rect.origin(), rect.end());
     let mut low = [f64::INFINITY; 2];
     let mut high = [f64::NEG_INFINITY; 2];
@@ -202,16 +236,54 @@ fn snap(p: &Product, pose: &mut Pose, threshold: f64) -> String {
     for i in 0..2 {
         pose.at[i] += delta[i];
     }
+    {
+        let nearest = targets
+            .iter()
+            .map(|(_, other)| {
+                let gap = |i: usize| (area[0][i] + delta[i] - other[1][i]).max(other[0][i] - area[1][i] - delta[i]).max(0.);
+                gap(0).hypot(gap(1))
+            })
+            .min_by(f64::total_cmp);
+        if let Some(distance) = nearest {
+            return if cue.is_empty() { format!("Gap {}", mm(distance)) } else { format!("{cue} · Gap {}", mm(distance)) };
+        }
+    }
     cue
 }
 
-fn drag(s: &mut State, d: &mut Drag, mode: Mode, scale: f64, center: [f64; 2]) {
+fn drag(s: &mut State, d: &mut Drag, mode: Mode, w: f32, h: f32) {
     let Some(p) = s.product.as_mut() else { return };
-    let tilt = if p.canvas.tilt { 1. } else { 35_f64.to_radians().cos() };
+    if matches!(mode, Mode::Plane) && p.canvas.navigation != Navigation::Move {
+        let v = &mut p.canvas;
+        if d.phase == Phase::Down {
+            v.start = v.camera;
+        }
+        v.camera = v.start;
+        if !d.cancelled() {
+            if v.navigation == Navigation::Orbit {
+                v.tilt = false;
+                v.camera.yaw += d.dx * 0.5;
+                v.camera.pitch = (v.start.pitch + d.dy * 0.5).clamp(-45., 39.);
+            } else {
+                v.camera.pan[0] += f64::from(d.dx / w);
+                v.camera.pan[1] += f64::from(d.dy / h);
+            }
+        }
+        redraw(s);
+        return;
+    }
+    let [o, u, v, z] = p.canvas.basis;
+    let (a, b, c, e) = (u[0] - o[0], v[0] - o[0], u[1] - o[1], v[1] - o[1]);
+    let det = a * e - b * c;
+    if det.abs() < 1e-9 {
+        return;
+    }
+    let plane = |x: f64, y: f64| [(e * x - b * y) / det, (a * y - c * x) / det];
+    let factor = f64::from(SIZE.0) / f64::from(w);
+    let scale = a.hypot(b) / factor;
     if d.phase == Phase::Down {
-        if matches!(mode, Mode::Plane) {
-            let x = (d.x - d.w / 2.) as f64 / scale + center[0];
-            let y = -(d.y - d.h / 2.) as f64 / scale / tilt + center[1];
+        if matches!(mode, Mode::Plane) && d.w > space::ICON_BUTTON {
+            let [x, y] = plane(f64::from(d.x) * factor - o[0], f64::from(d.y) * factor - o[1]);
             let a = &p.loaded.assembly;
             let hidden = p.canvas.shot(p).hidden;
             let hardware = a
@@ -241,17 +313,17 @@ fn drag(s: &mut State, d: &mut Drag, mode: Mode, scale: f64, center: [f64; 2]) {
         return;
     };
     let mut pose = start;
-    let dx = f64::from(d.dx) / scale;
+    let [dx, dy_ground] = plane(f64::from(d.dx) * factor, f64::from(d.dy) * factor);
     let dy = f64::from(d.dy) / scale;
     p.canvas.measure = match mode {
         Mode::Plane => {
             pose.at[0] += dx;
-            pose.at[1] -= dy / tilt;
+            pose.at[1] += dy_ground;
             let cue = if dx != 0. || dy != 0. { snap(p, &mut pose, 6. / scale) } else { String::new() };
             if cue.is_empty() { format!("X {}   Y {}", mm(pose.at[0]), mm(pose.at[1])) } else { cue }
         }
         Mode::Height => {
-            pose.at[2] -= dy;
+            pose.at[2] -= dy * (a.hypot(b) / (z[1] - o[1]).abs().max(a.hypot(b) * 0.25));
             format!("Z {}", mm(pose.at[2]))
         }
         Mode::Turn => {
@@ -278,19 +350,13 @@ pub(super) fn view(s: &State, p: &Product, width: f32) -> El {
     let c = &s.theme.c;
     let w = width.max(space::ROW_H);
     let h = (w * SIZE.1 as f32 / SIZE.0 as f32).max(space::FIELD_H);
-    let mut lo = [f64::INFINITY; 2];
-    let mut hi = [f64::NEG_INFINITY; 2];
-    let shot = p.canvas.shot(p);
-    for b in p.loaded.assembly.boards.iter().filter(|b| !shot.hidden.contains(&b.id)) {
-        if let Some([a, z]) = bounds(&p.loaded, b) {
-            for i in 0..2 {
-                lo[i] = lo[i].min(a[i]);
-                hi[i] = hi[i].max(z[i]);
-            }
-        }
-    }
-    let center = [(lo[0] + hi[0]) / 2., (lo[1] + hi[1]) / 2.];
-    let scale = (0.9 * (f64::from(w) / (hi[0] - lo[0])).min(f64::from(h) / (hi[1] - lo[1]))).max(0.01);
+    let [origin, x_axis, y_axis, z_axis] = p.canvas.basis;
+    let project = |point: [f64; 3]| {
+        std::array::from_fn::<_, 2, _>(|i| {
+            let value = origin[i] + [x_axis, y_axis, z_axis].iter().zip(point).map(|(axis, v)| (axis[i] - origin[i]) * v).sum::<f64>();
+            value as f32 * w / SIZE.0 as f32
+        })
+    };
     let mut image = el()
         .key("asm-canvas")
         .size(w, h)
@@ -299,7 +365,20 @@ pub(super) fn view(s: &State, p: &Product, width: f32) -> El {
         .label("Assembly placement")
         .on_drag(move |s: &mut State, d: &mut Drag, tx| {
             tx.instant();
-            drag(s, d, Mode::Plane, scale, center);
+            drag(s, d, Mode::Plane, w, h);
+        })
+        .on_wheel(move |s: &mut State, e: rune::WheelEvent, tx| {
+            tx.instant();
+            if let Some(p) = s.product.as_mut() {
+                let camera = &mut p.canvas.camera;
+                let prev = camera.zoom;
+                camera.zoom = (prev + f64::from(e.dy) * 0.006).clamp(-2., 3.);
+                for (i, at) in [e.x / w - 0.5, e.y / h - 0.5].into_iter().enumerate() {
+                    camera.pan[i] = f64::from(at) + (camera.pan[i] - f64::from(at)) * (camera.zoom - prev).exp();
+                }
+                redraw(s);
+            }
+            true
         })
         .on_double_press(|s: &mut State| {
             if let Some(p) = &s.product
@@ -314,10 +393,9 @@ pub(super) fn view(s: &State, p: &Product, width: f32) -> El {
     } else {
         image = image.child(text(if p.checking.is_some() { "Loading models…" } else { "Choose a board project." }).font(ty::LABEL).color(c.ink_muted));
     }
-    let project = |[x, y, z]: [f64; 3]| {
-        let (sin, cos) = if p.canvas.tilt { (0., 1.) } else { 35_f64.to_radians().sin_cos() };
-        [w / 2. + ((x - center[0]) * scale) as f32, h / 2. - (((y - center[1]) * cos + z * sin) * scale) as f32]
-    };
+    if p.mode == super::Mode::Connect {
+        return connections::wires(s, p, image, project, w, h);
+    }
     if let Some(pose) = p.canvas.preview {
         let [x, y] = project(pose.at);
         let size = space::ROW_PAD;
@@ -345,7 +423,11 @@ pub(super) fn view(s: &State, p: &Product, width: f32) -> El {
         let [x, y] = project(link.world(pad.pos, 0.));
         let size = space::ROW_PAD;
         let dy = if index % 2 == 0 { -space::HEADER_H } else { space::DIALOG_PAD };
-        image = image.child(el().size(size, size).absolute(x - size / 2., y - size / 2.).radius(radius::FULL).fill(c.error)).child(
+        image = image.child(el().size(size, size).absolute(x - size / 2., y - size / 2.).radius(radius::FULL).fill(c.error));
+        if index >= 2 {
+            continue;
+        }
+        image = image.child(
             row()
                 .absolute((x - space::ROW_H).clamp(0., (w - space::ROW_H * 4.).max(0.)), (y + dy).clamp(0., h - space::FIELD_H))
                 .h(space::FIELD_H)
@@ -356,26 +438,79 @@ pub(super) fn view(s: &State, p: &Product, width: f32) -> El {
                 .child(text(mark.clone()).font(ty::MONO).color(c.ink)),
         );
     }
-    let mut controls = row().items_center().child(button(s, if p.canvas.tilt { "Angled view" } else { "Top" }, |s, _| {
-        if let Some(p) = s.product.as_mut() {
-            p.canvas.tilt = !p.canvas.tilt;
+    if let Some(pose) = p.pose()
+        && p.marked.is_empty()
+        && p.canvas.preview.is_none()
+    {
+        let unit = space::ICON_BUTTON;
+        let [mut x, mut y] = project(pose.at);
+        if let Some(b) = p.loaded.assembly.boards.get(p.selected)
+            && let Some(one) = p.loaded.boards.get(&b.id)
+        {
+            let rect = board_edges_bbox(&one.board);
+            let (lo, hi) = (rect.origin(), rect.end());
+            let corners = [[lo.x, lo.y], [hi.x, lo.y], [hi.x, hi.y], [lo.x, hi.y]].map(|[x, y]| project(b.world(kelvin_engine::geom::V2 { x, y }, 0.)));
+            let mut outline = rune::Shape::new();
+            for i in 0..4 {
+                outline = outline.line(corners[i], corners[(i + 1) % 4], 1.5, rune::LineCap::Round, c.accent);
+            }
+            image = image.child(rune::canvas(outline).size(w, h).absolute(0., 0.).inert());
+            y = corners.iter().map(|v| v[1]).fold(f32::NEG_INFINITY, f32::max) + unit;
         }
-        redraw(s);
-    }));
-    for (name, mode) in [("Height", Mode::Height), ("Rotate", Mode::Turn)] {
+        x = x.clamp(unit * 1.5, (w - unit * 1.5).max(unit * 1.5));
+        y = y.clamp(unit / 2., (h - unit / 2.).max(unit / 2.));
+        for (name, mode, glyph, dx, dy) in [
+            ("Move", Mode::Plane, &icons::CROSS_FULL, 0., 0.),
+            ("Height", Mode::Height, &icons::MOVE_UP, -1., 0.),
+            ("Turn", Mode::Turn, &icons::ROTATE_Z_CCW, 1., 0.),
+        ] {
+            image = image.child(
+                chrome::icon_button(c, format!("asm-handle-{name}"), glyph, unit, false)
+                    .label(name)
+                    .help(name)
+                    .fill(c.overlay)
+                    .border(0.5, c.edge)
+                    .absolute(x + (dx - 0.5) * unit, y + (dy - 0.5) * unit)
+                    .on_drag(move |s: &mut State, d: &mut Drag, tx| {
+                        tx.instant();
+                        drag(s, d, mode, w, h);
+                    }),
+            );
+        }
+    }
+    image
+}
+
+pub(super) fn controls(s: &State, p: &Product) -> El {
+    let c = &s.theme.c;
+    let mut controls = row().items_center();
+    for (name, nav, glyph) in
+        [("Move", Navigation::Move, &icons::POINTER), ("Orbit", Navigation::Orbit, &icons::ROTATE_Z_CCW), ("Pan", Navigation::Pan, &icons::CROSS_FULL)]
+    {
         controls = controls.child(
-            row()
-                .h(space::ROW_H)
-                .px(space::ROW_PAD)
-                .items_center()
-                .hover(c.hover)
-                .press(c.pressed)
-                .label(name)
-                .on_drag(move |s: &mut State, d: &mut Drag, tx| {
-                    tx.instant();
-                    drag(s, d, mode, scale, center);
-                })
-                .child(text(name).font(ty::LABEL_STRONG).color(c.ink)),
+            chrome::icon_button(c, format!("asm-{name}"), glyph, space::ICON_BUTTON, p.canvas.navigation == nav).label(name).help(name).on_press(
+                move |s: &mut State| {
+                    if let Some(p) = s.product.as_mut() {
+                        p.canvas.navigation = nav;
+                    }
+                },
+            ),
+        );
+    }
+    for (label, top) in [("Top", true), ("Isometric", false)] {
+        controls = controls.child(
+            button(s, label, move |s, _| {
+                if let Some(p) = s.product.as_mut() {
+                    p.canvas.tilt = top;
+                    p.canvas.camera = Camera::default();
+                }
+                redraw(s);
+            })
+            .fill(if p.canvas.tilt == top && p.canvas.camera.yaw == 0. && p.canvas.camera.pitch == 0. {
+                c.active
+            } else {
+                rune::Color::TRANSPARENT
+            }),
         );
     }
     for thing in p.loaded.assembly.things.iter().filter(|t| t.role == Role::Case) {
@@ -392,5 +527,5 @@ pub(super) fn view(s: &State, p: &Product, width: f32) -> El {
             redraw(s);
         }));
     }
-    col().items_center().child(image).child(controls)
+    controls
 }

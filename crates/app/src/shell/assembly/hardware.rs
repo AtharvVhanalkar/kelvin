@@ -8,14 +8,18 @@ fn add(s: &mut State, role: Role, name: String, shape: Option<Shape>, hole: Opti
         let a = &mut p.loaded.assembly;
         let id = unique(a, &format!("{role:?}").to_lowercase());
         let mut holes = vec![];
+        let mut turn = [0.; 3];
         let at = if let Some((part, point)) = hole {
+            if let Some(link) = a.boards.iter().find(|b| b.id == part.board) {
+                turn = link.pose.turn;
+            }
             holes.push(part);
             point
         } else {
             [0.; 3]
         };
         p.selected = a.boards.len() + a.things.iter().map(|t| t.places.len()).sum::<usize>();
-        a.things.push(Thing { id, name, role, shape, places: vec![Pose { at, turn: [0.; 3] }], quantity: None, holes, grips: vec![], supply: None });
+        a.things.push(Thing { id, name, role, shape, places: vec![Pose { at, turn }], quantity: None, holes, grips: vec![], supply: None });
         p.mode = Mode::Place;
     });
 }
@@ -73,7 +77,12 @@ fn import_case(s: &mut State) {
 
 pub(super) fn menu(s: &State, p: &Product) -> El {
     let screw = Shape::Screw { thread: 2.5, length: 6., head: 4.5, head_height: 1.7 };
-    let mut menu = col().px(space::ROW_PAD).py(space::ROW_PAD).fill(s.theme.c.panel);
+    let mut menu = col()
+        .w_full()
+        .px(space::ROW_PAD)
+        .py(space::ROW_PAD)
+        .fill(s.theme.c.panel)
+        .child(crate::shell::parts::section_heading(&s.theme.c, "Add hardware").px(space::ROW_PAD).py(space::ROW_PAD));
     for (name, role, shape) in [
         ("M2.5 × 6 mm screw", Role::Screw, Some(screw.clone())),
         ("6 mm standoff", Role::Standoff, Some(Shape::Tube { outer: 5., inner: 2.7, length: 6. })),
@@ -84,15 +93,21 @@ pub(super) fn menu(s: &State, p: &Product) -> El {
     ] {
         menu = menu.child(button(s, name, move |s, _| add(s, role, name.into(), shape.clone(), None)).key(format!("asm-add-{role:?}")));
     }
-    menu = menu
-        .child(button(s, "Import saved case", |s, _| import_case(s)))
-        .child(button(s, "Add STEP file", |s, tx| step(s, tx, Role::Other)))
-        .child(button(s, "Add case from STEP", |s, tx| step(s, tx, Role::Case)));
+    menu = menu.child(button(s, "Import saved case", |s, _| import_case(s))).child(button(s, "Add STEP file", |s, tx| step(s, tx, Role::Other))).child(button(
+        s,
+        "Add case from STEP",
+        |s, tx| step(s, tx, Role::Case),
+    ));
     if let Some(b) = p.loaded.assembly.boards.get(p.selected)
         && let Some(board) = p.loaded.boards.get(&b.id)
     {
         for fp in board.board.footprints.iter().filter(|f| f.reference().starts_with('H')) {
             let part = PartRef { board: b.id.clone(), reference: fp.reference().into() };
+            let post = part.clone();
+            let foot = b.world(fp.pos, -6. - f64::from(board.board.design.board_thickness) / 1e6);
+            menu = menu.child(button(s, format!("Standoff under {post}"), move |s, _| {
+                add(s, Role::Standoff, "6 mm standoff".into(), Some(Shape::Tube { outer: 5., inner: 2.7, length: 6. }), Some((post.clone(), foot)))
+            }));
             let point = b.world(fp.pos, 0.);
             let shape = screw.clone();
             menu = menu.child(button(s, format!("Fit screw in {part}"), move |s, _| {

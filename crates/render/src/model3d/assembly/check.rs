@@ -136,6 +136,7 @@ impl Scene {
         }
         holes(loaded, &mut findings);
         openings(loaded, &placed, &mut findings);
+        let mut collisions = Vec::new();
         for (i, x) in placed.iter().enumerate() {
             for y in &placed[i + 1..] {
                 if x.node.gap2(y.node) > 1e-16
@@ -160,17 +161,80 @@ impl Scene {
                         name(&v.body.place)
                     }
                 };
-                findings.push(Finding {
-                    kind: Kind::Overlap,
-                    severity: Severity::Error,
-                    places: vec![x.body.place.clone(), y.body.place.clone()],
-                    at: Some(d.points[0]),
-                    message: format!(
-                        "{} meets {}. Their bounds overlap by {w:.3} × {h:.3} × {z:.3} mm.",
+                let owner = |v: &Placed| {
+                    v.thing.map_or_else(
+                        || Some(v.body.id().to_owned()),
+                        |t| {
+                            let hole = t.holes.get(v.body.index)?;
+                            let (link, _, fp) = loaded.part(hole)?;
+                            let expected = link.world(fp.pos, 0.);
+                            let actual = t.places.get(v.body.index)?.at;
+                            ((expected[0] - actual[0]).hypot(expected[1] - actual[1]) < 1e-6)
+                                .then(|| hole.board.clone())
+                        },
+                    )
+                };
+                let boards = matches!(
+                    (&x.body.place, &y.body.place),
+                    (Place::Board(_), Place::Board(_))
+                );
+                let message = if boards {
+                    let (gap, dir) = if w <= h {
+                        (
+                            w,
+                            if x.node.low[0] <= y.node.low[0] {
+                                "right"
+                            } else {
+                                "left"
+                            },
+                        )
+                    } else {
+                        (
+                            h,
+                            if x.node.low[1] <= y.node.low[1] {
+                                "back"
+                            } else {
+                                "forward"
+                            },
+                        )
+                    };
+                    let gap = (gap * 1000.).ceil() / 1000.;
+                    format!(
+                        "{} and {} overlap. Move {} {gap} mm {dir}.",
+                        label(x),
+                        label(y),
+                        label(y)
+                    )
+                } else {
+                    format!(
+                        "{} meets {}. Overlap {w:.3} × {h:.3} × {z:.3} mm.",
                         label(x),
                         label(y)
-                    ),
-                });
+                    )
+                };
+                let mut owners = [owner(x), owner(y)];
+                owners.sort();
+                collisions.push((
+                    boards,
+                    owners,
+                    Finding {
+                        kind: Kind::Overlap,
+                        severity: Severity::Error,
+                        places: vec![x.body.place.clone(), y.body.place.clone()],
+                        at: Some(d.points[0]),
+                        message,
+                    },
+                ));
+            }
+        }
+        let boards: std::collections::BTreeSet<_> = collisions
+            .iter()
+            .filter(|c| c.0)
+            .map(|c| c.1.clone())
+            .collect();
+        for (direct, pair, finding) in collisions {
+            if direct || !boards.contains(&pair) {
+                findings.push(finding);
             }
         }
         Report { findings }
@@ -180,6 +244,7 @@ impl Scene {
 fn holes(loaded: &Loaded, out: &mut Vec<Finding>) {
     let mut used = std::collections::BTreeSet::new();
     for t in &loaded.assembly.things {
+        let mut shifts = BTreeMap::new();
         for (index, hole) in t.holes.iter().enumerate() {
             let places = vec![Place::Part(hole.clone()), Place::Thing(t.id.clone())];
             let Some((link, board, fp)) = loaded.part(hole) else {
@@ -234,6 +299,26 @@ fn holes(loaded: &Loaded, out: &mut Vec<Finding>) {
             let play = (f64::from(pad.padstack.drill.size.x) / 1e6 - thread) / 2.;
             if offset.is_some_and(|d| d <= play + 1e-7) {
                 continue;
+            }
+            if let Some(d) = offset
+                && along.abs() > 0.999999
+                && d > 0.
+            {
+                let shift = sub(pose.at, center).map(|v| (v * 1e6).round() as i64);
+                let key = (&hole.board, shift, (play * 1e6).round() as i64);
+                if let Some(&idx) = shifts.get(&key) {
+                    let first: &mut Finding = &mut out[idx];
+                    first.places.push(Place::Part(hole.clone()));
+                    first.message = format!(
+                        "{} {} miss the holes of {} by {} mm.",
+                        first.places.len() - 1,
+                        t.id,
+                        hole.board,
+                        (d * 1e6).round() / 1e6
+                    );
+                    continue;
+                }
+                shifts.insert(key, out.len());
             }
             let detail = offset.map_or_else(
                 || "runs parallel to the board".to_owned(),
@@ -314,6 +399,37 @@ fn openings(loaded: &Loaded, placed: &[Placed], out: &mut Vec<Finding>) {
             .map(|p| p[axis] * sign)
             .fold(f64::NEG_INFINITY, f64::max)
             * sign;
+        let edge = placed
+            .iter()
+            .filter(|p| matches!(p.body.place, Place::Board(_)))
+            .map(|p| {
+                if sign > 0. {
+                    p.node.high[axis]
+                } else {
+                    -p.node.low[axis]
+                }
+            })
+            .fold(f64::NEG_INFINITY, f64::max);
+        let setback = edge - front * sign;
+        if setback > 6. {
+            let side = match opening.face {
+                Face::Left => "left",
+                Face::Right => "right",
+                Face::Back => "back",
+                Face::Front => "front",
+                Face::Top => "top",
+                Face::Bottom => "bottom",
+            };
+            let distance = (setback * 100.).round() / 100.;
+            out.push(Finding{
+                kind:Kind::OpeningBlocked,
+                severity:Severity::Error,
+                message:format!("{} is {distance} mm from the {side} side of the product. Turn {} or change the opening.",opening.part,opening.part.board),
+                places:vec![part.clone(),Place::Board(opening.part.board.clone())],
+                at:loaded.part(&opening.part).map(|(link,_,fp)|link.world(fp.pos,0.)),
+            });
+            continue;
+        }
         let mut low = [f64::INFINITY; 3];
         let mut high = [f64::NEG_INFINITY; 3];
         for p in points().filter(|p| (p[axis] - front).abs() < 0.1) {

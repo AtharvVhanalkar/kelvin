@@ -1,5 +1,5 @@
 use super::*;
-use crate::shell::{frame, parts};
+use crate::shell::{chrome, frame, icons, parts};
 use crate::theme::{radius, space, text as ty};
 use rune::{Cursor, El, Key, KeyEvent, col, row, spacer, text};
 
@@ -98,7 +98,9 @@ fn inspector(s: &State, p: &Product) -> El {
         button(s, "Add board", choose_board),
     ));
     for (i, b) in a.boards.iter().enumerate() {
-        let item = button(s, b.id.clone(), move |s, _| select(s, i)).w_full();
+        let item = chrome::labeled_tool_button(c, format!("asm-board-{i}"), &icons::LAYERS, &b.id, super::super::layers_panel::WIDTH, p.selected == i)
+            .on_press(move |s: &mut State| select(s, i))
+            .w_full();
         list = list.child(if i == p.selected { item.fill(c.active) } else { item });
     }
     let mut at = a.boards.len();
@@ -156,7 +158,7 @@ fn inspector(s: &State, p: &Product) -> El {
                     .child(input)
                     .child(text(if i < 3 { "mm" } else { "°" }).font(ty::LABEL).color(c.ink_muted))
             } else {
-                let label = if i < 3 { mm(v) } else { crate::shell::model::angle_text(v) };
+                let label = if i < 3 { mm(v) } else { format!("{}°", crate::shell::model::field_angle(v)) };
                 button(s, label.clone(), move |s, tx| {
                     if commit(s)
                         && let Some(p) = s.product.as_mut()
@@ -174,13 +176,19 @@ fn inspector(s: &State, p: &Product) -> El {
                     .items_center()
                     .gap(space::ROW_PAD)
                     .h(space::PRIMARY_H)
-                    .child(text(name).font(ty::LABEL).color(c.ink_muted).w(space::ROW_H * 3.))
+                    .child(text(name).font(ty::LABEL).color(c.ink_muted).w(space::ROW_H * 2.))
                     .child(value),
             );
         }
         if let Some(b) = a.boards.get(p.selected) {
             let path = p.loaded.dir.join(&b.project);
             list = list.child(button(s, "Open board", move |s, _| crate::project_manager::open(s, &path, false)).key("asm-open-board"));
+        }
+    }
+    if p.mode == Mode::Connect && !p.marked.is_empty() {
+        list = list.child(parts::section_heading(c, "Connected pins").px(space::ROW_PAD).py(space::ROW_PAD));
+        for pin in &p.marked {
+            list = list.child(text(pin.clone()).font(ty::MONO).color(c.ink).px(space::ROW_PAD).wrap());
         }
     }
     list
@@ -191,17 +199,32 @@ fn checks(s: &State, p: &Product) -> El {
     let mut list = col().w_full().px(space::ROW_PAD).child(parts::header_bar(
         c,
         text("Checks").font(ty::BODY_STRONG).color(c.ink),
-        button(s, "Run again", |s, _| {
-            if let Some(p) = s.product.as_mut() {
-                p.start(s.waker.clone())
-            }
-        }),
+        if p.loaded.boards.is_empty() || p.checking.is_some() {
+            chrome::disabled_with(button(s, "Run again", |_, _| {}), None)
+        } else {
+            button(s, "Run again", |s, _| {
+                if let Some(p) = s.product.as_mut() {
+                    p.start(s.waker.clone())
+                }
+            })
+        },
     ));
     if p.loaded.assembly.boards.is_empty() {
         return list;
     }
     if p.checking.is_some() {
         list = list.child(text(if p.report.findings.is_empty() { "Checking…" } else { "Checking… Previous results" }).font(ty::LABEL).color(c.ink_muted));
+    }
+    if p.checking.is_none() && p.report.findings.is_empty() && !p.loaded.boards.is_empty() {
+        list = list.child(
+            row()
+                .gap(space::ROW_PAD)
+                .items_center()
+                .px(space::ROW_PAD)
+                .py(space::DIALOG_PAD)
+                .child(rune::icon(&icons::CHECKS, space::DIALOG_PAD).color(c.ink))
+                .child(text("Wiring and fit are clear").font(ty::BODY_STRONG).color(c.ink)),
+        );
     }
     let mut groups = [
         ("Issues", p.report.findings.iter().filter(|f| f.severity != Severity::Unchecked).collect::<Vec<_>>()),
@@ -212,6 +235,9 @@ fn checks(s: &State, p: &Product) -> El {
         groups.rotate_right(1);
     }
     for (title, items) in groups {
+        if items.is_empty() {
+            continue;
+        }
         list = list.child(parts::section_heading(c, format!("{title}   {}", items.len())).px(space::ROW_PAD).py(space::ROW_PAD));
         for (idx, f) in items.into_iter().enumerate() {
             let marks: Vec<_> = f
@@ -263,42 +289,77 @@ fn checks(s: &State, p: &Product) -> El {
         && p.error.is_empty()
         && !p.recovery
     {
-        list = list.child(
-            button(s, "Accept revision", |s, _| {
-                change(s, |p| {
-                    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs().to_string();
-                    p.loaded.assembly.accepted = Some(revision::accept(&p.loaded, &p.report, at));
+        list = list
+            .child(
+                button(s, "Accept revision", |s, _| {
+                    change(s, |p| {
+                        let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs().to_string();
+                        p.loaded.assembly.accepted = Some(revision::accept(&p.loaded, &p.report, at));
+                    })
                 })
-            })
-            .key("asm-accept"),
-        );
+                .key("asm-accept")
+                .fill(c.raised)
+                .border(0.5, c.edge),
+            )
+            .child(
+                text("Use this placement and wiring for future comparisons.").font(ty::LABEL).color(c.ink_muted).wrap().px(space::ROW_PAD).py(space::ROW_PAD),
+            );
     }
     list
 }
 
 fn panel(s: &State, width: f32, body: El) -> El {
-    crate::shell::chrome::scrolled(col().w(width).h_full().fill(s.theme.c.panel)).child(body)
+    chrome::scrolled(chrome::panel(&s.theme.c).w(width).h_full().border_sides([0., 0.5, 0., 0.5], s.theme.c.rule)).child(body)
 }
 
-pub(in crate::shell) fn view(s: &State, p: &Product, frame: &frame::Frame) -> El {
+pub(in crate::shell) fn view(s: &State, p: &Product, cx: &rune::Cx<State>, frame: &frame::Frame) -> El {
     let c = &s.theme.c;
-    let title = row()
-        .h(frame::BAR_H)
-        .px(space::DIALOG_PAD)
-        .items_center()
-        .gap(space::ROW_PAD)
-        .child(text(s.doc.project.clone()).font(ty::BODY_STRONG).color(c.ink))
-        .children(p.dirty().then(|| text("Edited").font(ty::LABEL).color(c.ink_muted)))
-        .child(spacer())
-        .child(button(s, "Undo", |s, _| history(s, false)))
-        .child(button(s, "Redo", |s, _| history(s, true)))
-        .child(button(s, "Save", |s, _| {
-            if commit(s) {
-                save(s);
-            }
-        }))
-        .child(button(s, "Close", |s, _| workspace::close_active(s)));
+    let title = super::super::titlebar::view(s, cx, frame);
+    let compact = frame.window[0] < super::super::titlebar::NARROW;
+    let left = if compact { space::HEADER_H * 5. } else { super::super::layers_panel::WIDTH };
+    let right = if p.hide_checks {
+        0.
+    } else if compact {
+        super::super::layers_panel::WIDTH
+    } else {
+        super::super::checks::PANEL_W
+    };
+    let room = frame.window[0] - left - right;
+    let mut actions = row().items_center().gap(crate::theme::step::S1);
+    for (redo, glyph, label, empty) in [(false, &icons::BACK, "Undo", p.undo.is_empty()), (true, &icons::FORWARD, "Redo", p.redo.is_empty())] {
+        let item = chrome::icon_button(c, format!("asm-{label}"), glyph, space::ICON_BUTTON, false)
+            .help(label)
+            .label(label)
+            .on_press(move |s: &mut State| history(s, redo));
+        actions = actions.child(if empty { chrome::disabled_with(item, None) } else { item });
+    }
+    actions = actions
+        .child(
+            button(s, "Save", |s, _| {
+                if commit(s) {
+                    save(s);
+                }
+            })
+            .fill(c.raised)
+            .border(0.5, c.edge),
+        )
+        .child(
+            chrome::icon_button(c, "asm-close".into(), &rune_kit::glyphs::CLOSE, space::ICON_BUTTON, false)
+                .label("Close")
+                .help("Close assembly")
+                .on_press(|s: &mut State| workspace::close_active(s)),
+        );
     let mut middle = col().grow(1.).min_w(0.).h_full().items_center();
+    middle = middle.child(
+        row()
+            .w_full()
+            .items_center()
+            .px(space::DIALOG_PAD)
+            .h(space::HEADER_H)
+            .children((!p.loaded.boards.is_empty() && matches!(p.mode, Mode::Place | Mode::Hardware)).then(|| canvas::controls(s, p)))
+            .child(spacer())
+            .child(actions),
+    );
     if p.recovery {
         middle = middle
             .child(button(s, "Recover autosaved assembly", |s, _| {
@@ -329,44 +390,63 @@ pub(in crate::shell) fn view(s: &State, p: &Product, frame: &frame::Frame) -> El
     middle = middle.child(spacer());
     if p.mode == Mode::Make {
         middle = middle.child(make::view(s, p));
-    } else if p.mode == Mode::Hardware {
-        middle = middle.child(hardware::menu(s, p));
     } else if p.mode == Mode::Connect {
-        middle = middle.child(connections::view(s, p));
+        middle = middle.child(canvas::view(s, p, room.min((frame.window[1] * 0.35) * 1.5))).child(connections::view(s, p));
     } else if p.loaded.assembly.boards.is_empty() {
+        let opened: Vec<_> = s
+            .workspace
+            .parked()
+            .filter_map(|tab| {
+                let engine = tab.engine.as_ref()?;
+                let (file, _) = engine.design().board.as_ref()?;
+                Some(engine.project.as_ref().map_or_else(|| file.clone(), |project| project.path.clone()))
+            })
+            .collect();
+        let available = !opened.is_empty();
+        let use_open = button(s, "Use open boards", move |s, _| {
+            for file in &opened {
+                add_board(s, file);
+            }
+            refresh(s);
+        });
         middle = middle
             .child(text("Place the first board").font(ty::BODY_STRONG).color(c.ink))
-            .child(button(s, "Choose a KiCad project", choose_board).fill(c.raised));
+            .child(text("Place boards together and check their wiring and fit.").font(ty::LABEL).color(c.ink_muted).py(space::ROW_PAD))
+            .child(button(s, "Choose a KiCad project", choose_board).fill(c.raised).border(0.5, c.edge))
+            .child(if available { use_open } else { chrome::disabled_with(use_open, Some("Open a board in another tab first.")) });
     } else {
-        middle = middle.child(canvas::view(
-            s,
-            p,
-            (frame.window[0] - super::super::layers_panel::WIDTH - super::super::checks::PANEL_W).min(frame.window[1] - frame::BAR_H - space::CONTROL * 3.),
-        ));
+        middle = middle.child(canvas::view(s, p, room.min((frame.window[1] - frame::BAR_H - space::CONTROL * 3.) * 1.5)));
     }
-    let mut palette = row().h(space::CONTROL).items_center().fill(c.raised).radius(radius::CONTROL);
-    for (name, mode) in [("Place", Mode::Place), ("Connect", Mode::Connect), ("Hardware", Mode::Hardware), ("Make", Mode::Make)] {
-        let item = button(s, name, move |s, _| {
-            if let Some(p) = s.product.as_mut() {
-                p.mode = mode;
-            }
-        })
-        .key(format!("asm-{name}"));
-        palette = palette.child(if mode == p.mode { item.fill(c.active) } else { item });
+    let mut palette = row().items_center().gap(crate::theme::step::S1);
+    for (name, mode, glyph) in [
+        ("Place", Mode::Place, &icons::POINTER),
+        ("Connect", Mode::Connect, &icons::WIRE),
+        ("Hardware", Mode::Hardware, &icons::PART),
+        ("Make", Mode::Make, &icons::PACKAGE),
+    ] {
+        let item =
+            chrome::labeled_tool_button(c, format!("asm-{name}"), glyph, name, space::ROW_H * 4., p.mode == mode).label(name).on_press(move |s: &mut State| {
+                if let Some(p) = s.product.as_mut() {
+                    p.mode = mode;
+                }
+            });
+        palette = palette.child(if mode != Mode::Place && p.loaded.boards.is_empty() { chrome::disabled_with(item, None) } else { item });
     }
-    middle = middle.child(spacer()).child(palette).pb(space::DIALOG_PAD);
-    let body = row().w_full().grow(1.).min_h(0.).child(panel(s, super::super::layers_panel::WIDTH, inspector(s, p))).child(middle).child(panel(
-        s,
-        super::super::checks::PANEL_W,
-        checks(s, p),
-    ));
+    middle = middle.child(spacer()).child(chrome::surface(c).px(crate::theme::step::S1).py(crate::theme::step::S1).child(palette)).pb(space::DIALOG_PAD);
+    let body = row()
+        .w_full()
+        .grow(1.)
+        .min_h(0.)
+        .child(panel(s, left, if p.mode == Mode::Hardware { hardware::menu(s, p) } else { inspector(s, p) }))
+        .child(middle)
+        .children((!p.hide_checks).then(|| panel(s, right, checks(s, p))));
     col()
         .key("shell")
         .w_full()
         .h_full()
         .fill(c.ground)
+        .child(body.mt(frame::BAR_H + workspace::tab_strip::height(s)))
         .child(title)
-        .child(body.mt(workspace::tab_strip::height(s)))
         .children(workspace::tab_strip::view(s, frame))
 }
 

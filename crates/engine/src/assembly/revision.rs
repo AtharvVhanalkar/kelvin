@@ -204,7 +204,7 @@ fn compare(loaded: &Loaded, id: &str, old: &Facts, new: &Facts, out: &mut Vec<Fi
         board(format!("the project changed from {} to {}", old.project, new.project));
     }
     if old.origin != new.origin {
-        board(format!("the board origin moved {:.4} mm", distance(old.origin, new.origin)));
+        board(format!("moved {} mm", (distance(old.origin, new.origin)*1e6).round()/1e6));
     }
     if old.turn != new.turn {
         board(format!("the rotation changed from {:?} to {:?} degrees", old.turn, new.turn));

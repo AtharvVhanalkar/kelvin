@@ -83,6 +83,18 @@ impl Scene {
         shot: &Shot,
         points: &mut [Point],
     ) -> Result<Vec<u8>, String> {
+        self.viewport(assembly, shot, points, 1., [0.; 2], None)
+    }
+
+    pub fn viewport(
+        &self,
+        assembly: &Assembly,
+        shot: &Shot,
+        points: &mut [Point],
+        zoom: f64,
+        pan: [f64; 2],
+        fixed: Option<[Point; 4]>,
+    ) -> Result<Vec<u8>, String> {
         let (w, h) = shot.size;
         if w == 0 || h == 0 || u64::from(w) * u64::from(h) > 40_000_000 {
             return Err("Choose a picture size between 1 and 40 million pixels.".into());
@@ -154,24 +166,34 @@ impl Scene {
             rgba: [247, 248, 250, 255].repeat(width * height),
         };
         let scale =
-            0.9 * (f64::from(w) / (high[0] - low[0])).min(f64::from(h) / (high[1] - low[1]));
-        let center = |i: usize| (low[i] + high[i]) / 2.;
-        let screen = |[x, y, z]: Point| {
-            [
-                (x - center(0)) * scale + f64::from(w) / 2.,
-                (y - center(1)) * scale + f64::from(h) / 2.,
-                z * scale,
-            ]
+            zoom * 0.9 * (f64::from(w) / (high[0] - low[0])).min(f64::from(h) / (high[1] - low[1]));
+        let (scale, offset) = if let Some([o, x, y, _]) = fixed {
+            ((x[0] - o[0]).hypot(y[0] - o[0]), [o[0], o[1]])
+        } else {
+            let offset = std::array::from_fn(|i| {
+                [f64::from(w), f64::from(h)][i] * (0.5 + pan[i]) - (low[i] + high[i]) * scale / 2.
+            });
+            (scale, offset)
         };
+        let screen = |[x, y, z]: Point| [x * scale + offset[0], y * scale + offset[1], z * scale];
         for p in points {
             *p = screen(view(*p));
         }
         for (body, project, color) in draws {
+            if let Place::Board(id) = &body.place
+                && let Some(tris) = self.surfaces.get(id)
+            {
+                for (tri, rgb) in tris {
+                    frame.draw(tri.map(|p| screen(project(p))), *rgb);
+                }
+            }
             for tri in &body.mesh.tris {
                 frame.draw(tri.map(|p| screen(project(p))), color);
             }
         }
-        frame.shade();
+        if fixed.is_none() {
+            frame.shade();
+        }
         Ok(frame.rgba)
     }
 
@@ -196,5 +218,57 @@ impl Scene {
             image::imageops::FilterType::Triangle,
         );
         Ok(encode_png(&small, shot.size))
+    }
+}
+
+impl Scene {
+    pub fn with_layers(mut self, loaded: &super::Loaded) -> Self {
+        use crate::export::board3d;
+        use kelvin_engine::pcb::export::Reporter;
+        for (id, one) in &loaded.boards {
+            let mut status = Reporter::default();
+            let Ok(adapter) =
+                board3d::adapter(&one.board, one.project.as_deref(), true, &mut status)
+            else {
+                continue;
+            };
+            let Ok(shape) = board3d::shape(&adapter, &mut status) else {
+                continue;
+            };
+            let tris = self.surfaces.entry(id.clone()).or_default();
+            let half = f64::from(one.board.design.board_thickness) / 2e6;
+            for (face, sign) in [(shape.front, 1.), (shape.back, -1.)] {
+                let rgb = |v: [f32; 3]| v.map(|c| (c * 255.) as u8);
+                let mut metal = face.copper.clone();
+                metal.boolean_intersection(&face.openings);
+                metal.boolean_add(&face.exposed);
+                for (mut poly, level, color) in [
+                    (face.copper, 1., [56, 151, 122]),
+                    (metal, 2., rgb(shape.finish_colour)),
+                    (face.silk, 3., rgb(face.silk_colour)),
+                ] {
+                    poly.boolean_intersection(&shape.substrate);
+                    poly.boolean_subtract(&shape.holes);
+                    poly.cache_triangulation(false, false);
+                    for index in 0..poly.triangulated_poly_count() {
+                        let flat = poly.triangulated_polygon(index as i32);
+                        for i in 0..flat.get_triangle_count() {
+                            let (a, b, c) = flat.get_triangle(i);
+                            tris.push((
+                                [a, b, c].map(|p| {
+                                    [
+                                        f64::from(p.x) / 1e6,
+                                        -f64::from(p.y) / 1e6,
+                                        sign * (half + level * 0.005),
+                                    ]
+                                }),
+                                color,
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        self
     }
 }

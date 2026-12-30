@@ -419,7 +419,7 @@ pub struct State {
     Tab pub cursor: LiveText,
     Tab pub zoom: LiveText,
     Carried pub agents: Box<attach::Agents>,
-    Tab pub checks: checks::Checks,
+    Tab pub checks: Box<checks::Checks>,
     Window pub api: Option<Box<api_host::ApiHost>>,
     Tab pub api_staged_shown: bool,
     Tab pub(crate) api_discarded: Vec<api_host::Discarded>,
@@ -743,7 +743,7 @@ impl State {
             cursor: LiveText::new(""),
             zoom: LiveText::new(""),
             agents: Box::default(),
-            checks: checks::Checks::default(),
+            checks: Box::default(),
             api: None,
             api_staged_shown: false,
             api_discarded: Vec::new(),
@@ -1441,7 +1441,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     let [window_w, window_h] = cx.layout_size("shell").unwrap_or([width, height]);
     let frame = frame::Frame::of(s, [width, height]);
-    if let Some(p) = &s.product && !s.manager.shown { return overlays::over(assembly::view(s, p, &frame), s, cx, [window_w, window_h], false); }
+    if let Some(p) = &s.product && !s.manager.shown { return overlays::over(assembly::view(s, p, cx, &frame), s, cx, [window_w, window_h], false); }
     if s.bots.shown {
         let root = bots::root(s, cx, &frame).children(crate::update_notice::card(s).map(|card| col().pin(None, None, Some(space::EDGE), Some(90.0)).child(card)));
         return overlays::over(root, s, cx, [window_w, window_h], false);

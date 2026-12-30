@@ -808,7 +808,7 @@ impl State {
 
     pub(in crate::shell) fn clear_checks_for_a_new_document(&mut self) {
         self.forget_deleted_marker();
-        self.checks = self.checks.cleared();
+        *self.checks = self.checks.cleared();
         self.checks_follow_view(self.ui.view);
         self.ui.selected_violation = None;
         self.doc.violations.clear();

@@ -101,6 +101,7 @@ impl Body {
 pub struct Scene {
     bodies: Vec<Body>,
     missing: Vec<Place>,
+    surfaces: BTreeMap<String, Vec<(Triangle, [u8; 3])>>,
 }
 
 fn ring(tris: &mut Vec<Triangle>, outer: f64, inner: f64, bottom: f64, top: f64) {
@@ -263,5 +264,9 @@ pub fn scene(loaded: &Loaded, caches: &mut Caches) -> Scene {
             });
         }
     }
-    Scene { bodies, missing }
+    Scene {
+        bodies,
+        missing,
+        surfaces: BTreeMap::new(),
+    }
 }
