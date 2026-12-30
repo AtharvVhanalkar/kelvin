@@ -94,18 +94,18 @@ impl PcbHandler {
                                 return Err(unported(&reason));
                             }
                         }
-                        Some(parent)
+                        Some(parent.uuid)
                     }
                 };
                 if let Some(parent) = parent {
-                    let mut footprint = match parents.remove(&parent.uuid).or_else(|| self.commits.current(connection, client).footprints.get(&parent.uuid).cloned()) {
+                    let mut footprint = match parents.remove(&parent).or_else(|| self.commits.current(connection, client).footprints.get(&parent).cloned()) {
                         Some(footprint) => footprint,
-                        None => parent.clone(),
+                        None => board.footprints.iter().find(|footprint| footprint.uuid == parent).map(|footprint| kelvin_engine::pcb::footprint::Footprint::clone(footprint)).expect("the parent of a resolved child exists"),
                     };
                     flip_footprint_child(&mut footprint, uuid, direction, &context);
                     let packed = child_ref(&footprint, uuid).map(|item| item.pack(&ctx));
                     response.flipped_items.push(bc::ItemFlipResult { status: Some(item_status(cmd::ItemStatusCode::IscOk, "")), item: packed });
-                    parents.insert(parent.uuid, footprint);
+                    parents.insert(parent, footprint);
                     continue;
                 }
                 let design = engine.design();

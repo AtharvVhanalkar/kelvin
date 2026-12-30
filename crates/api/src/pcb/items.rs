@@ -141,9 +141,9 @@ pub fn resolve_item(board: &Board, board_uuid: Kiid, id: Kiid) -> Option<ItemRef
     (id == board_uuid).then_some(ItemRef::Board)
 }
 
-const RESOLVE_MAP_THRESHOLD: usize = 4;
+const RESOLVE_MAP_THRESHOLD: usize = 192;
 
-pub fn resolve_items_map<'a>(board: &'a Board, board_uuid: Kiid) -> HashMap<Kiid, ItemRef<'a>> {
+fn resolve_items_map<'a>(board: &'a Board, board_uuid: Kiid) -> HashMap<Kiid, ItemRef<'a>> {
     let capacity = board.groups.len()
         + board.generators.len()
         + board.tracks.len()

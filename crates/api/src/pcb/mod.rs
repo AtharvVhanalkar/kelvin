@@ -51,7 +51,7 @@ use items::ItemResolver;
 
 pub use commit::type_name_from_any;
 pub use info::connected_item;
-pub use items::{drawing_type, resolve_item, resolve_items_map, ItemRef};
+pub use items::{drawing_type, resolve_item, ItemRef};
 pub use session::{Appearance, EditorView};
 
 pub struct PcbHandler {
@@ -337,12 +337,8 @@ impl PcbHandler {
             return Err(unhandled());
         }
         let (_, board) = board(engine)?;
-        let parsed: Vec<Kiid> = request.items.iter().filter_map(|id| Kiid::parse(&id.value)).collect();
-        if parsed.is_empty() {
-            return Err(bad_request("none of the requested IDs were found or valid"));
-        }
-        let resolver = ItemResolver::new(board, self.board_uuid, parsed.len());
-        let items: Vec<ItemRef> = parsed.into_iter().filter_map(|id| resolver.resolve(id)).collect();
+        let resolver = ItemResolver::new(board, self.board_uuid, request.items.len());
+        let items: Vec<ItemRef> = request.items.iter().filter_map(|id| Kiid::parse(&id.value)).filter_map(|id| resolver.resolve(id)).collect();
         if items.is_empty() {
             return Err(bad_request("none of the requested IDs were found or valid"));
         }
