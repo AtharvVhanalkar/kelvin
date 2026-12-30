@@ -2,16 +2,17 @@ name: codex hold 033
 on: {push: {branches: [033-codex-hold]}}
 jobs:
   hold:
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    strategy: {fail-fast: false, matrix: {os: [windows-latest, windows-2022]}}
+    runs-on: windows-2025
+    timeout-minutes: 90
     defaults: {run: {shell: bash}}
-    env: {PYTHONIOENCODING: utf-8, PYTHONUTF8: "1"}
+    env: {PYTHONIOENCODING: utf-8, PYTHONUTF8: "1", CARGO_TARGET_DIR: "D:\\t", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", CARGO_INCREMENTAL: "0"}
     steps:
+      - {run: Set-MpPreference -DisableRealtimeMonitoring $true, shell: pwsh}
       - uses: actions/checkout@v4
-      - run: npm i -g @openai/codex@latest; codex --version; npm root -g; find "$(cygpath "$(npm root -g)")/@openai" -name 'codex*.exe' | head
+      - run: rustup update stable --no-self-update; npm i -g @openai/codex@latest; codex --version
+      - run: cargo +stable build -p kelvin-cli --bin kelvin 2>&1 | tail -3
       - run: |
-          exe=$(find "$(cygpath "$(npm root -g)")/@openai" -name codex.exe | head -1); exe=$(cygpath -w "$exe")
-          for m in gpt-6.3-astra gpt-5.5 gpt-5.5-codex gpt-6-mini unknown-model; do echo "=========== $m"; MODEL=$m python tools/hold/probe.py "$exe" read-only || true; done
-      - if: always()
-        run: net user; ls "$USERPROFILE/.codex" || true
+          exe=$(cygpath -w "$(find "$(cygpath "$(npm root -g)")/@openai" -name codex.exe | head -1)")
+          mkdir -p "/d/bö ard"; cp demo/*.kicad_* "/d/bö ard/" 2>/dev/null || true
+          python -X utf8 tools/hold/real-tools.py "$exe" 'D:\t\debug\kelvin.exe' "$(cygpath -w "$(git ls-files '*.kicad_pcb' | head -1 | xargs -I{} realpath {})")" read-only
+      - run: KELVIN_OFFLINE=1 cargo +stable test -p kelvin-app --bin kelvin-app -- --ignored interactive_codex --nocapture 2>&1 | tail -40
