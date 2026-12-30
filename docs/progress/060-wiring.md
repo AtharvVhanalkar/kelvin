@@ -13,3 +13,7 @@ The final example labels all eight header pins. The output project carries the s
 Adding C2 exposed a diagnostic bug in the three-board example. Kelvin named the bypass capacitor instead of the header. It now examines the linked pins first and reports main:J1.4 and third:J1.4. The same probe passed.
 
 The full engine library run returned 2076 passed, 101 ignored, 1 failed. Reproduce with `cargo test -p kelvin-engine --lib no_query_or_command_panics_on_a_project_without_a_board_issue_17`. The unchanged command board_layers.set_track_direction calls design().pcb() on a schematic alone and ecc83 without its board (core/track_direction.rs line 58). This is outside the assembly lane.
+
+A duplicate link from main:J1.1 to missing output:J1.99 panicked during voltage lookup. Only complete pairs enter the electrical map now. The same input reported PinMissing and the rest of the probe passed. The final hand map traces 12 ground, 5 D−, 5 D+ and 5 supply pins across both boards. Probe results and DRC reports are in ~/kelvin-build/060/wiring/proof.txt.
+
+Final Rust head c8f7f2b240 passed cargo check --workspace --all-targets, 11 of 11 source checks and 8 of 8 fab assembly tests. No permanent tests added. The full suite above preceded the last two diagnostics fixes. Scratch files removed and assigned box kelvin-w60 paused. Nothing remains in this lane.
