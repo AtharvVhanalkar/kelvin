@@ -10,7 +10,7 @@ pub fn site(like: Like) -> &'static str {
         Like::Claude => "claude.ai",
         Like::Codex => "chatgpt.com",
         Like::Droid => "app.factory.ai",
-        Like::OpenCode if cfg!(windows) => "winget",
+        Like::OpenCode if cfg!(windows) => "WinGet",
         Like::OpenCode => "opencode.ai",
         Like::Acp => "agentclientprotocol.com",
     }
@@ -68,9 +68,13 @@ pub fn login_path(stop: &AtomicBool) -> Option<String> {
     let shell = std::env::var_os("SHELL")?;
     if !std::path::Path::new(&shell).is_absolute() { return None; }
     let mut command = background(shell);
+    command.current_dir(std::env::home_dir()?);
     command.args(["-lic", r#"printf '\000kelvin-path\000%s\000' "$PATH""#]);
     let bytes = run(command, stop, 4).ok()?;
-    let value = std::str::from_utf8(&bytes).ok()?.split_once("\0kelvin-path\0")?.1.split_once('\0')?.0;
+    let marker = b"\0kelvin-path\0";
+    let index = bytes.windows(marker.len()).position(|part| part == marker)? + marker.len();
+    let end = bytes[index..].iter().position(|byte| *byte == 0)?;
+    let value = std::str::from_utf8(&bytes[index..index + end]).ok()?;
     (!value.is_empty()).then(|| value.to_owned())
 }
 
