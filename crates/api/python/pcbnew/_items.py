@@ -399,9 +399,10 @@ class BOARD_ITEM(BOARD_ITEM_EXTRA, EDA_ITEM):
         return parent.m_Uuid.AsString()
 
     def GetLayerName(self):
+        layer = C.F_Cu if isinstance(self, (ZONE, PCB_VIA)) else self.GetLayer()
         if self.GetBoard() is not None:
-            return self.GetBoard().GetLayerName(self.GetLayer())
-        return canonical_layer_name(self.GetLayer())
+            return self.GetBoard().GetLayerName(layer)
+        return canonical_layer_name(layer)
 
     def GetLayerSet(self):
         from ._lset import LSET
@@ -1010,11 +1011,6 @@ class PCB_VIA(VIA_VIEW, VIA_EXTRA, PADSTACK_READS, PCB_TRACK):
     def HasDrilledHole(self):
         return self.GetViaType() in (C.VIATYPE_THROUGH, C.VIATYPE_BLIND, C.VIATYPE_BURIED)
 
-    def GetLayerName(self):
-        if self.GetBoard() is not None:
-            return self.GetBoard().GetLayerName(C.F_Cu)
-        return canonical_layer_name(C.F_Cu)
-
     def IsMicroVia(self):
         return self.GetViaType() == C.VIATYPE_MICROVIA
 
@@ -1521,7 +1517,7 @@ class ZONE(ZONE_VIEW, ZONE_GEOMETRY, ZONE_EXTRA, BOARD_CONNECTED_ITEM):
         values = self._board._cache.setdefault("zone_file_values", _read_zone_file_values(session.filename))
         return values.get(self.m_Uuid.AsString(), {})
 
-    def GetLocalClearance(self):
+    def GetLocalClearance(self, _source=""):
         return self._proto.copper_settings.clearance.value_nm
 
     def _copper(self):

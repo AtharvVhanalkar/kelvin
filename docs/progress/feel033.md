@@ -68,6 +68,8 @@ The expanded --pyapi2 comparison on pic_programmer called both interpreters 5,02
 
 The PC user-files-check still reports 2026-12-28 08:37:26 for kicad_common.json against its 2026-11-24 22:24:35 baseline. The timestamp predates this session, with the same reading before and after the second comparison. It is a failed guard. There was no direct kicad-cli call or attempt to alter settings. Both comparisons used the private harness through `cargo xtask pcbnew-compare --pyapi2 "$KELVIN_REF/kicad/demos/pic_programmer/pic_programmer.kicad_pcb"`.
 
+For the RF Tools runs, the same check recorded that unchanged pair of timestamps before and after the comparison. The harness ran `"$CARGO_TARGET_DIR/debug/xtask.exe" pcbnew-compare --pyapi2 "$KELVIN_REF/kicad/demos/pic_programmer/pic_programmer.kicad_pcb"` with `KELVIN_KICAD_CONFIG=C:/kelvin-build/kicad-config`. The guard still fails against its November baseline. I made no change to those files.
+
 ## Moving near the dock
 
 Windows DX12 build 2b62fac3 rendered all 55 cases in pc-readout and passed all 11 source checks. C1 at (101.9900, 75.3670) mm and J2 at (22.86, 87.63) mm matched their placement previews. The collision suggestion and distance share one readout outside the part. A cancelled duplicate followed by Redo returned J1 to 31.75 mm or C1 to 110.4900 mm. With an earlier move waiting for Redo, the same sequence returned J1 to 33.02 mm or C1 to 110.9900 mm.
@@ -125,3 +127,13 @@ Before the Undo integration, `pc-undo-base/at-object.json` showed 100µF in C1's
 ## Undo and retained drafts
 
 [Results and screenshots](feel033-undo.md) cover the original inspector disagreement, an intervening edit that erased a real draft, and four rapid Resume clicks that missed the control. The same final Windows batch rendered 93 of 93, with zero differing pixels in all three Back and Undo canvas comparisons. Next, distinguish returning to saved content from a new version written while editing.
+
+## RF Tools
+
+The original package could not load FootprintWizardBase. After discovery worked, the taper appeared on B.Cu but lost the /VPP_ON net and filled with 15 points instead of 53. Kelvin now keeps the net when a plugin sets it on a copper zone before adding it to the board. The action runner supplies the wizard base used by the package and the older smoothing name.
+
+I ran the installed action on the R1 pad and its 0.5 mm trace in pic_programmer. The Ubuntu 24.04 plugin host and Debian KiCad 10.0.8 saved the same new zone after removal of its generated UUID, including all 26 outline and 53 fill points, net, layer, priority and thickness. Each file contains copper at all 23 samples from the pad centre to 0.78 mm along the trace. The earlier ground pour has a point 1 nm away on both axes and an additional vertex in Kelvin. Whole-board equivalence is still open.
+
+See `implementation/wx24/14-list.log`, `wx-wiz/discover.log`, `rf-1`, `rf-2`, `rf-4` and `python3 verify_rf.py rf-4`. The offline fixture supplies the open board and selected pad and track to the plugin. KiCad's independent run also needs the smoothing alias, which the installed upstream API omits. The separate three RF wizards all stop at the old single-argument SetAnchorPadShape in both hosts. This does not cover placement of wizard footprints.
+
+Windows pyapi2 on pic_programmer made 5,029 calls. Before the fix, 4,916 agreed, 113 differed and none were missing. Now 4,920 agree, 109 differ and none are missing. The four new checks cover copper and silk assignment before adding a zone and the clearance source argument on tracks and zones. The remaining failure names match the prior 109 exactly. Logs are `logs/rf-negative.log`, `rf-after.log` and `rf-final.log`.

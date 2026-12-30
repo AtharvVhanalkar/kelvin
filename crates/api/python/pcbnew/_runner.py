@@ -32,8 +32,11 @@ def _block_startup_dialogs():
 
 
 def _registered(options, application):
-    from . import plugins
+    from . import _footprint_wizard, plugins
+    from ._zone_settings import ZONE_SETTINGS
 
+    sys.modules.setdefault("FootprintWizardBase", _footprint_wizard)
+    ZONE_SETTINGS.SMOOTHING_FILLET = ZONE_SETTINGS.CORNER_SMOOTHING_FILLET
     hook = _block_startup_dialogs() if application is not None else None
     if hook is not None:
         hook.Register()
