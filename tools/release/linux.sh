@@ -27,6 +27,15 @@ if [ ! -f "$ngspice/usr/lib/x86_64-linux-gnu/ngspice/spice2poly.cm" ] || [ ! -f 
   for deb in "$ngspice"/debs/*.deb; do dpkg -x "$deb" "$ngspice"; done
 fi
 ls -l "$ngspice"/debs "$ngspice/usr/lib/x86_64-linux-gnu"
+xkb=$HOME/kelvin-sysroot/xkb
+export KELVIN_X11_PREFIX=$xkb/usr
+if [ ! -f "$xkb/usr/lib/x86_64-linux-gnu/libxkbcommon-x11.so.0" ] || [ ! -f "$xkb/usr/lib/x86_64-linux-gnu/libxcb-xkb.so.1" ]; then
+  mkdir -p "$xkb/debs" "$xkb/apt/lists/partial" "$xkb/apt/cache/archives/partial"
+  apt=(-o Dir::State::Lists="$xkb/apt/lists" -o Dir::Cache="$xkb/apt/cache" -o Debug::NoLocking=1)
+  apt-get "${apt[@]}" update -q
+  (cd "$xkb/debs" && apt-get "${apt[@]}" download libxkbcommon-x11-0 libxcb-xkb1)
+  for deb in "$xkb"/debs/*.deb; do dpkg -x "$deb" "$xkb"; done
+fi
 
 mkdir -p "$work"
 df -h /dev/shm | tail -1
@@ -57,6 +66,8 @@ rm -f "shots/Kelvin/state/running-$version"
 t same-files diff -qr --no-dereference Kelvin shots/Kelvin
 unit=$(echo shots/Kelvin/app-*)
 libraries=$(ldd "$unit/bin/kelvin-app" "$unit/bin/kelvin")
+for lib in libxcb-xkb.so.1 libxkbcommon-x11.so.0; do test -s "$unit/lib/x11/$lib"; done
+readelf -d "$unit/bin/kelvin-app" | grep -F '(RPATH)' | grep -F '$ORIGIN/../lib/x11'
 printf '%s\n' "$libraries"
 if [[ "$libraries" == *"not found"* ]]; then exit 1; fi
 newest=$(objdump -T "$unit/bin/kelvin-app" "$unit/bin/kelvin" | grep -oE 'GLIBC_[0-9]+(\.[0-9]+)+' | sort -uV | tail -1)
@@ -67,10 +78,9 @@ shots/Kelvin/kelvin-cli version
 APPIMAGE_EXTRACT_AND_RUN=1 "$pkg/$image" --version
 cp -r "$KELVIN_REF/kicad/demos/pic_programmer" project
 mkdir home
-# The window of a real start needs libxkbcommon-x11 and libxcb-xkb, which this WSL image lacks: they were unpacked from the Ubuntu packages (apt-get download, dpkg -x) into ~/kelvin-sysroot/xkb.
 ack() {
   local marks="$pkg/shots/Kelvin/state/marks" seen=0
-  env -i PATH=/usr/bin:/bin HOME="$pkg/home" LD_LIBRARY_PATH="$HOME/kelvin-sysroot/xkb/usr/lib/x86_64-linux-gnu" KELVIN_OFFLINE=1 KELVIN_UPDATE_LAUNCH="$version" timeout 120 xvfb-run -a "$unit/bin/kelvin-app" > "$pkg/ack.log" 2>&1 &
+  env -i PATH=/usr/bin:/bin HOME="$pkg/home" KELVIN_OFFLINE=1 KELVIN_UPDATE_LAUNCH="$version" timeout 120 xvfb-run -a "$unit/bin/kelvin-app" > "$pkg/ack.log" 2>&1 &
   local pid=$!
   for _ in $(seq 1 90); do [ -f "$marks/$version.ok" ] && { seen=1; break; }; sleep 1; done
   pkill -f "$unit/bin/kelvin-app" || true

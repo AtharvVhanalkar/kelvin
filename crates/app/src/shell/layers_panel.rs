@@ -275,6 +275,10 @@ fn display_options(s: &State) -> Vec<El> {
         check_row(s, "flip-board", "Flip board view", s.shown_appearance().flipped, s.keymap.caps(Action::FlipBoard), |s| s.run(Action::FlipBoard)),
     ];
     if s.ui.view != View::Footprint {
+        shared.push(check_row(s, "exact-board-labels", "Exact board labels", s.appearance.exact_labels, Vec::new(), |s| {
+            s.appearance.exact_labels ^= true;
+            s.apply_board_display();
+        }).help("Show references and values as drawn on every visible layer"));
         shared.push(palette);
         shared.extend(new_theme);
         shared.push(open_folder);
@@ -379,7 +383,7 @@ fn display_options_height(s: &State) -> f32 {
         return 2.0 * space::ROW_H + 4.0 + CHECK_ROW_H;
     }
     let new_theme = f32::from(u8::from(s.ui.user_theme.is_none()));
-    (4.0 + new_theme) * space::ROW_H + 4.0 + CHECK_ROW_H
+    (4.0 + new_theme) * space::ROW_H + 4.0 + 2.0 * CHECK_ROW_H
 }
 
 const CHECK_ROW_H: f32 = space::ROW_H + 4.0;
@@ -495,6 +499,9 @@ impl State {
         self.appearance.flipped = !self.appearance.flipped;
         let canvas = &mut self.canvases[super::BOARD];
         pcb.flip(&mut canvas.scene, board, self.appearance.flipped);
-        canvas.center[0] = -canvas.center[0];
+        canvas.flip_view();
+        if self.ui.view == super::View::Board && let Some(super::tools::Active::Measure(m)) = &mut self.tools.active {
+            m.flip_view();
+        }
     }
 }
