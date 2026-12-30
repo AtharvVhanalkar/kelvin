@@ -20,3 +20,17 @@ Evidence lives under output/feel-033/implementation in the original checkout. Wi
 ## Visual assessment
 
 The board and schematic, split, panel geometry and return to the same target meet grade A for the captures above. The header is B for the truncated project name and a moving sidebar button. The fifth-launch overlay is C because it obscures work. These need a follow-up. The automated runs do not establish physical multi-monitor or native macOS behavior.
+
+## Same controls after a second click
+
+In pc-strip-before/sidebar.png and split.png, two clicks at one point opened a different menu on the second click. Hiding the navigator had moved its switch. Splitting the drawing had added a view chooser beside the split control. The menu and navigator switch now start at the window edge. The split chooser is available before and after splitting. The switcher keeps its center when there is room. A shortened file name exposes its full name through the truncation help and accessible label.
+
+All 95 Windows DX12 captures in pc-strip1 completed. The verifier checked 570 bounds, 285 target sizes, 364 positions across states and six returns to the same drawing by click and shortcut. I inspected board-l960.png, right-l960.png, split-menu-l960.png, lock-d960.png, same-side.png and same-split.png. The header now meets A at these sizes. A locked project can still abbreviate a long name.
+
+The support invitation now occupies a row under Recent projects on Home. The schedule, links and both dismissal choices are unchanged. It no longer covers the third project or sits on a working canvas. I inspected pc-strip-before/support.png, pc-intro2/support-prompt-d960.png, later-960.png, never-1440.png and linux-dock-stale2/missing.png and offscreen.png. All four Windows dismissal replays removed the row. At 960 and 1440 the row stays inside the window. Grade A. No external link was opened.
+
+## Preference writes
+
+On the same two-launch Linux task, the profile watcher saw 40 replacements of kelvin.json with 15 unchanged writes in linux-save-profile. It saw 18 and zero after saving bounds and state together in linux-frame-atomic. The combined migration markers reduced that to 17 and zero in linux-fresh-async2. All three restored x 16, y −16, 960 × 640, neither maximized nor full screen. These are observed file replacements, not wall-clock speedups. The file lock, invalid file refusal and atomic replacement still apply.
+
+Parallel first-run captures previously shared a temporary settings tree. pc-intro1/first-run-none-installed-d960.log recorded a missing file during fixture creation, with 35 of 36 rendered. Each process now uses its own managed scene folder. pc-intro2 rendered 46 of 46, including those 36 and the support and tour cases. All 11 source checks passed.

@@ -17,7 +17,6 @@ const TITLE_CHAR_W: f32 = 8.0;
 const TITLE_CHROME_W: f32 = 56.0;
 const RIGHT_UNMEASURED: f32 = 400.0;
 const TOGGLE_BESIDE_TITLE: f32 = space::ROW_H + 8.0;
-const OPEN_TOGGLE_INSET: f32 = 36.0;
 const SPLIT_ANCHOR: &str = "view-split";
 
 pub fn mac_titlebar() -> rune::Titlebar {
@@ -244,9 +243,10 @@ fn split_control(s: &State, frame: &Frame) -> Option<El> {
             super::dock::run_by_key(s, tx.by_keys(), Action::SplitView);
         })
         .on_secondary_press(|s: &mut State, _, _| toggle_split_menu(s));
+    let menu = if active { "Split view options" } else { "Choose the second editor" };
     let chevron = row()
         .key("view-split-menu")
-        .w(step::S3)
+        .w(step::S6)
         .h(space::ICON_BUTTON)
         .center()
         .radius(radius::BUTTON)
@@ -255,12 +255,12 @@ fn split_control(s: &State, frame: &Frame) -> Option<El> {
         .cursor(Cursor::Pointer)
         .motion(motion::FAST)
         .role("button")
-        .label("Split view menu")
-        .help("Split view menu")
+        .label(menu)
+        .help(menu)
         .on_press(|s: &mut State| toggle_split_menu(s))
         .on_secondary_press(|s: &mut State, _, _| toggle_split_menu(s))
         .child(icon(&icons::CHEVRON_DOWN, 12.0).color(c.ink_muted));
-    Some(row().key(SPLIT_ANCHOR).h(space::ROW_H).gap(space::STRIP_GAP).items_center().child(main).children(active.then_some(chevron)))
+    Some(row().key(SPLIT_ANCHOR).h(space::ROW_H).gap(space::STRIP_GAP).items_center().child(main).child(chevron))
 }
 
 fn right_cluster(s: &State, window_w: f32, editing: bool, frame: &Frame) -> El {
@@ -288,9 +288,10 @@ pub fn view(s: &State, cx: &Cx<State>, frame: &Frame) -> El {
     let window_w = cx.layout_size("shell").map_or(1440.0, |[w, _]| w);
     let editing = !s.manager.shown;
     let home = s.manager.shown && s.engine.is_none();
-    let local = |x: f32| x - frame.bar_x();
-    let toggle_x = (frame.sidebar - OPEN_TOGGLE_INSET).max(lead_start(cx));
-    let title_x = if editing { (frame.sidebar + 12.0).max(toggle_x + TOGGLE_BESIDE_TITLE) } else if frame.sidebar > 0.0 { frame.sidebar + 12.0 } else { bare_title_x(cx, !home) };
+    let left = if editing { 0.0 } else { frame.sidebar };
+    let local = |x: f32| x - left;
+    let toggle_x = lead_start(cx);
+    let title_x = if editing { toggle_x + TOGGLE_BESIDE_TITLE } else if left > 0.0 { left + 12.0 } else { bare_title_x(cx, !home) };
     let right_w = cx.layout_size("bar-right").map_or(RIGHT_UNMEASURED, |[w, _]| w);
     let switch_end = window_w - space::EDGE - right_w - GAP;
     let touring = s.tour.is_some();
@@ -334,7 +335,7 @@ pub fn view(s: &State, cx: &Cx<State>, frame: &Frame) -> El {
         stop(button, 1).absolute(local(space::EDGE), ITEM_Y)
     });
     let sidebar = editing.then(|| stop(sidebar(s, frame), 1).absolute(local(toggle_x), ITEM_Y));
-    band(c, frame.bar_x())
+    band(c, left)
         .children(menu)
         .children(sidebar)
         .child(stop(title, 1).absolute(local(title_x), ITEM_Y))

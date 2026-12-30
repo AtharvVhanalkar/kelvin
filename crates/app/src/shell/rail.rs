@@ -142,7 +142,7 @@ fn corner_chips(s: &State) -> Vec<El> {
 fn notices(s: &State) -> El {
     col().key("notices").gap(space::BUTTON_GAP).items_end()
         .children(crate::update_notice::card(s))
-        .children(crate::crash::card(s).or_else(|| crate::support::card(s).filter(|_| !s.updates.card)))
+        .children(crate::crash::card(s))
         .child(super::toasts::view(s))
 }
 
