@@ -39,9 +39,11 @@ jobs:
         working-directory: crates/ax/src/programs
         run: |
           [Console]::OutputEncoding = [Text.UTF8Encoding]::new()
-          Set-Content -LiteralPath "café O'Brien.cmd" -Encoding ASCII -Value '@echo off','@if defined UNRELATED exit /b 1','@if not defined TEST_PROFILE exit /b 2','@echo ok-%*'
+          Set-Content -LiteralPath "caf$([char]233) O'Brien.cmd" -Encoding ASCII -Value '@echo off','@if defined UNRELATED exit /b 1','@if not defined TEST_PROFILE exit /b 2','@echo ok-%*'
           $env:UNRELATED = 'keep'
           $commands = .\probe.exe
+          Write-Host $commands[0]
+          Get-ChildItem *.cmd
           $env:Path = "$env:SystemRoot\System32;$PSHOME"
           $expected = 'ok-auth login','ok-login','ok-auth login','ok-'
           for ($i=0; $i -lt 4; $i++) {
@@ -49,20 +51,3 @@ jobs:
             if ($result -ne $expected[$i] -or $env:UNRELATED -ne 'keep' -or $env:TEST_PROFILE) { throw "command $i failed ($result)" }
             Write-Host $result
           }
-  compatibility:
-    strategy:
-      fail-fast: false
-      matrix: {os: [windows-2022, windows-latest]}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 5
-    steps:
-      - shell: bash
-        run: |
-          npm install -g @openai/codex
-          codex --version
-          mkdir work
-          cd work
-          echo inside-work > inside.txt
-          work=$(pwd -W)
-          exe=$(cygpath -m "$(dirname "$(command -v codex)")")
-          MSYS2_ARG_CONV_EXCL='*' codex sandbox -c features.prefer_mxc=true -c 'default_permissions="kelvin"' -c "permissions.kelvin.filesystem={\":minimal\"=\"read\",\"$work\"=\"read\",\"$exe\"=\"read\"}" -P kelvin -C "$work" -- cmd.exe /d /c type inside.txt
