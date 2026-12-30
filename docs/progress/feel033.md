@@ -193,3 +193,7 @@ The first schematic script tapped a row beyond the visible navigator and selecte
 ## Reviewing agent edits
 
 [Review and acceptance](feel033-review.md) now keep the proposal pending on double-click, key repeat and Esc. The list sits beside the board and shows a marker at each chosen issue. Windows passed 94 plus 70 scenes and 12 comparisons of the drawing area. The 78 selected tests passed, with three ignored.
+
+## Setup calculations
+
+[Board and schematic input](feel033-settings.md) covers live results and validation on the edited pages, 19 successful reopens and 26 refusals that left the board and project intact. [First launch](feel033-start.md#fewer-writes-while-starting) now saves related preferences in one update.
