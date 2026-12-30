@@ -188,7 +188,7 @@ fn with_path<T>(mut args: Value, syntax: Syntax, run: impl FnOnce(OpenArgs, Out)
 }
 
 fn read_design(path: &Path, asked: &str) -> Result<Engine, AxError> {
-    Engine::open(path).map_err(|error| AxError::new(Fault::Refused, Some(asked), error.to_string(), open_hint(path)))
+    crate::assembly::session(path).map_err(|error| AxError::new(Fault::Refused, Some(asked), error.to_string(), open_hint(path)))
 }
 
 fn open_hint(path: &Path) -> String {

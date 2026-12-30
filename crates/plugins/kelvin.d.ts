@@ -1352,6 +1352,26 @@ declare namespace kelvin {
   export { importDesign as import };
   const _export: KelvinExport;
   export { _export as export };
+  namespace assembly {
+    type Point = [number, number, number];
+    type Pose = {at: Point; turn?: Point};
+    type Board = Pose & {id: string; project: string; origin: [number, number]};
+    type Link = {id: string; kind: "mate"|"cable"|"wires"; pins: [string,string][]; unused?: string[]; thing?: string};
+    type Shape = {step: {file: string}} | {block: {size: Point}} | {tube: {outer: number; inner: number; length: number}} | {screw: {thread: number; length: number; head: number; head_height: number}};
+    type Thing = {id: string; name: string; role: "case"|"screw"|"standoff"|"insert"|"nut"|"washer"|"cable"|"battery"|"label"|"other"; shape?: Shape; places?: Pose[]; quantity?: number; holes?: string[]; grips?: string[]; supply?: {maker?: string; number?: string; note?: string}};
+    type Opening = {part: string; face: "left"|"right"|"front"|"back"|"top"|"bottom"; plug?: [number,number]};
+    type Finding = {kind: string; severity: "error"|"warning"|"unchecked"; message: string; places: Record<string,string>[]; at?: Point};
+    /** Only requested sections. Connectors give [part, [[pin, net], ...]]. Example: return kelvin.assembly.read({show:["connectors"], board:"main"}) */
+    function read(options: {file?: string; show: ("boards"|"connectors"|"links"|"things"|"openings")[]; board?: string}): {boards?: Board[]; connectors?: [string,[string,string][]][]; links?: Link[]; things?: Thing[]; openings?: Opening[]};
+    /** Positions in mm, turns in degrees about x then y then z. Link and thing replace by id, opening by part. Example: return kelvin.assembly.change({move:[{id:"main",at:[0,12,3]}]}) */
+    function change(patch: {add?: Board[]; move?: {id:string; at?:Point; turn?:Point}[]; link?: Link[]; unlink?: string[]; thing?: Thing[]; opening?: Opening[]}, file?: string): {caused: Finding[]; cleared: Finding[]};
+    /** Wiring, fit and changes since acceptance. Example: return kelvin.assembly.check({severity:"unchecked"}) */
+    function check(options?: {file?: string; severity?: Finding["severity"]; kind?: string}): Finding[];
+    /** Follow a pin or net across boards. Example: return kelvin.assembly.trace("main:J1.3") */
+    function trace(query: string, file?: string): {nets: [string,string][]; pins: string[]; links: string[]}[];
+    /** Parts for one or more products. Example: return kelvin.assembly.bom(10) */
+    function bom(units?: number, file?: string): {name:string; role:Thing["role"]|null; maker:string; number:string; note:string; used:string[]; per_unit:number; total:number}[];
+  }
   const _case: KelvinCase;
   export { _case as case };
 }

@@ -1,5 +1,6 @@
 mod anchors;
 pub mod apart;
+pub mod assembly;
 mod builtin;
 mod changed;
 mod check;
