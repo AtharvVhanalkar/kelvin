@@ -9,10 +9,9 @@ jobs:
     steps:
       - {run: Set-MpPreference -DisableRealtimeMonitoring $true, shell: pwsh}
       - uses: actions/checkout@v4
-      - run: rustup update stable --no-self-update; npm i -g @openai/codex@latest; codex --version
-      - run: cargo +stable build -p kelvin-cli --bin kelvin 2>&1 | tail -3
+      - run: npm i -g @openai/codex@latest; codex --version
+      - run: curl -sSfLO https://github.com/hridaya423/kelvin/releases/download/v0.3.2/Kelvin-windows-x64.zip && 7z x -bso0 -bsp0 Kelvin-windows-x64.zip && ls Kelvin | head -20
       - run: |
           exe=$(cygpath -w "$(find "$(cygpath "$(npm root -g)")/@openai" -name codex.exe | head -1)")
-          mkdir -p "/d/bö ard"; cp demo/*.kicad_* "/d/bö ard/" 2>/dev/null || true
-          python -X utf8 tools/hold/real-tools.py "$exe" 'D:\t\debug\kelvin.exe' "$(cygpath -w "$(git ls-files '*.kicad_pcb' | head -1 | xargs -I{} realpath {})")" read-only
-      - run: KELVIN_OFFLINE=1 cargo +stable test -p kelvin-app --bin kelvin-app -- --ignored interactive_codex --nocapture 2>&1 | tail -40
+          board=$(cygpath -w "$(git ls-files '*.kicad_pcb' | head -1 | xargs -I{} realpath {})"); echo "$board"
+          for k in "$PWD"/Kelvin/kelvin-cli.exe "$PWD"/Kelvin/app-*/kelvin.exe; do [ -f "$k" ] || continue; echo "=== $k"; python -X utf8 tools/hold/real-tools.py "$exe" "$(cygpath -w "$k")" "$board" read-only || true; done

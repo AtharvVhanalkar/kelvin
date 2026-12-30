@@ -30,8 +30,11 @@ q = json.dumps
 S = ['approval_policy="never"', f'sandbox_mode="{mode}"', f"mcp_servers.kelvin.command={q(kelvin)}", f'mcp_servers.kelvin.args=["mcp",{q(board)}]', "mcp_servers.kelvin.required=true", 'mcp_servers.kelvin.omit_tools_from=["deferred","code_mode"]', 'model="gpt-6.3-astra"', 'model_provider="fake"', f'model_providers.fake={{name="fake",base_url="http://127.0.0.1:{s.server_port}/v1",wire_api="responses",request_max_retries=0,stream_max_retries=0}}']
 a = [codex, "exec", "--json", "--ignore-user-config", "--skip-git-repo-check", "-C", str(work), "--disable", "shell_tool"]
 for x in S: a += ["-c", x]
+clean = {k: os.environ[k] for k in ("PATH", "PATHEXT", "COMSPEC", "SYSTEMROOT", "SYSTEMDRIVE", "USERNAME", "USERDOMAIN", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "PROGRAMFILES", "PROGRAMDATA", "LOCALAPPDATA", "APPDATA", "TEMP", "TMP", "POWERSHELL", "PWSH", "HOME", "LANG") if k in os.environ}
+probe = subprocess.run([kelvin, "mcp", board], input=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "codex", "version": "1"}}}) + "\n", capture_output=True, text=True, encoding="utf-8", errors="replace", env=clean, cwd=work)
+print("CLEAN ENV", probe.returncode, probe.stdout[:200], "ERR", probe.stderr[-600:])
 r = subprocess.run(a + ["-"], input="hi", capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=150, env={**os.environ, "CODEX_HOME": str(root / "h")})
-print("exit", r.returncode, "DONE" in r.stdout, r.stderr[-300:])
+print("exit", r.returncode, "DONE" in r.stdout, r.stderr[-2500:])
 for b in seen[1:2]:
     for it in b["input"]:
         if it["type"].endswith("_output"): print("ANSWER", tools[int(it["call_id"][1:])]["name"], json.dumps(it["output"])[:260])
