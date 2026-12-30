@@ -14,7 +14,12 @@ struct Camera {
 impl Camera {
     fn render(self, scene: &render::Scene, a: &Assembly, shot: &render::Shot, fixed: Option<Basis>) -> Picture {
         let mut basis = [[0.; 3], [1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
-        let rgba = scene.viewport(a, shot, &mut basis, self.zoom.exp(), self.pan, fixed)?;
+        let mut rgba = scene.viewport(a, shot, &mut basis, self.zoom.exp(), self.pan, fixed)?;
+        for pixel in rgba.chunks_exact_mut(4) {
+            if pixel == [247, 248, 250, 255] {
+                pixel.fill(0);
+            }
+        }
         Ok((rgba, basis))
     }
 }
@@ -78,13 +83,8 @@ impl Canvas {
     }
 
     fn put(&mut self, result: Picture) -> Result<(), String> {
-        let (mut data, basis) = result?;
+        let (data, basis) = result?;
         self.basis = basis;
-        for pixel in data.chunks_exact_mut(4) {
-            if pixel == [247, 248, 250, 255] {
-                pixel.fill(0);
-            }
-        }
         let pixels = Pixels::new();
         pixels.set(SIZE.0, SIZE.1, data);
         self.pixels = Some(pixels);
