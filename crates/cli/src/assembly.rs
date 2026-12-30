@@ -8,6 +8,8 @@ use serde_json::{Value, json};
 pub const USAGE: &str = "usage: kelvin assembly check FILE [--json]
        kelvin assembly trace FILE NET_OR_PIN [--json]
        kelvin assembly bom FILE [--units N] [--json]
+       kelvin assembly guide FILE [-o DIR] [--units N] [--letter] [--save-steps]
+       kelvin assembly package FILE [-o FILE.zip] [--units N] [--letter]
        kelvin assembly picture FILE -o IMAGE.png [--hide ID] [--mark ID] [--json]";
 
 fn execute(args: &[&str]) -> Result<(Value, bool), String> {

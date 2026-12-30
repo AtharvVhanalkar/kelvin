@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 enum Key {
-    Number(String),
+    Number(String, String, String),
     Value(String, String, String),
 }
 
@@ -45,7 +45,7 @@ pub fn rows(loaded: &Loaded, units: u32) -> Vec<Row> {
             let key = if part.mpn.is_empty() {
                 Key::Value(part.value.clone(), part.library, part.footprint.clone())
             } else {
-                Key::Number(part.mpn.clone())
+                Key::Number(part.mpn.clone(), part.value.clone(), part.footprint.clone())
             };
             let (row, used) = groups.entry(key).or_insert_with(|| {
                 (

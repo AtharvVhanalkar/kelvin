@@ -1,4 +1,5 @@
 pub mod access;
+pub mod assembly_guide;
 pub mod attach;
 pub mod autoroute;
 pub mod ax;

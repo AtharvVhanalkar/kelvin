@@ -168,6 +168,8 @@ pub(crate) fn kelvin_name(op: &str) -> &'static str {
         "order_check" => "kelvin.order.check",
         "order_swap" => "kelvin.order.swap",
         "assembly_read" => "kelvin.assembly.read",
+        "assembly_guide" => "kelvin.assembly.guide",
+        "assembly_package" => "kelvin.assembly.package",
         "assembly_change" => "kelvin.assembly.change",
         "assembly_check" => "kelvin.assembly.check",
         "assembly_trace" => "kelvin.assembly.trace",

@@ -20,6 +20,13 @@ pub(crate) use pins::collect;
 use signals::{Rail, agrees, crossed, rail};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub fn nominal_voltage(net: &str) -> Option<f64> {
+    match rail(&signals::name(net))? {
+        Rail::Known(volts) if volts.is_finite() => Some(volts),
+        _ => None,
+    }
+}
+
 pub fn traces(loaded: &Loaded) -> Vec<Trace> {
     pins::components(loaded, &collect(loaded))
 }

@@ -272,6 +272,7 @@ pub(crate) fn call(op: &str, engine: &Engine, state: &mut HostState, args: Value
     if let Some(made) = made {
         return Some(made.and_then(|mut made| {
             if let Some(pending) = made.assembly.take() { pending.save(state)?; }
+            if matches!(op, "assembly_guide" | "assembly_package") { return crate::assembly_guide::keep(engine, state, made, op); }
             script::keep(engine, state.reach.dry, &mut state.outputs, made)
         }));
     }

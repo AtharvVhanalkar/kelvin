@@ -496,6 +496,10 @@ interface KelvinAssembly {
   check(options?: {file?: string; scope?: "wiring"|"fit"|"changes"; severity?: AssemblyFinding["severity"]; kind?: string}): AssemblyFinding[];
   /** Follow a pin or net across boards. Example: return kelvin.assembly.trace("main:J1.3") */
   trace(query: string, file?: string): {nets: [string,string][]; pins: string[]; links: string[]}[];
+  /** Write a PDF, HTML and two CSV files under build/. Example: return kelvin.assembly.guide({units:10}) */
+  guide(options?: {file?:string; units?:number; letter?:boolean}): {steps:number; files?:string[]; would_write?:string[]};
+  /** Check the product and write build/box-build.zip locally. Example: return kelvin.assembly.package({units:10}) */
+  package(options?: {file?:string; units?:number; letter?:boolean}): {steps:number; files?:string[]; would_write?:string[]};
   /** Parts for one or more products. Example: return kelvin.assembly.bom(10) */
   bom(units?: number, file?: string): {name:string; role:AssemblyThing["role"]|null; maker:string; number:string; note:string; used:string[]; per_unit:number; total:number}[];
 }

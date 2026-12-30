@@ -126,7 +126,7 @@ fn main() {
         eprintln!("kelvin: {error}");
         leave(1);
     }
-    if command == "assembly" { leave(assembly::run(&asked[1..])); }
+    if command == "assembly" && !matches!(asked.get(1), Some(&"guide" | &"package")) { leave(assembly::run(&asked[1..])); }
     if command == "do" {
         leave(once::run(&argv[2..]));
     }
