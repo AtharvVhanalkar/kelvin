@@ -155,6 +155,7 @@ impl Survey<'_> {
                 net.mate = Some(Mate { index, reach });
             }
         }
+        mesh.via_scales = [false, true].map(|paired| plan.via_cost_and_usual(paired));
         mesh.tolls = lattice.layers.iter().map(|&layer| plan.directions.tolls(layer, search::STEP)).collect();
         mesh
     }

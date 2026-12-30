@@ -172,7 +172,7 @@ pub fn choice(s: &State, key: &str, labels: &[(&'static str, &'static str)], cho
             })
             .child(weighted(label, ty::LABEL, ty::LABEL_STRONG, i == chosen, if i == chosen { c.ink } else { c.ink_muted }))
     });
-    row().key(key).w(CHOICE_W).h(space::ROW_H).radius(radius::ROW).fill(c.well).child(mark).children(cells)
+    row().key(key).w(CHOICE_W).h(space::ROW_H).radius(radius::ROW).fill(c.well).children((chosen < labels.len()).then_some(mark)).children(cells)
 }
 
 pub fn check_row(s: &State, key: &str, label: &str, on: bool, keys: Vec<String>, press: fn(&mut State)) -> El {

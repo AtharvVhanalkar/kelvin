@@ -16,7 +16,7 @@ use rune_kit::TextInput;
 use serde_json::{Value, json};
 
 use super::{autoroute_card, autoroute_intent};
-use super::autoroute_options::{Favour, Limit, Options, Scope};
+use super::autoroute_options::{Limit, Options, Scope};
 use super::autoroute_review::{self, AutorouteReview};
 use super::super::layers_panel::{check_row, choice, disclosure, radio_row};
 use super::route;
@@ -26,6 +26,8 @@ use super::super::chrome::{Weight, button_caps_if};
 use super::super::parts::section_heading;
 use super::super::State;
 use crate::theme::{radius, space, step, text as ty};
+
+mod costs;
 
 const ROUTER_STACK: usize = 8 << 20;
 const ROWS_SHOWN: f32 = 6.0;
@@ -38,6 +40,7 @@ pub(super) struct AutorouteState {
     pub(super) options: Options,
     pub(super) repair: super::autoroute_repair::Prompt,
     pub(super) filter: TextEdit,
+    costs: costs::Drafts,
     pub(super) whole: Option<Value>,
     pub(super) selected_desc: Option<Value>,
     pub(super) nets_desc: Option<Value>,
@@ -60,6 +63,7 @@ impl Default for AutorouteState {
             repair: Default::default(),
             options: Options::default(),
             filter: TextEdit::new(""),
+            costs: Default::default(),
             whole: None,
             selected_desc: None,
             nets_desc: None,
@@ -287,6 +291,7 @@ pub(super) fn refresh(s: &mut State) {
 }
 
 pub(super) fn take_plan(s: &mut State) {
+    costs::follow(s);
     if let Some(reply) = s.tools.autoroute.plan.as_ref().map(|plan| plan.try_recv()) {
         match reply {
             Ok(reply) => {
@@ -350,6 +355,7 @@ fn open_with(s: &mut State, again: bool, nets: Vec<String>) {
         s.tools.autoroute.options.scope = if routable(s).is_empty() { Scope::Whole } else { Scope::Selected };
     }
     s.tools.autoroute.open = true;
+    costs::follow(s);
     crate::shell::dock::open_tab(s, crate::shell::dock::BottomTab::Autoroute, crate::shell::dock::via_of(s));
     refresh(s);
 }
@@ -405,7 +411,7 @@ pub(super) fn on_key(s: &mut State, ev: &KeyEvent, tx: &Tx) -> bool {
     if s.ui.view != View::Board || !crate::shell::dock::bottom_visible(s) || crate::shell::dock::bottom_tab(s) != crate::shell::dock::BottomTab::Autoroute {
         return false;
     }
-    if tx.focused().is_some_and(|key| key.starts_with("autoroute-filter")) {
+    if tx.focused().is_some_and(|key| key.starts_with("autoroute-filter") || key.starts_with(costs::FIELD_KEY)) {
         return false;
     }
     if can_route(s) {
@@ -428,6 +434,9 @@ pub(super) fn start_run(s: &mut State) {
     }
     if s.tools.active.is_some() {
         return s.say(Kind::Refusal { near: None }, "Autoroute", "Finish the current tool, then route.");
+    }
+    if !costs::keep(s) {
+        return;
     }
     let options = s.tools.autoroute.options.clone();
     let selected = routable(s);
@@ -532,10 +541,6 @@ fn pick_nets(s: &mut State) {
         s.tools.autoroute.options.scope = Scope::Nets(BTreeSet::new());
     }
     refresh(s);
-}
-
-fn pick_favour(s: &mut State, index: usize) {
-    s.tools.autoroute.options.favour = [Favour::FewerVias, Favour::Balanced, Favour::ShorterTracks][index];
 }
 
 fn pick_limit(s: &mut State, index: usize) {
@@ -834,7 +839,7 @@ fn right_cell(s: &State) -> El {
             },
         ))
         .child(scope_label(s, "Favour"))
-        .child(row().pb(4.0).child(choice(s, "autoroute-favour", &[("Fewer vias", "A via costs as much as 60 mm of track"), ("Balanced", "A via costs as much as 30 mm of track"), ("Shorter", "Shorter tracks. A via costs as much as 12 mm of track")], o.favour.index(), pick_favour)))
+        .child(costs::section(s))
         .child(scope_label(s, "Time limit"))
         .child(row().pb(4.0).child(choice(s, "autoroute-limit", &[("None", "No time limit"), ("1 min", "Stop after 1 minute and keep what is routed"), ("5 min", "Stop after 5 minutes and keep what is routed"), ("15 min", "Stop after 15 minutes and keep what is routed")], o.limit.index(), pick_limit)))
         .child(check_row(s, "autoroute-preview", "Preview before keeping", o.preview, Vec::new(), toggle_preview)

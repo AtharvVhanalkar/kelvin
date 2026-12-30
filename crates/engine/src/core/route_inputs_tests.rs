@@ -278,14 +278,15 @@ fn new_tracks_follow_the_given_layers_the_power_layers_and_the_track_directions_
         smd(1,(95.0,95.0),(1.0,1.0),"A"), smd(2,(95.0,135.0),(1.0,1.0),"A"),
         smd(3,(110.0,95.0),(0.5,0.5),"D_P"), smd(4,(110.0,135.0),(0.5,0.5),"D_P"),
         smd(5,(117.0,95.0),(0.5,0.5),"D_N"), smd(6,(117.0,135.0),(0.5,0.5),"D_N")].concat();
-    for (front, back, crosses) in [("none","none",false),("vertical","horizontal",false),("horizontal","vertical",true)] {
+    for (front, back, costs, crosses) in [("none","none",json!({}),false),("vertical","horizontal",json!({}),false),("horizontal","vertical",json!({}),true),("horizontal","vertical",json!({"via_mm":30}),false),("horizontal","vertical",json!({"across_percent":0}),false)] {
         let (mut engine, _) = on_disk("layers-direction", &upright, "", "{}");
         for (layer, direction) in [("F.Cu",front),("B.Cu",back)] {
             engine.apply_batch(&[call("board_layers.set_track_direction",json!({"layer":layer,"direction":direction}))]).unwrap();
         }
+        engine.apply_batch(&[call("board_layers.set_route_costs",costs.clone())]).unwrap();
         let report = run(&mut engine,json!({}));
         assert_eq!(report["routed"],3,"{report}");
-        assert_eq!(track_layers(&engine,"A").contains("B.Cu"),crosses,"F.Cu prefers {front}: {report}");
+        assert_eq!(track_layers(&engine,"A").contains("B.Cu"),crosses,"F.Cu prefers {front}, costs {costs}: {report}");
         for net in ["D_P","D_N"] {
             assert_eq!(track_layers(&engine,net).into_iter().collect::<Vec<_>>(),["F.Cu"],"F.Cu prefers {front}: {net}");
         }

@@ -117,7 +117,7 @@ impl Ground {
 
 impl GhostFinder {
     pub(super) fn of(board: &Board, project: Option<&ProjectFile>) -> GhostFinder {
-        GhostFinder { directions: TrackDirections::read(project), power: board.power_layers(), ..GhostFinder::default() }
+        GhostFinder { directions: TrackDirections::read(project).at_usual_extra(), power: board.power_layers(), ..GhostFinder::default() }
     }
 
     pub(super) fn ways(&self, layer: PcbLayerId, paired: bool) -> Option<Tolls> {
