@@ -279,7 +279,7 @@ fn notice_row(s: &State, line: super::Line) -> El {
             close(s);
             s.run(Action::OpenProject);
         }))),
-        _ => ("No agent connected".to_owned(), Some(button_caps(&s.theme.kit, c, "agent-look-again", "Look again", Vec::new(), Weight::Secondary).on_press(super::look_again))),
+        _ => ("No agent connected".to_owned(), Some(button_caps(&s.theme.kit, c, "agent-accounts", "Accounts", Vec::new(), Weight::Secondary).on_press(crate::shell::bots::open_accounts))),
     };
     let connect = (line == super::Line::NoAgent).then(|| action_button(s, "agent-connect-outside", "Connect\u{2026}", Action::ConnectAgentOutside, false, true));
     row()
