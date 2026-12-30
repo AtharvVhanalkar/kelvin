@@ -314,7 +314,6 @@ fn change(s: &mut State, edit: impl FnOnce(&mut Preview)) {
 fn tabs(s: &State, preview: &Preview, id: &str) -> El {
     if preview.view == View::Assembly { return row().role("group").label("Assembly"); }
     let c = &s.theme.c;
-    if preview.view == View::Assembly { return text("Assembly").font(ty::BODY_STRONG).color(c.ink); }
     let shown = s.bots.thread.reply.replay.shown().filter(|_| !preview.expanded).map_or(preview.view, |frame| frame.view);
     row().gap(step::HALF).role("tablist").label("Working copy").focus_group()
         .children([View::Schematic, View::Board, View::Solid, View::Case].into_iter().filter(|view| *view != View::Case || preview.case).map(|view| {

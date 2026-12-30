@@ -33,6 +33,44 @@ fn step(_s: &mut State, tx: &mut Tx, role: Role) {
     });
 }
 
+fn import_case(s: &mut State) {
+    change(s, |p| {
+        let mut files = kelvin_ax::enclosure::models(&p.loaded.dir);
+        let mut pose = Pose { at: [0.; 3], turn: [0.; 3] };
+        if files.is_empty()
+            && let Some(b) = p.loaded.assembly.boards.get(p.selected)
+            && let Some(folder) = p.loaded.boards.get(&b.id).and_then(|board| board.file.parent())
+        {
+            files = kelvin_ax::enclosure::models(folder);
+            pose = b.pose;
+        }
+        if files.is_empty() {
+            p.error = "No saved case here. Add a case from STEP.".into();
+            return;
+        }
+        let a = &mut p.loaded.assembly;
+        let first = a.boards.len() + a.things.iter().map(|t| t.places.len()).sum::<usize>();
+        let count = a.things.len();
+        for path in files {
+            let Some(file) = relative(&p.loaded.dir, &path) else { continue };
+            let shape = Some(Shape::Step { file });
+            if a.things.iter().any(|t| t.shape == shape) {
+                continue;
+            }
+            let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+            let id = unique(a, &format!("case-{name}"));
+            a.things.push(Thing { id, name, role: Role::Case, shape, places: vec![pose], quantity: None, holes: vec![], grips: vec![], supply: None });
+        }
+        if a.things.len() == count {
+            p.error = "The case pieces are already in this assembly.".into();
+            return;
+        }
+        p.error.clear();
+        p.selected = first;
+        p.mode = Mode::Place;
+    });
+}
+
 pub(super) fn menu(s: &State, p: &Product) -> El {
     let screw = Shape::Screw { thread: 2.5, length: 6., head: 4.5, head_height: 1.7 };
     let mut menu = col().px(space::ROW_PAD).py(space::ROW_PAD).fill(s.theme.c.panel);
@@ -46,8 +84,10 @@ pub(super) fn menu(s: &State, p: &Product) -> El {
     ] {
         menu = menu.child(button(s, name, move |s, _| add(s, role, name.into(), shape.clone(), None)));
     }
-    menu =
-        menu.child(button(s, "Add STEP file", |s, tx| step(s, tx, Role::Other))).child(button(s, "Add case from STEP", |s, tx| step(s, tx, Role::Case)));
+    menu = menu
+        .child(button(s, "Import saved case", |s, _| import_case(s)))
+        .child(button(s, "Add STEP file", |s, tx| step(s, tx, Role::Other)))
+        .child(button(s, "Add case from STEP", |s, tx| step(s, tx, Role::Case)));
     if let Some(b) = p.loaded.assembly.boards.get(p.selected)
         && let Some(board) = p.loaded.boards.get(&b.id)
     {
