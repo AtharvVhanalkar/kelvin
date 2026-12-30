@@ -34,7 +34,7 @@ pub struct Report {
     pub collisions: Vec<(String, String)>,
     pub case_hits: Vec<String>,
     pub missing_models: Vec<String>,
-    pub height_violations: Vec<(String, usize)>,
+    pub height_violations: Vec<(String, usize, f64)>,
     pub invalid_case: bool,
 }
 
@@ -110,22 +110,27 @@ pub(super) fn plate(board: &Board, seat: f64) -> Option<Solid> {
     (!tris.is_empty()).then(|| { let tree = Tree::build(&mut tris); Solid { tris, tree } })
 }
 
+pub(super) fn bare(name: &str) -> bool {
+    ["MountingHole", "TestPoint", "Fiducial", "Jumper", "TestPad"].iter().any(|s| name.contains(s))
+}
+
 type Bodies<'a> = Vec<(&'a str, Vec<Solid>, bool)>;
 
 fn bodies<'a>(board: &'a Board, cache: &mut ModelCache) -> Bodies<'a> {
     let mut instances = model_instances(board, (0., 0.)).into_iter().peekable();
     let mut parts = Vec::new();
     for (index, fp) in board.footprints.iter().enumerate() {
-        if fp.models.is_empty() && fp.fpid.format().starts_with("MountingHole:MountingHole_") { continue; }
         let origin = cache.origin(board, fp);
         let mut bodies = Vec::new();
         let mut missing = false;
         while let Some(instance) = instances.next_if(|m| m.footprint == index) {
+            if instance.dnp { continue; }
             match cache.get_model(&instance.filename, &origin).and_then(|m| solid(m, Some(&instance))) {
                 Some(body) => bodies.push(body),
                 None => missing = true,
             }
         }
+        if fp.is_dnp() || bodies.is_empty() && bare(&fp.fpid.format()) { continue; }
         missing |= bodies.is_empty();
         parts.push((fp.reference(), bodies, missing));
     }
@@ -174,8 +179,9 @@ pub fn check(
     for (name, bodies, missing) in &parts {
         if *missing { report.missing_models.push((*name).to_owned()); }
         for (i, region) in regions.iter().enumerate() {
-            if bodies.iter().any(|body| body.tris.iter().any(|t| exceeds(*t, region, half))) {
-                report.height_violations.push(((*name).to_owned(), i));
+            if let Some(height) = bodies.iter().flat_map(|body| &body.tris)
+                .filter_map(|t| excess_height(*t, region, half)).max_by(f64::total_cmp) {
+                report.height_violations.push(((*name).to_owned(), i, height));
             }
         }
     }
@@ -306,7 +312,8 @@ impl Tree {
 }
 
 fn intersects(a: &Solid, b: &Solid) -> bool {
-    touches(a, b) || contained(a, b) || contained(b, a)
+    (0..3).all(|i| a.tree.high[i] >= b.tree.low[i] && b.tree.high[i] >= a.tree.low[i])
+        && (touches(a, b) || contained(a, b) || contained(b, a))
 }
 
 fn touches(a: &Solid, b: &Solid) -> bool {
@@ -388,16 +395,16 @@ fn contained(a: &Solid, b: &Solid) -> bool {
     })
 }
 
-fn exceeds(t: Triangle, region: &HeightRegion, half: f64) -> bool {
+fn excess_height(t: Triangle, region: &HeightRegion, half: f64) -> Option<f64> {
     let above = |p: &Point| (if region.bottom { -p[2] } else { p[2] }) > half + region.limit_mm;
     if !t.iter().any(above) {
-        return false;
+        return None;
     }
     let mut polygon = t.to_vec();
     for i in 0..2 {
         for (edge, sign) in [(region.min_mm[i], 1.), (region.max_mm[i], -1.)] {
             let Some(mut prev) = polygon.last().copied() else {
-                return false;
+                return None;
             };
             let mut clipped = Vec::new();
             for p in polygon {
@@ -414,5 +421,5 @@ fn exceeds(t: Triangle, region: &HeightRegion, half: f64) -> bool {
             polygon = clipped;
         }
     }
-    polygon.iter().any(above)
+    polygon.iter().filter(|p| above(p)).map(|p| (if region.bottom { -p[2] } else { p[2] }) - half).max_by(f64::total_cmp)
 }

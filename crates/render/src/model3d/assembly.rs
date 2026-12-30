@@ -21,8 +21,16 @@ pub fn caches(loaded: &Loaded) -> Caches {
         .collect()
 }
 
-pub fn fit(_loaded: &Loaded, _caches: &mut Caches) -> Report {
-    Report::default()
+mod check;
+mod distance;
+pub use check::Clearance;
+
+pub fn clearances(loaded: &Loaded, caches: &mut Caches) -> Vec<Clearance> {
+    scene(loaded, caches).clearances(&loaded.assembly)
+}
+
+pub fn fit(loaded: &Loaded, caches: &mut Caches) -> Report {
+    scene(loaded, caches).fit(loaded)
 }
 
 #[derive(Clone)]
@@ -41,6 +49,7 @@ pub fn picture(loaded: &Loaded, caches: &mut Caches, shot: &Shot) -> Result<Vec<
 
 mod drawing;
 use super::fit::{Solid, Tree, block, load_case, plate, solid};
+use distance::Transform;
 use kelvin_engine::assembly::{Assembly, PartRef, Place, Pose, Role, Shape};
 use kelvin_engine::pcb::model3d::placement::model_instances;
 use std::sync::Arc;
@@ -52,6 +61,7 @@ struct Body {
     place: Place,
     index: usize,
     mesh: Arc<Solid>,
+    local: Option<Transform>,
     color: [u8; 3],
 }
 
@@ -62,6 +72,11 @@ impl Body {
             Place::Part(part) => &part.board,
             _ => unreachable!(),
         }
+    }
+
+    fn transform(&self, pose: Pose) -> Transform {
+        self.local
+            .map_or_else(|| Transform::new(pose), |map| map.placed(pose))
     }
 
     fn pose(&self, assembly: &Assembly) -> Option<Pose> {
@@ -136,6 +151,7 @@ fn shape_mesh(shape: &Shape, loaded: &Loaded) -> Option<Solid> {
 
 pub fn scene(loaded: &Loaded, caches: &mut Caches) -> Scene {
     let mut bodies = Vec::new();
+    let mut meshes = BTreeMap::new();
     let mut missing = Vec::new();
     for link in &loaded.assembly.boards {
         let Some(one) = loaded.boards.get(&link.id) else {
@@ -144,23 +160,28 @@ pub fn scene(loaded: &Loaded, caches: &mut Caches) -> Scene {
         let board = &one.board;
         let half = f64::from(board.design.board_thickness) / 2e6;
         let [x, y] = link.origin;
-        if let Some(mut mesh) = plate(board, 0.) {
-            for p in mesh.tris.iter_mut().flatten() {
-                *p = [p[0] - x, p[1] + y, p[2] - half];
-            }
-            mesh.tree = Tree::build(&mut mesh.tris);
+        if let Some(mesh) = plate(board, 0.) {
             bodies.push(Body {
                 place: Place::Board(link.id.clone()),
                 index: 0,
                 mesh: Arc::new(mesh),
+                local: Some(Transform::new(Pose {
+                    at: [-x, y, -half],
+                    turn: [0.; 3],
+                })),
                 color: [36, 119, 99],
             });
         } else {
             missing.push(Place::Board(link.id.clone()));
         }
-        let Some(cache) = caches.get_mut(&link.id) else {
-            continue;
-        };
+        let cache = caches.entry(link.id.clone()).or_insert_with(|| {
+            ModelCache::new(
+                one.project.as_deref(),
+                one.file.parent().unwrap_or(&loaded.dir),
+            )
+            .substituting_missing_wrl()
+            .with_installed_libraries()
+        });
         let mut instances = model_instances(board, (x, y)).into_iter().peekable();
         for (index, fp) in board.footprints.iter().enumerate() {
             let place = Place::Part(PartRef {
@@ -175,35 +196,46 @@ pub fn scene(loaded: &Loaded, caches: &mut Caches) -> Scene {
                     continue;
                 }
                 instance.translation[2] -= half;
-                let Some(model) = cache.get_model(&instance.filename, &origin) else {
+                let Some(path) = cache.resolve_loadable(&instance.filename, &origin) else {
                     failed = true;
                     continue;
                 };
-                let Some(mesh) = solid(model, Some(&instance)) else {
+                if instance.scale.contains(&0.) {
+                    failed = true;
+                    continue;
+                }
+                let Some((mesh, color)) = meshes
+                    .entry(path)
+                    .or_insert_with_key(|path| {
+                        let model = cache.resolved_model(
+                            path,
+                            path.metadata().and_then(|m| m.modified()).ok(),
+                        )?;
+                        let mesh = solid(model, None)?;
+                        let color = model
+                            .meshes
+                            .iter()
+                            .max_by_key(|m| m.face_idx.len())
+                            .and_then(|m| model.materials.get(m.material_idx as usize))
+                            .map_or([82, 89, 99], |m| m.diffuse.map(|c| (34. + c * 190.) as u8));
+                        Some((Arc::new(mesh), color))
+                    })
+                    .as_ref()
+                else {
                     failed = true;
                     continue;
                 };
-                let color = model
-                    .meshes
-                    .iter()
-                    .max_by_key(|m| m.face_idx.len())
-                    .and_then(|m| model.materials.get(m.material_idx as usize))
-                    .map_or([82, 89, 99], |m| m.diffuse.map(|c| (34. + c * 190.) as u8));
                 bodies.push(Body {
                     place: place.clone(),
                     index,
-                    mesh: Arc::new(mesh),
-                    color,
+                    mesh: mesh.clone(),
+                    color: *color,
+                    local: Some(Transform::model(&instance)),
                 });
                 found = true;
             }
             let name = fp.fpid.format();
-            if !fp.is_dnp()
-                && (failed || !found)
-                && !["MountingHole", "TestPoint", "Fiducial", "Jumper", "TestPad"]
-                    .iter()
-                    .any(|s| name.contains(s))
-            {
+            if !fp.is_dnp() && (failed || !found) && !super::fit::bare(&name) {
                 missing.push(place);
             }
         }
@@ -226,6 +258,7 @@ pub fn scene(loaded: &Loaded, caches: &mut Caches) -> Scene {
                 place: place.clone(),
                 index,
                 mesh: mesh.clone(),
+                local: None,
                 color,
             });
         }
