@@ -70,7 +70,7 @@ fn item(t: &Thing, lid: bool, lid_screw: bool) -> (u8, String, String) {
 }
 
 fn key(row: &Row) -> (String, String, String) {
-    if row.number.is_empty() { (row.name.clone(), row.note.clone(), String::new()) } else { (String::new(), String::new(), row.number.clone()) }
+    (row.name.clone(), row.note.clone(), row.number.clone())
 }
 
 pub(super) fn parts(rows: &[Row], compact: bool) -> Table {
@@ -144,7 +144,7 @@ pub(super) fn build(product: &Loaded, units: u32, rows: &[Row]) -> Result<Vec<Op
             text = format!("With power off, connect each {} as shown. Check both ends against the table before applying power.", t.name);
         }
         if wires > 0 && wires != count {
-            return Err(format!("{} has {wires} wire pairs but {count} wires. Check the parts list.", t.id));
+            return Err(format!("Check the parts list for {}. Found {wires} wire pairs but {count} wires.", t.id));
         }
         if count == 0 || count < t.places.len() || parts.iter().map(|p| p.per_unit as usize).sum::<usize>() != count {
             return Err(format!("Check the quantity and placements for {}.", t.id));

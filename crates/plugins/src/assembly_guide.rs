@@ -177,6 +177,13 @@ pub(crate) fn generate(product: &Loaded, units: u32, letter: bool, package: bool
     if rows.is_empty() {
         return Err("No parts found. Check the linked boards.".into());
     }
+    let mut numbers = BTreeSet::new();
+    let mut conflicts = BTreeSet::new();
+    for row in rows.iter().filter(|r| r.role.is_none() && !r.number.is_empty()) {
+        if !numbers.insert(&row.number) && conflicts.insert(&row.number) {
+            notes.push(format!("Unchecked: {} appears with different values or footprints. Confirm the part number before ordering.", row.number));
+        }
+    }
     let operations = plan::build(product, units, &rows)?;
     notes.extend(operations.iter().filter_map(|o| o.review.clone()));
     let table = wires::table(product, units);
