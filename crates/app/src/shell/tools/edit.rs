@@ -10,6 +10,7 @@ use kelvin_engine::core::{Call, PlacementHistory};
 use kelvin_engine::geom::{V2, box2::Box2I};
 use kelvin_engine::geom::point_types::{PT_END, PT_ON_ELEMENT};
 use kelvin_engine::kiid::Kiid;
+use kelvin_engine::pcb::board::Board;
 use kelvin_render::Handle;
 use rune::{Drag, El, LineCap, Mods, Phase, Shape, canvas};
 use serde_json::json;
@@ -25,9 +26,11 @@ use crate::shell::feedback::Kind;
 
 mod carry;
 mod readout;
+mod scenes;
 mod wired;
 
 pub use carry::{delete, turn};
+pub use scenes::{bench_drag_scene, reference_scene, tracks_stay_scene};
 
 const GRIP_MARGIN: f64 = 20.0;
 
@@ -58,6 +61,7 @@ pub struct Move {
     api_client: Option<String>,
     api_connection: u64,
     pub(super) net_collision: super::net_collision::NetCollision,
+    leaves_tracks: bool,
     pub(super) boxes: Option<grid::PartBoxes>,
     guides: Guides,
     preview: Option<Box<wired::DragPreview>>,
@@ -223,7 +227,9 @@ fn begin(s: &mut State, point: [f32; 2], from_drag: bool, reference: Option<V2>)
     let mouse = world(s, point);
     let set: HashSet<Kiid> = moving.ids.iter().copied().collect();
     let origin = reference.unwrap_or_else(|| drag_origin(s, &moving.handles, &set, mouse));
+    let leaves_tracks = s.ui.view == View::Board && s.board().is_some_and(|board| has_tracks(board, &set));
     s.tools.active = Some(Active::Move(Move {
+        leaves_tracks,
         grip: if s.ui.view == View::Schematic { V2::ZERO } else { origin - mouse },
         eat_first_up: !from_drag,
         button_down: from_drag,
@@ -237,6 +243,28 @@ fn begin(s: &mut State, point: [f32; 2], from_drag: bool, reference: Option<V2>)
     {
         engine.prepare_board_lookups();
     }
+}
+
+fn has_tracks(board: &Board, moving: &HashSet<Kiid>) -> bool {
+    !super::route::measure::contacts(board, moving).is_empty()
+}
+
+pub(super) fn release_for_drag(s: &mut State) -> Option<V2> {
+    if s.ui.view != View::Board {
+        return None;
+    }
+    let Some(Active::Move(m)) = &s.tools.active else { return None };
+    if !m.can_switch_to_drag() {
+        return None;
+    }
+    let (origin, ids) = (m.origin, m.ids.clone());
+    let draggable = super::route::routable(s, &ids) || s.board().is_some_and(|b| ids.iter().all(|id| b.footprints.iter().any(|f| f.uuid == *id)));
+    if !draggable {
+        return None;
+    }
+    cancel(s);
+    s.set_selection(ids.into_iter().collect());
+    Some(origin)
 }
 
 pub fn start_placing(s: &mut State, lib_id: String, at: V2) -> bool {
@@ -379,6 +407,7 @@ impl Move {
             api_client: None,
             api_connection: 0,
             net_collision: Default::default(),
+            leaves_tracks: false,
             boxes: None,
             guides: Guides::default(),
             preview: None,
@@ -414,6 +443,14 @@ impl Move {
 
     pub fn keeps_connections(&self) -> bool {
         self.keep_connections
+    }
+
+    fn can_switch_to_drag(&self) -> bool {
+        self.placing.is_none() && self.individually.is_none() && self.held.is_none() && self.drop.is_none() && !self.patterned
+    }
+
+    pub fn leaves_tracks(&self) -> bool {
+        self.leaves_tracks
     }
 
     pub fn moves_with_wires(&self) -> bool {
@@ -856,6 +893,11 @@ pub fn overlay(s: &State, m: &Move) -> Vec<El> {
     }
     out.extend(readout::details(s, m));
     out
+}
+
+pub fn stay_words(s: &State) -> String {
+    let caps = s.keymap.caps(crate::shell::keymap::Action::DragTrack45);
+    if caps.is_empty() || !matches!(&s.tools.active, Some(Active::Move(m)) if m.can_switch_to_drag()) { "Tracks stay here".to_owned() } else { format!("Tracks stay here \u{b7} {} drags them", caps.join("+")) }
 }
 
 pub fn drop_scene(s: &mut State) {

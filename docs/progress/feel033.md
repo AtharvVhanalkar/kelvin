@@ -4,8 +4,8 @@ The owner approved the 12 before-and-after workflows on 29 December. Integration
 
 ## In progress
 
-- Integrated selection, command search, clipboard placement, value traversal, input fixes, labels, View only and grouped Checks. Evidence and known limitations follow.
-- Next integrate safe grid alignment, rotation, responsive panels and project view memory, the local chooser, plugin setup, Undo and wiring. Then replay the integrated candidate.
+- Integrated selection, command search, clipboard placement, value traversal, input fixes, labels, View only, grouped Checks, safe grid alignment, Undo, draft recovery and [wiring and copper feedback](feel033-wiring.md). Evidence and known limitations follow.
+- Next verify routing through two vias and integrate rotation, responsive panels and project view memory, the local chooser and plugin setup. Then replay the integrated candidate.
 - Replay the saved inputs on b670284999 and the candidate using private demo copies. Record real screenshots, failed paths, accessibility output, checks and any platform limitations. A generated mockup does not prove behavior.
 
 ## Evidence

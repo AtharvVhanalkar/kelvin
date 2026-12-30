@@ -7,7 +7,7 @@ use super::*;
 const RING: f32 = 4.0;
 const DOT_RADIUS: f32 = 4.5;
 
-fn crossing(a: (V2, V2), b: (V2, V2)) -> Option<V2> {
+pub(super) fn crossing(a: (V2, V2), b: (V2, V2)) -> Option<V2> {
     let side = |p: V2, q: V2, r: V2| (i128::from(q.x) - i128::from(p.x)) * (i128::from(r.y) - i128::from(p.y)) - (i128::from(q.y) - i128::from(p.y)) * (i128::from(r.x) - i128::from(p.x));
     let (d1, d2, d3, d4) = (side(a.0, a.1, b.0), side(a.0, a.1, b.1), side(b.0, b.1, a.0), side(b.0, b.1, a.1));
     if d1 == 0 || d2 == 0 || d3 == 0 || d4 == 0 || (d1 > 0) == (d2 > 0) || (d3 > 0) == (d4 > 0) {
@@ -76,6 +76,10 @@ pub(super) fn cues(s: &State, d: &Draw, cursor: V2) -> Vec<El> {
         let y = if below + PILL_H <= floor { below } else { (at_y - 18.0 - PILL_H).max(crate::theme::space::EDGE) };
         let x = (at_x + 12.0).min((width as f32 - 80.0).max(8.0));
         out.push(draw_marks::value_pill(s, "Connects".to_owned(), [x, y]));
+    } else if d.kind == Kind::Wire && d.drawing() && d.offer.is_none() && d.first_point() != Some(cursor) {
+        let ring = near::ring(screen(s, cursor));
+        shape = shape.stroke_with(ring.clone(), true, 3.0, LineCap::Round, c.ground).stroke_with(ring, true, 1.5, LineCap::Round, c.ink_muted);
+        any = true;
     }
     if any {
         out.insert(0, canvas(shape).key("draw-connection-cues").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));

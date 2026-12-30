@@ -3,10 +3,10 @@ crates/app/src/shell/mod.rs	1537
 crates/app/src/shell/palette/form.rs	1534
 crates/app/src/shell/palette/menu.rs	1119
 crates/app/src/shell/palette/menubar.rs	1037
-crates/app/src/shell/scene_table.rs	2073
+crates/app/src/shell/scene_table.rs	2072
 crates/app/src/shell/tools/draw.rs	1028
-crates/app/src/shell/tools/mod.rs	1286
-crates/app/src/shell/tools/sheet_draw.rs	1327
+crates/app/src/shell/tools/mod.rs	1279
+crates/app/src/shell/tools/sheet_draw.rs	1291
 crates/engine/src/core/pcb_select_point.rs	1049
 crates/engine/src/core/pcb_tests.rs	1716
 crates/engine/src/geom/shape_line_chain/mod.rs	1044

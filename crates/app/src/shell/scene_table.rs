@@ -167,10 +167,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &bots::scenes::joined::<{ OWN.len(
     ("net-colors", |s| s.net_colors_scene()),
     ("net-colors-all", |s| s.net_colors_all_scene()),
     ("net-colors-many", |s| s.net_colors_many_scene()),
-    ("toolbar-icons-large", |s| {
-        s.set_view(View::Board);
-        s.ui.common.appearance_toolbar_icon_size = 32;
-    }),
+    ("toolbar-icons-large", stage::toolbar_icons_large),
     ("net-colors-shape", |s| s.net_colors_shape_scene()),
     ("net-colors-highlight", |s| s.net_colors_highlight_scene()),
     ("ratsnest-local", |s| s.ratsnest_scene(true)),
@@ -178,6 +175,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &bots::scenes::joined::<{ OWN.len(
     ("move-individually", |s| tools::individually_scene(s)),
     ("bench-drag", tools::bench_drag_scene),
     ("move-free-pad", tools::free_pad_scene),
+    ("move-tracks-stay", tools::tracks_stay_scene),
     ("move-reference", |s| tools::reference_scene(s)),
     ("layer-presets", |s| layers_panel::presets::scene(s, false)),
     ("update-notice", crate::update_notice::ready_scene),
@@ -1257,6 +1255,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &bots::scenes::joined::<{ OWN.len(
     ("sheet-tool-bus-entry", |s| sheet_tool(s, tools::SheetDrawKind::BusEntry, &[], (1_905_000, 1_397_000), false)),
     ("sheet-tool-wire-start", |s| sheet_tool(s, tools::SheetDrawKind::Wire, &[], (1_905_000, 1_397_000), false)),
     ("sheet-tool-wire", stage::sheet_tool_wire),
+    ("sheet-wire-near-miss", tools::near_miss_scene),
     ("sheet-tool-wire-bent", |s| sheet_tool(s, tools::SheetDrawKind::Wire, &[(1_270_000, 1_016_000), (1_905_000, 1_397_000)], (2_286_000, 1_905_000), false)),
     ("sheet-tool-wire-45", stage::sheet_tool_wire_45),
     ("sheet-tool-wire-free", stage::sheet_tool_wire_free),

@@ -66,7 +66,8 @@ fn beside(s: &State, point: [f32; 2], size: [f32; 2], viewport: [f64; 2]) -> [f3
 pub(super) fn details(s: &State, m: &Move) -> Option<El> {
     let (cursor, _) = m.cursor?;
     let warning = !m.shade_label.is_empty();
-    if !warning && (!m.placing() || m.shown == V2::ZERO) {
+    let tracks = (m.leaves_tracks && m.shown != V2::ZERO).then(|| stay_words(s));
+    if !warning && tracks.is_none() && (!m.placing() || m.shown == V2::ZERO) {
         return None;
     }
     let (dx, dy) = offset(s, m);
@@ -81,11 +82,18 @@ pub(super) fn details(s: &State, m: &Move) -> Option<El> {
         _ => format!("ΔX {}   ΔY {}", length(dx, false), length(dy, true)),
     };
     let viewport = super::super::canvas(s).viewport();
-    let count = position.chars().count().max(m.shade_label.chars().count());
+    let mut rows = Vec::new();
+    if warning {
+        rows.push(m.shade_label.as_str());
+    }
+    if let Some(words) = tracks.as_deref() {
+        rows.push(words);
+    }
+    let count = rows.iter().map(|row| row.chars().count()).fold(position.chars().count(), usize::max);
     let w = (count as f32 * 7.0 + 18.0).clamp(128.0, 340.0).min((viewport[0] as f32 - 16.0).max(1.0));
-    let [x, y] = beside(s, screen(s, cursor), [w, if warning { 50.0 } else { 30.0 }], viewport);
+    let [x, y] = beside(s, screen(s, cursor), [w, 30.0 + rows.len() as f32 * 18.0], viewport);
     let c = &s.theme.c;
-    let spoken = if warning { format!("{}. {position}", m.shade_label) } else { position.clone() };
+    let spoken = rows.iter().copied().chain([position.as_str()]).collect::<Vec<_>>().join(". ");
     Some(
         col()
             .key("move-readout")
@@ -99,7 +107,7 @@ pub(super) fn details(s: &State, m: &Move) -> Option<El> {
             .fill(c.panel)
             .border(1.0, if warning { c.warning } else { c.edge })
             .transition(motion::at_once())
-            .children(warning.then(|| Cut::Head.text(&m.shade_label).font(ty::LABEL_STRONG.features("'tnum' 1")).color(c.ink).max_lines(1)))
-            .child(text(position).font(ty::LABEL.features("'tnum' 1")).color(if warning { c.ink_muted } else { c.ink }).max_lines(1)),
+            .children(rows.iter().map(|&words| Cut::Head.text(words).font(ty::LABEL_STRONG.features("'tnum' 1")).color(c.ink).max_lines(1)))
+            .child(text(position).font(ty::LABEL.features("'tnum' 1")).color(if rows.is_empty() { c.ink } else { c.ink_muted }).max_lines(1)),
     )
 }

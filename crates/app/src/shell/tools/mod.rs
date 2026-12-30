@@ -517,7 +517,7 @@ fn on_tool_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return false;
     }
-    symbol_draw::on_key(s, &ev.key, tx) || sheet_draw::on_key(s, &ev.key)
+    symbol_draw::on_key(s, &ev.key, tx) || ((ev.key != rune::Key::Tab || ev.mods == Mods::default()) && sheet_draw::on_key(s, &ev.key))
 }
 
 pub fn finishing_tool(s: &State) -> bool {
@@ -704,6 +704,15 @@ fn restart_move(s: &mut State, keep_connections: bool) -> bool {
 }
 
 pub fn start_move(s: &mut State) {
+    if let Some(point) = s.ui.pointer
+        && let Some((grab, footprints)) = route::release_to_move(s)
+    {
+        s.set_selection(footprints.into_iter().collect());
+        edit::start_with_reference(s, point, grab, false);
+        edit::carry_by_origin(s);
+        edit::moved(s, point, Mods::default());
+        return;
+    }
     let detaching = restart_move(s, false);
     if !s.tools.active.as_ref().is_some_and(|active| same_tool(active, "move"))
         && editing(s)
@@ -741,27 +750,11 @@ pub fn start_reference(s: &mut State, copy: bool) {
 
 pub use edit::free_pad_scene;
 
+pub use edit::{bench_drag_scene, reference_scene, tracks_stay_scene};
+
+pub use sheet_draw::near_miss_scene;
+
 pub use edit::individually_scene;
-
-pub fn reference_scene(s: &mut State) {
-    s.set_view(View::Board);
-    let Some(footprint) = s.board().and_then(|b| b.footprints.iter().max_by_key(|f| f.pads.len()).map(|f| (f.uuid, f.pos))) else { return };
-    s.set_selection(std::iter::once(footprint.0).collect());
-    s.ui.pointer = Some(screen(s, footprint.1));
-    reference::start(s, reference::Then::Move);
-    let at = screen(s, footprint.1 + V2::new(3_000_000, 2_000_000));
-    s.ui.pointer = Some(at);
-    reference::moved(s, at, Mods::default());
-}
-
-pub fn bench_drag_scene(s: &mut State) {
-    s.set_view(View::Board);
-    let movable = |b: &kelvin_engine::pcb::board::Board, index: usize| !board::locked(b, kelvin_engine::pcb::expr::item::ItemId::Footprint(index as u32));
-    let Some((id, at)) = s.board().and_then(|b| b.footprints.iter().enumerate().filter(|&(index, _)| movable(b, index)).max_by_key(|(_, f)| f.pads.len()).map(|(_, f)| (f.uuid, f.pos))) else { return };
-    s.set_selection(std::iter::once(id).collect());
-    s.ui.pointer = Some(screen(s, at));
-    start_move(s);
-}
 
 pub fn start_move_at_origin(s: &mut State) {
     start_move(s);

@@ -44,7 +44,7 @@ use tour::off_tour_pad;
 pub use tour::{tour_fix_at, tour_head_at, tour_move_to};
 pub use loan::{give_back_now, keep_warm, run_pending_move, take_moved};
 use loan::{Waiting, cancel_lent, deferred, fix_lent, forget_ended, lent, send_move, start_lent, wait};
-pub use scenes::{pair_dimensions_scene, scene, settings_scene};
+pub use scenes::{first_long_track, pair_dimensions_scene, scene, settings_scene};
 #[cfg(test)]
 use scenes::unrouted_pad;
 pub use worker::Worker;
@@ -114,6 +114,8 @@ pub struct Route {
     pub(super) hud: route_hud::Hud,
     corner_mode: String,
     drag_footprints: Vec<Kiid>,
+    drag_ids: Vec<Kiid>,
+    contacts: std::sync::OnceLock<Vec<measure::Contact>>,
     drag_origin: V2,
     shaded_at: V2,
     dynamic_ratsnest: super::inline_drag::Lines,
@@ -373,14 +375,6 @@ fn track_locked(s: &State, id: Kiid) -> bool {
     board.is_some_and(|board| board.tracks.iter().any(|t| t.uuid() == id && matches!(t, BoardTrack::Track(t) if t.locked)))
 }
 
-pub fn first_long_track(s: &State) -> Option<Kiid> {
-    let board = s.board()?;
-    board.tracks.iter().find_map(|t| match t {
-        BoardTrack::Track(t) if t.mid.is_none() && t.start.y == t.end.y && (t.end.x - t.start.x).abs() > 8_000_000 => Some(t.uuid),
-        _ => None,
-    })
-}
-
 pub fn break_at(s: &mut State, id: Kiid, point: [f32; 2]) {
     if s.refused_while_autorouting() {
         return;
@@ -405,6 +399,11 @@ pub fn drag(s: &mut State, point: [f32; 2], free_angle: bool) -> bool {
     if s.refused_while_autorouting() {
         return false;
     }
+    let carried = super::edit::release_for_drag(s);
+    if matches!(s.tools.active, Some(Active::Move(_))) {
+        return false;
+    }
+    let from = carried.map_or(point, |origin| screen(s, origin));
     super::end_active(s);
     let hover = s.shown_selection().is_empty();
     if hover {
@@ -419,7 +418,7 @@ pub fn drag(s: &mut State, point: [f32; 2], free_angle: bool) -> bool {
     let started = (routable(s, &ids) || only_footprints(s, &ids)) && {
         s.tools.select.cancel();
         s.tools.active = Some(Active::Route(Route { dragging: true, free_angle, ..Route::default() }));
-        moved(s, point, Mods::default());
+        moved(s, from, Mods::default());
         let at = route(s).and_then(|r| r.cursor).map(|(cursor, _)| cursor);
         let layer = s.doc.layer(s.doc.active_layer).map(|l| l.name.clone());
         match (at, layer) {
@@ -427,11 +426,14 @@ pub fn drag(s: &mut State, point: [f32; 2], free_angle: bool) -> bool {
                 let items: Vec<String> = ids.iter().map(Kiid::to_string).collect();
                 let mode = s.tools.router_mode.name();
                 let footprints = if only_footprints(s, &ids) { ids.clone() } else { Vec::new() };
-                let warp = s.ui.common.input_warp_mouse_on_move;
+                let warp = carried.is_none() && s.ui.common.input_warp_mouse_on_move;
                 let anchor = footprints.first().filter(|_| warp && footprints.len() == 1).and_then(|id| s.engine.as_ref()?.design().pcb().footprints.iter().find(|f| f.uuid == *id)).map(|f| f.pos);
+                let grab = anchor.map_or(at, |anchor| editor(s).mirror(s, anchor));
                 if let Some(r) = route(s) {
                     r.drag_footprints = footprints;
+                    r.drag_ids = ids.clone();
                     r.drag_origin = anchor.unwrap_or(at);
+                    r.start = Some(grab);
                 }
                 step(s, "route.drag", json!({ "at": self::at(s, at), "items": items, "layer": layer, "free_angle": free_angle, "mode": mode, "warp_cursor": warp, "pair": !free_angle }))
             }
@@ -451,7 +453,17 @@ pub fn drag(s: &mut State, point: [f32; 2], free_angle: bool) -> bool {
         r.moved = false;
     }
     super::inline_drag::sync_block(s);
+    if carried.is_some() {
+        moved(s, point, Mods::default());
+    }
     true
+}
+
+pub fn release_to_move(s: &mut State) -> Option<(V2, Vec<Kiid>)> {
+    let r = route(s).filter(|r| r.dragging && !r.drag_footprints.is_empty())?;
+    let held = (r.start?, r.drag_footprints.clone());
+    cancel(s);
+    Some(held)
 }
 
 pub fn open_settings(s: &mut State) {
@@ -974,6 +986,7 @@ pub fn board_installed(s: &mut State, settled: bool) {
     }
 }
 
+pub(super) mod measure;
 mod overlay;
 use bodies::refresh_shades;
 pub(super) use bodies::reshade;

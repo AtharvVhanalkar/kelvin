@@ -2,7 +2,7 @@
 
 ## Editor workflow 0.3.3, 30 December
 
-[Approved scope and verification](docs/progress/feel033.md) · Work continues on ux/editor-feel-033 from b670284999. Windows and Linux evidence covers selection, editing, navigation, View only, library repair, grid alignment and [Undo and draft recovery](docs/progress/feel033-undo.md). See the [current verification notes](docs/progress/feel033.md) for the status of rotation, placement, workspace memory and plugin tasks.
+[Approved scope and verification](docs/progress/feel033.md) · Work continues on ux/editor-feel-033 from b670284999. Windows and Linux evidence covers selection, editing, navigation, View only, library repair, grid alignment, [Undo and draft recovery](docs/progress/feel033-undo.md) and [wiring and copper](docs/progress/feel033-wiring.md). See the [current verification notes](docs/progress/feel033.md) for the status of rotation, placement, workspace memory and plugin tasks.
 
 ## GitHub analytics, 29 December
 
