@@ -59,7 +59,7 @@ pub(super) mod hint;
 mod local_ratsnest;
 pub(super) mod meander;
 mod microwave_line;
-mod footprint_place;
+pub(super) mod footprint_place;
 #[cfg(test)]
 mod board_pick_tests;
 #[cfg(test)]
@@ -180,6 +180,7 @@ pub struct Tools {
     flashing: bool,
     pub last_text: serde_json::Map<String, serde_json::Value>,
     pub symbol_history: Vec<String>,
+    pub keep_copies: bool,
     pub footprint_history: Vec<String>,
     pub design_block_history: Vec<String>,
     pub design_block_search: String,
@@ -900,6 +901,7 @@ pub fn drawing(s: &State) -> Option<SymbolDrawKind> {
 }
 
 pub fn selection_tool(s: &mut State) {
+    super::chooser::dismiss_dock(s);
     if matches!(s.tools.active, Some(Active::Pick(_))) {
         s.tools.active = None;
     }
@@ -1097,9 +1099,7 @@ pub fn route_action(s: &mut State, a: Action) -> bool {
     footprint_place::action(s, a) || meander::action(s, a) || route::action(s, a)
 }
 
-pub use footprint_place::scene as footprint_place_scene;
-
-pub use footprint_place::chosen as footprint_chosen;
+pub use footprint_place::{chosen as footprint_chosen, scene as footprint_place_scene};
 
 pub fn set_lasso_mode(s: &mut State, lasso: bool) {
     selection_tool(s);

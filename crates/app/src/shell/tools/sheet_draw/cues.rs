@@ -103,10 +103,71 @@ pub(super) fn placement(s: &State, draw: &Draw, [px, py]: [f32; 2], out: &mut Ve
     }
     if draw.placing.is_some() || draw.staged.is_some() {
         let [width, height] = super::super::canvas(s).viewport();
-        let x = (px + 16.0).min((width as f32 - 160.0).max(8.0));
-        let floor = height as f32 - crate::shell::frame::ABOVE_PALETTE;
-        let below = py + 18.0;
-        let y = if below + PILL_H <= floor { below } else { (py - 18.0 - PILL_H).max(crate::theme::space::EDGE) };
-        out.push(draw_marks::value_pill(s, draw.hint(), [x, y]));
+        let words = draw.hint();
+        let edge = crate::theme::space::EDGE;
+        let label_width = words.chars().count() as f32 * 6.0 + 12.0;
+        let x = (px - label_width / 2.0).clamp(edge, (width as f32 - label_width - edge).max(edge));
+        let (top, bottom) = draw.staged_bounds.filter(|_| draw.placing.is_some()).map_or((py - 10.0, py + 10.0), |(lo, hi)| {
+            let a = screen(s, lo)[1];
+            let b = screen(s, hi)[1];
+            (a.min(b), a.max(b))
+        });
+        let floor = (height as f32 - crate::shell::frame::ABOVE_PALETTE - PILL_H).max(edge);
+        let below = bottom + edge;
+        let y = if below <= floor { below } else { (top - edge - PILL_H).clamp(edge, floor) };
+        out.push(draw_marks::value_pill(s, words, [x, y]));
+    }
+}
+
+impl Draw {
+    pub fn hint(&self) -> String {
+        if self.placing.is_none() && matches!(self.kind, Kind::Symbol | Kind::Power) && self.staged.is_none() {
+            return "click to choose the next symbol".to_owned();
+        }
+        if let Some(placing) = &self.placing {
+            if placing.unit_of.is_some() {
+                return format!("click to place the next unit of {}", placing.lib_id);
+            }
+            if placing.linked {
+                return "click to place another copy of the design block that the group links to".to_owned();
+            }
+            if placing.block {
+                return format!("click to place the design block {}", placing.lib_id);
+            }
+            if let Some(choice) = &placing.part {
+                return choice.label.clone();
+            }
+            return format!("Place {}", placing.lib_id);
+        }
+        if self.staged.is_some() {
+            return "click where it goes; Esc drops it".to_owned();
+        }
+        if self.unfold.is_some() {
+            return "click where the label goes; more clicks bend the wire; a pin, double-click or Enter ends it".to_owned();
+        }
+        let hint = match (self.kind, self.drawing()) {
+            (Kind::Wire | Kind::Bus | Kind::Line, false) => "click where it starts",
+            (Kind::Wire | Kind::Bus | Kind::Line, true) => "click to bend; double-click, Enter or a pin ends it; / turns the corner; Shift+Space changes the line mode",
+            (Kind::Junction, _) => "click to place a junction",
+            (Kind::Text, _) => "click where the text goes",
+            (Kind::SheetPin, _) => "click on the edge of a sheet",
+            (Kind::BusEntry, _) => "click to place the entry; R turns it, X and Y mirror it",
+            (Kind::Rectangle | Kind::Sheet, false) => "click the first corner",
+            (Kind::Rectangle | Kind::Sheet, true) => "click the opposite corner",
+            (Kind::Circle, false) => "click the center",
+            (Kind::Circle, true) => "click a point on the circle",
+            (Kind::Arc, false) => "click the start",
+            (Kind::Arc, true) => "click the next point of the arc",
+            (Kind::Bezier, false) => "click the start of the curve",
+            (Kind::Bezier, true) => "click the two control points, then the end",
+            (Kind::TextBox | Kind::Table, false) => "click the first corner",
+            (Kind::TextBox | Kind::Table, true) => "click the opposite corner",
+            (Kind::RuleArea, false) => "click the first corner",
+            (Kind::RuleArea, true) => "click the next corner; double-click or Enter closes the area",
+            (Kind::Image, _) => "click where the center of the image goes",
+            (Kind::NoConnect, _) => "click a pin to place a no-connect flag",
+            _ => "click where the label goes",
+        };
+        hint.to_owned()
     }
 }

@@ -13,6 +13,7 @@ pub(crate) fn end_active(s: &mut State) {
 }
 
 pub(super) fn take_over(s: &mut State) {
+    super::super::chooser::dismiss_dock(s);
     end_active(s);
     s.tools.select.cancel();
 }

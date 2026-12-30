@@ -565,6 +565,9 @@ impl State {
         if !failed.is_empty() {
             self.library_tables = Some(tables);
             panel(self).status = Some(format!("Error saving library table: {}", failed.join("; ")));
+        } else if let Some(engine) = &mut self.engine {
+            engine.refresh_library_tables();
+            crate::shell::chooser::tables_changed(self);
         }
     }
 }

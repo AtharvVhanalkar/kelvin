@@ -68,6 +68,9 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     let modal = modal_open(s);
+    if ev.key == rune::Key::Escape && !modal && super::chooser::escape_dock(s) {
+        return true;
+    }
     if ev.key == rune::Key::Escape && !modal && !s.ui.palette_open && s.native.running() {
         s.cancel_plugin_run();
         return true;

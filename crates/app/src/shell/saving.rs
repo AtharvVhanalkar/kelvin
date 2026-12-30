@@ -86,10 +86,21 @@ impl State {
         self.save_from(super::project_less_save::editor(self))
     }
 
+    pub(crate) fn carrying_placement(&self) -> bool {
+        matches!(&self.tools.active, Some(super::tools::Active::Move(m)) if m.placing())
+    }
+
+    pub(crate) fn finish_placement_for_save(&mut self) {
+        if self.carrying_placement() {
+            super::tools::end_active(self);
+        }
+    }
+
     pub(crate) fn request_save(&mut self, editor: Editor) {
         if self.refused_view_only("Not saved") {
             return;
         }
+        self.finish_placement_for_save();
         super::project_less_save::save_then(self, editor, move |s| {
             s.save_from(editor);
         });
@@ -114,6 +125,7 @@ impl State {
         if self.refused_view_only("Not saved") || super::workspace::shared::holds_back_save(self) {
             return false;
         }
+        self.finish_placement_for_save();
         let Some(engine) = self.engine.as_mut() else { return false };
         let mut outside: Option<Vec<PathBuf>> = None;
         let saved = engine.save_board_later(editor).map_err(|error| {

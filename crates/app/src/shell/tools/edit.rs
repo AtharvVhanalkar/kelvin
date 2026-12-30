@@ -130,7 +130,7 @@ fn keyed(s: &State, point: [f32; 2]) -> bool {
 }
 
 enum Placing {
-    Footprint(String),
+    Footprint(super::footprint_place::Placement),
     Command(Call),
     Paste(Call),
     Duplicate(Call, Vec<Kiid>, String),
@@ -267,22 +267,29 @@ pub(super) fn release_for_drag(s: &mut State) -> Option<V2> {
     Some(origin)
 }
 
-pub fn start_placing(s: &mut State, lib_id: String, at: V2) -> bool {
-    let real = editor(s).mirror(s, at);
-    let call = Call { command: "board.place_footprint".into(), args: json!({ "footprint": lib_id, "at": [real.x, real.y] }) };
-    if let Err(error) = s.engine_apply(call) {
-        s.say(Kind::Refusal { near: None }, "Not done", error);
+pub(super) fn start_placing(s: &mut State, placement: super::footprint_place::Placement, at: V2) -> bool {
+    let Some(engine) = s.engine.as_mut() else { return false };
+    let history = engine.hold_redo_for_placement();
+    if let Err(error) = s.engine_apply(placement.call.clone()) {
+        if let Some(engine) = &mut s.engine {
+            engine.restore_cancelled_placement(history);
+        }
+        s.say(Kind::Refusal { near: None }, "Couldn’t place footprint", error);
         return false;
     }
     let added: HashSet<Kiid> = std::mem::take(&mut s.last_added).into_iter().collect();
     if added.is_empty() {
+        if let Some(engine) = &mut s.engine {
+            engine.restore_cancelled_placement(history);
+        }
         return false;
     }
     s.set_selection(added);
     let moving = editor(s).moving(s);
     s.tools.active = Some(Active::Move(Move {
-        placing: Some(Placing::Footprint(lib_id)),
+        placing: Some(Placing::Footprint(placement)),
         held: revision(s),
+        history: Some(history),
         ..Move::new(moving.ids, moving.handles, at)
     }));
     true
@@ -710,7 +717,7 @@ pub fn cancel(s: &mut State) {
         if let Placing::Duplicate(_, originals, _) = placing {
             s.set_selection(originals.iter().copied().collect());
         }
-        if matches!(placing, Placing::Footprint(_)) {
+        if matches!(placing, Placing::Footprint(placement) if !placement.repeat) {
             super::footprint_place::wait(s);
         }
         if matches!(placing, Placing::Symbol(call) if call.command == "lib_text.add") {

@@ -151,7 +151,12 @@ fn drop_where_shown(s: &mut State, m: &Move) {
 
 fn positioned(s: &State, placing: &Placing, m: &Move, at: V2) -> Call {
     match placing {
-        Placing::Footprint(lib_id) => Call { command: "board.place_footprint".into(), args: json!({ "footprint": lib_id, "at": [at.x, at.y] }) },
+        Placing::Footprint(placement) => {
+            let real = editor(s).mirror(s, at);
+            let mut call = placement.call.clone();
+            call.args["at"] = json!([real.x, real.y]);
+            call
+        }
         Placing::Command(call) => {
             let mut call = call.clone();
             call.args["at"] = json!([at.x, at.y]);
@@ -218,7 +223,7 @@ pub(super) fn place(s: &mut State, mut m: Move, placing: Placing) {
     }
     let call = positioned(s, &placing, &m, m.origin + m.shown);
     match placing {
-        Placing::Footprint(_) => s.engine_send_after_undo(call, footprint_place::wait),
+        Placing::Footprint(placement) => s.engine_send_after_undo(call, move |s| footprint_place::placed(s, placement)),
         Placing::Command(_) => {
             let command = call.command.clone();
             s.engine_send_after_undo(call, move |s| {
@@ -282,9 +287,9 @@ fn place_turned(s: &mut State, m: Move, placing: Placing) {
     settle(s);
     s.set_selection(ids.into_iter().collect());
     match placing {
-        Placing::Footprint(_) => {
+        Placing::Footprint(placement) => {
             s.set_selection(HashSet::new());
-            footprint_place::wait(s);
+            footprint_place::placed(s, placement);
         }
         Placing::Command(_) => reopen_form(s, &command),
         Placing::Symbol(_) => after_symbol(s, &command),

@@ -591,6 +591,7 @@ impl State {
         }
         let insets = self.panel_insets([View::Board, View::Schematic, View::Gerber, View::Footprint, View::Symbol][index]);
         let canvas = &mut self.canvases[index];
+        canvas.fitted = false;
         if animate && canvas.viewport()[0] > 0.0 {
             let target = canvas.framing(lo, hi, insets);
             canvas.fly_to(target, motion::SLOW.into());

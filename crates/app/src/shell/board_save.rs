@@ -19,6 +19,7 @@ impl State {
             _ => false,
         });
         if ready {
+            self.finish_placement_for_save();
             self.save_board_requested = Some(copy);
         } else {
             self.say(Kind::Refusal { near: None }, "Save", "Open a board or a schematic first.");

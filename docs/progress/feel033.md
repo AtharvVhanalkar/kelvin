@@ -4,8 +4,8 @@ The owner approved the 12 before-and-after workflows on 29 December. Integration
 
 ## In progress
 
-- Integrated selection, command search, clipboard placement, value traversal, input fixes, labels, View only, grouped Checks, safe grid alignment, Undo, draft recovery and [wiring and copper feedback](feel033-wiring.md). Evidence and known limitations follow.
-- Next verify routing through two vias and integrate rotation, responsive panels and project view memory, the local chooser and plugin setup. Then replay the integrated candidate.
+- Integrated selection, command search, clipboard placement, value traversal, input fixes, labels, View only, grouped Checks, safe grid alignment, Undo, draft recovery, [wiring and copper feedback](feel033-wiring.md), [routing and refill](feel033-routing.md) and [placement](feel033-place.md). Evidence and known limitations follow.
+- Next integrate rotation, responsive panels and project view memory, review of proposed edits and plugin setup. Then replay the integrated candidate.
 - Replay the saved inputs on b670284999 and the candidate using private demo copies. Record real screenshots, failed paths, accessibility output, checks and any platform limitations. A generated mockup does not prove behavior.
 
 ## Evidence
@@ -159,3 +159,11 @@ I ran the unmodified Python packages identified by the SHA-256 digests in plugin
 - Board Revision Report 1.1.0 reported only C1 moving from (110.49, 78.867) to (112.99, 78.867) mm in the CSV. The HTML identifies C1 and 2.500 mm. The current file stayed byte identical.
 
 Recheck with `python3 verify_ipc.py host-group host-pdf` in output/feel-033/implementation. I inspected host-group/{16-run/ViaFenceDialog,17-run/SettingsDialog,18-run/ViaStitchingDialog,20-run/Picker} and host-pdf/19-run/LocalizeDialog. These are third-party dialogs at opening, before the harness changed defaults. The geometry checks use the final settings and saved files.
+
+## Placement and library lookup
+
+[Placement](feel033-place.md) covers local values, package sizes, explicit import, focus, repeated copies, stable viewports and cancel, Save and Redo while a board footprint is still attached. The narrow editor now keeps the drawing visible. The two Zoom and Escape controls returned identical 1440 × 900 pixels.
+
+## Freerouting on a two-net board
+
+`python3 verify_jar.py host-local-jar` passed using the SHA-256 pinned 2.6.0 package, its own headless IPC entry point and bundled JAR on Ubuntu 24.04, with OpenJDK 25.0.5.1 and kicad-python 0.9.3. The isolated router used loopback only. The real message server received one command group. Four through-hole pads at (102, 104), (119, 104), (102, 112) and (119, 112) mm became two independent 17 mm F.Cu segments, each 0.3 mm wide on the correct net. The check reopened the saved board. Open connections fell from two to zero. The same four warnings reported the test library was absent. One Undo wrote exactly the saved board with both new segments removed. Results, logs and both DRC reports are in `host-local-jar/9-run`. This verifies routing through the IPC host. It does not establish that a clean package supplies Java or that the GUI can install it.

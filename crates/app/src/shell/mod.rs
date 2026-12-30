@@ -247,14 +247,12 @@ use std::{collections::HashSet, path::PathBuf, sync::{OnceLock, mpsc::{Receiver,
 
 use kelvin_app::canvas::Canvas;
 use kelvin_engine::{core::{Call, Diff, DocId, Engine}, geom::V2, kiid::Kiid, threads::drop_later};
-use kelvin_engine::settings::{app_settings::default_grid_size_list, color4d::Color4d};
-use kelvin_engine::settings::common_settings::CommonSettings;
-use kelvin_engine::settings::eeschema_settings::EeschemaSettings;
-use kelvin_engine::settings::footprint_editor_settings::FootprintEditorSettings;
-use kelvin_engine::settings::pl_editor_settings::PlEditorSettings;
-use kelvin_engine::settings::gerbview_settings::new_gerbview_settings;
-use kelvin_engine::settings::pcbnew_settings::PcbnewSettings;
-use kelvin_engine::settings::symbol_editor_settings::{SymbolEditorSettings, new_symbol_editor_settings};
+use kelvin_engine::settings::{
+    app_settings::default_grid_size_list, color4d::Color4d, common_settings::CommonSettings,
+    eeschema_settings::EeschemaSettings, footprint_editor_settings::FootprintEditorSettings,
+    gerbview_settings::new_gerbview_settings, pcbnew_settings::PcbnewSettings, pl_editor_settings::PlEditorSettings,
+    symbol_editor_settings::{SymbolEditorSettings, new_symbol_editor_settings},
+};
 use kelvin_render::{Scene, pcb::{ViewOptions, Visibility}};
 use rune::{Color, Cx, El, KeyEvent, LiveText, TextEdit, Tx, Waker, col, color, el, row};
 use serde_json::json;
@@ -945,7 +943,9 @@ impl State {
     }
 
     pub(crate) fn install(&mut self, mut opened: Opened) {
-        kelvin_engine::trace::mark("install: start"); self.close_xray();
+        kelvin_engine::trace::mark("install: start");
+        self.close_xray();
+        chooser::close(self);
         self.agents_forget_project();
         self.finish_saving();
         self.forget_work_beside_the_frame();
@@ -1383,7 +1383,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if opened {
         tx.animated();
     }
-    let connected = s.take_rebuilt() | s.take_connected() | s.take_libraries() | s.take_part() | parts_panel::take(s, now) | tools::select::take_pick(s, tx) | tools::take_courtyards(s);
+    let connected = s.take_rebuilt() | s.take_connected() | s.take_libraries(tx) | s.take_part() | parts_panel::take(s, now) | tools::select::take_pick(s, tx) | tools::take_courtyards(s);
     s.take_preferences_reveal(tx);
     if let Some(point) = s.pointer_warp.take() {
         tx.warp_pointer(point);

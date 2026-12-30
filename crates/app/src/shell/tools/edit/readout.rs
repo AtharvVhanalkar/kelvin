@@ -83,6 +83,16 @@ pub(super) fn details(s: &State, m: &Move) -> Option<El> {
     };
     let viewport = super::super::canvas(s).viewport();
     let mut rows = Vec::new();
+    let part = match &m.placing {
+        Some(Placing::Footprint(placement)) => placement.choice.as_ref().map(|choice| {
+            let reference = placement.call.args["reference"].as_str().unwrap_or_default();
+            format!("{reference}  ·  {}", choice.label)
+        }),
+        _ => None,
+    };
+    if let Some(words) = part.as_deref() {
+        rows.push(words);
+    }
     if warning {
         rows.push(m.shade_label.as_str());
     }
