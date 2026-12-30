@@ -20,6 +20,7 @@ fn run(mut command: Command, stop: &AtomicBool, seconds: u64) -> Result<Vec<u8>,
     without_a_window(&mut command).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    if stop.load(Ordering::Relaxed) { return Err("Installation stopped.".into()); }
     let mut child = command.spawn().map_err(|e| format!("Could not start the command. {e}"))?;
     #[cfg(windows)]
     let _job = super::run::Job::holding(&child).ok_or_else(|| {
@@ -44,7 +45,7 @@ fn run(mut command: Command, stop: &AtomicBool, seconds: u64) -> Result<Vec<u8>,
                 return read.recv_timeout(Duration::from_millis(500)).map_err(|_| "Could not read the result.".into());
             }
             Ok(Some(status)) if status.code() == Some(72) => return Err("Could not download the installer. Check your connection.".into()),
-            Ok(Some(status)) => return Err(format!("The command failed ({status}).")),
+            Ok(Some(status)) => return Err(format!("The installer stopped before it finished ({status}).")),
             Ok(None) if !stopped && start.elapsed().as_secs() < seconds => std::thread::sleep(Duration::from_millis(50)),
             _ => {
                 #[cfg(unix)]
