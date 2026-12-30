@@ -107,6 +107,8 @@ pub struct Candidate {
 pub struct Measurements {
     pub board: Option<Dimensions>,
     pub outline: Option<Outline>,
+    pub(super) pads: Vec<[f64; 4]>,
+    pub(super) hole_names: Vec<String>,
     pub holes: Vec<Hole>,
     pub parts: Vec<Part>,
     pub candidates: Vec<Candidate>,
@@ -257,6 +259,8 @@ pub fn measure(board: &Board, cache: &mut ModelCache) -> Measurements {
     let mut result = Measurements {
         outline: points.as_ref().map(|points| outline(points, center)),
         board: size,
+        pads: vec![],
+        hole_names: vec![],
         holes: vec![],
         parts: vec![],
         candidates: vec![],
@@ -275,7 +279,13 @@ pub fn measure(board: &Board, cache: &mut ModelCache) -> Measurements {
                     || pad.property == PadProp::Mechanical
                     || (pad.attribute == PadAttrib::Npth && fp.pads.len() == 1))
             {
+                result.hole_names.push(fp.reference().to_owned());
                 result.holes.push(Hole { x: f64::from(pad.pos.x) / 1e6 - center[0], y: -f64::from(pad.pos.y) / 1e6 - center[1], diameter: f64::from(d.x) / 1e6 });
+            } else {
+                let b = kelvin_engine::pcb::item_bbox::pad_bbox(pad, board.design.max_error);
+                let x = |v| f64::from(v) / 1e6 - center[0];
+                let y = |v| -f64::from(v) / 1e6 - center[1];
+                result.pads.push([x(b.left()), y(b.bottom()), x(b.right()), y(b.top())]);
             }
         }
         let name = fp.fpid.format();

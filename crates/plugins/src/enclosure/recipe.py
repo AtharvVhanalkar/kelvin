@@ -243,13 +243,6 @@ class Outline:
     def slab(self, by, z0, z1):
         return solid(bd.Pos(0, 0, z0) * bd.extrude(self.grown(by), z1 - z0))
 
-    def ridge(self, by, out, z, half):
-        low = bd.Pos(0, 0, z) * self.skin(by + out)
-        up = bd.extrude(low, half, taper=45)
-        down = bd.extrude(low, -half, taper=45)
-        return plus(up, [down])
-
-
 outline = Outline(p["outline"])
 shell = p["shell"]
 x0, y0, x1, y1 = p["outline"]["box"]
@@ -640,31 +633,16 @@ def made_shell():
     if not holes:
         stands.append(less(outline.outer(gap + 0.1, floor - 0.1, seat), [outline.slab(-1.2, floor - 1, seat + 1)]))
         presses.append(less(outline.outer(gap - FIT, 0.1, rim - lip + 0.1), [outline.slab(-1.0, 0, rim)]))
-    stand = less(plus(None, stands), [under])
-    press = plus(None, presses)
-    inside = [less(ring, lips + [over])] + [less(press, lips + [over])]
+    pads = []
     if join == "snap":
-        z = rim - lip + 0.8
-        zones = []
-        w, d = x1 - x0, y1 - y0
-        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-        for extra in (0.0, 0.6):
-            zones.append([block(cx - w * 0.18 - extra, y0 - reach, z - 2, cx + w * 0.18 + extra, y1 + reach, z + 2),
-                          block(x0 - reach, cy - d * 0.18 - extra, z - 2, x1 + reach, cy + d * 0.18 + extra, z + 2)])
-        bump = outline.ridge(gap - FIT, 0.55, z, 0.55)
-        bump = less(bump, [outline.outer(gap - FIT - thin, z - 2, z + 2)])
-        dent = outline.ridge(gap - 0.02, 0.6, z, 0.6)
-        cut = lambda shape, zone: many([s for tool in zone for s in (shape.intersect(tool) or bd.Compound([])).solids()])
-        ideal = cut(bump, zones[0])
-        held = less(ideal, lips + [over])
-        if size_of(held) < 0.6 * size_of(ideal):
-            held = less(bump, lips + [over])
-        else:
-            dent = cut(dent, zones[1])
-        if size_of(held) < 0.6 * size_of(ideal):
-            problems.append("the openings and parts leave too little wall for the lid to snap into: use screws, a larger gap or fewer openings")
-        inside.append(held)
-        base = less(base, [dent])
+        pads = [block(a - 0.3, b - 0.3, floor, d + 0.3, e + 0.3, rim)
+                for a,b,d,e in p["pads"] if a < x0 + 2 or b < y0 + 2 or d > x1 - 2 or e > y1 - 2
+                or any(a - r/2 - 2 < x < d + r/2 + 2 and b - r/2 - 2 < y < e + r/2 + 2 for x,y,r in holes)]
+    stand = less(plus(None, stands), [under] + pads)
+    press = plus(None, presses)
+    inside = [less(ring, lips + [over])] + [less(press, lips + [over] + pads)]
+    if join == "snap":
+        base, inside = snaps(base, inside)
     base = less(plus(base, [stand]), bores + cuts + slots)
     fixed = [less(tab_piece, [outline.outer(gap, base_z - 1, rim)]) for tab_piece in (solid(tab & outline.outer(reach, base_z, rim + 1)) for tab in tabs)]
     lid = less(plus(lid, inside + fixed), taps)

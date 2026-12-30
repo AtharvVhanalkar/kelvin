@@ -209,6 +209,7 @@ fn building(engine: &Engine, state: &HostState, args: Value) -> Result<Work, Fai
             (name.clone(), told)
         }).collect();
         let mut reply = json!({ "pieces": pieces, "problems": problems });
+        if !built.report.hooks.is_empty() { reply["hooks"] = json!(built.report.hooks); }
         if let Some(levels) = &built.report.levels {
             reply["outside"] = json!(plan.outside().map(super::measure::short));
             reply["join"] = json!(plan.shell.join);
