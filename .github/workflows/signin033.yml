@@ -18,7 +18,9 @@ jobs:
           cd crates/ax/src/programs
           {
             echo 'mod agents {'
-            sed -n '/^pub(super) const PASSED_ENV/p; /^pub enum Like {/,/^}/p' agents.rs
+            sed -n '/^pub(super) const PASSED_ENV/p' agents.rs
+            echo '#[derive(Clone,Copy)]'
+            sed -n '/^pub enum Like {/,/^}/p' agents.rs
             echo 'impl Like {'
             sed -n '/pub(super) fn own_variables/,/^    }/p' agents.rs
             echo '}} use agents::Like; pub struct Agent {configured:bool, like:Like, program:std::path::PathBuf, env:Vec<(String,String)>}'
@@ -47,3 +49,20 @@ jobs:
             if ($result -ne $expected[$i] -or $env:UNRELATED -ne 'keep' -or $env:TEST_PROFILE) { throw "command $i failed ($result)" }
             Write-Host $result
           }
+  compatibility:
+    strategy:
+      fail-fast: false
+      matrix: {os: [windows-2022, windows-latest]}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - shell: bash
+        run: |
+          npm install -g @openai/codex
+          codex --version
+          mkdir work
+          cd work
+          echo inside-work > inside.txt
+          work=$(pwd -W)
+          exe=$(cygpath -m "$(dirname "$(command -v codex)")")
+          MSYS2_ARG_CONV_EXCL='*' codex sandbox -c 'default_permissions="kelvin"' -c "permissions.kelvin.filesystem={\":minimal\"=\"read\",\"$work\"=\"read\",\"$exe\"=\"read\"}" -P kelvin -C "$work" -- cmd.exe /d /c type inside.txt
