@@ -45,4 +45,4 @@ Every surface (app, script API, command line, agent, guide) shows the same `Find
 | snap | `060-snap` | `crates/plugins/src/enclosure*`: snap-fit and a case for several boards | box `kelvin-s60` |
 | guide | `060-guide` | the guide, parts list exports and box-build package | box `kelvin-g60` |
 
-I (the orchestrator) merge into `060-assembly`. When I tell you, or when you need something that landed, run `git merge 060-assembly` in your worktree.
+When you need work of another lane, look at `git log 060-wiring` or `git log 060-fit` and merge that branch into yours as soon as the commit is there. The orchestrator merges everything into `060-assembly` at the end.
