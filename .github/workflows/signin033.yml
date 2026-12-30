@@ -5,49 +5,22 @@ on:
 permissions:
   contents: read
 jobs:
-  signin:
+  startup:
     strategy:
       fail-fast: false
       matrix: {os: [windows-2022, windows-latest]}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 4
     steps:
-      - uses: actions/checkout@v4
-        with: {persist-credentials: false}
       - shell: bash
         run: |
-          cd crates/ax/src/programs
-          {
-            echo 'mod agents {'
-            sed -n '/^pub(super) const PASSED_ENV/p' agents.rs
-            echo '#[derive(Clone,Copy)]'
-            sed -n '/^pub enum Like {/,/^}/p' agents.rs
-            echo 'impl Like {'
-            sed -n '/pub(super) fn own_variables/,/^    }/p' agents.rs
-            echo '}} use agents::Like; pub struct Agent {configured:bool, like:Like, program:std::path::PathBuf, env:Vec<(String,String)>}'
-            sed -n '/^fn quote(/,/^}/p; /^pub fn sign_in(/,/^}/p' accounts.rs
-            cat <<'RS'
-          fn main(){
-            for like in [Like::Claude,Like::Codex,Like::OpenCode,Like::Droid] {
-              let agent=Agent{like,configured:false,program:std::env::current_dir().unwrap().join("café O'Brien.cmd"),env:vec![("TEST_PROFILE".into(),"café O'Brien".into())]};
-              println!("{}",sign_in(&agent).unwrap());
-            }
-          }
-          RS
-          } > probe.rs
-          rustc --edition 2024 probe.rs
-      - shell: powershell
-        working-directory: crates/ax/src/programs
-        run: |
-          [Console]::OutputEncoding = [Text.UTF8Encoding]::new()
-          Set-Content -LiteralPath "caf$([char]233) O'Brien.cmd" -Encoding ASCII -Value '@echo off','@if defined UNRELATED exit /b 1','@if not defined TEST_PROFILE exit /b 2','@echo ok-%*'
-          $env:UNRELATED = 'keep'
-          $commands = .\probe.exe
-          Write-Host $commands[0]
-          Get-ChildItem *.cmd
-          $env:Path = "$env:SystemRoot\System32;$PSHOME"
-          $expected = 'ok-auth login','ok-login','ok-auth login','ok-'
-          for ($i=0; $i -lt 4; $i++) {
-            $result = Invoke-Expression $commands[$i]
-            if ($result -ne $expected[$i] -or $env:UNRELATED -ne 'keep' -or $env:TEST_PROFILE) { throw "command $i failed ($result)" }
-            Write-Host $result
-          }
+          npm install -g @openai/codex@0.180.0
+          mkdir work
+          cd work
+          work=$(pwd -W)
+          exe=$(cygpath -m "$(dirname "$(command -v codex)")")
+          export CODEX_HOME="$work/home"
+          mkdir home
+          args=()
+          for feature in shell_tool apps browser_use browser_use_external computer_use hooks image_generation in_app_browser plugins remote_plugin view_image tool_suggest; do args+=(--disable "$feature"); done
+          MSYS2_ARG_CONV_EXCL='*' codex exec --json --ignore-user-config --skip-git-repo-check --ignore-rules -C "$work" "${args[@]}" -c 'approval_policy="never"' -c 'web_search="disabled"' -c 'default_permissions="kelvin"' -c "permissions.kelvin.filesystem={\":minimal\"=\"read\",\"$work\"=\"read\",\"$exe\"=\"read\"}" -c 'model_provider="localtest"' -c 'model_providers.localtest={name="localtest",base_url="http://127.0.0.1:49187/v1",wire_api="responses",stream_max_retries=0,request_max_retries=0}' -m gpt-5.4 'say hello'
