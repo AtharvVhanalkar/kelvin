@@ -47,10 +47,19 @@ impl Table {
     }
 }
 
+struct Picture {
+    paths: Vec<(usize, [[f64; 3]; 2])>,
+    png: Vec<u8>,
+    labels: Vec<(f64, String)>,
+}
+
+#[derive(Default)]
 struct Section {
+    detail: String,
+    groups: Vec<(String, Vec<String>)>,
     label: String,
     title: String,
-    image: Option<Vec<u8>>,
+    image: Option<Picture>,
     lines: Vec<String>,
     tables: Vec<Table>,
 }
@@ -99,7 +108,7 @@ fn open(file: &Path, cases: &[PathBuf]) -> Result<Loaded, String> {
     Ok(loaded)
 }
 
-fn illustrate(product: &Loaded, scene: &Scene, hidden: Vec<String>, marked: Vec<String>) -> Result<Vec<u8>, String> {
+fn illustrate(product: &Loaded, scene: &Scene, hidden: Vec<String>, marked: Vec<String>, label: bool, links: &[String]) -> Result<Picture, String> {
     let mut shot = Shot { size: (480, 270), tilt_degrees: 38., turn_degrees: -25., hidden, marked, apart: 0. };
     if !shot.marked.is_empty() {
         let mut best = (0, 0., 0.);
@@ -115,14 +124,56 @@ fn illustrate(product: &Loaded, scene: &Scene, hidden: Vec<String>, marked: Vec<
                 break;
             }
         }
-        if best.0 == 0 {
+        if best.0 == 0 && shot.marked.iter().all(|id| !id.contains(':')) {
             return Err(format!("Cannot see {}. Check the model and placement.", shot.marked.join(", ")));
         }
         shot.tilt_degrees = best.1;
         shot.turn_degrees = best.2;
     }
+    let mut paths = Vec::new();
+    let mut pins = Vec::new();
+    for (index, [a, b]) in product.assembly.links.iter().filter(|l| links.contains(&l.id)).flat_map(|l| &l.pins).enumerate() {
+        if let (Some((_, x)), Some((_, y))) = (wires::endpoint(product, a), wires::endpoint(product, b)) {
+            paths.push((index, [x, y]));
+            pins.extend([x, y]);
+        }
+    }
+    if !paths.is_empty() {
+        shot.tilt_degrees = 0.;
+        shot.turn_degrees = 0.;
+    }
+    let mut labels = Vec::new();
+    if label {
+        let mut mask = shot.clone();
+        for board in &product.assembly.boards {
+            if shot.hidden.contains(&board.id) {
+                continue;
+            }
+            mask.marked = vec![board.id.clone()];
+            let rgba = scene.rgba(&product.assembly, &mask)?;
+            let mut sum = 0.;
+            let mut count = 0.;
+            for (i, _) in rgba.chunks_exact(4).enumerate().filter(|(_, p)| access::accent(p)) {
+                sum += (i % mask.size.0 as usize) as f64;
+                count += 1.;
+            }
+            if count > 0. {
+                labels.push((sum / count / f64::from(mask.size.0), board.id.clone()));
+            }
+        }
+        labels.sort_by(|a, b| a.0.total_cmp(&b.0));
+    }
     shot.size = (1280, 720);
-    scene.picture(&product.assembly, &shot)
+    let png = if paths.is_empty() {
+        scene.picture(&product.assembly, &shot)?
+    } else {
+        let pixels = scene.rgba_projected(&product.assembly, &shot, &mut pins)?;
+        for ((_, path), pair) in paths.iter_mut().zip(pins.chunks_exact(2)) {
+            path.copy_from_slice(pair);
+        }
+        kelvin_render::model3d::encode_png(&pixels, shot.size)
+    };
+    Ok(Picture { png, labels, paths })
 }
 
 pub(crate) fn generate(product: &Loaded, units: u32, letter: bool, package: bool) -> Result<(BTreeMap<String, Vec<u8>>, Vec<Step>), String> {
@@ -164,8 +215,9 @@ pub(crate) fn generate(product: &Loaded, units: u32, letter: bool, package: bool
             notes.push(format!("Unchecked: no placed model for {}. Confirm fit by hand.", item.id));
         }
     }
+    let mut fabrication = vec![];
     if package {
-        crate::box_build::collect(product, scratch, &mut files, &mut notes, &mut errors)?;
+        crate::box_build::collect(product, scratch, &mut files, &mut fabrication, &mut errors)?;
         if !errors.is_empty() {
             return Err(format!("Fix these errors before packing:\n{}", errors.join("\n")));
         }
@@ -188,15 +240,24 @@ pub(crate) fn generate(product: &Loaded, units: u32, letter: bool, package: bool
     notes.extend(operations.iter().filter_map(|o| o.review.clone()));
     let table = wires::table(product, units);
     let parts = plan::parts(&rows, false);
-    files.insert("parts.csv".into(), parts.csv());
+    let mut csv = plan::parts(&rows, false);
+    for (row, cells) in rows.iter().zip(&mut csv.rows) {
+        if row.number.trim().is_empty() {
+            cells[1] = format!("Number missing {}", cells[1]).trim().to_string();
+        }
+    }
+    files.insert("parts.csv".into(), csv.csv());
     files.insert("wiring.csv".into(), table.csv());
     let mut questions = vec![];
     let missing = rows.iter().filter(|row| row.number.is_empty() || row.note.to_lowercase().contains("guess")).count();
+    let mut sourcing = vec![];
     if missing > 0 {
-        questions.push(format!("Confirm the {missing} missing or estimated part numbers in the parts list."));
+        sourcing.push(format!(
+            "Confirm {missing} missing or estimated part numbers. Where a number is missing, the list gives the footprint or material when known."
+        ));
     }
     if product.assembly.links.iter().any(|l| l.kind == LinkKind::Wires) {
-        questions.push(
+        sourcing.push(
             "Confirm wire gauge, insulation, colours and cut lengths. The table gives suggested colours and straight pin distances before routing."
                 .into(),
         );
@@ -205,31 +266,52 @@ pub(crate) fn generate(product: &Loaded, units: u32, letter: bool, package: bool
     if !test.edited {
         questions.push("Specify the supply input, current limit, tolerances and expected product response before testing.".into());
     }
-    if package {
-        let order = format!(
-            "{}\nQuantity: {units}\n\n{}\n\nTest\n{}\n\nOpen questions\n{}\n",
-            product.assembly.name,
-            notes.join("\n"),
-            test.text,
-            questions.join("\n")
-        );
-        files.insert("order.txt".into(), order.into_bytes());
+    let model = scene(product, &mut cache);
+    let quantity = if units == 1 { "1 unit".to_string() } else { format!("{units} units") };
+    let count = operations.iter().filter(|op| !op.removed).count();
+    let ready = rows
+        .iter()
+        .filter(|r| r.role.is_some() && r.role != Some(Role::Case))
+        .map(|r| {
+            format!(
+                "{} × {}{}",
+                r.per_unit,
+                r.name,
+                if r.role == Some(Role::Screw) && !r.name.to_lowercase().contains("screw") { " screw" } else { "" }
+            )
+        })
+        .collect::<Vec<_>>();
+    let mut cover = Section {
+        label: format!("Assembly guide   /   {quantity}   /   {count} steps"),
+        title: product.assembly.name.clone(),
+        image: Some(illustrate(product, &model, vec![], vec![], false, &[])?),
+        ..Default::default()
+    };
+    if !ready.is_empty() {
+        cover.groups.push(("Have ready for each unit".into(), ready));
     }
     if !errors.is_empty() {
-        notes.insert(0, "Do not build until you resolve the errors below.".into());
+        cover.lines.push("Do not build until you resolve the errors on the next page.".into());
     }
-    notes.extend(questions);
-    notes.push("Fit parts from above unless the step says otherwise. The guide checks for obstructions along that path. Check tool clearance and flexible leads by hand.".into());
-    notes.push("Coordinates are in mm, right, back and up. Apply turns about X, Y and Z in order. Use the board origin on its top face.".into());
-    let quantity = if units == 1 { "1 unit".to_string() } else { format!("{units} units") };
-    let mut sections = vec![Section {
-        label: format!("Assembly guide   /   {quantity}"),
-        title: product.assembly.name.clone(),
-        image: None,
-        lines: notes,
-        tables: vec![],
-    }];
-    let model = scene(product, &mut cache);
+    let mut review = Section { label: "Before assembly".into(), title: "Open questions".into(), ..Default::default() };
+    notes.push("Check tool clearance and flexible leads by hand. The pictures assume access from above unless a step says otherwise.".into());
+    for (heading, lines) in [("Parts and materials", sourcing), ("Fit and connections", notes), ("Test procedure", questions)] {
+        if !lines.is_empty() {
+            review.groups.push((heading.into(), lines));
+        }
+    }
+    if package {
+        let mut order = format!("{}\nQuantity: {units}\n\nBoard fabrication\n{}\n", product.assembly.name, fabrication.join("\n"));
+        for op in operations.iter().filter(|op| !op.removed && op.step.shows.is_empty() && op.links.is_empty()) {
+            order.push_str(&format!("\n{}\n{}\n", op.step.title, op.step.text));
+        }
+        order.push_str("\nOpen questions\n");
+        for (heading, lines) in &review.groups {
+            order.push_str(&format!("\n{heading}\n{}\n", lines.join("\n")));
+        }
+        files.insert("order.txt".into(), order.into_bytes());
+    }
+    let mut sections = vec![cover, review];
     let mut hidden: BTreeSet<_> = product
         .boards
         .keys()
@@ -252,7 +334,7 @@ pub(crate) fn generate(product: &Loaded, units: u32, letter: bool, package: bool
                 marked.push(id.clone());
             }
         }
-        let mut hidden_now: Vec<_> = hidden.iter().cloned().collect();
+        let hidden_now: Vec<_> = hidden.iter().cloned().collect();
         for id in added {
             access::check(&product.assembly, &model, &hidden_now, id)?;
         }
@@ -283,27 +365,41 @@ pub(crate) fn generate(product: &Loaded, units: u32, letter: bool, package: bool
             if pins.rows.iter().any(|r| !r[5].is_empty()) {
                 lines.push("Minimum length is the straight pin distance. Colours are suggestions.".into());
             }
+            pins.header[0] = "Line / link".into();
+            for (n, row) in pins.rows.iter_mut().enumerate() {
+                row[0] = format!("{}  {}", n + 1, row[0]);
+            }
             tables.push(pins);
         }
-        if op.step.shows.is_empty() && op.links.is_empty() {
-            hidden_now.extend(product.assembly.things.iter().filter(|t| plan::lid(t)).map(|t| t.id.clone()));
-            if !hidden_now.is_empty() {
-                lines.push("Lid hidden to show the boards.".into());
+        let mut detail = vec![];
+        for id in &op.step.shows {
+            if let Some(b) = product.assembly.boards.iter().find(|b| &b.id == id) {
+                detail.push(format!("{} origin (X, Y, Z)   {}", id, plan::orientation(b.pose)));
+            } else if let Some(t) = product.assembly.things.iter().find(|t| &t.id == id)
+                && (t.holes.len() != t.places.len() || t.places.iter().any(|p| p.turn_only([0., 0., 1.])[2].abs() < 0.99))
+            {
+                for pose in &t.places {
+                    if t.role != Role::Case || pose.at != [0.; 3] || pose.turn != [0.; 3] {
+                        detail.push(plan::orientation(*pose));
+                    }
+                }
             }
         }
         let image = if marked.is_empty() && !op.step.shows.is_empty() {
             lines.push("Unchecked: no placed model for this item.".into());
             None
-        } else if !op.links.is_empty() {
-            let mut view = product.clone();
-            if wires::mark_pins(&mut view, &op.links, &mut marked) {
-                lines.push("Square markers show pin 1.".into());
-            }
-            Some(illustrate(&view, &scene(&view, &mut cache), hidden_now, marked)?)
         } else {
-            Some(illustrate(product, &model, hidden_now, marked)?)
+            Some(illustrate(product, &model, hidden_now, marked, number != count, &op.links)?)
         };
-        sections.push(Section { label: format!("Step {number:02}"), title: op.step.title.clone(), image, lines, tables });
+        sections.push(Section {
+            label: format!("Step {number:02}"),
+            title: op.step.title.clone(),
+            image,
+            lines,
+            tables,
+            detail: detail.join("   /   "),
+            ..Default::default()
+        });
         steps.push(op.step);
     }
     sections.push(Section {
@@ -312,6 +408,7 @@ pub(crate) fn generate(product: &Loaded, units: u32, letter: bool, package: bool
         image: None,
         lines: vec![],
         tables: vec![parts],
+        ..Default::default()
     });
     files.insert("guide.pdf".into(), manual::pdf(&product.assembly.name, &sections, scratch, letter)?);
     files.insert("guide.html".into(), manual::html(&product.assembly.name, &sections).into_bytes());

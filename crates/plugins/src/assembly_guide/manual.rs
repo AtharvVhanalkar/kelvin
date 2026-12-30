@@ -11,38 +11,95 @@ use kelvin_engine::settings::color4d::Color4d;
 
 use super::{Section, Table};
 
+fn wire(row: &[String]) -> (String, String, [u8; 3]) {
+    let pin = |s: &str| s.rsplit_once('.').map_or_else(|| s.to_owned(), |(name, n)| format!("{}  pin {n}", name.replace(':', " ")));
+    let rgb = match row[4].as_str() {
+        "Black" => [29, 35, 40],
+        "Red" => [210, 52, 47],
+        "Green" => [22, 148, 84],
+        "Yellow" => [242, 195, 24],
+        "Orange" => [230, 113, 31],
+        "Blue" => [40, 110, 209],
+        "Violet" => [127, 71, 191],
+        "White" => [255; 3],
+        _ => [88, 113, 122],
+    };
+    (pin(&row[1]), pin(&row[2]), rgb)
+}
+
 pub(super) fn html(name: &str, sections: &[Section]) -> String {
     let mut out = format!(
-        r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{}</title>
-<style>
-body{{margin:auto;max-width:860px;padding:4vw;color:#19262b;font:17px/1.48 system-ui,sans-serif;overflow-wrap:anywhere}}
-section{{padding:28px 0;border-top:1px solid #adc0c5}}small,th{{color:#186057;font-weight:600}}h1,h2{{line-height:1.15;margin:.5em 0}}p{{white-space:pre-line;max-width:70ch}}img{{width:100%;display:block}}table{{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}}td,th{{text-align:left;vertical-align:top;padding:8px 6px;border-bottom:1px solid #dae1e2}}div{{overflow:auto;margin:20px 0}}tr,img{{break-inside:avoid}}@media print{{body{{padding:0;font-size:11pt}}section{{break-before:page;border:0;padding:0}}section:first-of-type{{break-before:auto}}table{{font-size:9pt}}div{{overflow:visible}}}}@page{{margin:15mm}}
-</style><body><h1>{}</h1>"#,
+        r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{}</title><style>{}</style><body>"#,
         escape_html(name),
-        escape_html(name)
+        include_str!("manual.css")
     );
-    for s in sections {
-        out.push_str(&format!("<section><small>{}</small><h2>{}</h2>", escape_html(&s.label), escape_html(&s.title)));
-        if let Some(bytes) = &s.image {
-            out.push_str(&format!(r#"<img alt="{}" src="data:image/png;base64,{}">"#, escape_html(&s.title), base64_encode(bytes)));
+    for (i, s) in sections.iter().enumerate() {
+        let tag = if i == 0 { "h1" } else { "h2" };
+        out.push_str(&format!("<section><small>{}</small><{tag}>{}</{tag}>", escape_html(&s.label), escape_html(&s.title)));
+        if let Some(pic) = &s.image {
+            out.push_str(&format!(
+                r#"<figure><div class="view"><img alt="{}" src="data:image/png;base64,{}">"#,
+                escape_html(&s.title),
+                base64_encode(&pic.png)
+            ));
+            if let Some(pins) = s.tables.iter().find(|t| t.header.len() == 8) {
+                out.push_str(r#"<svg viewBox="0 0 1280 720" aria-hidden="true">"#);
+                for (n, [[x, y, _], [u, v, _]]) in &pic.paths {
+                    let (_, _, [r, g, b]) = wire(&pins.rows[*n]);
+                    for (stroke, w) in [("white".to_string(), 15), ("black".to_string(), 11), (format!("rgb({r},{g},{b})"), 8)] {
+                        out.push_str(&format!(r#"<line x1="{x}" y1="{y}" x2="{u}" y2="{v}" stroke="{stroke}" stroke-width="{w}"/>"#));
+                    }
+                }
+                for (n, path) in &pic.paths {
+                    for [x, y, _] in path {
+                        out.push_str(&format!(r#"<circle cx="{x}" cy="{y}" r="13" fill="white" stroke="black" stroke-width="2"/><text x="{x}" y="{y}" dy=".35em" text-anchor="middle" font-size="20" font-weight="700">{}</text>"#,n+1));
+                    }
+                }
+                out.push_str("</svg>");
+            }
+            out.push_str("</div>");
+            if !pic.labels.is_empty() {
+                out.push_str("<figcaption>");
+                for (x, name) in &pic.labels {
+                    out.push_str(&format!(r#"<span style="left:{}%">{}</span>"#, x * 100., escape_html(name)));
+                }
+                out.push_str("</figcaption>");
+            }
+            out.push_str("</figure>");
         }
         for line in &s.lines {
             out.push_str(&format!("<p>{}</p>", escape_html(line)));
         }
+        if !s.detail.is_empty() {
+            out.push_str(&format!("<aside>{}</aside>", escape_html(&s.detail)));
+        }
+        for (title, lines) in &s.groups {
+            out.push_str(&format!("<h3>{}</h3>", escape_html(title)));
+            for line in lines {
+                out.push_str(&format!("<p>{}</p>", escape_html(line)));
+            }
+        }
         for table in &s.tables {
-            out.push_str("<div><table><thead><tr>");
+            if table.header.len() == 8 {
+                for (n, row) in table.rows.iter().enumerate() {
+                    let (a, b, [r, g, blue]) = wire(row);
+                    let k = n + 1;
+                    out.push_str(&format!(r#"<div class="pair"><b>{}</b><strong>{k}</strong><i style="background:rgb({r},{g},{blue})"></i><strong>{k}</strong><b>{}</b></div>"#,escape_html(&a),escape_html(&b)));
+                }
+            }
+            out.push_str("<table><thead><tr>");
             for h in &table.header {
                 out.push_str(&format!("<th>{}</th>", escape_html(h)));
             }
             out.push_str("</tr></thead><tbody>");
             for row in &table.rows {
                 out.push_str("<tr>");
-                for cell in row {
-                    out.push_str(&format!("<td>{}</td>", escape_html(cell)));
+                for (cell, h) in row.iter().zip(&table.header) {
+                    out.push_str(&format!(r#"<td data-label="{}">{}</td>"#, escape_html(h), escape_html(cell)));
                 }
                 out.push_str("</tr>");
             }
-            out.push_str("</tbody></table></div>");
+            out.push_str("</tbody></table>");
         }
         out.push_str("</section>");
     }
@@ -118,11 +175,16 @@ impl Print<'_> {
                 if word.len() < 100 && fits(word) {
                     current.push_str(word);
                 } else {
-                    for ch in word.chars() {
-                        if !fits(&format!("{current}{ch}")) {
+                    for piece in word.split_inclusive(['_', '-', '/']) {
+                        if !current.is_empty() && !fits(&format!("{current}{piece}")) {
                             lines.push(std::mem::take(&mut current));
                         }
-                        current.push(ch);
+                        for ch in piece.chars() {
+                            if !fits(&format!("{current}{ch}")) {
+                                lines.push(std::mem::take(&mut current));
+                            }
+                            current.push(ch);
+                        }
                     }
                 }
             }
@@ -143,31 +205,92 @@ impl Print<'_> {
         self.text(16., 266., 2.4, name.first().map_or("", String::as_str), false, INK);
         self.text(181., 266., 2.4, &format!("{:02}", self.page), false, INK);
         self.y = 17.;
+        self.heading(label);
+    }
+
+    fn heading(&mut self, label: &str) {
         for line in self.wrap(label, 177., 2.65, true) {
             self.text(16., self.y, 2.65, &line, true, ACCENT);
             self.y += 6.;
         }
-        self.y += 5.;
+        self.y += 3.;
     }
 
     fn paragraph(&mut self, label: &str, text: &str, title: bool) {
-        let size = if title { 5.8 } else { 2.95 };
+        let size = if title { 5. } else { 2.85 };
         for line in self.wrap(text, 177., size, title) {
             if self.y > 252. {
                 self.page(label);
             }
             self.text(16., self.y, size, &line, title, INK);
-            self.y += size * 2.1;
+            self.y += size * 2.;
         }
-        self.y += 3.;
+        self.y += 2.;
     }
 
-    fn table(&mut self, label: &str, table: &Table) {
-        let widths: &[f64] = match table.header.len() {
+    fn widths(table: &Table) -> &'static [f64] {
+        match table.header.len() {
             5 => &[42., 57., 49., 15., 15.],
             8 => &[23., 28., 28., 25., 22., 24., 14., 14.],
             _ => unreachable!("parts or wiring"),
-        };
+        }
+    }
+
+    fn rows(&self, table: &Table) -> Vec<Vec<Vec<String>>> {
+        table.rows.iter().map(|row| row.iter().zip(Self::widths(table)).map(|(c, w)| self.wrap(c, w - 3., 2.35, false)).collect()).collect()
+    }
+
+    fn extent(&self, s: &Section) -> f64 {
+        let mut height = 11. + self.wrap(&s.title, 177., 5., true).len() as f64 * 10.;
+        if let Some(pic) = &s.image {
+            height += 58. + if pic.labels.is_empty() { 0. } else { 6. };
+        }
+        for line in &s.lines {
+            height += self.wrap(line, 177., 2.85, false).len() as f64 * 5.7 + 2.;
+        }
+        if !s.detail.is_empty() {
+            height += self.wrap(&s.detail, 177., 2.35, false).len() as f64 * 5. + 2.;
+        }
+        for table in &s.tables {
+            height += 10.;
+            for cells in self.rows(table) {
+                height += cells.iter().map(Vec::len).max().unwrap_or(1) as f64 * 4.65 + 1.5;
+                if table.header.len() == 8 {
+                    height += 8.;
+                }
+            }
+        }
+        height
+    }
+
+    fn table(&mut self, label: &str, table: &Table) {
+        let widths = Self::widths(table);
+        if table.header.len() == 8 {
+            for (n, row) in table.rows.iter().enumerate() {
+                let (a, b, rgb) = wire(row);
+                let k = (n + 1).to_string();
+                let left = self.wrap(&a, 53., 2.5, true);
+                let right = self.wrap(&b, 53., 2.5, true);
+                let h = left.len().max(right.len()) as f64 * 5. + 3.;
+                if self.y + h > 254. {
+                    self.page(label);
+                }
+                for (x, lines) in [(16., left), (141., right)] {
+                    for (i, line) in lines.iter().enumerate() {
+                        self.text(x, self.y + i as f64 * 5., 2.5, line, true, INK);
+                    }
+                }
+                self.text(71., self.y, 2.5, &k, true, INK);
+                self.text(133., self.y, 2.5, &k, true, INK);
+                let [r, g, b] = rgb.map(|c| f64::from(c) / 255.);
+                for (width, col) in [(1.9, INK), (1.4, Color4d::new(r, g, b, 1.))] {
+                    self.plot.set_color(&col);
+                    self.plot.thick_segment(point(79., self.y), point(129., self.y), mm_to_iu(width), None);
+                }
+                self.y += h;
+            }
+            self.y += 2.;
+        }
         let header = |this: &mut Self| {
             let mut x = 16.;
             for (h, w) in table.header.iter().zip(widths) {
@@ -180,8 +303,7 @@ impl Print<'_> {
             self.page(label);
         }
         header(self);
-        for row in &table.rows {
-            let cells: Vec<_> = row.iter().zip(widths).map(|(c, w)| self.wrap(c, w - 3., 2.35, false)).collect();
+        for cells in self.rows(table) {
             let n = cells.iter().map(Vec::len).max().unwrap_or(1);
             if self.y + n as f64 * 4.65 > 254. && self.y > 36. {
                 self.page(label);
@@ -201,9 +323,9 @@ impl Print<'_> {
                 }
                 self.y += 4.65;
             }
-            self.y += 2.;
+            self.y += 1.5;
         }
-        self.y += 5.;
+        self.y += 3.;
     }
 }
 
@@ -222,20 +344,101 @@ pub(super) fn pdf(name: &str, sections: &[Section], dir: &std::path::Path, lette
     plot.set_creator("Kelvin");
     plot.set_color_mode(true);
     let mut p = Print { plot, name, font: get_font("Inter", false, false, &files), bold: get_font("Inter", true, false, &files), page: 0, y: 0. };
-    for s in sections {
-        p.page(&s.label);
-        p.paragraph(&s.label, &s.title, true);
-        if let Some(bytes) = &s.image {
-            let image = pixels(bytes)?;
-            let height = 178. * f64::from(image.height) / f64::from(image.width);
-            if p.y + height > 250. {
-                p.page(&s.label);
+    let mut paired = None;
+    for (i, s) in sections.iter().enumerate() {
+        let mut width = if s.tables.iter().any(|t| t.header.len() == 8) { 133. } else { 178. };
+        if let Some(w) = paired.take() {
+            width = w;
+            p.y += 6.;
+            p.heading(&s.label);
+        } else {
+            p.page(&s.label);
+            if s.label.starts_with("Step ")
+                && let Some(next) = sections.get(i + 1)
+                && next.label.starts_with("Step ")
+                && s.image.is_some()
+                && next.image.is_some()
+                && s.tables.iter().chain(&next.tables).all(|t| t.header.len() == 5)
+            {
+                let space = 254. - 17. - 6. - p.extent(s) - p.extent(next);
+                let fit = 96. + space * 8. / 9.;
+                if fit >= 76. {
+                    width = fit.min(140.);
+                    paired = Some(width);
+                }
             }
-            p.plot.plot_image(&image, point(105., p.y + height / 2.), 178e6 / f64::from(image.width));
-            p.y += height + 9.;
+        }
+        p.paragraph(&s.label, &s.title, true);
+        if let Some(pic) = &s.image {
+            let image = pixels(&pic.png)?;
+            let height = width * f64::from(image.height) / f64::from(image.width);
+            p.plot.plot_image(&image, point(105., p.y + height / 2.), width * 1e6 / f64::from(image.width));
+            if let Some(pins) = s.tables.iter().find(|t| t.header.len() == 8) {
+                let top = p.y;
+                let project = |[x, y, _]: [f64; 3]| (105. + (x - 640.) * width / 1280., top + y * width / 1280.);
+                for (n, [a, b]) in &pic.paths {
+                    let (_, _, rgb) = wire(&pins.rows[*n]);
+                    let [r, g, bv] = rgb.map(|c| f64::from(c) / 255.);
+                    let (x, y) = project(*a);
+                    let (u, v) = project(*b);
+                    for (w, col) in [(1.55, Color4d::new(1., 1., 1., 1.)), (1.15, INK), (0.85, Color4d::new(r, g, bv, 1.))] {
+                        p.plot.set_color(&col);
+                        p.plot.thick_segment(point(x, y), point(u, v), mm_to_iu(w), None);
+                    }
+                }
+                for (n, path) in &pic.paths {
+                    for pin in path {
+                        let (x, y) = project(*pin);
+                        p.plot.set_color(&INK);
+                        p.plot.rect(point(x - 1.45, y - 1.45), point(x + 1.45, y + 1.45), kelvin_engine::plot::FillT::FilledShape, 0, 0);
+                        p.text(x - 0.7, y, 1.9, &(n + 1).to_string(), true, Color4d::new(1., 1., 1., 1.));
+                    }
+                }
+            }
+            p.y += height + 4.;
+            if !pic.labels.is_empty() {
+                let mut end = 16.;
+                for (at, name) in &pic.labels {
+                    let w = f64::from(p.bold.string_boundary_limits(name, point(2.5, 2.5), 0, false, false, &Metrics::DEFAULT).x) / 1e6;
+                    let mut x = (105. + (at - 0.5) * width - w / 2.).max(end);
+                    if x + w > 194. {
+                        p.y += 5.;
+                        x = 16.;
+                    }
+                    for line in p.wrap(name, 177., 2.5, true) {
+                        p.text(x, p.y, 2.5, &line, true, ACCENT);
+                        if w > 177. {
+                            p.y += 5.;
+                        }
+                    }
+                    end = x + w + 5.;
+                }
+                p.y += 6.;
+            }
         }
         for line in &s.lines {
             p.paragraph(&s.label, line, false);
+        }
+        if !s.detail.is_empty() {
+            for line in p.wrap(&s.detail, 177., 2.35, false) {
+                if p.y > 252. {
+                    p.page(&s.label);
+                }
+                p.text(16., p.y, 2.35, &line, false, ACCENT);
+                p.y += 5.;
+            }
+            p.y += 2.;
+        }
+        for (title, lines) in &s.groups {
+            p.y += 5.;
+            if p.y > 237. {
+                p.page(&s.label);
+            }
+            p.text(16., p.y, 3.2, title, true, ACCENT);
+            p.y += 8.;
+            for line in lines {
+                p.paragraph(&s.label, line, false);
+            }
         }
         for table in &s.tables {
             p.table(&s.label, table);

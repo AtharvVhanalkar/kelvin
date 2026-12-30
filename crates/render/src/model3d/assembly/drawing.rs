@@ -74,12 +74,25 @@ impl Frame {
 
 impl Scene {
     pub fn rgba(&self, assembly: &Assembly, shot: &Shot) -> Result<Vec<u8>, String> {
+        self.rgba_projected(assembly, shot, &mut [])
+    }
+
+    pub fn rgba_projected(
+        &self,
+        assembly: &Assembly,
+        shot: &Shot,
+        points: &mut [Point],
+    ) -> Result<Vec<u8>, String> {
         let (w, h) = shot.size;
         if w == 0 || h == 0 || u64::from(w) * u64::from(h) > 40_000_000 {
             return Err("Choose a picture size between 1 and 40 million pixels.".into());
         }
         let (s, c) = f64::from(shot.turn_degrees).to_radians().sin_cos();
         let (t, d) = f64::from(shot.tilt_degrees).to_radians().sin_cos();
+        let view = move |[x, y, z]: Point| {
+            let v = s * x + c * y;
+            [c * x - s * y, -d * v - t * z, -t * v + d * z]
+        };
         let mut low = [f64::INFINITY; 2];
         let mut high = [f64::NEG_INFINITY; 2];
         let mut draws = Vec::new();
@@ -105,11 +118,7 @@ impl Scene {
                 });
             pose.at[2] += shot.apart * level as f64;
             let map = body.transform(pose);
-            let project = move |p: Point| {
-                let [x, y, z] = map.world(p);
-                let v = s * x + c * y;
-                [c * x - s * y, -d * v - t * z, -t * v + d * z]
-            };
+            let project = move |p: Point| view(map.world(p));
             let tree = &body.mesh.tree;
             for bits in 0..8 {
                 let p = project(std::array::from_fn(|i| {
@@ -147,19 +156,19 @@ impl Scene {
         let scale =
             0.9 * (f64::from(w) / (high[0] - low[0])).min(f64::from(h) / (high[1] - low[1]));
         let center = |i: usize| (low[i] + high[i]) / 2.;
+        let screen = |[x, y, z]: Point| {
+            [
+                (x - center(0)) * scale + f64::from(w) / 2.,
+                (y - center(1)) * scale + f64::from(h) / 2.,
+                z * scale,
+            ]
+        };
+        for p in points {
+            *p = screen(view(*p));
+        }
         for (body, project, color) in draws {
             for tri in &body.mesh.tris {
-                frame.draw(
-                    tri.map(|p| {
-                        let [x, y, z] = project(p);
-                        [
-                            (x - center(0)) * scale + f64::from(w) / 2.,
-                            (y - center(1)) * scale + f64::from(h) / 2.,
-                            z * scale,
-                        ]
-                    }),
-                    color,
-                );
+                frame.draw(tri.map(|p| screen(project(p))), color);
             }
         }
         frame.shade();

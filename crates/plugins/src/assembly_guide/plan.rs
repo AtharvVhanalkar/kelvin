@@ -16,7 +16,7 @@ pub(super) struct Operation {
     pub removed: bool,
 }
 
-fn orientation(p: Pose) -> String {
+pub(super) fn orientation(p: Pose) -> String {
     let [x, y, z] = p.at;
     let [a, b, c] = p.turn;
     if p.turn == [0.; 3] { format!("({x}, {y}, {z}) mm, top face up") } else { format!("({x}, {y}, {z}) mm, turns ({a}, {b}, {c}) deg") }
@@ -59,13 +59,6 @@ fn item(t: &Thing, lid: bool, lid_screw: bool) -> (u8, String, String) {
     if !t.grips.is_empty() {
         text.push_str(&format!(" Engage {}.", t.grips.join(", ")));
     }
-    if (t.holes.len() != t.places.len() || t.places.iter().any(|p| p.turn_only([0., 0., 1.])[2].abs() < 0.99))
-        && !(t.role == Role::Case && t.places.len() == 1 && t.places[0].at == [0.; 3] && t.places[0].turn == [0.; 3])
-    {
-        for (i, pose) in t.places.iter().enumerate() {
-            text.push_str(&format!(" {}: {}.", i + 1, orientation(*pose)));
-        }
-    }
     (rank, format!("{verb} {}", t.id), text)
 }
 
@@ -76,10 +69,14 @@ fn key(row: &Row) -> (String, String, String) {
 pub(super) fn parts(rows: &[Row], compact: bool) -> Table {
     let mut table = Table::new(&["Part", "Maker / number", "Used at", "Each", "Total"]);
     for row in rows {
-        let number = if row.number.trim().is_empty() { "Number missing" } else { &row.number };
+        let number = row.number.trim();
         let mut source = format!("{} {number}", row.maker).trim().to_string();
         if !row.note.is_empty() && (!compact || row.role.is_some()) {
-            source.push_str(&format!(" ({})", row.note));
+            if source.is_empty() {
+                source.clone_from(&row.note);
+            } else {
+                source.push_str(&format!(" ({})", row.note));
+            }
         }
         table.rows.push(vec![row.name.clone(), source, row.used.join(", "), row.per_unit.to_string(), row.total.to_string()]);
     }
@@ -108,7 +105,10 @@ pub(super) fn build(product: &Loaded, units: u32, rows: &[Row]) -> Result<Vec<Op
         one.assembly.boards = vec![board.clone()];
         one.assembly.things.clear();
         one.assembly.links.clear();
-        let mut text = format!("Lower the populated board onto its supports at {}.", orientation(board.pose));
+        let mut text = String::from("Lower the populated board into place, component side up.");
+        if board.pose.turn != [0.; 3] {
+            text = "Lower the populated board into place in the orientation shown.".into();
+        }
         for o in a.openings.iter().filter(|o| o.part.board == board.id) {
             text.push_str(&format!(" Align {} with the {} opening.", o.part, format!("{:?}", o.face).to_lowercase()));
         }
@@ -125,7 +125,7 @@ pub(super) fn build(product: &Loaded, units: u32, rows: &[Row]) -> Result<Vec<Op
         one.assembly.links.clear();
         let (rank, title, mut text) = item(t, lids.contains(&t.id), t.grips.iter().any(|id| lids.contains(id)));
         if lid(t) {
-            text = format!("Seat {}. Attach any internal test leads before closing the case.", t.name);
+            text = format!("Seat {}.", t.name);
             if !a.links.is_empty() {
                 text.push_str(" Keep wires clear of the seam.");
             }
@@ -141,7 +141,7 @@ pub(super) fn build(product: &Loaded, units: u32, rows: &[Row]) -> Result<Vec<Op
         let count = t.quantity.map_or(t.places.len().max(1), |n| n as usize);
         let wires: usize = links.iter().filter(|l| l.kind == LinkKind::Wires).map(|l| l.pins.len()).sum();
         if wires > 0 {
-            text = format!("With power off, connect each {} as shown. Check both ends against the table before applying power.", t.name);
+            text = format!("With power off, connect each {}. Match the same line number at both ends.", t.name);
         }
         if wires > 0 && wires != count {
             return Err(format!("Check the parts list for {}. Found {wires} wire pairs but {count} wires.", t.id));
@@ -169,8 +169,15 @@ pub(super) fn build(product: &Loaded, units: u32, rows: &[Row]) -> Result<Vec<Op
         };
         planned.push((60, step, vec![], vec![link.id.clone()]));
     }
-    planned.sort_by_key(|op| op.0);
     let text = wires::test(product);
+    planned.push((
+        88,
+        Step { id: signature("internal", &(&text, &a.links))?, title: "Check the boards".into(), text, ..Step::default() },
+        vec![],
+        vec![],
+    ));
+    planned.sort_by_key(|op| op.0);
+    let text = "Check the external connectors and seams. Run the approved product test and record the observed response. Leave the unit off if the test procedure is missing.".to_string();
     planned.push((
         100,
         Step { id: signature("test", &(&text, &a.links))?, title: "Test the product".into(), text, ..Step::default() },
