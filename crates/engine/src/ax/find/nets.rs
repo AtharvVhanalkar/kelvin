@@ -88,7 +88,7 @@ pub(super) fn nets(board: &Board, filter: &Filter, targets: Option<&Targets<'_>>
                     on_layer[code] |= filter.layer == Some(segment.layer);
                     if let Some(limit) = limit_for(code, &nearest, &placed) {
                         let reach = TrackReach::new(segment);
-                        record(code, limit, &reach.bounds(), reach.extra(segment.width), &|target: &Box2I| reach.distance(segment.width, target), &mut nearest, &mut placed);
+                        record(code, limit, &reach.bounds(), i64::from(segment.width / 2), &|target: &Box2I| reach.distance(segment.width, target), &mut nearest, &mut placed);
                     }
                 }
                 BoardTrack::Via(via) => {

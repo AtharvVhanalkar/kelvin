@@ -1,6 +1,6 @@
 use std::cell::OnceCell;
 
-use crate::ax::geometry::{arc_bounds_safe, arc_points, point_box_distance, points_box, segment_box_distance};
+use crate::ax::geometry::{arc_points, point_box_distance, points_box, segment_box_distance};
 use crate::ax::mm;
 use crate::ax::names::drawing_name;
 use crate::geom::V2;
@@ -40,27 +40,21 @@ pub(super) fn shapes(board: &Board, filter: &Filter, targets: Option<&Targets<'_
                 (shape.base.bounding_box(max_error), None)
             } else {
                 let bbox = shape.base.bounding_box(max_error);
-                let cached = OnceCell::new();
-                if !filter.keeps_area(|area| reach_cached(shape, max_error, &bbox, &cached, area)) {
+                let base = &shape.base;
+                let curve = match base.shape {
+                    ShapeType::Arc => Some(arc_points(base.start, base.arc_mid(), base.end)),
+                    ShapeType::Bezier => Some(base.bezier_points(max_error)),
+                    ShapeType::Ellipse if !base.is_any_fill() => Some(base.ellipse_points(max_error)),
+                    ShapeType::EllipseArc => Some(base.ellipse_points(max_error)),
+                    _ => None,
+                };
+                let measure = |target: &Box2I| reach(shape, &bbox, curve.as_deref(), target);
+                if !filter.keeps_area(measure) {
                     return None;
                 }
-                let (bounds, extra) = match shape.base.shape {
-                    ShapeType::Arc => {
-                        if arc_bounds_safe(shape.base.arc_center, f64::from(shape.base.radius())) {
-                            (bbox, 4_004)
-                        } else {
-                            let pts = cached.get_or_init(|| arc_points(shape.base.start, shape.base.arc_mid(), shape.base.end));
-                            (points_box(pts), i64::from(shape.base.width().max(0) / 2))
-                        }
-                    }
-                    ShapeType::Bezier if shape.base.stored_bezier_points.is_some() => {
-                        let pts = cached.get_or_init(|| shape.base.bezier_points(max_error));
-                        (points_box(pts), i64::from(shape.base.width().max(0) / 2))
-                    }
-                    ShapeType::Ellipse | ShapeType::EllipseArc => (bbox, i64::from(max_error.max(1_000)) * 4 + 4),
-                    _ => (bbox, 0),
-                };
-                let distance = track_targets::keep(filter, targets, &bbox, &bounds, extra, |target| reach_cached(shape, max_error, &bbox, &cached, target))?;
+                let bounds = curve.as_ref().map_or(bbox, |points| points_box(points));
+                let extra = i64::from(base.width().max(0) / 2);
+                let distance = track_targets::keep(filter, targets, &bbox, &bounds, extra, measure)?;
                 if filter.near.is_none() && !include() {
                     return None;
                 }
@@ -115,17 +109,14 @@ pub(super) fn shapes(board: &Board, filter: &Filter, targets: Option<&Targets<'_
         .collect()
 }
 
-fn reach_cached(shape: &Shape, max_error: i32, bbox: &Box2I, cached: &OnceCell<Vec<V2>>, target: &Box2I) -> i64 {
+fn reach(shape: &Shape, bbox: &Box2I, curve: Option<&[V2]>, target: &Box2I) -> i64 {
     let base = &shape.base;
-    let centre = match base.shape {
-        ShapeType::Segment => segment_box_distance(base.start, base.end, target),
-        ShapeType::Arc => trail(cached.get_or_init(|| arc_points(base.start, base.arc_mid(), base.end)), false, target),
-        ShapeType::Bezier => trail(cached.get_or_init(|| base.bezier_points(max_error)), false, target),
-        ShapeType::Ellipse if !base.is_any_fill() => trail(cached.get_or_init(|| base.ellipse_points(max_error)), true, target),
-        ShapeType::EllipseArc => trail(cached.get_or_init(|| base.ellipse_points(max_error)), false, target),
-        ShapeType::Rectangle if !base.is_any_fill() => trail(&base.rect_corners(), true, target),
-        ShapeType::Poly if !base.is_any_fill() => base.poly.iter().flatten().map(|chain| trail(&chain.points, chain.closed, target)).min().unwrap_or(i64::MAX),
-        ShapeType::Circle if !base.is_any_fill() => ring(base.start, i64::from(base.radius()), target),
+    let centre = match (curve, base.shape) {
+        (Some(points), kind) => trail(points, kind == ShapeType::Ellipse, target),
+        (_, ShapeType::Segment) => segment_box_distance(base.start, base.end, target),
+        (_, ShapeType::Rectangle) if !base.is_any_fill() => trail(&base.rect_corners(), true, target),
+        (_, ShapeType::Poly) if !base.is_any_fill() => base.poly.iter().flatten().map(|chain| trail(&chain.points, chain.closed, target)).min().unwrap_or(i64::MAX),
+        (_, ShapeType::Circle) if !base.is_any_fill() => ring(base.start, i64::from(base.radius()), target),
         _ => return target.distance_box(bbox),
     };
     (centre - i64::from(base.width() / 2)).max(0)

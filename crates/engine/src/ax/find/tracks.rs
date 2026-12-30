@@ -45,7 +45,7 @@ pub(super) fn tracks(board: &Board, filter: &Filter, targets: Option<&track_targ
                             return None;
                         }
                         let found = match targets {
-                            Some(targets) => Some(targets.distance_within(&reach.bounds(), reach.extra(segment.width), targets.radius(), |target| reach.distance(segment.width, target))?),
+                            Some(targets) => Some(targets.distance_within(&reach.bounds(), i64::from(segment.width / 2), targets.radius(), |target| reach.distance(segment.width, target))?),
                             None => None,
                         };
                         if filter.near.is_none() && !include() {

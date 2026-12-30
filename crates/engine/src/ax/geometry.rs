@@ -1,5 +1,3 @@
-use std::cell::OnceCell;
-
 use crate::geom::V2;
 use crate::geom::box2::Box2I;
 use crate::geom::shape_arc::ShapeArc;
@@ -31,15 +29,6 @@ pub(super) fn points_box(points: &[V2]) -> Box2I {
     Box2I::new(min, V2L::new(i64::from(max.x) - i64::from(min.x), i64::from(max.y) - i64::from(min.y)))
 }
 
-pub(super) fn arc_bounds_safe(center: V2, radius: f64) -> bool {
-    let limit = (i64::from(i32::MAX) - 1_000_000) as u64;
-    radius.is_finite()
-        && radius >= 0.0
-        && radius < f64::from(i32::MAX / 2)
-        && i64::from(center.x).unsigned_abs().saturating_add(radius as u64) < limit
-        && i64::from(center.y).unsigned_abs().saturating_add(radius as u64) < limit
-}
-
 pub fn point_box_distance(p: V2, target: &Box2I) -> i64 {
     let gap = |low: i32, high: i32, at: i32| (i64::from(low) - i64::from(at)).max(i64::from(at) - i64::from(high)).max(0);
     let (dx, dy) = (gap(target.left(), target.right(), p.x), gap(target.top(), target.bottom(), p.y));
@@ -62,12 +51,8 @@ pub fn segment_box_distance(a: V2, b: V2, target: &Box2I) -> i64 {
     corners.into_iter().map(to_segment).fold(ends, i64::min)
 }
 
-fn arc_polyline(arc: &ShapeArc) -> Vec<V2> {
-    arc.convert_to_polyline(ARC_ERROR_NM, None).cpoints().to_vec()
-}
-
 pub fn arc_points(start: V2, mid: V2, end: V2) -> Vec<V2> {
-    arc_polyline(&ShapeArc::new(start, mid, end, 0))
+    ShapeArc::new(start, mid, end, 0).convert_to_polyline(ARC_ERROR_NM, None).cpoints().to_vec()
 }
 
 fn line_box_distance(points: &[V2], target: &Box2I) -> i64 {
@@ -79,57 +64,35 @@ fn line_box_distance(points: &[V2], target: &Box2I) -> i64 {
 
 pub(super) enum TrackReach {
     Line([V2; 2]),
-    Arc { arc: ShapeArc, bbox: Box2I, extra: i64, points: OnceCell<Vec<V2>> },
+    Arc(Vec<V2>),
 }
 
 impl TrackReach {
-    pub(super) fn new(track: &Track) -> TrackReach {
+    pub(super) fn new(track: &Track) -> Self {
         match track.mid {
-            None => TrackReach::Line([track.start, track.end]),
-            Some(mid) => {
-                let arc = ShapeArc::new(track.start, mid, track.end, 0);
-                if arc_bounds_safe(arc.center(), arc.radius()) {
-                    let bbox = arc.bbox(0);
-                    TrackReach::Arc { arc, bbox, extra: i64::from(ARC_ERROR_NM) * 4 + 4, points: OnceCell::new() }
-                } else {
-                    let pts = arc_polyline(&arc);
-                    let bbox = points_box(&pts);
-                    TrackReach::Arc { arc, bbox, extra: 0, points: OnceCell::from(pts) }
-                }
-            }
+            None => Self::Line([track.start, track.end]),
+            Some(mid) => Self::Arc(arc_points(track.start, mid, track.end)),
         }
     }
 
     pub(super) fn bounds(&self) -> Box2I {
         match self {
-            TrackReach::Line([a, b]) => span_box(*a, *b),
-            TrackReach::Arc { bbox, .. } => *bbox,
-        }
-    }
-
-    pub(super) fn extra(&self, width: i32) -> i64 {
-        let half = i64::from(width.max(0) / 2);
-        match self {
-            TrackReach::Line(_) => half,
-            TrackReach::Arc { extra, .. } => half.saturating_add(*extra),
+            Self::Line([a, b]) => span_box(*a, *b),
+            Self::Arc(points) => points_box(points),
         }
     }
 
     pub(super) fn distance(&self, width: i32, target: &Box2I) -> i64 {
         let centre = match self {
-            TrackReach::Line([a, b]) => segment_box_distance(*a, *b, target),
-            TrackReach::Arc { arc, points, .. } => line_box_distance(points.get_or_init(|| arc_polyline(arc)), target),
+            Self::Line([a, b]) => segment_box_distance(*a, *b, target),
+            Self::Arc(points) => line_box_distance(points, target),
         };
         (centre - i64::from(width / 2)).max(0)
     }
 }
 
 pub fn track_box_distance(track: &Track, target: &Box2I) -> i64 {
-    let centre = match track.mid {
-        Some(mid) => line_box_distance(&arc_points(track.start, mid, track.end), target),
-        None => segment_box_distance(track.start, track.end, target),
-    };
-    (centre - i64::from(track.width / 2)).max(0)
+    TrackReach::new(track).distance(track.width, target)
 }
 
 pub fn drawing_meets(board: &Board, footprint: Option<&Footprint>, drawing: &Drawing, area: &Box2I) -> Option<Box2I> {
