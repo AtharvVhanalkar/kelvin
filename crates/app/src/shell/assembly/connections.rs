@@ -70,12 +70,8 @@ pub(super) fn import(_s: &mut State, tx: &mut Tx) {
             let Some(p) = s.product.as_mut() else { return };
             match result {
                 Ok(pairs) => {
-                    let existing = p
-                        .loaded
-                        .assembly
-                        .links
-                        .iter()
-                        .find(|l| l.pins.first().is_some_and(|a| a[0].part == pairs[0][0].part && a[1].part == pairs[0][1].part));
+                    let existing =
+                        p.loaded.assembly.links.iter().find(|l| l.pins.first().is_some_and(|a| a[0].part == pairs[0][0].part && a[1].part == pairs[0][1].part));
                     let mut link = existing.cloned().unwrap_or_else(|| Link {
                         id: unique(&p.loaded.assembly, "link"),
                         kind: LinkKind::Wires,
@@ -100,11 +96,7 @@ pub(super) fn view(s: &State, p: &Product) -> El {
     let c = &s.theme.c;
     let l = &p.loaded;
     let mut body = col().w_full().gap(space::ROW_PAD).px(space::DIALOG_PAD).py(space::DIALOG_PAD).child(
-        row().items_center().child(text("Connections").font(ty::BODY_STRONG).color(c.ink)).child(rune::spacer()).child(button(
-            s,
-            "Import pin map",
-            import,
-        )),
+        row().items_center().child(text("Connections").font(ty::BODY_STRONG).color(c.ink)).child(rune::spacer()).child(button(s, "Import pin map", import)),
     );
     let mut ends = col().w_full();
     for b in &l.assembly.boards {
@@ -163,11 +155,8 @@ pub(super) fn view(s: &State, p: &Product) -> El {
         body = body.child(head);
         for (i, [left, right]) in link.pins.iter().enumerate() {
             let name = net(l, left);
-            let color = match name {
-                "GND" => c.ink_muted,
-                _ if name.contains('V') => c.error,
-                _ => c.accent,
-            };
+            let color = wire_color(name, i);
+            let selected = p.marked.contains(&left.to_string());
             let pin = left.clone();
             let mut line = row()
                 .items_center()
@@ -175,15 +164,7 @@ pub(super) fn view(s: &State, p: &Product) -> El {
                 .child(text(left.to_string()).font(ty::MONO).color(c.ink))
                 .child(el().size(space::ROW_PAD, space::ROW_PAD).radius(radius::FULL).fill(color))
                 .child(el().grow(1.).h(1.0).fill(color))
-                .child(button(s, crate::shell::net_name::display_net(name), move |s, _| {
-                    if let Some(p) = s.product.as_mut() {
-                        p.marked = wiring::traces(&p.loaded)
-                            .iter()
-                            .find(|t| t.pins.contains(&pin))
-                            .map_or_else(|| vec![pin.to_string()], |t| t.pins.iter().map(ToString::to_string).collect());
-                        canvas::redraw(s);
-                    }
-                }))
+                .child(button(s, crate::shell::net_name::display_net(name), move |s, _| trace(s, &pin)).key(format!("asm-net-{left}")))
                 .child(el().grow(1.).h(1.0).fill(color))
                 .child(el().size(space::ROW_PAD, space::ROW_PAD).radius(radius::FULL).fill(color));
             if draft {
@@ -202,11 +183,72 @@ pub(super) fn view(s: &State, p: &Product) -> El {
             } else {
                 line = line.child(text(right.to_string()).font(ty::MONO).color(c.ink));
             }
-            body = body.child(line);
+            body = body.child(if selected { line.fill(c.active).radius(radius::ROW) } else { line });
         }
     }
     if !p.marked.is_empty() {
         body = body.child(text(p.marked.join("   ")).font(ty::MONO).color(c.ink).wrap());
     }
     crate::shell::chrome::scrolled(col().w_full().min_h(0.).shrink()).child(body)
+}
+
+fn trace(s: &mut State, pin: &PinRef) {
+    if let Some(p) = s.product.as_mut() {
+        p.marked = wiring::traces(&p.loaded)
+            .iter()
+            .find(|t| t.pins.contains(pin))
+            .map_or_else(|| vec![pin.to_string()], |t| t.pins.iter().map(ToString::to_string).collect());
+    }
+}
+fn wire_color(name: &str, i: usize) -> rune::Color {
+    let net = name.trim_start_matches('/').to_ascii_uppercase();
+    let voltage = wiring::nominal_voltage(&net);
+    let index = if matches!(net.as_str(), "GND" | "VSS" | "0V") || voltage == Some(0.) {
+        0
+    } else if voltage.is_some() || matches!(net.as_str(), "VIN" | "VBUS" | "VCC" | "VDD") {
+        1
+    } else {
+        2 + i % 6
+    };
+    crate::theme::marks::assembly_wire(index)
+}
+
+pub(super) fn wires(s: &State, p: &Product, mut image: El, project: impl Fn([f64; 3]) -> [f32; 2], w: f32, h: f32) -> El {
+    use rune::{LineCap, Shape};
+    let mut shape = Shape::new();
+    let c = &s.theme.c;
+    let point = |pin: &PinRef| {
+        let (link, board, fp) = p.loaded.part(&pin.part)?;
+        let pad = fp.pads.iter().find(|pad| pad.number == pin.pin)?;
+        let z = if fp.layer == kelvin_engine::pcb::layer::B_CU { -f64::from(board.design.board_thickness) / 1e6 } else { 0. };
+        Some(project(link.world(pad.pos, z)))
+    };
+    for link in p.proposal.iter().chain(p.loaded.assembly.links.iter().filter(|l| p.proposal.as_ref().is_none_or(|draft| draft.id != l.id))) {
+        for (i, [a, b]) in link.pins.iter().enumerate() {
+            let (Some(start), Some(end)) = (point(a), point(b)) else { continue };
+            let active = p.marked.contains(&a.to_string());
+            let color = wire_color(net(&p.loaded, a), i);
+            let thickness = if active { 4. } else { 2. };
+            shape = shape.line(start, end, thickness + 2., LineCap::Round, c.overlay).line(start, end, thickness, LineCap::Round, color);
+            for [x, y] in [start, end] {
+                let size = if active { space::ROW_PAD * 1.5 } else { space::ROW_PAD };
+                shape = shape.line([x, y], [x + 0.1, y], size + 2., LineCap::Round, c.overlay).line([x, y], [x + 0.1, y], size, LineCap::Round, color);
+            }
+            let pin = a.clone();
+            let size = space::ROW_PAD;
+            for t in [0., 0.25, 0.5, 0.75, 1.] {
+                let x = start[0] + t * (end[0] - start[0]);
+                let y = start[1] + t * (end[1] - start[1]);
+                let target = pin.clone();
+                image = image.child(
+                    el().size(size, size)
+                        .absolute(x - size / 2., y - size / 2.)
+                        .role("button")
+                        .label(format!("{a} to {b}"))
+                        .on_press(move |s: &mut State| trace(s, &target)),
+                );
+            }
+        }
+    }
+    image.child(rune::canvas(shape).size(w, h).absolute(0., 0.).inert())
 }
