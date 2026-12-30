@@ -265,10 +265,11 @@ pub(crate) fn generate(product: &Loaded, units: u32, letter: bool, package: bool
         let image = if marked.is_empty() && !op.step.shows.is_empty() {
             lines.push("Unchecked: no placed model for this item.".into());
             None
-        } else if let Some(pins) = wires::markers(product, &op.links) {
+        } else if !op.links.is_empty() {
             let mut view = product.clone();
-            marked.push(pins.id.clone());
-            view.assembly.things.push(pins);
+            if wires::mark_pins(&mut view, &op.links, &mut marked) {
+                lines.push("Square markers show pin 1.".into());
+            }
             Some(illustrate(&view, &scene(&view, &mut cache), hidden_now, marked)?)
         } else {
             Some(illustrate(product, &model, hidden_now, marked)?)

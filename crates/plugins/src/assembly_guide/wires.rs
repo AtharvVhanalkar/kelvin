@@ -57,14 +57,20 @@ pub(super) fn test(product: &Loaded) -> String {
             if let Some(v) = nominal_voltage(net)
                 && v != 0.
             {
-                rails.push(format!("{id} {net} = {v} V"));
+                let mut probes = board.board.footprints.iter().filter(|fp| fp.reference().starts_with(['J','P']) || fp.reference().starts_with("TP"))
+                    .flat_map(|fp| fp.pads.iter().filter(|pad| board.board.net_name(pad.net) == net && !pad.number.is_empty()).map(|pad| format!("{id}:{}.{}", fp.reference(), pad.number)))
+                    .collect::<Vec<_>>();
+                probes.sort();
+                probes.dedup();
+                let location = if probes.is_empty() { format!("{id} {net}") } else { format!("{} ({net})", probes.join(", ")) };
+                rails.push(format!("{location} = {v} V"));
             }
         }
     }
     let mut text = if product.assembly.links.is_empty() {
         "With power off, check the supply rails for shorts to ground.".to_string()
     } else {
-        "With power off, check continuity across each listed pair. Check the supply rails for shorts to ground.".to_string()
+        "With power off, check each listed pair. The meter should show continuity. Check the supply rails for shorts to ground.".to_string()
     };
     text.push_str(" Confirm the supply input, voltage, polarity and current limit against the schematic before applying power.");
     if !rails.is_empty() {
@@ -74,39 +80,29 @@ pub(super) fn test(product: &Loaded) -> String {
     text
 }
 
-pub(super) fn markers(product: &Loaded, links: &[String]) -> Option<kelvin_engine::assembly::Thing> {
-    let places: Vec<_> = product
-        .assembly
-        .links
-        .iter()
-        .filter(|link| links.contains(&link.id))
-        .flat_map(|link| link.pins.iter().flatten())
-        .filter_map(|pin| {
-            let (board, pcb, part) = product.part(&pin.part)?;
-            let pad = part.pads.iter().find(|pad| pad.number == pin.pin)?;
-            let bottom = part.layer == kelvin_engine::pcb::layer::B_CU;
-            let height = if bottom { -f64::from(pcb.design.board_thickness) / 1e6 - 0.35 } else { 0.05 };
-            Some(Pose { at: board.world(pad.pos, height), turn: board.pose.turn })
-        })
-        .collect();
-    if places.is_empty() {
-        return None;
+pub(super) fn mark_pins(view: &mut Loaded, links: &[String], marked: &mut Vec<String>) -> bool {
+    let mut first = vec![];
+    let mut others = vec![];
+    for pin in view.assembly.links.iter().filter(|l| links.contains(&l.id)).flat_map(|l| l.pins.iter().flatten()) {
+        let Some((board, pcb, part)) = view.part(&pin.part) else { continue };
+        let Some(pad) = part.pads.iter().find(|pad| pad.number == pin.pin) else { continue };
+        let bottom = part.layer == kelvin_engine::pcb::layer::B_CU;
+        let height = if bottom { -f64::from(pcb.design.board_thickness) / 1e6 - 0.35 } else { 0.05 };
+        let poses = if pin.pin == "1" { &mut first } else { &mut others };
+        poses.push(Pose { at: board.world(pad.pos, height), turn: board.pose.turn });
     }
-    let mut id = "guide-pins".to_owned();
-    while product.boards.contains_key(&id) || product.assembly.things.iter().any(|t| t.id == id) {
-        id.push('_');
+    let has_first = !first.is_empty();
+    for (places, shape) in [(first, Shape::Block { size: [1.9,1.9,0.3] }), (others, Shape::Tube { outer: 1.9, inner: 0.85, length: 0.3 })] {
+        if places.is_empty() { continue }
+        let mut id = "guide-pins".to_owned();
+        while view.boards.contains_key(&id) || view.assembly.things.iter().any(|t| t.id == id) { id.push('_'); }
+        marked.push(id.clone());
+        view.assembly.things.push(Thing {
+            id, name: "Pin locations".into(), role: Role::Other, shape: Some(shape), places,
+            quantity: None, holes: vec![], grips: vec![], supply: None,
+        });
     }
-    Some(Thing {
-        id,
-        name: "Pin locations".into(),
-        role: Role::Other,
-        shape: Some(Shape::Tube { outer: 1.9, inner: 0.85, length: 0.3 }),
-        places,
-        quantity: None,
-        holes: vec![],
-        grips: vec![],
-        supply: None,
-    })
+    has_first
 }
 
 pub(super) fn include_loose_parts(product: &mut Loaded) -> Result<(), String> {
