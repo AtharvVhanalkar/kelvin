@@ -423,7 +423,11 @@ pub(super) fn view(s: &State, p: &Product, width: f32) -> El {
         let [x, y] = project(link.world(pad.pos, 0.));
         let size = space::ROW_PAD;
         let dy = if index % 2 == 0 { -space::HEADER_H } else { space::DIALOG_PAD };
-        image = image.child(el().size(size, size).absolute(x - size / 2., y - size / 2.).radius(radius::FULL).fill(c.error)).child(
+        image = image.child(el().size(size, size).absolute(x - size / 2., y - size / 2.).radius(radius::FULL).fill(c.error));
+        if index >= 2 {
+            continue;
+        }
+        image = image.child(
             row()
                 .absolute((x - space::ROW_H).clamp(0., (w - space::ROW_H * 4.).max(0.)), (y + dy).clamp(0., h - space::FIELD_H))
                 .h(space::FIELD_H)

@@ -213,9 +213,10 @@ fn wire_color(name: &str, i: usize) -> rune::Color {
     crate::theme::marks::assembly_wire(index)
 }
 
-pub(super) fn wires(s: &State, p: &Product, mut image: El, project: impl Fn([f64; 3]) -> [f32; 2], w: f32, h: f32) -> El {
+pub(super) fn wires(s: &State, p: &Product, image: El, project: impl Fn([f64; 3]) -> [f32; 2], w: f32, h: f32) -> El {
     use rune::{LineCap, Shape};
     let mut shape = Shape::new();
+    let mut segments = Vec::new();
     let c = &s.theme.c;
     let point = |pin: &PinRef| {
         let (link, board, fp) = p.loaded.part(&pin.part)?;
@@ -234,21 +235,31 @@ pub(super) fn wires(s: &State, p: &Product, mut image: El, project: impl Fn([f64
                 let size = if active { space::ROW_PAD * 1.5 } else { space::ROW_PAD };
                 shape = shape.line([x, y], [x + 0.1, y], size + 2., LineCap::Round, c.overlay).line([x, y], [x + 0.1, y], size, LineCap::Round, color);
             }
-            let pin = a.clone();
-            let size = space::ROW_PAD;
-            for t in [0., 0.25, 0.5, 0.75, 1.] {
-                let x = start[0] + t * (end[0] - start[0]);
-                let y = start[1] + t * (end[1] - start[1]);
-                let target = pin.clone();
-                image = image.child(
-                    el().size(size, size)
-                        .absolute(x - size / 2., y - size / 2.)
-                        .role("button")
-                        .label(format!("{a} to {b}"))
-                        .on_press(move |s: &mut State| trace(s, &target)),
-                );
-            }
+            segments.push((start, end, a.clone()));
         }
     }
-    image.child(rune::canvas(shape).size(w, h).absolute(0., 0.).inert())
+    image
+        .on_drag(move |s: &mut State, d: &mut rune::Drag, tx| {
+            if d.phase != rune::Phase::Down {
+                return;
+            }
+            tx.instant();
+            let nearest = segments
+                .iter()
+                .map(|(from, to, pin)| {
+                    let [x, y] = [d.x - from[0], d.y - from[1]];
+                    let [u, v] = [to[0] - from[0], to[1] - from[1]];
+                    let t = ((x * u + y * v) / (u * u + v * v).max(f32::EPSILON)).clamp(0., 1.);
+                    ((x - t * u).hypot(y - t * v), pin)
+                })
+                .min_by(|a, b| a.0.total_cmp(&b.0));
+            if let Some((distance, pin)) = nearest
+                && distance <= space::ROW_PAD
+            {
+                trace(s, pin);
+            } else if let Some(p) = s.product.as_mut() {
+                p.marked.clear();
+            }
+        })
+        .child(rune::canvas(shape).size(w, h).absolute(0., 0.).inert())
 }
