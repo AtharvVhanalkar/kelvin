@@ -230,6 +230,7 @@ impl Bar {
         self.level = agents::level(&home.config).unwrap_or(Level::Read);
         let (mut offered, withheld) = agents::offered(agents::listed(found, own));
         offered.retain(|agent| agent.like != agents::Like::Acp);
+        for agent in &mut offered { agent.use_search_path(&home.dirs); }
         self.agents = offered;
         if self.problem.is_none() {
             self.problem = withheld.map(str::to_owned);

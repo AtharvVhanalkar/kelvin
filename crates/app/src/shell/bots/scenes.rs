@@ -13,7 +13,7 @@ use super::{Account, Chat, Here, Offered, Side, Standing};
 type Row = (&'static str, fn(&mut State));
 
 pub(in crate::shell) const TABLE: &[Row] = &[
-    ("desk-first", first), ("desk-none", none), ("desk-list", list), ("desk-crew", crew), ("desk-crew-chat", crew_chat), ("desk-member", member), ("desk-question", question), ("desk-question-plain", question_plain), ("desk-question-new", question_new), ("desk-stopped", stopped), ("desk-held", held), ("desk-limit", limit), ("desk-done", done), ("desk-put", put), ("desk-put-clash", put_clash), ("desk-one", one), ("desk-page", page), ("desk-new-bot", new_bot), ("desk-accounts", accounts), ("desk-history", history), ("desk-design", design), ("desk-large", large), ("desk-page-stock", stock_page), ("desk-faces", faces), ("desk-models", models), ("desk-none-accounts", none_accounts), ("desk-accounts-missing", missing_account), ("desk-made", made), ("desk-page-made", page_made), ("desk-taught", taught), ("desk-page-versions", page_versions), ("desk-research", research), ("desk-plan", plan), ("desk-plan-working", plan_working), ("desk-live", live), ("desk-plan-changed", plan_changed), ("desk-plan-done", plan_done), ("desk-finished-short", finished_short), ("desk-order", order), ("desk-order-clean", order_clean), ("desk-order-ask", order_ask), ("desk-order-files", order_files), ("desk-order-new", order_new), ("desk-shown", shown), ("desk-offer", offer), ("desk-full", full), ("desk-full-working", full_working), ("desk-page-full", page_full), ("desk-case", case_reply),
+    ("desk-first", first), ("desk-none", none), ("desk-list", list), ("desk-crew", crew), ("desk-crew-chat", crew_chat), ("desk-member", member), ("desk-question", question), ("desk-question-plain", question_plain), ("desk-question-new", question_new), ("desk-stopped", stopped), ("desk-held", held), ("desk-limit", limit), ("desk-done", done), ("desk-put", put), ("desk-put-clash", put_clash), ("desk-one", one), ("desk-page", page), ("desk-new-bot", new_bot), ("desk-accounts", accounts), ("desk-history", history), ("desk-design", design), ("desk-large", large), ("desk-page-stock", stock_page), ("desk-faces", faces), ("desk-models", models), ("desk-none-accounts", none_accounts), ("desk-accounts-missing", missing_account), ("desk-installing", installing), ("desk-install-failed", install_failed), ("desk-made", made), ("desk-page-made", page_made), ("desk-taught", taught), ("desk-page-versions", page_versions), ("desk-research", research), ("desk-plan", plan), ("desk-plan-working", plan_working), ("desk-live", live), ("desk-plan-changed", plan_changed), ("desk-plan-done", plan_done), ("desk-finished-short", finished_short), ("desk-order", order), ("desk-order-clean", order_clean), ("desk-order-ask", order_ask), ("desk-order-files", order_files), ("desk-order-new", order_new), ("desk-shown", shown), ("desk-offer", offer), ("desk-full", full), ("desk-full-working", full_working), ("desk-page-full", page_full), ("desk-case", case_reply),
 ];
 
 pub(in crate::shell) const fn joined<const N: usize>(own: &[Row]) -> [Row; N] {
@@ -413,6 +413,16 @@ fn missing_account(s: &mut State) {
     accounts(s);
     s.bots.accounts.retain(|account| account.like != Some(Like::Codex));
     s.bots.places.look_for(Like::Codex);
+}
+
+fn installing(s: &mut State) {
+    missing_account(s);
+    s.bots.setup.installing = Some(Like::Codex);
+}
+
+fn install_failed(s: &mut State) {
+    missing_account(s);
+    s.bots.setup.failed = Some((Like::Codex, "Could not download the installer. Check your connection.".into()));
 }
 
 fn none_accounts(s: &mut State) {

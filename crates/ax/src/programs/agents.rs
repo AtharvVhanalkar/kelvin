@@ -236,6 +236,14 @@ fn codex_head(work: &str) -> Vec<String> {
 }
 
 impl Agent {
+    pub fn use_search_path(&mut self, dirs: &[PathBuf]) {
+        if !self.configured && let Ok(path) = std::env::join_paths(dirs)
+            && let Ok(path) = path.into_string()
+        {
+            self.env.push(("PATH".into(), path));
+        }
+    }
+
     pub fn session_key(&self) -> String {
         if self.configured || super::accounts::profile_id(self).is_some() { self.key() } else { self.name.clone() }
     }
@@ -280,7 +288,7 @@ impl Agent {
 
     pub(super) fn environment(&self, vars: Vec<(String, String)>) -> Vec<(String, String)> {
         let mut env = passed_env(self.like, vars);
-        if !self.configured && !self.env.is_empty() {
+        if !self.configured && self.env.iter().any(|(key, _)| key != "PATH") {
             env.retain(|(key, _)| !self.like.own_variables().iter().any(|own| own.eq_ignore_ascii_case(key)));
         }
         env.retain(|(key, _)| !self.env.iter().any(|(own, _)| own.eq_ignore_ascii_case(key)));
