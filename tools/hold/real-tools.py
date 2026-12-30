@@ -1,4 +1,4 @@
-import json, os, subprocess, sys, tempfile, threading
+import json, os, subprocess, sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 codex, kelvin, board, mode = sys.argv[1:5]
@@ -10,7 +10,7 @@ def rpc(i, m, a):
         r = json.loads(p.stdout.readline())
         if r.get("id") == i: return r["result"]
 rpc(1, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "codex", "version": "1"}})
-tools = rpc(2, "tools/list", {})["tools"]; p.kill()
+tools = rpc(2, "tools/list", {})["tools"]; p.stdin.close(); print('ended', p.wait(20))
 for t in tools: print("TOOL", t["name"], t.get("annotations"))
 root = Path(tempfile.mkdtemp(prefix="real é ")); work = root / "work"; work.mkdir(); (root / "h").mkdir()
 seen = []
@@ -38,3 +38,10 @@ print("exit", r.returncode, "DONE" in r.stdout, r.stderr[-2500:])
 for b in seen[1:2]:
     for it in b["input"]:
         if it["type"].endswith("_output"): print("ANSWER", tools[int(it["call_id"][1:])]["name"], json.dumps(it["output"])[:260])
+
+if len(sys.argv) > 5:
+    one = subprocess.Popen([kelvin, "mcp", board], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8")
+    ask = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "codex", "version": "1"}}}) + "\n"
+    one.stdin.write(ask); one.stdin.flush(); one.stdout.readline(); one.kill(); one.wait(); time.sleep(1)
+    two = subprocess.run([kelvin, "mcp", board], input=ask, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    print("AFTER A KILL", two.returncode, two.stdout[:80], "ERR", two.stderr[-300:])

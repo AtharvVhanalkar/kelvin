@@ -10,8 +10,8 @@ jobs:
       - {run: Set-MpPreference -DisableRealtimeMonitoring $true, shell: pwsh}
       - uses: actions/checkout@v4
       - run: npm i -g @openai/codex@latest; codex --version
-      - run: curl -sSfLO https://github.com/hridaya423/kelvin/releases/download/v0.3.2/Kelvin-windows-x64.zip && 7z x -bso0 -bsp0 Kelvin-windows-x64.zip && ls Kelvin | head -20
+      - run: curl -sSfLO https://github.com/hridaya423/kelvin/releases/download/v0.3.2/Kelvin-windows-x64.zip && 7z x -bso0 -bsp0 Kelvin-windows-x64.zip && find Kelvin -name '*.exe'
       - run: |
           exe=$(cygpath -w "$(find "$(cygpath "$(npm root -g)")/@openai" -name codex.exe | head -1)")
           board=$(cygpath -w "$(git ls-files '*.kicad_pcb' | head -1 | xargs -I{} realpath {})"); echo "$board"
-          for k in "$PWD"/Kelvin/kelvin-cli.exe "$PWD"/Kelvin/app-*/kelvin.exe; do [ -f "$k" ] || continue; echo "=== $k"; python -X utf8 tools/hold/real-tools.py "$exe" "$(cygpath -w "$k")" "$board" read-only || true; done
+          for k in $(find "$PWD/Kelvin" -name "kelvin*.exe" | grep -v "app.exe\|/Kelvin.exe"); do [ -f "$k" ] || continue; echo "=== $k"; python -X utf8 tools/hold/real-tools.py "$exe" "$(cygpath -w "$k")" "$board" read-only kill || true; done
