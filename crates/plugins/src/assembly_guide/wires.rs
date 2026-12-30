@@ -1,4 +1,4 @@
-use kelvin_engine::assembly::{LinkKind, Loaded, PinRef, Role, Thing};
+use kelvin_engine::assembly::{LinkKind, Loaded, PinRef};
 
 use super::Table;
 use kelvin_engine::assembly::wiring::nominal_voltage;
@@ -87,34 +87,4 @@ pub(super) fn test(product: &Loaded) -> String {
     }
     text.push_str("\nStop if the supply reaches its limit or a reading falls outside the approved range. Record the readings, switch off and disconnect the supply.");
     text
-}
-
-pub(super) fn include_loose_parts(product: &mut Loaded) -> Result<(), String> {
-    let a = &mut product.assembly;
-    let mut ids: std::collections::BTreeSet<_> =
-        a.boards.iter().map(|b| b.id.clone()).chain(a.things.iter().map(|t| t.id.clone())).chain(a.links.iter().map(|l| l.id.clone())).collect();
-    for link in &mut a.links {
-        if link.thing.is_some() || link.kind == LinkKind::Mate {
-            continue;
-        }
-        let mut id = format!("{}-leads", link.id);
-        while !ids.insert(id.clone()) {
-            id.push('_');
-        }
-        let (name, count) = if link.kind == LinkKind::Wires { ("Wire", link.pins.len()) } else { ("Cable", 1) };
-        let quantity = u32::try_from(count).map_err(|_| "Reduce the wire count.")?;
-        link.thing = Some(id.clone());
-        a.things.push(Thing {
-            id,
-            name: format!("{name} for {}", link.id),
-            role: Role::Cable,
-            shape: None,
-            places: vec![],
-            quantity: Some(quantity),
-            holes: vec![],
-            grips: vec![],
-            supply: None,
-        });
-    }
-    Ok(())
 }

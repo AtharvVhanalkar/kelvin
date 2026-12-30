@@ -233,7 +233,7 @@ pub(crate) fn generate(product: &Loaded, units: u32, letter: bool, package: bool
         }
     }
     let mut complete = product.clone();
-    wires::include_loose_parts(&mut complete)?;
+    complete.assembly = complete.assembly.with_loose_parts();
     let product = &complete;
     let rows = bom::rows(product, units);
     if rows.is_empty() {

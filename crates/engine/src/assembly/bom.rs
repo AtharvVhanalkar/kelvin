@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-use super::{Loaded, Role};
+use super::{Assembly, LinkKind, Loaded, Role, Thing};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Row {
@@ -21,6 +21,34 @@ use std::collections::BTreeMap;
 enum Key {
     Number(String, String, String),
     Value(String, String, String),
+}
+
+impl Assembly {
+    pub fn with_loose_parts(&self) -> Assembly {
+        let mut full = self.clone();
+        let ids = full.boards.iter().map(|b| &b.id).chain(full.things.iter().map(|t| &t.id)).chain(full.links.iter().map(|l| &l.id));
+        let mut ids: std::collections::BTreeSet<_> = ids.cloned().collect();
+        for link in full.links.iter_mut().filter(|link| link.thing.is_none() && link.kind != LinkKind::Mate) {
+            let mut id = format!("{}-leads", link.id);
+            while !ids.insert(id.clone()) {
+                id.push('_');
+            }
+            let (name, count) = if link.kind == LinkKind::Wires { ("Wire", link.pins.len() as u32) } else { ("Cable", 1) };
+            link.thing = Some(id.clone());
+            full.things.push(Thing {
+                id,
+                name: format!("{name} for {}", link.id),
+                role: Role::Cable,
+                shape: None,
+                places: vec![],
+                quantity: Some(count),
+                holes: vec![],
+                grips: vec![],
+                supply: None,
+            });
+        }
+        full
+    }
 }
 
 pub fn rows(loaded: &Loaded, units: u32) -> Vec<Row> {
@@ -77,16 +105,16 @@ pub fn rows(loaded: &Loaded, units: u32) -> Vec<Row> {
         row.total = row.per_unit.saturating_mul(units);
         rows.push(row);
     }
-    for thing in &loaded.assembly.things {
+    for thing in loaded.assembly.with_loose_parts().things {
         let per_unit = thing.quantity.unwrap_or_else(|| thing.places.len().max(1) as u32);
-        let supply = thing.supply.clone().unwrap_or_default();
+        let supply = thing.supply.unwrap_or_default();
         rows.push(Row {
-            name: thing.name.clone(),
+            name: thing.name,
             role: Some(thing.role),
             maker: supply.maker,
             number: supply.number,
             note: supply.note,
-            used: vec![thing.id.clone()],
+            used: vec![thing.id],
             per_unit,
             total: per_unit.saturating_mul(units),
         });

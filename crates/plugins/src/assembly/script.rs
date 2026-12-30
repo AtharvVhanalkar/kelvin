@@ -31,9 +31,11 @@ impl Patch {
     fn apply(self, product: &mut Assembly) -> Result<(), String> {
         product.boards.extend(self.add);
         for edit in self.r#move {
-            let board = product.boards.iter_mut().find(|b| b.id == edit.id).ok_or_else(|| format!("No board named {}.", edit.id))?;
-            if let Some(at) = edit.at { board.pose.at = at; }
-            if let Some(turn) = edit.turn { board.pose.turn = turn; }
+            let index = product.boards.iter().position(|b| b.id == edit.id).ok_or_else(|| format!("No board named {}.", edit.id))?;
+            let mut pose = product.boards[index].pose;
+            if let Some(at) = edit.at { pose.at = at; }
+            if let Some(turn) = edit.turn { pose.turn = turn; }
+            product.place_board(index, pose);
         }
         for id in self.unlink {
             let index = product.links.iter().position(|link| link.id == id).ok_or_else(|| format!("No link named {id}."))?;

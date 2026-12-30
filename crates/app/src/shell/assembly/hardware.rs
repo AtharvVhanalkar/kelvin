@@ -22,7 +22,7 @@ fn put(p: &mut Product, role: Role, name: String, shape: Option<Shape>, places: 
 }
 
 fn drill(fp: &kelvin_engine::pcb::footprint::Footprint) -> f64 {
-    fp.pads.iter().map(|pad| pad.padstack.drill.size.x).max().unwrap_or(0) as f64 / 1e6
+    mounting_hole(fp).map_or(0, |pad| pad.padstack.drill.size.x) as f64 / 1e6
 }
 
 fn screw_for(drill: f64) -> Option<usize> {
@@ -35,7 +35,7 @@ pub(super) fn free(p: &Product, b: &BoardLink) -> Vec<PartRef> {
         .board
         .footprints
         .iter()
-        .filter(|fp| fp.reference().starts_with('H') && screw_for(drill(fp)).is_some())
+        .filter(|fp| screw_for(drill(fp)).is_some())
         .map(|fp| PartRef { board: b.id.clone(), reference: fp.reference().to_owned() })
         .filter(|part| !p.loaded.assembly.things.iter().any(|t| t.holes.contains(part)))
         .collect()
@@ -52,8 +52,9 @@ pub(super) fn fit(s: &mut State, holes: Vec<PartRef>) {
             let (mut places, mut taken) = (vec![], vec![]);
             for hole in &holes {
                 let Some((link, _, fp)) = p.loaded.part(hole) else { continue };
+                let Some(pad) = mounting_hole(fp) else { continue };
                 if screw_for(drill(fp)) == Some(size) {
-                    places.push(Pose { at: link.world(fp.pos, 0.), turn: link.pose.turn });
+                    places.push(Pose { at: link.world(pad.pos, 0.), turn: link.pose.turn });
                     taken.push(hole.clone());
                 }
             }

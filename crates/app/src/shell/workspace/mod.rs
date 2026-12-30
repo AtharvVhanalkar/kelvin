@@ -195,7 +195,7 @@ fn title_of(s: &State) -> String {
     }
 }
 
-pub(super) fn opened_file(s: &State) -> Option<PathBuf> {
+pub(crate) fn opened_file(s: &State) -> Option<PathBuf> {
     if let Some(p) = &s.product { return Some(p.path.clone()); }
     match (&s.opening, s.engine.as_ref()) {
         (_, Some(engine)) => {

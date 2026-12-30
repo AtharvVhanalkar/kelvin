@@ -5,6 +5,7 @@ use std::sync::Arc;
 use super::{Assembly, BoardLink, FileError, Finding, Kind, PartRef, Place, Severity, read};
 use crate::pcb::board::Board;
 use crate::pcb::footprint::Footprint;
+use crate::pcb::pad::Pad;
 use crate::pcb::parse_board;
 use crate::project::Project;
 
@@ -31,9 +32,15 @@ fn open(dir: &Path, link: &BoardLink) -> Result<LoadedBoard, String> {
     Ok(LoadedBoard { file, board: Arc::new(board), project: Project::open(&project).ok().map(Arc::new) })
 }
 
+pub fn mounting_hole(footprint: &Footprint) -> Option<&Pad> {
+    let named = footprint.fpid.format().contains("MountingHole") || footprint.reference().starts_with('H');
+    let widest = footprint.pads.iter().max_by_key(|pad| pad.padstack.drill.size.x)?;
+    (named && widest.padstack.drill.size.x >= 1_000_000).then_some(widest)
+}
+
 impl Loaded {
     pub fn open(path: &Path) -> Result<Self, FileError> {
-        Ok(Self::of(path.parent().unwrap_or(Path::new("")).to_owned(), read(path)?))
+        Ok(Self::of(path.parent().filter(|dir| !dir.as_os_str().is_empty()).unwrap_or(Path::new(".")).to_owned(), read(path)?))
     }
 
     pub fn of(dir: PathBuf, assembly: Assembly) -> Self {

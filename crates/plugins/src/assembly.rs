@@ -23,7 +23,7 @@ fn scoped(product: &Loaded, scope: Option<Scope>) -> Report {
     if scope == Some(Scope::Fit) {
         report.findings.retain(|finding| product.missing.contains(finding));
     }
-    report.findings.extend(geometric.findings);
+    report.findings.extend(geometric.findings.into_iter().filter(|finding| !product.missing.contains(finding)));
     if scope != Some(Scope::Fit) {
         let changes = revision::changes(product, &report);
         if scope == Some(Scope::Changes) { report.findings.retain(|finding| product.missing.contains(finding)); }

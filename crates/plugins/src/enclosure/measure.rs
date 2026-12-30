@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use kelvin_engine::assembly::mounting_hole;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::board_outline::board_polygon_outlines;
 use kelvin_engine::pcb::footprint::Footprint;
@@ -275,7 +276,7 @@ pub fn measure(board: &Board, cache: &mut ModelCache) -> Measurements {
             if d.x >= SMALLEST_HOLE
                 && d.x == d.y
                 && matches!(pad.attribute, PadAttrib::Pth | PadAttrib::Npth)
-                && (fp.reference().starts_with('H')
+                && (mounting_hole(fp).is_some()
                     || pad.property == PadProp::Mechanical
                     || (pad.attribute == PadAttrib::Npth && fp.pads.len() == 1))
             {

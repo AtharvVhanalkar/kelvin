@@ -2,7 +2,7 @@ use super::{
     Assembly, Body, Loaded, PartRef, Place, Point, Pose, Report, Role, Scene, Shape, block,
     distance::Node,
 };
-use kelvin_engine::assembly::{Face, Finding, Kind, LinkKind, Severity, Thing};
+use kelvin_engine::assembly::{Face, Finding, Kind, LinkKind, Severity, Thing, mounting_hole};
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone)]
@@ -136,6 +136,7 @@ impl Scene {
         }
         holes(loaded, &mut findings);
         openings(loaded, &placed, &mut findings);
+        mates(loaded, &placed, &mut findings);
         let mut collisions = Vec::new();
         for (i, x) in placed.iter().enumerate() {
             for y in &placed[i + 1..] {
@@ -167,7 +168,7 @@ impl Scene {
                         |t| {
                             let hole = t.holes.get(v.body.index)?;
                             let (link, _, fp) = loaded.part(hole)?;
-                            let expected = link.world(fp.pos, 0.);
+                            let expected = link.world(mounting_hole(fp)?.pos, 0.);
                             let actual = t.places.get(v.body.index)?.at;
                             ((expected[0] - actual[0]).hypot(expected[1] - actual[1]) < 1e-6)
                                 .then(|| hole.board.clone())
@@ -338,12 +339,9 @@ fn holes(loaded: &Loaded, out: &mut Vec<Finding>) {
             continue;
         };
         for fp in &one.board.footprints {
-            if !(fp.fpid.format().contains("MountingHole")
-                || fp.reference().starts_with('H')
-                    && fp.pads.iter().any(|p| p.padstack.drill.size.x >= 1_000_000))
-            {
+            let Some(hole) = mounting_hole(fp) else {
                 continue;
-            }
+            };
             let part = PartRef {
                 board: id.clone(),
                 reference: fp.reference().into(),
@@ -354,9 +352,84 @@ fn holes(loaded: &Loaded, out: &mut Vec<Finding>) {
                     severity: Severity::Unchecked,
                     message: format!("{part} has no fastener. Assign a screw or standoff."),
                     places: vec![Place::Part(part)],
-                    at: Some(link.world(fp.pos, 0.)),
+                    at: Some(link.world(hole.pos, 0.)),
                 });
             }
+        }
+    }
+}
+
+const MATE_GAP: f64 = 0.5;
+const MATE_SLIP: f64 = 0.5;
+
+fn mates(loaded: &Loaded, placed: &[Placed], out: &mut Vec<Finding>) {
+    let mut seen = std::collections::BTreeSet::new();
+    let links = loaded.assembly.links.iter().filter(|l| l.kind == LinkKind::Mate);
+    for [a, b] in links.flat_map(|l| &l.pins).map(|[x, y]| [&x.part, &y.part]) {
+        if !seen.insert([a, b]) {
+            continue;
+        }
+        let mut say = |severity, at, message| {
+            out.push(Finding {
+                kind: Kind::MateApart,
+                severity,
+                places: vec![Place::Part(a.clone()), Place::Part(b.clone())],
+                at,
+                message,
+            });
+        };
+        let bodies = |part: &PartRef| {
+            let place = Place::Part(part.clone());
+            placed.iter().filter(move |p| p.body.place == place).collect::<Vec<_>>()
+        };
+        let (first, second) = (bodies(a), bodies(b));
+        if !first.is_empty() && !second.is_empty() {
+            let mut best = (f64::INFINITY, [0.; 3]);
+            for x in &first {
+                for y in &second {
+                    if x.node.gap2(y.node) < best.0 {
+                        let d = x.node.measure(y.node, &x.body.mesh, &y.body.mesh, best.0);
+                        if d.squared < best.0 {
+                            best = (d.squared, d.points[0]);
+                        }
+                    }
+                }
+            }
+            let gap = best.0.sqrt();
+            if gap > MATE_GAP {
+                say(Severity::Error, Some(best.1), format!("{a} and {b} are pushed together in the wiring, but {gap:.2} mm apart. Move {} or choose a cable.", b.board));
+                continue;
+            }
+        }
+        let Some((link, _, fp)) = loaded.part(a) else { continue };
+        let turned = |x: f64, y: f64| {
+            let (sin, cos) = fp.orient.as_radians().sin_cos();
+            [x * cos - y * sin, x * sin + y * cos]
+        };
+        let [wide, deep] = [turned(1., 0.), turned(0., 1.)].map(|axis| {
+            let along = |p: &kelvin_engine::pcb::pad::Pad| (f64::from(p.pos.x) * axis[0] - f64::from(p.pos.y) * axis[1]) / 1e6;
+            let spots = fp.pads.iter().filter(|p| !p.number.is_empty()).map(along);
+            let (low, high) = spots.fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), v| (l.min(v), h.max(v)));
+            (high - low, axis)
+        });
+        let (long, short) = if wide.0 >= deep.0 { (wide, deep) } else { (deep, wide) };
+        if long.0 < short.0 * 1.2 || long.0 < 0.1 {
+            continue;
+        }
+        let row = link.pose.turn_only([long.1[0], long.1[1], 0.]);
+        let pads = loaded.assembly.links.iter().filter(|l| l.kind == LinkKind::Mate).flat_map(|l| &l.pins).filter(|[x, y]| &x.part == a && &y.part == b);
+        let spot = |pin: &kelvin_engine::assembly::PinRef| {
+            let (link, _, fp) = loaded.part(&pin.part)?;
+            Some(link.world(fp.pads.iter().find(|p| p.number == pin.pin)?.pos, 0.))
+        };
+        let slip = pads
+            .filter_map(|[x, y]| {
+                let (p, q) = (spot(x)?, spot(y)?);
+                Some((0..3).map(|i| (q[i] - p[i]) * row[i]).sum::<f64>().abs())
+            })
+            .fold(0., f64::max);
+        if slip > MATE_SLIP {
+            say(Severity::Error, Some(link.world(fp.pos, 0.)), format!("The pins of {a} and {b} miss each other by {slip:.2} mm. Move or turn {}.", b.board));
         }
     }
 }

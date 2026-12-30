@@ -49,6 +49,7 @@ fn run(mut command: Command, stop: &AtomicBool, seconds: u64) -> Result<Vec<u8>,
             Ok(Some(status)) if status.success() => {
                 return read.recv_timeout(Duration::from_millis(500)).map_err(|_| "Could not read the result.".into());
             }
+            Ok(Some(status)) if status.code() == Some(71) => return Err("Kelvin needs curl to download the installer. Install curl, then try again.".into()),
             Ok(Some(status)) if status.code() == Some(72) => return Err("Could not download the installer. Check your connection.".into()),
             Ok(Some(status)) => return Err(format!("The installer stopped before it finished ({status}).")),
             Ok(None) if !stopped && start.elapsed().as_secs() < seconds => std::thread::sleep(Duration::from_millis(50)),
@@ -87,8 +88,13 @@ pub fn login_path(stop: &AtomicBool) -> Option<String> {
 }
 
 pub fn dirs(path: Option<&str>) -> Vec<PathBuf> {
-    let path = path.map(std::ffi::OsString::from).or_else(|| std::env::var_os("PATH"));
-    let mut dirs = search_dirs(path.as_deref(), std::env::home_dir().as_deref());
+    let inherited = std::env::var_os("PATH").unwrap_or_default();
+    let mut listed: Vec<PathBuf> = path.map(|path| std::env::split_paths(path).collect()).unwrap_or_default();
+    for dir in std::env::split_paths(&inherited) {
+        if !listed.contains(&dir) { listed.push(dir); }
+    }
+    let path = std::env::join_paths(listed).unwrap_or(inherited);
+    let mut dirs = search_dirs(Some(&path), std::env::home_dir().as_deref());
     dirs.retain(|dir| dir.is_absolute());
     dirs
 }
@@ -103,7 +109,7 @@ fn installer(like: Like) -> Command {
         Like::Acp => unreachable!(),
     };
     let mut command = background("/bin/sh");
-    command.args(["-c", r#"script=$(curl --proto '=https' --proto-redir '=https' -fsSL --max-time 60 "$1") || exit 72; exec "$2" -c "$script""#, "kelvin", &format!("https://{}/{script}", site(like)), shell]);
+    command.args(["-c", r#"command -v curl >/dev/null || exit 71; script=$(curl --proto '=https' --proto-redir '=https' -fsSL --max-time 60 "$1") || exit 72; exec "$2" -c "$script""#, "kelvin", &format!("https://{}/{script}", site(like)), shell]);
     command
 }
 
@@ -125,11 +131,32 @@ fn installer(like: Like) -> Command {
     command
 }
 
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new() -> Result<Self, String> {
+        let dir = std::env::temp_dir().join(format!("kelvin-install-{}", kelvin_engine::kiid::Kiid::random()));
+        std::fs::create_dir(&dir).map_err(|e| format!("Could not make a temporary folder. {e}"))?;
+        Ok(Self(dir))
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        for _ in 0..20 {
+            if std::fs::remove_dir_all(&self.0).is_ok() || !self.0.exists() { return; }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
 pub fn install(like: Like, path: Option<&str>, stop: &AtomicBool) -> Result<Vec<PathBuf>, String> {
     if kelvin_engine::offline::network_is_forbidden() { return Err("Kelvin is offline. Connect to install an agent.".into()); }
     if like == Like::Acp { return Err("Choose a supported agent.".into()); }
     let mut command = installer(like);
     if let Some(path) = path { command.env("PATH", path); }
+    let scratch = Scratch::new()?;
+    for key in ["TMPDIR", "TMP", "TEMP"] { command.env(key, &scratch.0); }
     command.env("CI", "1").current_dir(std::env::home_dir().ok_or("Could not find your home folder.")?);
     run(command, stop, 300)?;
     #[cfg(windows)]

@@ -22,6 +22,7 @@ pub enum Kind {
     PinUnmapped,
     Overlap,
     HoleMisaligned,
+    MateApart,
     OpeningBlocked,
     TooTall,
     ModelMissing,
