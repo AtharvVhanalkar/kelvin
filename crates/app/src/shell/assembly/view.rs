@@ -469,7 +469,18 @@ pub(in crate::shell) fn view(s: &State, p: &Product, cx: &rune::Cx<State>, frame
         .children(workspace::tab_strip::view(s, frame))
 }
 
+fn everywhere(action: crate::shell::keymap::Action) -> bool {
+    use crate::shell::keymap::Action;
+    matches!(action, Action::AgentWorkspace | Action::Palette | Action::OpenPreferences | Action::Hotkeys | Action::QuitEditor | Action::OpenProject | Action::NewProject | Action::CloseProject)
+}
+
 pub(in crate::shell) fn key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let typing = s.product.as_ref().is_some_and(|p| p.edit.is_some()) && !ev.mods.ctrl && !ev.mods.cmd;
+    if !typing && let Some(action) = s.keymap.actions(ev, tx, s.area()).into_iter().find(|action| everywhere(*action)) {
+        tx.instant();
+        s.run(action);
+        return true;
+    }
     let Some(p) = s.product.as_mut() else {
         return false;
     };

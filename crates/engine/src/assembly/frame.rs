@@ -2,6 +2,11 @@ use super::{BoardLink, Pose};
 use crate::geom::V2;
 
 impl Pose {
+    pub fn rounded(self) -> Self {
+        let tidy = |value: f64| (value * 1e6).round() / 1e6 + 0.;
+        Self { at: self.at.map(tidy), turn: self.turn.map(tidy) }
+    }
+
     pub fn place(&self, point: [f64; 3]) -> [f64; 3] {
         let turned = self.turn_only(point);
         std::array::from_fn(|axis| turned[axis] + self.at[axis])
@@ -28,6 +33,7 @@ impl BoardLink {
 
 impl super::Assembly {
     pub fn place_board(&mut self, index: usize, pose: Pose) {
+        let pose = pose.rounded();
         let board = &mut self.boards[index];
         let old = std::mem::replace(&mut board.pose, pose);
         let [x, y, z] = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
@@ -42,9 +48,8 @@ impl super::Assembly {
                     continue;
                 }
                 if old.turn == pose.turn {
-                    for i in 0..3 {
-                        part.at[i] += pose.at[i] - old.at[i];
-                    }
+                    part.at = std::array::from_fn(|i| part.at[i] + pose.at[i] - old.at[i]);
+                    *part = part.rounded();
                     continue;
                 }
                 let offset = rotate(std::array::from_fn(|i| part.at[i] - old.at[i]));
@@ -53,6 +58,7 @@ impl super::Assembly {
                 let cos = u[0].hypot(u[1]);
                 let (rx, rz) = if cos < 1e-10 { (0., (-v[0]).atan2(v[1])) } else { (v[2].atan2(w[2]), u[1].atan2(u[0])) };
                 part.turn = [rx, (-u[2]).atan2(cos), rz].map(f64::to_degrees);
+                *part = part.rounded();
             }
         }
     }

@@ -114,7 +114,7 @@ impl Product {
         if self.selected < a.boards.len() {
             a.place_board(self.selected, pose);
         } else if let Some(p) = a.things.iter_mut().flat_map(|t| t.places.iter_mut()).nth(self.selected - a.boards.len()) {
-            *p = pose;
+            *p = pose.rounded();
         }
     }
 }
