@@ -9,7 +9,6 @@ use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 use kelvin_engine::progress_reporter::ProgressReporter;
 
 use crate::clock::{Clock, Limits};
-use crate::datasheet;
 use crate::error::{Failure, detail_of};
 use crate::export;
 use crate::facade;
@@ -19,7 +18,7 @@ use crate::outside;
 use crate::panel;
 use crate::policy::{self, Caller, Level, Permission, Permissions};
 use crate::reads::{self, Check, PartKind};
-use crate::{parts, reference};
+use crate::{datasheet, parts, reference};
 use crate::registry::Plugin;
 use crate::run::{Mode, Script};
 use crate::stitch;
@@ -247,9 +246,7 @@ pub(crate) fn parse<T: serde::de::DeserializeOwned>(op: &str, args: Value) -> Re
             });
             if let Some(name) = culprit && !failure.cause.starts_with(&format!("`{name}`")) {
                 failure.cause = format!("`{name}`: {}", failure.cause);
-                if let Some(detail) = failure.detail.as_mut()
-                    && detail.problems.is_empty()
-                {
+                if let Some(detail) = failure.detail.as_mut() && detail.problems.is_empty() {
                     detail.total = Some(1);
                     detail.problems.push(Problem::new(name, ProblemKind::InvalidValue, &failure.cause));
                 }
