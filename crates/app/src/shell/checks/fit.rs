@@ -15,11 +15,14 @@ pub(super) fn prepare(
     engine: &Engine,
     units: Units,
 ) -> Option<impl FnOnce(&mut DrcMarkers) + Send + use<>> {
+    let limits: Vec<_> = engine.design().height_limits().cloned().collect();
+    if limits.is_empty() {
+        return None;
+    }
     let (path, board) = engine.design().board.as_ref()?;
     let board = board.clone();
     let folder = path.parent()?.to_owned();
     let project = engine.project.clone();
-    let limits: Vec<_> = engine.design().height_limits().cloned().collect();
     Some(move |markers: &mut DrcMarkers| {
         let mut cache = ModelCache::new(project.as_ref(), &folder)
             .substituting_missing_wrl()
