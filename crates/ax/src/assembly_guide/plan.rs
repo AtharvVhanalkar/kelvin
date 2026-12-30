@@ -40,9 +40,12 @@ fn item(t: &Thing, lid: bool, lid_screw: bool) -> (u8, String, String) {
     if let Some(Shape::Screw { thread, length, .. }) = t.shape && !t.name.contains(&format!("M{thread}")) {
         text.push_str(&format!(" Use M{thread} x {length} mm screws."));
     }
+    if matches!(t.role, Role::Screw | Role::Insert | Role::Nut | Role::Washer) && !t.places.is_empty() && t.places.iter().all(|p| p.turn_only([0.,0.,1.])[2] < -0.99) {
+        text.push_str(" Fit from below.");
+    }
     if !holes.is_empty() { text.push_str(&format!(" Use {}.", holes.join(", "))); }
     if !t.grips.is_empty() { text.push_str(&format!(" Engage {}.", t.grips.join(", "))); }
-    if t.holes.len() != t.places.len() || t.places.iter().any(|p| p.turn != [0.; 3]) {
+    if t.holes.len() != t.places.len() || t.places.iter().any(|p| p.turn_only([0.,0.,1.])[2].abs() < 0.99) {
         for (i, pose) in t.places.iter().enumerate() {
             text.push_str(&format!(" {}: {}.", i + 1, orientation(*pose)));
         }
@@ -105,9 +108,15 @@ pub(super) fn build(product: &Loaded, units: u32, rows: &[Row]) -> Result<Vec<Op
         one.assembly.links.clear();
         let (rank, title, text) = item(t, lids.contains(&t.id), t.grips.iter().any(|id| lids.contains(id)));
         let links: Vec<_> = a.links.iter().filter(|l| l.thing.as_ref() == Some(&t.id)).collect();
-        let id = signature(&format!("item:{}", t.id), &(t, &links))?;
+        let model = match &t.shape {
+            Some(Shape::Step { file }) => Some(digest(&std::fs::read(product.dir.join(file)).map_err(|e| format!("Check {file}: {e}"))?)),
+            _ => None,
+        };
+        let id = signature(&format!("item:{}", t.id), &(t, &links, model))?;
         let parts = bom::rows(&one, units);
         let count = t.quantity.map_or(t.places.len().max(1), |n| n as usize);
+        let wires: usize = links.iter().filter(|l| l.kind == LinkKind::Wires).map(|l| l.pins.len()).sum();
+        if wires > 0 && wires != count { return Err(format!("{} has {wires} wire pairs but {count} wires. Check the parts list.", t.id)); }
         if count == 0 || count < t.places.len() || parts.iter().map(|p| p.per_unit as usize).sum::<usize>() != count {
             return Err(format!("Check the quantity and placements for {}.", t.id));
         }

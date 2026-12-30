@@ -1,5 +1,6 @@
 use kelvin_engine::assembly::{LinkKind, Loaded, PinRef};
 
+use kelvin_engine::assembly::wiring::nominal_voltage;
 use super::Table;
 
 fn endpoint(product: &Loaded, pin: &PinRef) -> Option<(String, [f64; 3])> {
@@ -12,17 +13,10 @@ fn colour(net: &str, index: usize) -> &'static str {
     match net.trim_start_matches('/').to_ascii_uppercase().as_str() {
         "GND" | "0V" | "VSS" => "Black",
         "VCC" | "VDD" | "VBUS" | "VIN" => "Red",
-        name if voltage(name).is_some() => "Red",
+        name if nominal_voltage(name) == Some(0.) => "Black",
+        name if nominal_voltage(name).is_some() => "Red",
         _ => ["Blue", "Yellow", "Green", "White", "Orange", "Violet"][index % 6],
     }
-}
-
-fn voltage(net: &str) -> Option<f64> {
-    let name = net.rsplit('/').next()?.to_ascii_uppercase();
-    let (whole, fraction) = name.split_once('V')?;
-    if !fraction.bytes().all(|b| b.is_ascii_digit()) { return None }
-    let number = if fraction.is_empty() { whole.to_string() } else { format!("{whole}.{fraction}") };
-    number.parse::<f64>().ok().filter(|v| v.is_finite() && *v != 0.)
 }
 
 pub(super) fn table(product: &Loaded, units: u32) -> Table {
@@ -59,7 +53,7 @@ pub(super) fn test(product: &Loaded) -> String {
     let mut rails = Vec::new();
     for (id, board) in &product.boards {
         for net in &board.board.nets {
-            if let Some(v) = voltage(net) {
+            if let Some(v) = nominal_voltage(net) && v != 0. {
                 rails.push(format!("{id} {net} = {v} V"));
             }
         }

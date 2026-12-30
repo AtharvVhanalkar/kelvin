@@ -147,7 +147,7 @@ fn render(product: &Loaded, units: u32, letter: bool, package: bool, scratch: &P
         let order = format!("{}\nQuantity: {units}\n\n{}\n\nTest\n{}\n\nOpen questions\n{}\n", product.assembly.name, notes.join("\n"), test.text, questions.join("\n"));
         files.insert("order.txt".into(), order.into_bytes());
     }
-    notes.push("Lower rigid parts from above. Kelvin checks for obstructions by comparing the top view before and after lowering each part at 1024 pixels. Check tool clearance and flexible leads by hand.".into());
+    notes.push("Fit parts from above unless the step says otherwise. Kelvin compares each part’s outline from the insertion side before and after placement at 1024 pixels. Check tool clearance and flexible leads by hand.".into());
     notes.push("Coordinates are in mm, right, back and up. Apply turns about X, Y and Z in order. Use the board origin on its top face.".into());
     let quantity = if units == 1 { "1 unit".to_string() } else { format!("{units} units") };
     let mut sections = vec![Section { label: format!("Assembly guide   /   {quantity}"), title: product.assembly.name.clone(), image: None, lines: notes, tables: vec![] }];
