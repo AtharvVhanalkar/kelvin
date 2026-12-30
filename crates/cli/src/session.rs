@@ -143,7 +143,7 @@ impl Session {
 
     pub(crate) fn reload(&mut self) -> Result<(), String> {
         let Some(path) = self.opened.clone() else { return Ok(()) };
-        let engine = Engine::open(&path).map_err(|error| {
+        let engine = kelvin_ax::assembly::session(&path).map_err(|error| {
             self.engine = None;
             format!("the files were rewritten and cannot be read again: {error}")
         })?;
@@ -181,7 +181,7 @@ fn serve_project(project: Option<&str>, full_tools: bool, level: Level, source: 
         let file = Path::new(project.unwrap_or_default());
         let root = std::env::current_dir().and_then(std::fs::canonicalize).map_err(|error| error.to_string())?;
         if !file.is_absolute() || !file.is_file() || file.is_symlink() || file.canonicalize().ok().as_deref().and_then(Path::parent) != Some(root.as_path())
-            || !matches!(file.extension().and_then(|ext| ext.to_str()), Some("kicad_pro" | "kicad_sch" | "kicad_pcb"))
+            || !matches!(file.extension().and_then(|ext| ext.to_str()), Some("kicad_pro" | "kicad_sch" | "kicad_pcb" | "kelvin-assembly"))
         {
             return Err("a job needs an absolute KiCad project or design file in the task working directory".to_owned());
         }
@@ -192,7 +192,7 @@ fn serve_project(project: Option<&str>, full_tools: bool, level: Level, source: 
     let path = project.map(|project| ax::design_file(Path::new(project)).unwrap_or_else(|| project.into()));
     let access = Session { access: Access::new(level).for_job(task), ..Session::new(None) }.entering(path.as_deref())?;
     let claim = path.as_deref().map(claim::take).transpose()?;
-    let engine = path.as_deref().map(Engine::open).transpose().map_err(|error| error.to_string())?;
+    let engine = path.as_deref().map(kelvin_ax::assembly::session).transpose().map_err(|error| error.to_string())?;
     if task.is_some() && let Some(engine) = &engine {
         check_task_documents(engine)?;
     }
@@ -604,7 +604,7 @@ fn open(session: &mut Session, _: &str, args: Value) -> Result<ToolOutput, Strin
     let path = args["path"].as_str().ok_or("argument `path`: expected a string")?;
     let access = session.entering(Some(Path::new(path)))?;
     let claim = claim::take(Path::new(path))?;
-    let engine = Engine::open(Path::new(path)).map_err(|error| error.to_string())?;
+    let engine = kelvin_ax::assembly::session(Path::new(path)).map_err(|error| error.to_string())?;
     let summary = engine.query("summary", &json!({})).map_err(|error| error.to_string())?;
     session.access = access;
     session.adopt(engine, Some(PathBuf::from(path)));

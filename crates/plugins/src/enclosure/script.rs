@@ -231,7 +231,7 @@ fn building(engine: &Engine, state: &HostState, args: Value) -> Result<Work, Fai
         let gone = known.into_iter().filter(|name| own(name) && !saved.files.contains(name)).collect();
         let mut files = built.files;
         files.push((SAVED.to_owned(), json!(saved).to_string().into_bytes()));
-        Ok(Made { reply, files, gone })
+        Ok(Made { assembly: None, reply, files, gone })
     }))
 }
 
@@ -274,7 +274,7 @@ pub(crate) fn begin(op: &str, engine: &Engine, state: &HostState, args: Value) -
 
 pub(crate) fn keep(engine: &Engine, dry: bool, outputs: &mut Outputs, made: Made) -> Result<Value, Failure> {
     const OP: &str = "kelvin.case.build";
-    let Made { mut reply, files, gone } = made;
+    let Made { mut reply, files, gone, .. } = made;
     if files.is_empty() { return Ok(reply); }
     let names: Vec<String> = files.iter().map(|(name, _)| format!("{FOLDER}/{name}")).collect();
     if !dry {
