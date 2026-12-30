@@ -56,6 +56,7 @@ pub fn rows(s: &State) -> Vec<Row> {
     }
     rows.push(command(s, "Open Project...", Action::OpenProject));
     rows.push(command(s, "New Project...", Action::NewProject));
+    if s.board().is_some() { rows.push(Row::Item { label: "Add another board".into(), keys: vec![], pick: Pick::AddBoard, disabled: None, checked: None }); }
     rows.push(Row::Separator);
     let mut editors = super::hud::editor_rows(s);
     editors.push(command(s, "Drawing sheet editor", Action::EditDrawingSheet));

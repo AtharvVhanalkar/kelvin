@@ -303,6 +303,7 @@ pub fn open(s: &mut State, path: &Path, override_foreign: bool) {
     if s.tour_closed() {
         return;
     }
+    if crate::shell::assembly::matches(path) { return crate::shell::assembly::open(s, path.to_owned()); }
     if crate::shell::os_open::is_altium(path) {
         return crate::shell::old_files::offer_altium(s, path);
     }
@@ -525,7 +526,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         Ask::OpenProject | Ask::OpenDemo => {
             let directory = open_directory(ask, project.as_deref(), kelvin_engine::project::env_vars::stock_data_dir());
             let title = if ask == Ask::OpenDemo { "Open Demo Project" } else { "Open Existing Project" };
-            let options = FileDialogOptions { title: title.into(), directory, ..Default::default() }.filter("KiCad Project Files", &["kicad_pro", "pro"]).filter("Altium Files", &["PrjPcb", "PcbDoc", "SchDoc", "prjpcb", "pcbdoc", "schdoc"]);
+            let options = FileDialogOptions { title: title.into(), directory, ..Default::default() }.filter("Projects and assemblies", &["kicad_pro", "pro", "kelvin-assembly"]).filter("Altium Files", &["PrjPcb", "PcbDoc", "SchDoc", "prjpcb", "pcbdoc", "schdoc"]);
             tx.open_file(options, |s: &mut State, result, _| {
                 if let Ok(Some(path)) = result {
                     open(s, &path, false);

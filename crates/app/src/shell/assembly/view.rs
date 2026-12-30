@@ -1,0 +1,431 @@
+use super::*;
+use crate::shell::{frame, parts};
+use crate::theme::{radius, space, text as ty};
+use rune::{Cursor, El, Key, KeyEvent, col, row, spacer, text};
+
+pub(super) fn button(s: &State, name: impl Into<String>, action: impl Fn(&mut State, &mut Tx) + 'static) -> El {
+    let c = &s.theme.c;
+    let name = name.into();
+    row()
+        .h(space::ROW_H)
+        .px(space::ROW_PAD)
+        .items_center()
+        .radius(radius::BUTTON)
+        .role("button")
+        .label(name.clone())
+        .focusable(true)
+        .cursor(Cursor::Pointer)
+        .hover(c.hover)
+        .press(c.pressed)
+        .on_press_tx(action)
+        .child(text(name).font(ty::LABEL_STRONG).color(c.ink))
+}
+
+fn select(s: &mut State, index: usize) {
+    if let Some(p) = s.product.as_mut() {
+        p.selected = index;
+        p.edit = None;
+        if !p.marked.is_empty() {
+            p.marked.clear();
+            canvas::redraw(s);
+        }
+    }
+}
+
+fn begin(p: &mut Product, i: usize, tx: &mut Tx) {
+    let Some(pose) = p.pose() else { return };
+    let v = if i < 3 { pose.at[i] } else { pose.turn[i - 3] };
+    p.number = rune::TextEdit::new(&v.to_string());
+    p.number.set_selection(0, p.number.text.len());
+    p.number.focused = true;
+    p.edit = Some(i);
+    tx.focus_when_shown("asm-number", true);
+}
+
+fn commit(s: &mut State) -> bool {
+    let Some(p) = s.product.as_mut() else {
+        return false;
+    };
+    let Some(i) = p.edit else { return true };
+    let Some(v) = p.number.text.trim().parse::<f64>().ok().filter(|v| v.is_finite()) else {
+        p.error = "Enter a finite number.".into();
+        return false;
+    };
+    p.edit = None;
+    p.error.clear();
+    change(s, |p| {
+        if let Some(mut pose) = p.pose() {
+            if i < 3 {
+                pose.at[i] = v;
+            } else {
+                pose.turn[i - 3] = v;
+            }
+            p.set_pose(pose);
+        }
+    });
+    true
+}
+
+fn input_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let Some(p) = s.product.as_mut() else {
+        return false;
+    };
+    let Some(i) = p.edit else { return false };
+    match ev.key {
+        Key::Escape => {
+            p.edit = None;
+            p.error.clear();
+        }
+        Key::Enter | Key::Tab => {
+            if commit(s)
+                && ev.key == Key::Tab
+                && let Some(p) = s.product.as_mut()
+            {
+                begin(p, (i + if ev.mods.shift { 5 } else { 1 }) % 6, tx);
+            }
+        }
+        _ => return false,
+    }
+    true
+}
+
+fn inspector(s: &State, p: &Product) -> El {
+    let c = &s.theme.c;
+    let a = &p.loaded.assembly;
+    let mut list = col().w_full().px(space::ROW_PAD).child(parts::header_bar(
+        c,
+        text("Assembly").font(ty::BODY_STRONG).color(c.ink),
+        button(s, "Add board", choose_board),
+    ));
+    for (i, b) in a.boards.iter().enumerate() {
+        let item = button(s, b.id.clone(), move |s, _| select(s, i)).w_full();
+        list = list.child(if i == p.selected { item.fill(c.active) } else { item });
+    }
+    let mut at = a.boards.len();
+    for (index, t) in a.things.iter().enumerate() {
+        let count = t.places.len();
+        if count == 0 {
+            continue;
+        }
+        if count > 1 {
+            let expanded = p.expanded == Some(index);
+            list = list.child(
+                button(s, format!("{}   × {count}", t.name), move |s, _| {
+                    if let Some(p) = s.product.as_mut() {
+                        p.expanded = (!expanded).then_some(index);
+                    }
+                })
+                .w_full(),
+            );
+            if !expanded && !(at..at + count).contains(&p.selected) {
+                at += count;
+                continue;
+            }
+        }
+        for n in 0..count {
+            let i = at + n;
+            let label = if count == 1 { t.name.clone() } else { t.holes.get(n).map_or_else(|| format!("{} {}", t.id, n + 1), ToString::to_string) };
+            let item = button(s, label, move |s, _| select(s, i)).w_full();
+            list = list.child(if i == p.selected { item.fill(c.active) } else { item });
+        }
+        at += count;
+    }
+    if let Some(pose) = p.pose() {
+        list = list.child(parts::section_heading(c, "Placement").px(space::ROW_PAD).py(space::ROW_PAD));
+        for (i, name) in ["X", "Y", "Z", "Turn X", "Turn Y", "Turn Z"].into_iter().enumerate() {
+            let v = if i < 3 { pose.at[i] } else { pose.turn[i - 3] };
+            let value = if p.edit == Some(i) {
+                let input = rune::text_input(&p.number, ty::MONO)
+                    .color(c.ink)
+                    .key("asm-number")
+                    .label(name)
+                    .single_line()
+                    .grow(1.)
+                    .min_w(0.)
+                    .caret(c.accent, c.text_selection)
+                    .on_edit(|s: &mut State| &mut s.product.as_mut().expect("assembly number belongs to a product").number)
+                    .on_input_key(input_key);
+                row()
+                    .items_center()
+                    .grow(1.)
+                    .h(space::ROW_H)
+                    .px(space::ROW_PAD)
+                    .radius(radius::FIELD)
+                    .fill(c.well)
+                    .border(1., c.accent)
+                    .child(input)
+                    .child(text(if i < 3 { "mm" } else { "°" }).font(ty::LABEL).color(c.ink_muted))
+            } else {
+                let label = if i < 3 { mm(v) } else { crate::shell::model::angle_text(v) };
+                button(s, label.clone(), move |s, tx| {
+                    if commit(s)
+                        && let Some(p) = s.product.as_mut()
+                    {
+                        begin(p, i, tx);
+                    }
+                })
+                .key(format!("asm-field-{i}"))
+                .label(format!("{name} {label}"))
+                .grow(1.)
+                .fill(c.hover)
+            };
+            list = list.child(
+                row()
+                    .items_center()
+                    .gap(space::ROW_PAD)
+                    .h(space::PRIMARY_H)
+                    .child(text(name).font(ty::LABEL).color(c.ink_muted).w(space::ROW_H * 3.))
+                    .child(value),
+            );
+        }
+        if let Some(b) = a.boards.get(p.selected) {
+            let path = p.loaded.dir.join(&b.project);
+            list = list.child(button(s, "Open board", move |s, _| crate::project_manager::open(s, &path, false)).key("asm-open-board"));
+        }
+    }
+    list
+}
+
+fn checks(s: &State, p: &Product) -> El {
+    let c = &s.theme.c;
+    let mut list = col().w_full().px(space::ROW_PAD).child(parts::header_bar(
+        c,
+        text("Checks").font(ty::BODY_STRONG).color(c.ink),
+        button(s, "Run again", |s, _| {
+            if let Some(p) = s.product.as_mut() {
+                p.start(s.waker.clone())
+            }
+        }),
+    ));
+    if p.loaded.assembly.boards.is_empty() {
+        return list;
+    }
+    if p.checking.is_some() {
+        list = list.child(text(if p.report.findings.is_empty() { "Checking…" } else { "Checking… Previous results" }).font(ty::LABEL).color(c.ink_muted));
+    }
+    let mut groups = [
+        ("Issues", p.report.findings.iter().filter(|f| f.severity != Severity::Unchecked).collect::<Vec<_>>()),
+        ("Not checked", p.report.findings.iter().filter(|f| f.severity == Severity::Unchecked).collect()),
+        ("Changes since acceptance", p.changes.iter().collect()),
+    ];
+    if !p.changes.is_empty() {
+        groups.rotate_right(1);
+    }
+    for (title, items) in groups {
+        list = list.child(parts::section_heading(c, format!("{title}   {}", items.len())).px(space::ROW_PAD).py(space::ROW_PAD));
+        for (idx, f) in items.into_iter().enumerate() {
+            let marks: Vec<_> = f
+                .places
+                .iter()
+                .map(|place| match place {
+                    Place::Board(id) | Place::Thing(id) | Place::Link(id) => id.clone(),
+                    Place::Part(part) => part.to_string(),
+                    Place::Pin(pin) => pin.to_string(),
+                })
+                .collect();
+            list = list.child(
+                row()
+                    .key(format!("asm-{title}-{idx}"))
+                    .gap(space::ROW_PAD)
+                    .w_full()
+                    .px(space::ROW_PAD)
+                    .py(space::ROW_PAD)
+                    .hover(c.hover)
+                    .press(c.pressed)
+                    .role("button")
+                    .focusable(true)
+                    .label(f.message.clone())
+                    .on_press(move |s: &mut State| {
+                        if let Some(p) = s.product.as_mut() {
+                            if marks.iter().any(|m| m.parse::<PinRef>().is_ok()) {
+                                p.canvas.tilt = true;
+                            }
+                            p.marked.clone_from(&marks);
+                            p.mode = Mode::Place;
+                        }
+                        canvas::redraw(s);
+                    })
+                    .child(
+                        rune::el()
+                            .size(space::ROW_PAD, space::ROW_PAD)
+                            .mt(crate::theme::step::S1)
+                            .radius(radius::FULL)
+                            .fill(if f.severity == Severity::Error { c.error } else { c.ink_muted }),
+                    )
+                    .child(text(f.message.clone()).wrap().font(ty::BODY).color(c.ink).min_w(0.).shrink()),
+            );
+        }
+    }
+    if p.checking.is_none()
+        && (p.loaded.assembly.accepted.is_none() || !p.changes.is_empty())
+        && !p.loaded.boards.is_empty()
+        && p.report.findings.is_empty()
+        && p.error.is_empty()
+        && !p.recovery
+    {
+        list = list.child(
+            button(s, "Accept revision", |s, _| {
+                change(s, |p| {
+                    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs().to_string();
+                    p.loaded.assembly.accepted = Some(revision::accept(&p.loaded, &p.report, at));
+                })
+            })
+            .key("asm-accept"),
+        );
+    }
+    list
+}
+
+fn panel(s: &State, width: f32, body: El) -> El {
+    crate::shell::chrome::scrolled(col().w(width).h_full().fill(s.theme.c.panel)).child(body)
+}
+
+pub(in crate::shell) fn view(s: &State, p: &Product, frame: &frame::Frame) -> El {
+    let c = &s.theme.c;
+    let title = row()
+        .h(frame::BAR_H)
+        .px(space::DIALOG_PAD)
+        .items_center()
+        .gap(space::ROW_PAD)
+        .child(text(s.doc.project.clone()).font(ty::BODY_STRONG).color(c.ink))
+        .children(p.dirty().then(|| text("Edited").font(ty::LABEL).color(c.ink_muted)))
+        .child(spacer())
+        .child(button(s, "Undo", |s, _| history(s, false)))
+        .child(button(s, "Redo", |s, _| history(s, true)))
+        .child(button(s, "Save", |s, _| {
+            if commit(s) {
+                save(s);
+            }
+        }))
+        .child(button(s, "Close", |s, _| workspace::close_active(s)));
+    let mut middle = col().grow(1.).min_w(0.).h_full().items_center();
+    if p.recovery {
+        middle = middle
+            .child(button(s, "Recover autosaved assembly", |s, _| {
+                if let Some(p) = s.product.as_mut() {
+                    p.recovery = false;
+                }
+                change(s, |p| match Loaded::open(&backup(&p.path)) {
+                    Ok(l) => {
+                        p.loaded = l;
+                        p.recovery = false;
+                    }
+                    Err(e) => {
+                        p.recovery = true;
+                        p.error = format!("Cannot recover the copy. {e}");
+                    }
+                })
+            }))
+            .child(button(s, "Keep saved assembly", |s, _| {
+                if let Some(p) = s.product.as_mut() {
+                    p.recovery = false;
+                    p.clear_backup();
+                }
+            }));
+    }
+    if !p.error.is_empty() {
+        middle = middle.child(text(p.error.clone()).font(ty::BODY).color(c.error));
+    }
+    middle = middle.child(spacer());
+    if p.mode == Mode::Make {
+        middle = middle.child(make::view(s, p));
+    } else if p.mode == Mode::Hardware {
+        middle = middle.child(hardware::menu(s, p));
+    } else if p.mode == Mode::Connect {
+        middle = middle.child(connections::view(s, p));
+    } else if p.loaded.assembly.boards.is_empty() {
+        middle = middle
+            .child(text("Place the first board").font(ty::BODY_STRONG).color(c.ink))
+            .child(button(s, "Choose a KiCad project", choose_board).fill(c.raised));
+    } else {
+        middle = middle.child(canvas::view(
+            s,
+            p,
+            (frame.window[0] - super::super::layers_panel::WIDTH - super::super::checks::PANEL_W).min(frame.window[1] - frame::BAR_H - space::CONTROL * 3.),
+        ));
+    }
+    let mut palette = row().h(space::CONTROL).items_center().fill(c.raised).radius(radius::CONTROL);
+    for (name, mode) in [("Place", Mode::Place), ("Connect", Mode::Connect), ("Hardware", Mode::Hardware), ("Make", Mode::Make)] {
+        let item = button(s, name, move |s, _| {
+            if let Some(p) = s.product.as_mut() {
+                p.mode = mode;
+            }
+        })
+        .key(format!("asm-{name}"));
+        palette = palette.child(if mode == p.mode { item.fill(c.active) } else { item });
+    }
+    middle = middle.child(spacer()).child(palette).pb(space::DIALOG_PAD);
+    let body = row().w_full().grow(1.).min_h(0.).child(panel(s, super::super::layers_panel::WIDTH, inspector(s, p))).child(middle).child(panel(
+        s,
+        super::super::checks::PANEL_W,
+        checks(s, p),
+    ));
+    col()
+        .key("shell")
+        .w_full()
+        .h_full()
+        .fill(c.ground)
+        .child(title)
+        .child(body.mt(workspace::tab_strip::height(s)))
+        .children(workspace::tab_strip::view(s, frame))
+}
+
+pub(in crate::shell) fn key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let Some(p) = s.product.as_mut() else {
+        return false;
+    };
+    if ev.mods.ctrl || ev.mods.cmd {
+        match &ev.key {
+            Key::Text(t) if t.eq_ignore_ascii_case("s") => {
+                if commit(s) {
+                    save(s);
+                }
+            }
+            Key::Text(t) if t.eq_ignore_ascii_case("z") => history(s, ev.mods.shift),
+            Key::Text(t) if t.eq_ignore_ascii_case("y") => history(s, true),
+            Key::Tab => {
+                workspace::step(s, !ev.mods.shift);
+            }
+            _ => return false,
+        }
+    } else if p.edit.is_some() {
+        return input_key(s, ev, tx);
+    } else {
+        let step = if ev.mods.shift { 1. } else { 0.1 };
+        match &ev.key {
+            Key::Left | Key::Right | Key::Up | Key::Down => change(s, |p| {
+                if let Some(mut pose) = p.pose() {
+                    match ev.key {
+                        Key::Left => pose.at[0] -= step,
+                        Key::Right => pose.at[0] += step,
+                        Key::Up => pose.at[1] += step,
+                        _ => pose.at[1] -= step,
+                    }
+                    p.set_pose(pose);
+                }
+            }),
+            Key::Text(t) if t.eq_ignore_ascii_case("b") => choose_board(s, tx),
+            Key::Text(t) if t.eq_ignore_ascii_case("c") => p.mode = Mode::Connect,
+            Key::Text(t) if t.eq_ignore_ascii_case("h") => p.mode = Mode::Hardware,
+            Key::Text(t) if t.eq_ignore_ascii_case("m") => p.mode = Mode::Make,
+            Key::Text(t) if t.eq_ignore_ascii_case("p") => p.mode = Mode::Place,
+            Key::Text(t) if p.pose().is_some() && ["x", "y", "z"].contains(&t.to_lowercase().as_str()) => {
+                let axis = match t.to_lowercase().as_str() {
+                    "x" => 0,
+                    "y" => 1,
+                    _ => 2,
+                };
+                begin(p, axis + if ev.mods.shift { 3 } else { 0 }, tx);
+            }
+            Key::Escape => {
+                p.mode = Mode::Place;
+                p.first = None;
+                p.marked.clear();
+                canvas::redraw(s);
+            }
+            Key::Text(t) if t.eq_ignore_ascii_case("i") && p.mode == Mode::Connect => connections::import(s, tx),
+            _ => return false,
+        }
+    }
+    true
+}
