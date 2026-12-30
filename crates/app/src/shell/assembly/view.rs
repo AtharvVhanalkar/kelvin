@@ -25,7 +25,10 @@ fn select(s: &mut State, index: usize) {
     if let Some(p) = s.product.as_mut() {
         p.selected = index;
         p.edit = None;
-        p.marked.clear();
+        if !p.marked.is_empty() {
+            p.marked.clear();
+            canvas::redraw(s);
+        }
     }
 }
 
