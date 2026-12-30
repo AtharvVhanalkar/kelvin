@@ -22,6 +22,7 @@ fn export(s: &mut State, tx: &mut Tx, package: bool) {
     let options = FileDialogOptions {
         title: if package { "Save box-build package" } else { "Name a new guide folder" }.into(),
         directory: Some(p.loaded.dir.clone()),
+        file_name: Some(format!("{} {}", p.loaded.assembly.name.replace(['/', '\\', ':'], "-"), if package { "box-build.zip" } else { "guide" })),
         ..Default::default()
     };
     let options = if package { options.filter("ZIP archive", &["zip"]) } else { options };

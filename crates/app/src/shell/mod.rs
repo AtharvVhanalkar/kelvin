@@ -1441,13 +1441,16 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     let [window_w, window_h] = cx.layout_size("shell").unwrap_or([width, height]);
     let frame = frame::Frame::of(s, [width, height]);
-    if let Some(p) = &s.product && !s.manager.shown { return overlays::over(assembly::view(s, p, cx, &frame), s, cx, [window_w, window_h], false); }
     if s.bots.shown {
         let root = bots::root(s, cx, &frame).children(crate::update_notice::card(s).map(|card| col().pin(None, None, Some(space::EDGE), Some(90.0)).child(card)));
         return overlays::over(root, s, cx, [window_w, window_h], false);
     }
     if agentbar::tasks::shown(s) && !modal_open(s) {
         return agentbar::tasks::root(s, cx, &frame);
+    }
+    if let Some(p) = &s.product && !s.manager.shown {
+        let notices = col().pin(None, None, Some(space::EDGE), Some(90.0)).gap(8.0).items_end().children(crate::update_notice::card(s)).child(toasts::view(s));
+        return overlays::over(assembly::view(s, p, cx, &frame).child(notices), s, cx, [window_w, window_h], false);
     }
     let e = space::EDGE;
     let simulator_over = s.simulator.as_ref().is_some_and(|simulator| simulator.expanded);
