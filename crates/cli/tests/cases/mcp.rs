@@ -158,6 +158,7 @@ fn an_agent_opens_changes_undoes_and_saves_a_project() {
     ] }));
     assert!(failed.unwrap_err().starts_with("Step 2 (item.move) failed: The argument 'dx'"));
 
+    client.call("save", json!({})).unwrap();
     let undone = client.call("undo", json!({})).unwrap();
     assert_eq!(undone["revision"], 2);
     assert_eq!(undone["diff"]["added"][0]["id"], second.as_str());

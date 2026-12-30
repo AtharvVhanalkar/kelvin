@@ -256,7 +256,7 @@ fn show_preview(s: &mut State, tx: &mut Tx, location: PathBuf) {
             s.checks.library.preview = Some(preview);
             tx.focus_when_shown("checks-library-cancel", tx.by_keys());
         }
-        Err(error) => s.say(Kind::Refusal { near: None }, "Library not mapped", error.to_string()),
+        Err(error) => s.say_refusal("Library not mapped", "preview_library_mapping", &error),
     }
 }
 
