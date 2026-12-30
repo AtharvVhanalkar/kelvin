@@ -1,0 +1,419 @@
+use super::{
+    Assembly, Body, Loaded, PartRef, Place, Point, Pose, Report, Role, Scene, Shape, block,
+    distance::Node,
+};
+use kelvin_engine::assembly::{Face, Finding, Kind, LinkKind, Severity, Thing};
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone)]
+pub struct Clearance {
+    pub pair: [String; 2],
+    pub gap: f64,
+    pub points: [Point; 2],
+}
+
+fn name(place: &Place) -> String {
+    match place {
+        Place::Board(id) | Place::Thing(id) => id.clone(),
+        Place::Part(p) => p.to_string(),
+        _ => unreachable!(),
+    }
+}
+
+struct Placed<'a> {
+    body: &'a Body,
+    node: Node<'a>,
+    thing: Option<&'a Thing>,
+}
+
+impl Placed<'_> {
+    fn allowed(&self, other: &Self) -> bool {
+        if let Some(thing) = self.thing {
+            if thing.grips.iter().any(|g| {
+                g == other.body.id() && !matches!(other.body.place, Place::Part(_))
+                    || *g == name(&other.body.place)
+            }) {
+                return true;
+            }
+            if let Place::Board(id) = &other.body.place
+                && thing
+                    .holes
+                    .get(self.body.index)
+                    .is_some_and(|h| &h.board == id)
+            {
+                return true;
+            }
+        }
+        matches!(self.body.place, Place::Board(_))
+            && matches!(other.body.place, Place::Part(_))
+            && self.body.id() == other.body.id()
+    }
+    fn is_case(&self) -> bool {
+        self.thing.is_some_and(|t| t.role == Role::Case)
+    }
+}
+
+fn mated(a: &Body, b: &Body, assembly: &Assembly) -> bool {
+    let (Place::Part(p), Place::Part(q)) = (&a.place, &b.place) else {
+        return false;
+    };
+    assembly.links.iter().any(|l| {
+        l.kind == LinkKind::Mate
+            && l.pins
+                .iter()
+                .any(|[x, y]| (&x.part == p && &y.part == q) || (&x.part == q && &y.part == p))
+    })
+}
+
+impl Scene {
+    fn placed<'a>(&'a self, a: &'a Assembly) -> Vec<Placed<'a>> {
+        self.bodies
+            .iter()
+            .filter_map(|body| {
+                Some(Placed {
+                    node: Node::new(&body.mesh, body.transform(body.pose(a)?)),
+                    thing: if let Place::Thing(id) = &body.place {
+                        a.things.iter().find(|t| &t.id == id)
+                    } else {
+                        None
+                    },
+                    body,
+                })
+            })
+            .collect()
+    }
+
+    pub fn clearances(&self, a: &Assembly) -> Vec<Clearance> {
+        let placed = self.placed(a);
+        let mut gaps = BTreeMap::new();
+        for (i, x) in placed.iter().enumerate() {
+            if x.thing.is_some() {
+                continue;
+            }
+            for y in &placed[i + 1..] {
+                if x.body.id() == y.body.id() || y.thing.is_some() && !y.is_case() {
+                    continue;
+                }
+                let pair = [x.body.id(), y.body.id()];
+                let best = gaps.entry(pair).or_insert_with(|| Clearance {
+                    pair: pair.map(str::to_owned),
+                    gap: f64::INFINITY,
+                    points: [[0.; 3]; 2],
+                });
+                let limit = best.gap * best.gap;
+                if x.node.gap2(y.node) >= limit {
+                    continue;
+                }
+                let d = x.node.measure(y.node, &x.body.mesh, &y.body.mesh, limit);
+                if d.squared < limit {
+                    best.gap = d.squared.sqrt();
+                    best.points = d.points;
+                }
+            }
+        }
+        gaps.into_values().collect()
+    }
+
+    pub fn fit(&self, loaded: &Loaded) -> Report {
+        let a = &loaded.assembly;
+        let placed = self.placed(a);
+        let mut findings = loaded.missing.clone();
+        for place in &self.missing {
+            let at = match place {
+                Place::Part(p) => loaded.part(p).map(|(l, _, fp)| l.world(fp.pos, 0.)),
+                _ => None,
+            };
+            findings.push(Finding {
+                kind: Kind::ModelMissing,
+                severity: Severity::Unchecked,
+                places: vec![place.clone()],
+                at,
+                message: format!(
+                    "{} has no usable 3D model. Add a model to check the fit.",
+                    name(place)
+                ),
+            });
+        }
+        holes(loaded, &mut findings);
+        openings(loaded, &placed, &mut findings);
+        for (i, x) in placed.iter().enumerate() {
+            for y in &placed[i + 1..] {
+                if x.node.gap2(y.node) > 1e-16
+                    || (x.body.place == y.body.place && x.body.index == y.body.index)
+                    || x.allowed(y)
+                    || y.allowed(x)
+                    || mated(x.body, y.body, a)
+                {
+                    continue;
+                }
+                let d = x.node.measure(y.node, &x.body.mesh, &y.body.mesh, 1e-14);
+                if d.squared > 1e-16 {
+                    continue;
+                }
+                let [w, h, z]: Point = std::array::from_fn(|i| {
+                    (x.node.high[i].min(y.node.high[i]) - x.node.low[i].max(y.node.low[i])).max(0.)
+                });
+                let label = |v: &Placed| {
+                    if v.thing.is_some_and(|t| t.places.len() > 1) {
+                        format!("{} #{}", v.body.id(), v.body.index + 1)
+                    } else {
+                        name(&v.body.place)
+                    }
+                };
+                findings.push(Finding {
+                    kind: Kind::Overlap,
+                    severity: Severity::Error,
+                    places: vec![x.body.place.clone(), y.body.place.clone()],
+                    at: Some(d.points[0]),
+                    message: format!(
+                        "{} meets {}. Their bounds overlap by {w:.3} × {h:.3} × {z:.3} mm.",
+                        label(x),
+                        label(y)
+                    ),
+                });
+            }
+        }
+        Report { findings }
+    }
+}
+
+fn holes(loaded: &Loaded, out: &mut Vec<Finding>) {
+    let mut used = std::collections::BTreeSet::new();
+    for t in &loaded.assembly.things {
+        for (index, hole) in t.holes.iter().enumerate() {
+            let places = vec![Place::Part(hole.clone()), Place::Thing(t.id.clone())];
+            let Some((link, board, fp)) = loaded.part(hole) else {
+                out.push(Finding {
+                    places,
+                    kind: Kind::HoleMisaligned,
+                    severity: Severity::Unchecked,
+                    at: None,
+                    message: format!("{} needs a mounting hole at {hole}.", t.id),
+                });
+                continue;
+            };
+            let pad = fp
+                .pads
+                .iter()
+                .max_by_key(|p| p.padstack.drill.size.x)
+                .filter(|p| p.padstack.drill.size.x > 0);
+            let (Some(pad), Some(pose)) = (pad, t.places.get(index)) else {
+                out.push(Finding {
+                    places,
+                    kind: Kind::HoleMisaligned,
+                    severity: Severity::Unchecked,
+                    at: Some(link.world(fp.pos, 0.)),
+                    message: format!("Check the drill and position for {} at {hole}.", t.id),
+                });
+                continue;
+            };
+            used.insert(hole.clone());
+            let center = link.world(pad.pos, 0.);
+            let normal = link.pose.turn_only([0., 0., 1.]);
+            let axis = pose.turn_only([0., 0., 1.]);
+            use super::super::fit::{dot, sub};
+
+            let along = dot(axis, normal);
+            let offset = if along.abs() < 1e-8 {
+                None
+            } else {
+                let miss = |point| {
+                    let delta = sub(point, pose.at);
+                    let k = dot(delta, normal) / along;
+                    let v = std::array::from_fn(|i| delta[i] - axis[i] * k);
+                    dot(v, v).sqrt()
+                };
+                let back = link.world(pad.pos, -f64::from(board.design.board_thickness) / 1e6);
+                Some(miss(center).max(miss(back)))
+            };
+            let thread = match t.shape {
+                Some(Shape::Screw { thread, .. }) => thread,
+                Some(Shape::Tube { inner, .. }) => inner,
+                _ => 0.,
+            };
+            let play = (f64::from(pad.padstack.drill.size.x) / 1e6 - thread) / 2.;
+            if offset.is_some_and(|d| d <= play + 1e-7) {
+                continue;
+            }
+            let detail = offset.map_or_else(
+                || "runs parallel to the board".to_owned(),
+                |d| format!("is {d:.3} mm off centre with {play:.3} mm of play"),
+            );
+            out.push(Finding {
+                places,
+                kind: Kind::HoleMisaligned,
+                severity: Severity::Error,
+                at: Some(center),
+                message: format!("{} at {hole} {detail}.", t.id),
+            });
+        }
+    }
+    for (id, one) in &loaded.boards {
+        let Some(link) = loaded.link(id) else {
+            continue;
+        };
+        for fp in &one.board.footprints {
+            if !(fp.fpid.format().contains("MountingHole")
+                || fp.reference().starts_with('H')
+                    && fp.pads.iter().any(|p| p.padstack.drill.size.x >= 1_000_000))
+            {
+                continue;
+            }
+            let part = PartRef {
+                board: id.clone(),
+                reference: fp.reference().into(),
+            };
+            if !used.contains(&part) {
+                out.push(Finding {
+                    kind: Kind::HoleMisaligned,
+                    severity: Severity::Unchecked,
+                    message: format!("{part} has no fastener. Assign a screw or standoff."),
+                    places: vec![Place::Part(part)],
+                    at: Some(link.world(fp.pos, 0.)),
+                });
+            }
+        }
+    }
+}
+
+fn openings(loaded: &Loaded, placed: &[Placed], out: &mut Vec<Finding>) {
+    for opening in &loaded.assembly.openings {
+        let part = Place::Part(opening.part.clone());
+        if !placed.iter().any(|p| p.body.place == part) {
+            if loaded.part(&opening.part).is_none() {
+                out.push(Finding {
+                    kind: Kind::ModelMissing,
+                    severity: Severity::Unchecked,
+                    message: format!("Choose a connector for the opening at {}.", opening.part),
+                    places: vec![part],
+                    at: None,
+                });
+            }
+            continue;
+        };
+        let (axis, sign) = match opening.face {
+            Face::Left => (0, -1.),
+            Face::Right => (0, 1.),
+            Face::Front => (1, -1.),
+            Face::Back => (1, 1.),
+            Face::Bottom => (2, -1.),
+            Face::Top => (2, 1.),
+        };
+        let axes = match axis {
+            0 => [1, 2],
+            1 => [0, 2],
+            _ => [0, 1],
+        };
+        let points = || {
+            placed
+                .iter()
+                .filter(|p| p.body.place == part)
+                .flat_map(|p| p.node.vertices())
+        };
+        let front = points()
+            .map(|p| p[axis] * sign)
+            .fold(f64::NEG_INFINITY, f64::max)
+            * sign;
+        let mut low = [f64::INFINITY; 3];
+        let mut high = [f64::NEG_INFINITY; 3];
+        for p in points().filter(|p| (p[axis] - front).abs() < 0.1) {
+            for i in axes {
+                low[i] = low[i].min(p[i]);
+                high[i] = high[i].max(p[i]);
+            }
+        }
+        let family = loaded
+            .part(&opening.part)
+            .map(|(_, _, fp)| fp.fpid.format())
+            .unwrap_or_default();
+        let plug = opening.plug.or_else(|| {
+            [
+                ("USB_C", [12.4, 6.5]),
+                ("USB_Micro", [10.6, 8.5]),
+                ("USB_Mini", [12., 9.]),
+                ("USB_A", [16., 8.]),
+                ("USB3_A", [16., 8.]),
+            ]
+            .into_iter()
+            .find(|(s, _)| family.contains(s))
+            .map(|(_, size)| size)
+        });
+        for case in placed.iter().filter(|p| p.is_case()) {
+            let end = if sign > 0. {
+                case.node.high[axis]
+            } else {
+                case.node.low[axis]
+            };
+            let depth = (end - front) * sign;
+            if depth <= 0. {
+                continue;
+            }
+            let mut lo = low;
+            let mut hi = high;
+            lo[axis] = front.min(end);
+            hi[axis] = front.max(end);
+            if let Some(size) = plug {
+                for (i, width) in axes.into_iter().zip(size) {
+                    let middle = (lo[i] + hi[i]) / 2.;
+                    lo[i] = middle - width / 2.;
+                    hi[i] = middle + width / 2.;
+                }
+            }
+            let sweep = block([lo, hi]);
+            let hit = |at| {
+                let node = Node::new(&sweep, super::Transform::new(Pose { at, turn: [0.; 3] }));
+                if node.gap2(case.node) > 1e-16 {
+                    return None;
+                }
+                let d = node.measure(case.node, &sweep, &case.body.mesh, 1e-14);
+                (d.squared <= 1e-16).then_some(d.points[0])
+            };
+            let places = vec![part.clone(), case.body.place.clone()];
+            let id = case.body.id();
+            if let Some(p) = hit([0.; 3]) {
+                let mut shift = None;
+                'search: for step in 1..=80 {
+                    for i in axes {
+                        for side in [-1., 1.] {
+                            let mut at = [0.; 3];
+                            at[i] = f64::from(step) * 0.1 * side;
+                            if hit(at).is_none() {
+                                shift = Some(at[i].abs());
+                                break 'search;
+                            }
+                        }
+                    }
+                }
+                let distance =
+                    shift.map_or_else(|| "more than 8 mm".into(), |d| format!("about {d:.1} mm"));
+                out.push(Finding {
+                    kind: Kind::OpeningBlocked,
+                    severity: Severity::Error,
+                    places,
+                    at: Some(p),
+                    message: format!(
+                        "{id} blocks the plug at {}. The opening needs {distance} more clearance.",
+                        opening.part
+                    ),
+                });
+            } else if depth > 6.
+                && axes
+                    .iter()
+                    .all(|&i| lo[i] < case.node.high[i] && hi[i] > case.node.low[i])
+            {
+                let mut at = std::array::from_fn(|i| (lo[i] + hi[i]) / 2.);
+                at[axis] = front;
+                out.push(Finding {
+                    kind: Kind::OpeningBlocked,
+                    severity: Severity::Warning,
+                    places,
+                    at: Some(at),
+                    message: format!(
+                        "{} sits {depth:.2} mm behind {id}. Check that the plug can reach it.",
+                        opening.part
+                    ),
+                });
+            }
+        }
+    }
+}

@@ -104,11 +104,9 @@ impl Scene {
                     stack.len() - 1
                 });
             pose.at[2] += shot.apart * level as f64;
-            let basis = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]].map(|p| pose.turn_only(p));
+            let map = body.transform(pose);
             let project = move |p: Point| {
-                let [x, y, z]: Point = std::array::from_fn(|i| {
-                    pose.at[i] + basis[0][i] * p[0] + basis[1][i] * p[1] + basis[2][i] * p[2]
-                });
+                let [x, y, z] = map.world(p);
                 let v = s * x + c * y;
                 [c * x - s * y, -d * v - t * z, -t * v + d * z]
             };
