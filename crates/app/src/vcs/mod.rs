@@ -17,13 +17,13 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
 use kelvin_engine::core::{REWRITES, VcsProject, vcs_call};
-use kelvin_engine::vcs::{ConnType, GitPreferences, GitStatus, Repository, repositories, repository_problem, save_repositories, address_conn_type, flags, git_preferences, integration_disabled, is_private_key_encrypted, set_git_preferences, set_integration_disabled};
+use kelvin_engine::vcs::{ConnType, GitPreferences, Repository, repositories, repository_problem, save_repositories, address_conn_type, flags, git_enabled, git_preferences, integration_disabled, is_private_key_encrypted, set_git_preferences, set_integration_disabled};
 use rune::TextEdit;
 use serde_json::{Value, json};
 
 pub use bar::{above_tree, below_tree};
 pub use panel::{branch, view};
-pub use tree_menu::{MenuAction, MenuRow, run_menu, tree_entry, tree_mark};
+pub use tree_menu::{MenuAction, MenuRow, run_menu, tree_entry};
 
 use crate::shell::State;
 
@@ -99,7 +99,6 @@ pub struct Info {
     pub has_password: bool,
     pub ssh_key: String,
     pub ssh_key_has_password: bool,
-    pub secrets_checked: bool,
     pub default_ssh_key: String,
     pub preferences: Option<GitPreferences>,
 }
@@ -131,7 +130,6 @@ struct Done {
     outcome: Option<Outcome>,
     info: Result<Info, String>,
     after: After,
-    nonce: u64,
 }
 
 pub struct Vcs {
@@ -165,7 +163,6 @@ pub struct Vcs {
     pub pref_interval: TextEdit,
     pub compare: Option<Box<compare::Compare>>,
     job: Option<Receiver<Done>>,
-    last_loaded: Option<(u64, Instant)>,
 }
 
 #[derive(Clone, Debug)]
@@ -221,7 +218,6 @@ impl Default for Vcs {
             pref_interval: TextEdit::new(""),
             compare: None,
             job: None,
-            last_loaded: None,
         }
     }
 }
@@ -331,17 +327,17 @@ fn status_word(bits: u32) -> &'static str {
     }
 }
 
-fn mark(status: GitStatus) -> Option<Mark> {
+fn mark(status: &str) -> Option<Mark> {
     match status {
-        GitStatus::Modified => Some(Mark::Modified),
-        GitStatus::Added => Some(Mark::Added),
-        GitStatus::Deleted => Some(Mark::Deleted),
-        GitStatus::Conflicted => Some(Mark::Conflicted),
-        GitStatus::Ahead => Some(Mark::Ahead),
-        GitStatus::Behind => Some(Mark::Behind),
-        GitStatus::Untracked => Some(Mark::Untracked),
-        GitStatus::Current => Some(Mark::Current),
-        GitStatus::Ignored => None,
+        "modified" => Some(Mark::Modified),
+        "added" => Some(Mark::Added),
+        "deleted" => Some(Mark::Deleted),
+        "conflicted" => Some(Mark::Conflicted),
+        "ahead" => Some(Mark::Ahead),
+        "behind" => Some(Mark::Behind),
+        "untracked" => Some(Mark::Untracked),
+        "current" => Some(Mark::Current),
+        _ => None,
     }
 }
 
@@ -355,90 +351,93 @@ fn when(date: i64, now: i64, date_text: &str) -> String {
     }
 }
 
-fn load(project: &VcsProject, amend: bool, include_secrets: bool) -> Result<Info, String> {
-    let preferences = git_preferences();
-    if !preferences.enable_git {
+fn load(project: &VcsProject, amend: bool) -> Result<Info, String> {
+    if !git_enabled() {
         return Ok(Info { git_off: true, ..Info::default() });
     }
     if integration_disabled(&project.dir, &project.name) {
         return Ok(Info { integration_disabled: true, ..Info::default() });
     }
-    let use_repo_author = preferences.use_default_author || (preferences.author_name.is_empty() && preferences.author_email.is_empty());
-    let Some(snapshot) = kelvin_engine::vcs::panel_snapshot(&project.dir, &project.name, amend, use_repo_author, include_secrets).map_err(|error| error.to_string())? else {
+    let repo = call(project, "vcs.repository", json!({}))?;
+    if repo["repository"] != true {
         return Ok(Info::default());
-    };
-    let changes = snapshot
-        .changes
+    }
+    let changes = call(project, "vcs.changes", json!({ "amend": amend }))?;
+    let changes = changes["files"]
+        .as_array()
         .into_iter()
-        .map(|(path, bits)| Change {
-            path,
-            status: status_word(bits),
-            staged: bits & (flags::INDEX_NEW | flags::INDEX_MODIFIED | flags::INDEX_DELETED) != 0,
+        .flatten()
+        .map(|file| {
+            let bits = file["flags"].as_u64().unwrap_or(0) as u32;
+            Change {
+                path: text(file, "path"),
+                status: status_word(bits),
+                staged: bits & (flags::INDEX_NEW | flags::INDEX_MODIFIED | flags::INDEX_DELETED) != 0,
+            }
         })
         .collect();
-    let marks = snapshot.files.into_values().filter_map(|file| Some((file.path, mark(file.status)?))).collect();
+    let branches = call(project, "vcs.branches", json!({}))?;
+    let status = call(project, "vcs.status", json!({}))?;
+    let marks = status["files"].as_array().into_iter().flatten().filter_map(|file| Some((text(file, "path"), mark(file["status"].as_str()?)?))).collect();
+    let last = call(project, "vcs.log", json!({ "limit": 1 })).ok();
+    let history = call(project, "vcs.history", json!({}))?;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
-    let snapshots = snapshot
-        .snapshots
+    let snapshots = history["snapshots"]
+        .as_array()
         .into_iter()
-        .map(|entry| {
-            let date_text = kelvin_engine::vcs::format_commit_date(entry.date);
-            let iso = kelvin_engine::vcs::format_iso_combined(entry.date);
-            Snapshot {
-                hash: entry.hash,
-                title: entry.summary,
-                when: when(entry.date, now, &date_text),
-                iso,
-                files: entry.files_changed.max(0) as u64,
-                changed_files: entry.changed_files,
-            }
+        .flatten()
+        .map(|snapshot| Snapshot {
+            hash: text(snapshot, "hash"),
+            title: text(snapshot, "summary"),
+            when: when(snapshot["date"].as_i64().unwrap_or(0), now, &text(snapshot, "date_text")),
+            iso: text(snapshot, "iso_text"),
+            files: snapshot["files_changed"].as_u64().unwrap_or(0),
+            changed_files: snapshot["changed_files"].as_array().into_iter().flatten().filter_map(|file| file.as_str().map(str::to_owned)).collect(),
         })
         .collect();
-    let all_branches = snapshot
-        .all_branches
-        .into_iter()
-        .map(|(name, branch)| {
-            let date_text = kelvin_engine::vcs::format_commit_date(branch.last_updated);
-            Branch {
-                name,
-                line: branch.commit_string.lines().next().unwrap_or_default().to_owned(),
-                when: when(branch.last_updated, now, &date_text),
-                remote: branch.is_remote,
-            }
-        })
-        .collect();
+    let last_commit = last.as_ref().and_then(|log| log["commits"].get(0));
+    let preferences = git_preferences();
     let preferences_read = preferences.clone();
-    let (author_name, author_email) = if use_repo_author {
-        (snapshot.author.name.unwrap_or_default(), snapshot.author.email.unwrap_or_default())
+    let (author_name, author_email) = if preferences.use_default_author || (preferences.author_name.is_empty() && preferences.author_email.is_empty()) {
+        (text(&repo["author"], "name"), text(&repo["author"], "email"))
     } else {
         (preferences.author_name, preferences.author_email)
     };
     Ok(Info {
         repository: true,
-        prefix: snapshot.prefix,
-        branch: snapshot.branch,
-        upstream: snapshot.upstream,
-        remote_url: snapshot.remote_url,
-        has_remote: snapshot.has_remote,
-        has_local_commits: snapshot.has_local_commits,
-        has_head: snapshot.has_head,
+        prefix: text(&repo, "project_prefix"),
+        branch: text(&repo, "branch"),
+        upstream: text(&repo, "upstream"),
+        remote_url: text(&repo, "remote_url"),
+        has_remote: repo["has_remote"] == true,
+        has_local_commits: repo["has_local_commits"] == true,
+        has_head: last_commit.is_some(),
         author_name,
         author_email,
         changes,
-        branches: snapshot.branches,
-        all_branches,
-        last_message: snapshot.last_message,
+        branches: branches["branches"].as_array().into_iter().flatten().filter_map(|b| b.as_str().map(str::to_owned)).collect(),
+        all_branches: branches["all"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|branch| Branch {
+                name: text(branch, "name"),
+                line: text(branch, "message").lines().next().unwrap_or_default().to_owned(),
+                when: when(branch["date"].as_i64().unwrap_or(0), now, &text(branch, "date_text")),
+                remote: branch["remote"] == true,
+            })
+            .collect(),
+        last_message: last_commit.map(|commit| text(commit, "message")).unwrap_or_default(),
         snapshots,
         marks,
         git_off: false,
         integration_disabled: false,
-        connection: snapshot.connection.to_owned(),
-        remote_user: snapshot.remote_user,
-        has_password: snapshot.has_password,
-        ssh_key: snapshot.ssh_key,
-        ssh_key_has_password: snapshot.ssh_key_has_password,
-        secrets_checked: include_secrets,
-        default_ssh_key: snapshot.default_ssh_key,
+        connection: text(&repo, "connection"),
+        remote_user: text(&repo, "remote_user"),
+        has_password: repo["has_password"] == true,
+        ssh_key: text(&repo, "ssh_key"),
+        ssh_key_has_password: repo["ssh_key_has_password"] == true,
+        default_ssh_key: text(&repo, "default_ssh_key"),
         preferences: Some(preferences_read),
     })
 }
@@ -496,16 +495,13 @@ impl State {
         self.finish_saving();
         let Some(project) = self.vcs_project() else { return };
         let amend = self.vcs.amend;
-        let include_secrets = self.vcs.open && self.vcs.section == Section::Remote;
-        let nonce = self.engine_nonce;
         let (send, receive) = channel();
         let work = move || {
             let (outcome, after) = job(&project);
-            let _ = send.send(Done { outcome, info: load(&project, amend, include_secrets), after, nonce });
+            let _ = send.send(Done { outcome, info: load(&project, amend), after });
         };
         self.vcs.busy = busy;
         self.vcs.job = Some(receive);
-        self.vcs.last_loaded = None;
         if rune::is_headless() && self.waits_for_loads() {
             work();
             self.vcs_take();
@@ -529,11 +525,6 @@ impl State {
 
     pub fn vcs_reading(&self) -> bool {
         self.vcs.job.is_some()
-    }
-
-    pub(crate) fn vcs_just_loaded(&self) -> bool {
-        self.vcs.info.is_some()
-            && self.vcs.last_loaded.is_some_and(|(nonce, at)| nonce == self.engine_nonce && at.elapsed() < Duration::from_millis(250))
     }
 
     pub fn vcs_refresh(&mut self) {
@@ -568,7 +559,7 @@ impl State {
             Ok(done) => done,
             Err(TryRecvError::Empty) => return false,
             Err(TryRecvError::Disconnected) => {
-                Done { outcome: Some(Outcome { ok: false, text: "The version control thread stopped.".into(), offer: None, details: None }), info: Err(String::new()), after: After::Nothing, nonce: 0 }
+                Done { outcome: Some(Outcome { ok: false, text: "The version control thread stopped.".into(), offer: None, details: None }), info: Err(String::new()), after: After::Nothing }
             }
         };
         self.vcs.job = None;
@@ -595,7 +586,6 @@ impl State {
                     self.vcs.prefs = preferences.clone();
                 }
                 self.vcs.info = Some(info);
-                self.vcs.last_loaded = Some((done.nonce, Instant::now()));
             }
             Err(error) if !error.is_empty() => self.vcs.load_error = Some(error),
             Err(_) => {}
@@ -650,14 +640,6 @@ impl State {
     }
 
     pub fn vcs_prepare_remote(&mut self) {
-        if let Some(info) = self.vcs.info.as_mut()
-            && !info.secrets_checked
-            && !info.remote_url.is_empty()
-        {
-            info.has_password = kelvin_engine::vcs::stored_password(&info.remote_url);
-            info.ssh_key_has_password = !info.ssh_key.is_empty() && kelvin_engine::vcs::has_key_password(&info.ssh_key);
-            info.secrets_checked = true;
-        }
         let info = self.vcs.info.clone().unwrap_or_default();
         self.vcs.remote_url = TextEdit::new(kelvin_engine::vcs::address_without_user(&info.remote_url));
         self.vcs.remote_user = TextEdit::new(info.remote_user);
@@ -791,25 +773,10 @@ impl State {
         if next == self.vcs.prefs {
             return;
         }
-        let prev = self.vcs.prefs.clone();
         match set_git_preferences(&next) {
             Ok(()) => {
-                let prev_custom = !prev.use_default_author && !(prev.author_name.is_empty() && prev.author_email.is_empty());
-                let next_custom = !next.use_default_author && !(next.author_name.is_empty() && next.author_email.is_empty());
-                let need_refresh = next.enable_git != prev.enable_git
-                    || (next.use_default_author && !prev.use_default_author)
-                    || (prev_custom && !next_custom);
-                self.vcs.prefs = next.clone();
-                if let Some(info) = self.vcs.info.as_mut() {
-                    if next_custom {
-                        info.author_name = next.author_name.clone();
-                        info.author_email = next.author_email.clone();
-                    }
-                    info.preferences = Some(next);
-                }
-                if need_refresh {
-                    self.vcs_refresh();
-                }
+                self.vcs.prefs = next;
+                self.vcs_refresh();
             }
             Err(error) => self.vcs.outcome = Some(Outcome { ok: false, text: format!("The Git preferences were not saved: {error}"), offer: None, details: None }),
         }

@@ -241,17 +241,16 @@ fn network(git: &Git, args: &[&str], limit: Duration) -> Result<String, VcsError
 }
 
 fn network_as(git: &Git, args: &[&str], limit: Duration, typed: Option<(String, String)>) -> Result<String, VcsError> {
-    let address = super::secrets::address_of(git, args);
     let login = match typed {
         Some((user, secret)) => Some(super::secrets::login_helper(user, secret)),
-        None => address.as_deref().and_then(super::secrets::login_arguments),
+        None => super::secrets::address_of(git, args).and_then(|url| super::secrets::login_arguments(&url)),
     };
     let mut full: Vec<&str> = NETWORK_CONFIG.to_vec();
     if let Some((config, _)) = &login {
         full.extend(config.iter().map(String::as_str));
     }
     full.extend(args);
-    let key_login = address.as_deref().and_then(super::ssh::ssh_environment);
+    let key_login = super::secrets::address_of(git, args).and_then(|url| super::ssh::ssh_environment(&url));
     let mut env: Vec<(&str, &str)> = if std::env::var_os("GIT_SSH_COMMAND").is_some() { Vec::new() } else { NETWORK_ENV.to_vec() };
     if let Some((_, variables)) = &login {
         env.extend(variables.iter().map(|(name, value)| (name.as_str(), value.as_str())));
