@@ -698,7 +698,7 @@ mod tests {
         let before = pcb(&s);
         let pad = before.footprints.iter().flat_map(|footprint| &footprint.pads).find(|pad| before.net_name(pad.net) == "GND").expect("a ground pad");
         let point = |dx: i64| Some(ct::Vector2 { x_nm: i64::from(pad.pos.x) + dx, y_nm: i64::from(pad.pos.y) });
-        let id = Kiid::random();
+        let id = kelvin_engine::kiid::Kiid::random();
         let track = bt::Track {
             id: Some(ct::Kiid { value: id.to_string() }),
             start: point(0),
