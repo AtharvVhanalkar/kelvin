@@ -1417,6 +1417,50 @@
 		(layer "Edge.Cuts")
 		(uuid "a52daa8c-edd7-4144-b670-3c4c2544fc91")
 	)
+	(gr_text "GND"
+		(at 132.5 90.34 0)
+		(layer "F.SilkS")
+		(uuid "c0afd309-7b23-468a-bdb1-64de44ddf7bb")
+		(effects
+			(font
+				(size 0.85 0.85)
+				(thickness 0.15)
+			)
+		)
+	)
+	(gr_text "D-"
+		(at 132.5 92.88 0)
+		(layer "F.SilkS")
+		(uuid "33baa908-658d-4320-957e-495254af43ed")
+		(effects
+			(font
+				(size 0.85 0.85)
+				(thickness 0.15)
+			)
+		)
+	)
+	(gr_text "D+"
+		(at 132.5 95.42 0)
+		(layer "F.SilkS")
+		(uuid "ce1cf059-a9bc-4ab8-990e-74b534b77fb6")
+		(effects
+			(font
+				(size 0.85 0.85)
+				(thickness 0.15)
+			)
+		)
+	)
+	(gr_text "5V"
+		(at 132.5 97.96 0)
+		(layer "F.SilkS")
+		(uuid "9ffb3feb-6acd-4314-a8c8-6ad859dce5a6")
+		(effects
+			(font
+				(size 0.85 0.85)
+				(thickness 0.15)
+			)
+		)
+	)
 	(gr_text "01    USB 2.0"
 		(at 120 106 0)
 		(layer "F.SilkS")
@@ -1438,6 +1482,30 @@
 				(thickness 0.16)
 			)
 		)
+	)
+	(segment
+		(start 112.175 99.925)
+		(end 112.175 101)
+		(width 0.2)
+		(layer "F.Cu")
+		(net "CC2")
+		(uuid "85ea9e23-6be3-4f69-b865-4cd43ee24a8a")
+	)
+	(segment
+		(start 109 96.75)
+		(end 112.175 99.925)
+		(width 0.2)
+		(layer "F.Cu")
+		(net "CC2")
+		(uuid "bc9d2399-02f5-4484-a130-63c7f6ce1e00")
+	)
+	(segment
+		(start 106.68 96.75)
+		(end 109 96.75)
+		(width 0.2)
+		(layer "F.Cu")
+		(net "CC2")
+		(uuid "f44e0b48-922d-4d16-b2d6-ee9096662de8")
 	)
 	(segment
 		(start 106.68 91.8)
@@ -1766,30 +1834,6 @@
 		(layer "F.Cu")
 		(net "CC1")
 		(uuid "bc7fc390-3ae3-4f1f-a5aa-c20527589612")
-	)
-	(segment
-		(start 112.175 99.925)
-		(end 112.175 101)
-		(width 0.2)
-		(layer "F.Cu")
-		(net "CC2")
-		(uuid "85ea9e23-6be3-4f69-b865-4cd43ee24a8a")
-	)
-	(segment
-		(start 109 96.75)
-		(end 112.175 99.925)
-		(width 0.2)
-		(layer "F.Cu")
-		(net "CC2")
-		(uuid "bc9d2399-02f5-4484-a130-63c7f6ce1e00")
-	)
-	(segment
-		(start 106.68 96.75)
-		(end 109 96.75)
-		(width 0.2)
-		(layer "F.Cu")
-		(net "CC2")
-		(uuid "f44e0b48-922d-4d16-b2d6-ee9096662de8")
 	)
 	(embedded_fonts no)
 )
