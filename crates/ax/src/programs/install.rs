@@ -2,7 +2,7 @@ use super::agents::{Like, find_program, search_dirs};
 use kelvin_engine::command_line::without_a_window;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, atomic::{AtomicBool, Ordering}, mpsc};
 use std::time::{Duration, Instant};
 
 pub fn site(like: Like) -> &'static str {
@@ -16,8 +16,13 @@ pub fn site(like: Like) -> &'static str {
     }
 }
 
-fn run(mut command: Command, stop: &AtomicBool, seconds: u64) -> Result<Vec<u8>, String> {
+fn background(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    let mut command = Command::new(program);
     without_a_window(&mut command).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    command
+}
+
+fn run(mut command: Command, stop: &AtomicBool, seconds: u64) -> Result<Vec<u8>, String> {
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
     if stop.load(Ordering::Relaxed) { return Err("Installation stopped.".into()); }
@@ -62,7 +67,7 @@ fn run(mut command: Command, stop: &AtomicBool, seconds: u64) -> Result<Vec<u8>,
 pub fn login_path(stop: &AtomicBool) -> Option<String> {
     let shell = std::env::var_os("SHELL")?;
     if !std::path::Path::new(&shell).is_absolute() { return None; }
-    let mut command = Command::new(shell);
+    let mut command = background(shell);
     command.args(["-lic", r#"printf '\000kelvin-path\000%s\000' "$PATH""#]);
     let bytes = run(command, stop, 4).ok()?;
     let value = std::str::from_utf8(&bytes).ok()?.split_once("\0kelvin-path\0")?.1.split_once('\0')?.0;
@@ -71,7 +76,7 @@ pub fn login_path(stop: &AtomicBool) -> Option<String> {
 
 #[cfg(windows)]
 pub fn login_path(stop: &AtomicBool) -> Option<String> {
-    let mut command = Command::new("powershell.exe");
+    let mut command = background("powershell.exe");
     command.args(["-NoProfile", "-NonInteractive", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8; [Console]::Write([Environment]::GetEnvironmentVariable('Path','User'))"]);
     let user = String::from_utf8(run(command, stop, 8).ok()?).ok()?;
     Some(format!("{};{user}", std::env::var("PATH").ok()?))
@@ -93,7 +98,7 @@ fn installer(like: Like) -> Command {
         Like::OpenCode => ("v2/install", "bash"),
         Like::Acp => unreachable!(),
     };
-    let mut command = Command::new("/bin/sh");
+    let mut command = background("/bin/sh");
     command.args(["-c", r#"script=$(curl --proto '=https' --proto-redir '=https' -fsSL --max-time 60 "$1") || exit 72; exec "$2" -c "$script""#, "kelvin", &format!("https://{}/{script}", site(like)), shell]);
     command
 }
@@ -101,7 +106,7 @@ fn installer(like: Like) -> Command {
 #[cfg(windows)]
 fn installer(like: Like) -> Command {
     if like == Like::OpenCode {
-        let mut command = Command::new("winget.exe");
+        let mut command = background("winget.exe");
         command.args(["install", "--id", "Anomaly.OpenCode", "--exact", "--source", "winget", "--scope", "user", "--silent", "--disable-interactivity", "--accept-source-agreements", "--accept-package-agreements"]);
         return command;
     }
@@ -111,7 +116,7 @@ fn installer(like: Like) -> Command {
         Like::Droid => "cli/windows",
         _ => unreachable!(),
     };
-    let mut command = Command::new("powershell.exe");
+    let mut command = background("powershell.exe");
     command.args(["-NoProfile", "-NonInteractive", "-Command", &format!("$ErrorActionPreference='Stop'; $script = curl.exe --proto '=https' --proto-redir '=https' -fsSL --max-time 60 https://{}/{script}; if ($LASTEXITCODE) {{ exit 72 }}; & ([ScriptBlock]::Create(($script -join [Environment]::NewLine)))", site(like))]);
     command
 }
@@ -129,8 +134,52 @@ pub fn install(like: Like, path: Option<&str>, stop: &AtomicBool) -> Result<Vec<
     let path = refreshed.as_deref().or(path);
     let dirs = dirs(path);
     let program = find_program(like.program(), &dirs).ok_or_else(|| format!("The installer finished but Kelvin could not find {}.", like.shown()))?;
-    let mut version = Command::new(program);
+    let mut version = background(program);
     version.arg("--version").env("PATH", std::env::join_paths(&dirs).map_err(|e| e.to_string())?);
     run(version, stop, 20).map_err(|e| format!("Could not check {}. {e}", like.shown()))?;
     Ok(dirs)
+}
+
+pub struct Worker {
+    stop: Arc<AtomicBool>,
+    result: mpsc::Receiver<Result<(Option<String>, Vec<PathBuf>), String>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Worker {
+    pub fn start(like: Option<Like>, path: Option<String>, wake: Option<super::run::Waker>) -> std::io::Result<Self> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let cancel = stop.clone();
+        let (send, result) = mpsc::channel();
+        let thread = std::thread::Builder::new().name("kelvin-agent-setup".into()).spawn(move || {
+            let path = if like.is_none() { login_path(&cancel) } else { path };
+            let dirs = match like {
+                Some(agent) => install(agent, path.as_deref(), &cancel),
+                None => Ok(dirs(path.as_deref())),
+            };
+            if send.send(dirs.map(|dirs| (path, dirs))).is_ok() && let Some(wake) = wake { wake(); }
+        })?;
+        Ok(Self { stop, result, thread: Some(thread) })
+    }
+
+    pub fn stop(&self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+
+    pub fn poll(&mut self) -> Option<Result<(Option<String>, Vec<PathBuf>), String>> {
+        let result = match self.result.try_recv() {
+            Ok(result) => result,
+            Err(mpsc::TryRecvError::Empty) => return None,
+            Err(_) => Err("The installer closed unexpectedly.".into()),
+        };
+        self.thread = None;
+        Some(result)
+    }
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        self.stop();
+        if let Some(thread) = self.thread.take() { let _ = thread.join(); }
+    }
 }

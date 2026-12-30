@@ -1,6 +1,4 @@
-use std::path::PathBuf;
-use std::sync::{Arc, atomic::{AtomicBool, Ordering}, mpsc};
-use kelvin_ax::programs::{agents::Like, install};
+use kelvin_ax::programs::{agents::Like, install::Worker};
 use super::{State, programs};
 
 #[derive(Default)]
@@ -13,39 +11,13 @@ pub(super) struct Setup {
     pub(super) failed: Option<(Like, String)>,
 }
 
-struct Worker {
-    stop: Arc<AtomicBool>,
-    result: mpsc::Receiver<Result<(Option<String>, Vec<PathBuf>), String>>,
-    thread: Option<std::thread::JoinHandle<()>>,
-}
-
-impl Drop for Worker {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-        if let Some(thread) = self.thread.take() { let _ = thread.join(); }
-    }
-}
-
 pub(super) fn start(s: &mut State, like: Option<Like>) {
     let setup = &mut s.bots.setup;
     if setup.worker.is_some() || kelvin_engine::offline::network_is_forbidden() { return; }
     setup.checked = true;
-    let path = setup.path.clone();
-    let wake = s.waker.clone();
-    let stop = Arc::new(AtomicBool::new(false));
-    let cancel = stop.clone();
-    let (send, result) = mpsc::channel();
-    let thread = std::thread::Builder::new().name("kelvin-agent-setup".into()).spawn(move || {
-        let path = if like.is_none() { install::login_path(&cancel) } else { path };
-        let dirs = match like {
-            Some(agent) => install::install(agent, path.as_deref(), &cancel),
-            None => Ok(install::dirs(path.as_deref())),
-        };
-        if send.send(dirs.map(|dirs| (path, dirs))).is_ok() && let Some(wake) = wake { wake(); }
-    });
-    match thread {
-        Ok(thread) => {
-            setup.worker = Some(Worker { stop, result, thread: Some(thread) });
+    match Worker::start(like, setup.path.clone(), s.waker.clone()) {
+        Ok(worker) => {
+            setup.worker = Some(worker);
             setup.installing = like;
             setup.failed = None;
         }
@@ -54,7 +26,7 @@ pub(super) fn start(s: &mut State, like: Option<Like>) {
 }
 
 pub(super) fn stop(s: &mut State) {
-    if let Some(worker) = &s.bots.setup.worker { worker.stop.store(true, Ordering::Relaxed); }
+    if let Some(worker) = &s.bots.setup.worker { worker.stop(); s.bots.setup.installing = None; }
 }
 
 pub(super) fn busy(s: &State) -> bool {
@@ -67,16 +39,9 @@ pub(super) fn poll(s: &mut State) -> bool {
         return true;
     }
     let setup = &mut s.bots.setup;
-    let Some(worker) = &setup.worker else { return false };
-    let result = match worker.result.try_recv() {
-        Ok(result) => result,
-        Err(mpsc::TryRecvError::Empty) => return false,
-        Err(_) => Err("The installer closed unexpectedly.".into()),
-    };
-    let cancelled = worker.stop.load(Ordering::Relaxed);
+    let Some(result) = setup.worker.as_mut().and_then(Worker::poll) else { return false };
     setup.worker = None;
     let like = setup.installing.take();
-    if cancelled { return true; }
     match result {
         Err(error) => setup.failed = like.map(|like| (like, error)),
         Ok((path, dirs)) => {
