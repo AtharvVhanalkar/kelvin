@@ -5576,7 +5576,7 @@ dependencies = [
 
 [[package]]
 name = "source-checks"
-version = "0.3.1"
+version = "0.3.2"
 
 [[package]]
 name = "spade"
