@@ -71,3 +71,20 @@ pub(super) fn test(product: &Loaded) -> String {
     text.push_str(" Stop if the supply reaches its limit or a reading falls outside the approved range. Record the readings and the result of the product test.");
     text
 }
+
+pub(super) fn markers(product: &Loaded, links: &[String]) -> Option<kelvin_engine::assembly::Thing> {
+    use kelvin_engine::assembly::{Pose, Role, Shape, Thing};
+    let places: Vec<_> = product.assembly.links.iter().filter(|link| links.contains(&link.id))
+        .flat_map(|link| link.pins.iter().flatten())
+        .filter_map(|pin| {
+            let (board, pcb, part) = product.part(&pin.part)?;
+            let pad = part.pads.iter().find(|pad| pad.number == pin.pin)?;
+            let bottom = part.layer == kelvin_engine::pcb::layer::B_CU;
+            let height = if bottom { -f64::from(pcb.design.board_thickness)/1e6 - 0.35 } else { 0.05 };
+            Some(Pose { at: board.world(pad.pos, height), turn: board.pose.turn })
+        }).collect();
+    if places.is_empty() { return None }
+    let mut id = "guide-pins".to_owned();
+    while product.boards.contains_key(&id) || product.assembly.things.iter().any(|t| t.id == id) { id.push('_'); }
+    Some(Thing { id, name: "Pin locations".into(), role: Role::Other, shape: Some(Shape::Tube { outer: 1.9, inner: 0.85, length: 0.3 }), places, quantity: None, holes: vec![], grips: vec![], supply: None })
+}

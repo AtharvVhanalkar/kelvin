@@ -19,6 +19,7 @@ pub fn answer(args: &[String]) -> Option<String> {
     let text = match words.as_slice() {
         ["ax" | "sim" | "circuit-json", ..]
         | ["sch", "sim" | "diff", ..]
+        | ["assembly", "guide" | "package", ..]
         | ["fab", "check", ..]
         | ["pcb", "fab" | "ibom" | "stitch" | "optimize-tracks" | "autoroute" | "models" | "stackup" | "diff" | "xray", ..] => return None,
         ["import", ..] => kelvin_ax::cli::IMPORT_HELP.to_owned(),

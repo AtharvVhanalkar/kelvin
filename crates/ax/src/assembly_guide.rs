@@ -1,3 +1,4 @@
+mod access;
 mod manual;
 mod plan;
 mod wires;
@@ -44,7 +45,7 @@ struct Section {
     tables: Vec<Table>,
 }
 
-pub(crate) struct Scratch(PathBuf);
+struct Scratch(PathBuf);
 
 impl Drop for Scratch {
     fn drop(&mut self) {
@@ -90,7 +91,7 @@ fn illustrate(product: &Loaded, scene: &Scene, hidden: Vec<String>, marked: Vec<
             shot.tilt_degrees = tilt;
             shot.turn_degrees = turn;
             let rgba = scene.rgba(&product.assembly, &shot)?;
-            let count = rgba.chunks_exact(4).filter(|p| p[0] > p[1].saturating_add(35) && p[1] > p[2].saturating_add(35)).count();
+            let count = rgba.chunks_exact(4).filter(|p| access::accent(p)).count();
             if count > best.0 { best = (count, tilt, turn); }
             if count >= 400 { break }
         }
@@ -111,6 +112,7 @@ fn render(product: &Loaded, units: u32, letter: bool, package: bool, scratch: &P
     issues.extend(fit(product, &mut cache).findings);
     let mut errors = vec![];
     let mut notes = Vec::new();
+    issues.sort_by_key(|f| f.severity != Severity::Unchecked);
     for f in issues {
         if f.severity == Severity::Error { errors.push(f.message.clone()); }
         notes.push(format!("{:?}: {}", f.severity, f.message));
@@ -120,7 +122,10 @@ fn render(product: &Loaded, units: u32, letter: bool, package: bool, scratch: &P
         crate::box_build::collect(product, scratch, &mut files, &mut notes, &mut errors)?;
         if !errors.is_empty() { return Err(format!("Fix these errors before packing:\n{}", errors.join("\n"))); }
     }
-    let rows = bom::rows(product, units);
+    let mut rows = bom::rows(product, 1);
+    for row in &mut rows {
+        row.total = row.per_unit.checked_mul(units).ok_or_else(|| format!("Reduce the order quantity for {}.", row.name))?;
+    }
     if rows.is_empty() { return Err("No parts found. Check the linked boards.".into()); }
     let operations = plan::build(product, units, &rows)?;
     notes.extend(operations.iter().filter_map(|o| o.review.clone()));
@@ -129,10 +134,9 @@ fn render(product: &Loaded, units: u32, letter: bool, package: bool, scratch: &P
     files.insert("parts.csv".into(), parts.csv());
     files.insert("wiring.csv".into(), table.csv());
     let mut questions = vec![];
-    for row in &rows {
-        if row.number.is_empty() || row.note.to_lowercase().contains("guess") {
-            questions.push(format!("Confirm the source for {} ({}).", row.name, row.used.join(", ")));
-        }
+    let missing = rows.iter().filter(|row| row.number.is_empty() || row.note.to_lowercase().contains("guess")).count();
+    if missing > 0 {
+        questions.push(format!("Confirm the {missing} missing or estimated part numbers in the parts list."));
     }
     if product.assembly.links.iter().any(|l| l.kind == LinkKind::Wires) {
         questions.push("Confirm wire gauge, insulation, colours and cut lengths. The table gives suggested colours and straight pin distances before routing.".into());
@@ -143,16 +147,27 @@ fn render(product: &Loaded, units: u32, letter: bool, package: bool, scratch: &P
         let order = format!("{}\nQuantity: {units}\n\n{}\n\nTest\n{}\n\nOpen questions\n{}\n", product.assembly.name, notes.join("\n"), test.text, questions.join("\n"));
         files.insert("order.txt".into(), order.into_bytes());
     }
+    notes.push("Lower rigid parts from above. Kelvin checks for obstructions by comparing the top view before and after lowering each part at 1024 pixels. Check tool clearance and flexible leads by hand.".into());
     notes.push("Coordinates are in mm, right, back and up. Apply turns about X, Y and Z in order. Use the board origin on its top face.".into());
-    let mut sections = vec![Section { label: format!("Assembly guide   /   {units} units"), title: product.assembly.name.clone(), image: None, lines: notes, tables: vec![] }];
-    let scene = scene(product, &mut cache);
+    let quantity = if units == 1 { "1 unit".to_string() } else { format!("{units} units") };
+    let mut sections = vec![Section { label: format!("Assembly guide   /   {quantity}"), title: product.assembly.name.clone(), image: None, lines: notes, tables: vec![] }];
+    let model = scene(product, &mut cache);
     let mut hidden: BTreeSet<_> = product.boards.keys().cloned().chain(product.assembly.things.iter().filter(|t| t.shape.is_some() && !t.places.is_empty()).map(|t| t.id.clone())).collect();
     let mut steps = Vec::new();
-    for (i, op) in operations.into_iter().enumerate() {
-        let mut marked = Vec::new();
-        for id in &op.step.shows {
-            if hidden.remove(id) || product.boards.contains_key(id) { marked.push(id.clone()); }
+    let mut number = 0;
+    for op in operations {
+        if op.removed {
+            steps.push(op.step);
+            continue
         }
+        number += 1;
+        let mut marked = Vec::new();
+        let mut added = Vec::new();
+        for id in &op.step.shows {
+            if hidden.remove(id) { added.push(id); marked.push(id.clone()); }
+        }
+        let hidden_now: Vec<_> = hidden.iter().cloned().collect();
+        for id in added { access::check(&product.assembly, &model, &hidden_now, id)?; }
         if !op.links.is_empty() {
             marked.extend(product.assembly.links.iter().filter(|l| op.links.contains(&l.id)).flat_map(|l| l.pins.iter().flatten()).map(|pin| pin.part.to_string()).collect::<BTreeSet<_>>());
         }
@@ -170,11 +185,16 @@ fn render(product: &Loaded, units: u32, letter: bool, package: bool, scratch: &P
         let image = if marked.is_empty() && !op.step.shows.is_empty() {
             lines.push("Unchecked: no placed model for this item.".into());
             None
-        } else { Some(illustrate(product, &scene, hidden.iter().cloned().collect(), marked)?) };
-        sections.push(Section { label: format!("Step {:02}", i+1), title: op.step.title.clone(), image, lines, tables });
+        } else if let Some(pins) = wires::markers(product, &op.links) {
+            let mut view = product.clone();
+            marked.push(pins.id.clone());
+            view.assembly.things.push(pins);
+            Some(illustrate(&view, &scene(&view, &mut cache), hidden_now, marked)?)
+        } else { Some(illustrate(product, &model, hidden_now, marked)?) };
+        sections.push(Section { label: format!("Step {number:02}"), title: op.step.title.clone(), image, lines, tables });
         steps.push(op.step);
     }
-    sections.push(Section { label: format!("Parts   /   {units} units"), title: "Complete parts list".into(), image: None, lines: vec![], tables: vec![parts] });
+    sections.push(Section { label: format!("Parts   /   {quantity}"), title: "Complete parts list".into(), image: None, lines: vec![], tables: vec![parts] });
     if !questions.is_empty() { sections.push(Section { label: "Before production".into(), title: "Open questions".into(), lines: questions, image: None, tables: vec![] }); }
     files.insert("guide.pdf".into(), manual::pdf(&product.assembly.name, &sections, scratch, letter)?);
     files.insert("guide.html".into(), manual::html(&product.assembly.name, &sections).into_bytes());
@@ -182,6 +202,7 @@ fn render(product: &Loaded, units: u32, letter: bool, package: bool, scratch: &P
 }
 
 pub fn export(file: &Path, cases: &[PathBuf], output: &Path, units: u32, package: bool, letter: bool, save_steps: bool) -> Result<Vec<Step>, String> {
+    if package && !output.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("zip")) { return Err("Choose a .zip output file.".into()); }
     if units == 0 { return Err("Choose at least one unit.".into()); }
     if save_steps && !file.extension().is_some_and(|e| e == assembly::EXTENSION) { return Err("Save steps in a .kelvin-assembly file.".into()); }
     let mut product = open(file, cases)?;
