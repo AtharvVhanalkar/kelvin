@@ -89,7 +89,11 @@ impl<'a> HotkeyStore<'a> {
                 continue;
             }
 
-            let hotkey = master_map.entry(action.name).or_insert(Hotkey {
+            let name = match action.name {
+                "pcbnew.Control.zoneDisplayDisable" | "pcbnew.Control.zoneDisplayToggle" => "pcbnew.Control.zoneDisplayEnable",
+                name => name,
+            };
+            let hotkey = master_map.entry(name).or_insert(Hotkey {
                 actions: Vec::new(),
                 edit_keycode: 0,
                 edit_keycode_alt: 0,
