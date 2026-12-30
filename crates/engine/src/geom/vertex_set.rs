@@ -43,7 +43,7 @@ struct GridVertex {
 }
 
 struct VertexGrid {
-    cycle_id: u32,
+    members: Vec<bool>,
     min_x: f64,
     min_y: f64,
     inv_cell: f64,
@@ -54,6 +54,66 @@ struct VertexGrid {
 }
 
 impl VertexGrid {
+    fn new(vertices: &[Vertex], queue: &[usize]) -> Option<Self> {
+        if queue.len() < 64 || vertices.len() > u32::MAX as usize {
+            return None;
+        }
+        let mut min_x = f64::INFINITY;
+        let mut min_y = f64::INFINITY;
+        let mut max_x = f64::NEG_INFINITY;
+        let mut max_y = f64::NEG_INFINITY;
+        for &idx in queue {
+            let v = &vertices[idx];
+            min_x = min_x.min(v.x);
+            min_y = min_y.min(v.y);
+            max_x = max_x.max(v.x);
+            max_y = max_y.max(v.y);
+        }
+        if !(max_x > min_x || max_y > min_y) {
+            return None;
+        }
+        let dx = max_x - min_x;
+        let dy = max_y - min_y;
+        let target = queue.len().min(65_536) as f64;
+        let mut cell = ((dx * dy) / target).sqrt().max(dx.max(dy) / 4096.0);
+        let (nx, ny) = loop {
+            let nx = (dx / cell) as usize + 1;
+            let ny = (dy / cell) as usize + 1;
+            if nx * ny <= 65_536 {
+                break (nx, ny);
+            }
+            cell *= 1.05;
+        };
+        let mut grid = Self {
+            members: vec![false; vertices.len()],
+            min_x,
+            min_y,
+            inv_cell: 1.0 / cell,
+            nx,
+            ny,
+            offsets: vec![0; nx * ny + 1],
+            entries: vec![GridVertex { idx: 0, x: 0.0, y: 0.0 }; queue.len()],
+        };
+        for &idx in queue {
+            grid.members[idx] = true;
+            let v = &vertices[idx];
+            let (x, y) = grid.cell_of(v.x, v.y);
+            grid.offsets[y * nx + x + 1] += 1;
+        }
+        for c in 0..nx * ny {
+            grid.offsets[c + 1] += grid.offsets[c];
+        }
+        let mut cursor = grid.offsets.clone();
+        for &idx in queue {
+            let v = &vertices[idx];
+            let (x, y) = grid.cell_of(v.x, v.y);
+            let pos = &mut cursor[y * nx + x];
+            grid.entries[*pos as usize] = GridVertex { idx: idx as u32, x: v.x, y: v.y };
+            *pos += 1;
+        }
+        Some(grid)
+    }
+
     fn cell_of(&self, x: f64, y: f64) -> (usize, usize) {
         let cx = (((x - self.min_x) * self.inv_cell).floor() as isize).clamp(0, self.nx as isize - 1) as usize;
         let cy = (((y - self.min_y) * self.inv_cell).floor() as isize).clamp(0, self.ny as isize - 1) as usize;
@@ -66,8 +126,6 @@ pub struct VertexSet {
     pub vertices: Vec<Vertex>,
     simplification_level: i64,
     grid: Option<VertexGrid>,
-    next_cycle_id: u32,
-    cycle_ids: Vec<u32>,
 }
 
 impl VertexSet {
@@ -77,8 +135,6 @@ impl VertexSet {
             vertices: Vec::new(),
             simplification_level: i64::from(simplification_level) * i64::from(simplification_level),
             grid: None,
-            next_cycle_id: 0,
-            cycle_ids: Vec::new(),
         }
     }
 
@@ -133,7 +189,6 @@ impl VertexSet {
         self.vertices[a2].prev = Some(b2);
         self.vertices[bp].next = Some(b2);
         self.vertices[b2].prev = Some(bp);
-        self.grid = None;
         b2
     }
 
@@ -144,14 +199,6 @@ impl VertexSet {
     }
 
     pub fn update_list(&mut self, this: usize) {
-        self.update_list_with_grid(this, true);
-    }
-
-    pub(crate) fn update_list_without_grid(&mut self, this: usize) {
-        self.update_list_with_grid(this, false);
-    }
-
-    fn update_list_with_grid(&mut self, this: usize, build_grid: bool) {
         let mut p = self.next(this);
         while p != this {
             if self.same(p, self.next(p)) {
@@ -166,10 +213,10 @@ impl VertexSet {
             p = self.next(p);
         }
         self.update_order(this);
-        self.z_sort_with_grid(this, build_grid);
+        self.z_sort(this);
     }
 
-    fn z_sort_with_grid(&mut self, this: usize, build_grid: bool) {
+    fn z_sort(&mut self, this: usize) {
         let mut queue = vec![this];
         let mut p = self.vertices[this].next;
         while let Some(q) = p {
@@ -202,82 +249,7 @@ impl VertexSet {
             prev_elem = Some(elem);
         }
         self.vertices[prev_elem.unwrap()].next_z = None;
-        if !build_grid || queue.len() < 64 {
-            self.grid = None;
-            return;
-        }
-        let mut min_x = f64::INFINITY;
-        let mut min_y = f64::INFINITY;
-        let mut max_x = f64::NEG_INFINITY;
-        let mut max_y = f64::NEG_INFINITY;
-        for &idx in &queue {
-            let v = &self.vertices[idx];
-            min_x = min_x.min(v.x);
-            min_y = min_y.min(v.y);
-            max_x = max_x.max(v.x);
-            max_y = max_y.max(v.y);
-        }
-        if !(max_x > min_x || max_y > min_y) {
-            self.grid = None;
-            return;
-        }
-        let dx = (max_x - min_x).max(0.0);
-        let dy = (max_y - min_y).max(0.0);
-        let target = queue.len().clamp(64, 65_536) as f64;
-        let mut cell = if dx == 0.0 {
-            dy / target.min(4096.0)
-        } else if dy == 0.0 {
-            dx / target.min(4096.0)
-        } else {
-            ((dx * dy) / target).sqrt()
-        };
-        if cell <= 0.0 || !cell.is_finite() {
-            cell = dx.max(dy);
-        }
-        let mut nx = ((dx / cell).floor() as usize + 1).clamp(1, 4096);
-        let mut ny = ((dy / cell).floor() as usize + 1).clamp(1, 4096);
-        if nx * ny > 65_536 {
-            let scale = ((nx * ny) as f64 / 65_536.0).sqrt();
-            cell *= scale;
-            nx = ((dx / cell).floor() as usize + 1).clamp(1, 4096);
-            ny = ((dy / cell).floor() as usize + 1).clamp(1, 4096);
-            while nx * ny > 65_536 {
-                cell *= 1.05;
-                nx = ((dx / cell).floor() as usize + 1).clamp(1, 4096);
-                ny = ((dy / cell).floor() as usize + 1).clamp(1, 4096);
-            }
-        }
-        let inv_cell = 1.0 / cell;
-        let ncells = nx * ny;
-        let mut offsets = vec![0u32; ncells + 1];
-        self.next_cycle_id = self.next_cycle_id.wrapping_add(1).max(1);
-        let cycle_id = self.next_cycle_id;
-        if self.cycle_ids.len() < self.vertices.len() {
-            self.cycle_ids.resize(self.vertices.len(), 0);
-        }
-        let cell_of = |x: f64, y: f64| -> usize {
-            let cx = (((x - min_x) * inv_cell).floor() as isize).clamp(0, nx as isize - 1) as usize;
-            let cy = (((y - min_y) * inv_cell).floor() as isize).clamp(0, ny as isize - 1) as usize;
-            cy * nx + cx
-        };
-        for &idx in &queue {
-            self.cycle_ids[idx] = cycle_id;
-            let v = &self.vertices[idx];
-            offsets[cell_of(v.x, v.y) + 1] += 1;
-        }
-        for c in 0..ncells {
-            offsets[c + 1] += offsets[c];
-        }
-        let mut cursor = offsets[..ncells].to_vec();
-        let mut entries = vec![GridVertex { idx: 0, x: 0.0, y: 0.0 }; queue.len()];
-        for &idx in &queue {
-            let v = &self.vertices[idx];
-            let c = cell_of(v.x, v.y);
-            let pos = cursor[c] as usize;
-            cursor[c] += 1;
-            entries[pos] = GridVertex { idx: idx as u32, x: v.x, y: v.y };
-        }
-        self.grid = Some(VertexGrid { cycle_id, min_x, min_y, inv_cell, nx, ny, offsets, entries });
+        self.grid = VertexGrid::new(&self.vertices, &queue);
     }
 
     pub fn vertex_area(&self, this: usize, end: Option<usize>) -> f64 {
@@ -323,7 +295,7 @@ impl VertexSet {
         let max_tx = va.x.max(vb.x.max(vc.x));
         let max_ty = va.y.max(vb.y.max(vc.y));
         if let Some(grid) = &self.grid
-            && self.cycle_ids.get(this).copied() == Some(grid.cycle_id)
+            && grid.members[this]
         {
             let blocks = |e: &GridVertex| {
                 let q = e.idx as usize;
@@ -520,6 +492,7 @@ impl VertexSet {
     }
 
     pub fn insert_vertex(&mut self, index: i32, pt: V2, last: Option<usize>) -> usize {
+        self.grid = None;
         self.vertices.push(Vertex::new(index, f64::from(pt.x), f64::from(pt.y)));
         let p = self.vertices.len() - 1;
         match last {
