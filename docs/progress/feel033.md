@@ -147,3 +147,15 @@ All 42 selected tests passed after that change. The three project and local sett
 ## Routing through two vias
 
 [Route, refill and undo](feel033-routing.md) records the track pick, layer preview, affected zone and byte comparisons. Both automatic and manual refill cleared the two new clearance violations. Automatic refill takes one Undo with the route.
+
+## IPC action results
+
+I ran the unmodified Python packages identified by the SHA-256 digests in plugins.csv under Ubuntu 24.04 with wxPython, Xvfb and a private desktop and filesystem. They used a live Kelvin IPC server and isolated projects. The harness set the dialog options and ran the package callbacks. This covers the action and the saved result. Setup and first launch through the installed editor still need separate evidence.
+
+- ViaFence 2.2.6 previously placed vias and reported that the group was missing. The original handler rejected every new board group. Kelvin now resolves existing IDs once, transfers membership and returns the group ID. I checked KiCad 10.0.8 in api_handler_pcb.cpp, pcb_group.cpp and eda_group.cpp. The existing API case failed before the change. Two selected tests passed after it. See ipc-group-red.log and ipc-group-green.log.
+- ViaFence made a named group containing exactly the eight new GND vias. The other 16 candidate positions on the closed contour hit obstructions. All eight centres fall within 0.008 mm of their predicted stations around the 31.75 mm trace, using 3 mm requested spacing, 0.75 mm gap and 0.85 / 0.4 mm vias. Its compatibility mode takes two Undos. The first leaves all eight vias. The second restores every input byte. These via and drill sizes violate the old demo's design rules and its single plane leaves dangling vias. This run establishes geometry and grouping only.
+- Silk Reference Tools 2.1.0 centred C1, R14 and U3 on their front courtyards. The saved diff changes those three reference positions only. Via Stitching 4.1.1 put 18 GND vias on the 3 mm grid inside the common area, skipping the two points in the keepout. One Undo restored the original bytes in each case.
+- Localize Dependencies 1.1.0 moved R1's symbol, footprint and model under the project. I copied it into a separate filesystem without the previous library roots and checked the two tables, local IDs and model paths. DRC found zero violations and zero open connections. ERC found zero violations.
+- Board Revision Report 1.1.0 reported only C1 moving from (110.49, 78.867) to (112.99, 78.867) mm in the CSV. The HTML identifies C1 and 2.500 mm. The current file stayed byte identical.
+
+Recheck with `python3 verify_ipc.py host-group host-pdf` in output/feel-033/implementation. I inspected host-group/{16-run/ViaFenceDialog,17-run/SettingsDialog,18-run/ViaStitchingDialog,20-run/Picker} and host-pdf/19-run/LocalizeDialog. These are third-party dialogs at opening, before the harness changed defaults. The geometry checks use the final settings and saved files.
