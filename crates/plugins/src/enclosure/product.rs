@@ -142,7 +142,7 @@ impl Scene {
             above: 0.0,
             below: 0.0,
         };
-        let plates = plates
+        let plates: Vec<Plate> = plates
             .into_iter()
             .map(|(id, points, low, high, count)| {
                 let points: Vec<_> = points.iter().map(|[x, y]| [x - origin[0], y - origin[1]]).collect();
@@ -217,8 +217,15 @@ impl Scene {
             } else {
                 let across = 1 - edge.axis().0;
                 let plug = part.plug.unwrap_or_default();
-                named.at = Some([center(across), center(2)]);
-                named.size = Some([size(across).max(plug[0]) + 1.0, size(2).max(plug[1]) + 1.0]);
+                let plate =
+                    plates.iter().find(|plate| plate.0 == o.part.board).ok_or_else(|| format!("Check the board for {}.", o.part))?;
+                let (low, high) = if part.high[2] > plate.3 + 0.5 {
+                    (part.low[2].max(plate.3), part.high[2])
+                } else {
+                    (part.low[2], part.high[2].min(plate.2))
+                };
+                named.at = Some([center(across), (low + high) / 2.0]);
+                named.size = Some([size(across).max(plug[0]) + 1.0, (high - low).max(plug[1]) + 1.0]);
             }
             openings.push(OpeningAsk::Named(named));
         }
