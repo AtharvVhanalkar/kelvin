@@ -640,14 +640,18 @@ impl State {
     }
 
     fn fold_window_edits(&mut self) {
+        let ended = self.plugins.lingering.iter().all(Killer::exited);
         let Some((file, from)) = &mut self.plugins.window_edits else { return };
         if let Some(engine) = self.engine.as_mut().filter(|engine| engine.design().board.as_ref().is_some_and(|(open, _)| open == file)) {
             let depth = engine.undo_depth();
             let own = engine.history_entries().take(depth).enumerate().filter(|(_, (_, author, _))| matches!(author, Author::Human)).last().map_or(0, |(at, _)| at + 1);
             *from = (*from).min(depth).max(own);
+            if ended {
+                engine.settle_nets_since(*from);
+            }
             engine.merge_undo_since(*from, "Apply Action Script");
         }
-        if self.plugins.lingering.iter().all(Killer::exited) {
+        if ended {
             self.plugins.window_edits = None;
         }
     }
@@ -783,6 +787,7 @@ impl State {
         let Running { name, live_from_undo_depth, stopped, .. } = self.plugins.running.take().expect("a plugin runs");
         if let Some(depth) = live_from_undo_depth {
             if let Some(engine) = self.engine.as_mut() {
+                engine.settle_nets_since(depth);
                 engine.merge_undo_since(depth, "Apply Action Script");
                 self.plugins.window_edits = engine.design().board.as_ref().map(|(file, _)| (file.clone(), depth));
             }

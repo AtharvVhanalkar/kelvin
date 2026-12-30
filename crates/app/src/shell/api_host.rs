@@ -482,6 +482,7 @@ impl State {
             return ended;
         }
         let selected: Vec<_> = self.selection_order.iter().filter(|id| self.selected.contains(id)).copied().collect();
+        let plugin_edits = self.plugin_locks_board() || self.plugins.window_edits.is_some();
         let Some(mut host) = self.api.take() else { return false };
         let held = !host.waiting.is_empty();
         host.waiting.extend(host.requests.try_iter());
@@ -582,7 +583,9 @@ impl State {
                         server.set_view(view);
                     }
                     let engine = self.engine.as_mut().unwrap_or(&mut idle);
+                    engine.hold_nets(plugin_edits);
                     let reply = server.handle_with(engine, request.connection, &request.bytes);
+                    engine.hold_nets(false);
                     view = server.view().or(view);
                     if let Some(previous) = server.take_reverted() {
                         self.after_api_revert(previous);
@@ -689,6 +692,34 @@ mod tests {
         s.take_plugin_run();
         assert_eq!(state(&s).0, depth + 1, "edits from a plugin window that stays open join the run's undo step");
         assert_eq!(s.engine.as_mut().unwrap().undo().expect("the entry").description, "Undo Apply Action Script");
+
+        use kelvin_api::kiapi::board::types as bt;
+        let pcb = |s: &crate::shell::State| s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.clone();
+        let before = pcb(&s);
+        let pad = before.footprints.iter().flat_map(|footprint| &footprint.pads).find(|pad| before.net_name(pad.net) == "GND").expect("a ground pad");
+        let point = |dx: i64| Some(ct::Vector2 { x_nm: i64::from(pad.pos.x) + dx, y_nm: i64::from(pad.pos.y) });
+        let id = Kiid::random();
+        let track = bt::Track {
+            id: Some(ct::Kiid { value: id.to_string() }),
+            start: point(0),
+            end: point(100_000),
+            width: Some(ct::Distance { value_nm: 200_000 }),
+            layer: bt::BoardLayer::BlBCu as i32,
+            net: Some(bt::Net { code: None, name: "VCC".to_owned() }),
+            ..Default::default()
+        };
+        s.plugins.window_edits = Some((directory.join("pic_programmer.kicad_pcb"), depth));
+        let reply = ask(&mut s, request_bytes(&token, "script", &cmd::CreateItems { header: header(), items: vec![kelvin_api::utils::pack_any(&track)], container: None }));
+        assert_eq!(response_status_code(&reply), Some(ApiStatusCode::AsOk as i32));
+        let net = |s: &crate::shell::State| {
+            let board = pcb(s);
+            let track = board.tracks.iter().find(|track| track.uuid() == id).expect("the new track");
+            board.net_name(track.net()).to_owned()
+        };
+        assert_eq!(net(&s), "VCC", "a batch in the middle of a plugin run changes no net");
+        s.take_plugin_run();
+        assert_eq!(net(&s), "GND", "the end of the run settles the nets once");
+        assert_eq!(state(&s).0, depth + 1, "the settled nets belong to the run's undo step");
         let _ = std::fs::remove_dir_all(&directory);
     }
 

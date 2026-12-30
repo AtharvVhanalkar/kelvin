@@ -5,7 +5,7 @@ use crate::kiid::Kiid;
 
 use super::commit::Picker;
 use super::design::DocId;
-use super::{Applied, Author, Draft, Engine, Named};
+use super::{Applied, Author, Draft, Engine, Named, pcb_commit, pcb_zone_damage};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Checkpoint {
@@ -322,5 +322,27 @@ impl Engine {
             return;
         }
         self.fold_undo_from(depth, label);
+    }
+
+    pub fn hold_nets(&mut self, hold: bool) {
+        self.design.holds_nets = hold;
+    }
+
+    pub fn settle_nets_since(&mut self, depth: usize) {
+        if self.undo.len() <= depth || self.drafting.is_some() || self.view_only || !self.redo.is_empty() {
+            return;
+        }
+        let Some((label, author)) = self.undo.last().map(|entry| (entry.label.clone(), entry.author.clone())) else { return };
+        let pickers = pcb_commit::settle_every_net(&mut self.design);
+        if pickers.is_empty() {
+            return;
+        }
+        let diff = self.diff(&pickers);
+        let clean = self.record(&pickers, &diff);
+        let before = self.dirty_zones.clone();
+        pcb_zone_damage::mark_dirty(&self.design, &pickers, &mut self.dirty_zones);
+        let dirty = Dirty::between(before, self.dirty_zones.clone());
+        self.edits.note(self.revision, Some(author.clone()), &label, &diff);
+        self.push_entry(label, author, pickers, Named::default(), dirty, clean);
     }
 }

@@ -1,4 +1,4 @@
-# Editor workflow 0.3.3
+# Editor workflow, released in 0.3.2
 
 The owner approved the 12 before-and-after workflows on 29 December. Integration starts at b670284999 on ux/editor-feel-033. The shared main checkout is behind upstream and contains unrelated work. Leave it untouched. The approved scope, 80 released captures, 12 concepts, input events and plugin worksheet are in the original checkout under output/feel-033.
 
@@ -213,3 +213,9 @@ The owner rejected the new header and approved the rest. The released header is 
 - a_supply_pad_facing_its_capacitors_same_layer_pour_gets_a_real_rail fails here and on main. The cause is not known.
 
 Not merged and not pushed. A release needs the owner's word.
+
+## Two faults before the merge, 30 December
+
+ReplicateLayout left 7 of 516 tracks on another net than KiCad. Each API commit gave tracks their net again while the script was still laying copper, and KiCad does that once, after the script. A live plugin's requests now hold the nets, and one settling commit at the end joins the plugin's single Undo step. The replay in the Linux lab (`p5-live.py`, `p5-cmp.py`) gives 516 against 516 tracks with 0 differences. With the hold switched off the same replay gives 7. The 85 edits undo as one step.
+
+`a_supply_pad_facing_its_capacitors_same_layer_pour_gets_a_real_rail` failed on main since 08b525a692. The short feed ended with its centre on the edge of the pour at x = 103 mm, so half of its tip lay outside the copper. It still connected. A pour exit now takes an end whose whole tip lies in copper when there is one. The assertion no longer names one exact end point: it checks the width, the start at the pad and a tip that lies in the pour. The check on open connections is unchanged.
