@@ -752,7 +752,7 @@
 		)
 		(embedded_fonts no)
 	)
-	(footprint "Connector_JST:JST_PH_S4B-PH-K_1x04_P2.00mm_Horizontal"
+	(footprint "Relay:JST_PH_S4B-PH-K_1x04_P2.00mm_Horizontal"
 		(layer "F.Cu")
 		(uuid "f733bca8-0361-4f2f-85e5-9ed6b95779e5")
 		(at 134.5 98 90)
@@ -849,7 +849,7 @@
 		)
 		(fp_line
 			(start -2.06 -1.46)
-			(end -2.06 6.36)
+			(end -2.06 5.1)
 			(stroke
 				(width 0.12)
 				(type solid)
@@ -919,7 +919,7 @@
 		)
 		(fp_line
 			(start 5.5 2)
-			(end 5.5 6.36)
+			(end 5.5 5.1)
 			(stroke
 				(width 0.12)
 				(type solid)
@@ -939,7 +939,7 @@
 		)
 		(fp_line
 			(start -0.3 4.1)
-			(end -0.3 6.36)
+			(end -0.3 5.1)
 			(stroke
 				(width 0.12)
 				(type solid)
@@ -949,7 +949,7 @@
 		)
 		(fp_line
 			(start -0.8 4.1)
-			(end -0.8 6.36)
+			(end -0.8 5.1)
 			(stroke
 				(width 0.12)
 				(type solid)
@@ -958,7 +958,7 @@
 			(uuid "85b03786-6c4e-4c40-b0ea-d666fafcaef7")
 		)
 		(fp_line
-			(start 8.06 6.36)
+			(start 8.06 5.1)
 			(end 8.06 -1.46)
 			(stroke
 				(width 0.12)
@@ -968,7 +968,7 @@
 			(uuid "9e7ec5d2-6a46-4ccd-9be9-7f84a59f810f")
 		)
 		(fp_line
-			(start 0.5 6.36)
+			(start 0.5 5.1)
 			(end 0.5 2)
 			(stroke
 				(width 0.12)
@@ -978,8 +978,8 @@
 			(uuid "ed10a7fc-0846-42c7-938c-17fedeb46892")
 		)
 		(fp_line
-			(start -2.06 6.36)
-			(end 8.06 6.36)
+			(start -2.06 5.1)
+			(end 8.06 5.1)
 			(stroke
 				(width 0.12)
 				(type solid)
@@ -1209,6 +1209,50 @@
 		(fill no)
 		(layer "Edge.Cuts")
 		(uuid "a8a88e1c-b194-460e-89f8-712de3b760fa")
+	)
+	(gr_text "GND"
+		(at 107.5 90.34 0)
+		(layer "F.SilkS")
+		(uuid "e41af41d-573b-4fae-b29f-ae01f19a94d2")
+		(effects
+			(font
+				(size 0.85 0.85)
+				(thickness 0.15)
+			)
+		)
+	)
+	(gr_text "D-"
+		(at 107.5 92.88 0)
+		(layer "F.SilkS")
+		(uuid "bfa509a3-d964-4f36-94e8-dd38625add69")
+		(effects
+			(font
+				(size 0.85 0.85)
+				(thickness 0.15)
+			)
+		)
+	)
+	(gr_text "D+"
+		(at 107.5 95.42 0)
+		(layer "F.SilkS")
+		(uuid "7b8b3552-0ce4-4f39-8a0f-7738b2513dc2")
+		(effects
+			(font
+				(size 0.85 0.85)
+				(thickness 0.15)
+			)
+		)
+	)
+	(gr_text "5V"
+		(at 107.5 97.96 0)
+		(layer "F.SilkS")
+		(uuid "b58d43f3-017d-41d7-965f-59d25c824699")
+		(effects
+			(font
+				(size 0.85 0.85)
+				(thickness 0.15)
+			)
+		)
 	)
 	(gr_text "01    USB 2.0"
 		(at 120 106 0)
