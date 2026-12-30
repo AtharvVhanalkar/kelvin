@@ -70,13 +70,10 @@ pub(super) fn redraw(s: &mut State) {
         return;
     }
     p.canvas.pending = false;
-    let original = p.pose();
+    let mut a = p.loaded.assembly.clone();
     if let Some(pose) = p.canvas.preview {
-        p.set_pose(pose);
-    }
-    let a = p.loaded.assembly.clone();
-    if let Some(pose) = original {
-        p.set_pose(pose);
+        if p.selected < a.boards.len() { a.place_board(p.selected, pose); }
+        else if let Some(part) = a.things.iter_mut().flat_map(|t| &mut t.places).nth(p.selected-a.boards.len()) { *part = pose; }
     }
     let shot = p.canvas.shot(p);
     let wake = s.waker.clone();

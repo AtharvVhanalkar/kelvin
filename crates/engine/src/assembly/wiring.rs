@@ -223,15 +223,15 @@ pub fn check(loaded: &Loaded) -> Report {
             continue;
         }
         if let Some(issue) = conflict(&trace, &pins, &mapped) {
-            if issue.kind == Kind::SwappedPair
+            if matches!(issue.kind, Kind::SwappedPair | Kind::SignalMismatch)
                 && let [Place::Pin(a), Place::Pin(b)] = issue.places.as_slice()
             {
-                let key = (a.part.clone(), b.part.clone(), pins[a].label(), pins[b].label());
-                let opposite = (a.part.clone(), b.part.clone(), pins[b].label(), pins[a].label());
+                let key = (issue.kind == Kind::SwappedPair, a.part.clone(), b.part.clone(), pins[a].label(), pins[b].label());
+                let opposite = (issue.kind == Kind::SwappedPair, a.part.clone(), b.part.clone(), pins[b].label(), pins[a].label());
                 if let Some(index) = swaps.remove(&opposite) {
                     let first: &mut Finding = &mut report.findings[index];
                     first.places.extend_from_slice(&issue.places);
-                    first.message.push_str(&format!(" {} meets {}.", describe(a, &pins), describe(b, &pins)));
+                    first.message = format!("{} and {} are crossed. Swap pins {} and {} on {}.",match &first.places[0] { Place::Pin(p)=> p,_=>unreachable!() },a,b.pin,match &first.places[1] { Place::Pin(p)=> &p.pin,_=>unreachable!() },b.part);
                     continue;
                 }
                 swaps.insert(key, report.findings.len());

@@ -84,7 +84,9 @@ impl Product {
                     report.findings.push(missing.clone());
                 }
             }
-            let changes = revision::changes(&loaded, &report);
+            let mut changes = revision::changes(&loaded, &report);
+            changes.retain(|change| !report.findings.iter().any(|issue| change.places == issue.places && change.message.ends_with(&issue.message)
+                || change.kind == Kind::ConnectionChanged && matches!(issue.kind, Kind::SwappedPair | Kind::SignalMismatch) && issue.places.len() == 4 && change.places.iter().all(|pin| issue.places.contains(pin))));
             if send.send((report, changes, scene)).is_ok()
                 && let Some(wake) = wake
             {
@@ -100,7 +102,9 @@ impl Product {
 
     fn set_pose(&mut self, pose: Pose) {
         let a = &mut self.loaded.assembly;
-        if let Some(p) = a.boards.iter_mut().map(|b| &mut b.pose).chain(a.things.iter_mut().flat_map(|t| t.places.iter_mut())).nth(self.selected) {
+        if self.selected < a.boards.len() {
+            a.place_board(self.selected,pose);
+        } else if let Some(p) = a.things.iter_mut().flat_map(|t| t.places.iter_mut()).nth(self.selected-a.boards.len()) {
             *p = pose;
         }
     }
@@ -416,8 +420,10 @@ fn scene(s: &mut State, name: &str) {
                 let (first, rest) = link.pins.split_at_mut(1);
                 std::mem::swap(&mut first[0][1], &mut rest[0][1]);
             }
-            if let Some(board) = p.loaded.assembly.boards.get_mut(1) {
-                board.pose.at[0] = 0.;
+            if let Some(board) = p.loaded.assembly.boards.get(1) {
+                let mut pose = board.pose;
+                pose.at[0] = 0.;
+                p.loaded.assembly.place_board(1,pose);
             }
             p.start(None);
         }
