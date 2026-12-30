@@ -22,4 +22,19 @@ On the same filled outlines, five interleaved runs compared all triangle indices
 
 Main already shares fills and triangulations. The proposed flight table accepts a digest without comparing geometry. The island update checks only outline count and triangulation validity. Neither proves that the geometry still matches. Omitted both, the second connector grid and the broader Clipper, clearance and scheduling changes. The retained grid serves both triangulation and polygon connection.
 
-KiCad refilled all five copied demos including Pic Programmer. Source checks passed 11/11. Workspace checks, engine tests, oracle comparison and full refill timings pending.
+Five interleaved optimised runs measured fill_board_zones on parsed boards. Peak RSS includes parsing and writing. Measurements ran on cores 0 to 5 with the test build on 6 and 7.
+
+| Board | Rayon threads | Median fill, ms | Median peak RSS, KiB |
+|---|---:|---:|---:|
+| Video | 1 | 1471.673 to 1405.597 | 117520 to 124088 |
+| Video | 4 | 675.147 to 674.080 | 230728 to 218936 |
+| VME-WREN | 4 | 6957.065 to 6496.170 | 1069716 to 1028220 |
+| Jetson | 4 | 4056.951 to 3676.222 | 736424 to 756012 |
+
+All 20 timed pairs matched byte for byte. Five boards also matched before and after at one and eight threads, and across thread counts. VME-WREN and RoyalBlue needed one baseline save first because repeated loads assigned new UUIDs to fields. No bytes were stripped.
+
+KiCad refilled five copied demos. zones-compare failed on 5 of 529 zones. Pic Programmer and VME-WREN matched. Video differed on In1.Cu and In2.Cu, Jetson on B.Cu and In2.Cu, RoyalBlue on F.Cu. Maximum vertex distance was 1 nm. Comparing both sets of saved files to the same KiCad references gave identical differences in the same five zones. Saved teardrops were already in file order, so the saved-file comparison skipped the in-memory teardrop sort.
+
+The workspace check passed with two jobs after the concurrent optimised build and check exhausted swap and I interrupted the check. Source checks passed 11/11 and engine integration tests passed 53/53. Engine unit tests passed 2,076, failed 1 and ignored 101. The failing test was core::board_only_tests::no_query_or_command_panics_on_a_project_without_a_board_issue_17. It failed again alone. Both the untouched 06cc38abdb CLI and the combined CLI panic at core/design.rs:241 when board_layers.set_track_direction runs on pic_sockets.kicad_sch alone. Left that unrelated command unchanged.
+
+Evidence covers these Linux demos. The full corpus and other platforms remain unverified.
