@@ -246,7 +246,9 @@ pub(crate) fn parse<T: serde::de::DeserializeOwned>(op: &str, args: Value) -> Re
             });
             if let Some(name) = culprit && !failure.cause.starts_with(&format!("`{name}`")) {
                 failure.cause = format!("`{name}`: {}", failure.cause);
-                if let Some(detail) = failure.detail.as_mut() && detail.problems.is_empty() {
+                if let Some(detail) = failure.detail.as_mut()
+                    && detail.problems.is_empty()
+                {
                     detail.total = Some(1);
                     detail.problems.push(Problem::new(name, ProblemKind::InvalidValue, &failure.cause));
                 }
