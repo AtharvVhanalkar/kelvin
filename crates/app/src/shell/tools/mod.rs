@@ -165,7 +165,7 @@ pub struct Tools {
     sizes: Option<size_card::SizeCard>,
     rotate: Option<Box<rotate_card::RotateCard>>,
     snap_grid: Option<Box<snap_grid::SnapGrid>>,
-    view_angle: Option<view_angle::ViewAngle>,
+    view_angle: Option<Box<view_angle::ViewAngle>>,
     view_reset: Option<view_angle::Reset>,
     pair_card: bool,
     pair_picker: Option<pair_card::Side>,

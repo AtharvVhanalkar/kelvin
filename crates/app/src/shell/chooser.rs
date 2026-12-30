@@ -154,7 +154,7 @@ impl Chooser {
 }
 
 fn dock(s: &mut State, next: Option<Chooser>) {
-    super::dock::keeping_still(s, |s| s.chooser = next);
+    super::dock::keeping_still(s, |s| s.chooser = next.map(Box::new));
     super::workspace::split::settle(s);
 }
 
@@ -181,7 +181,7 @@ pub fn open_for_field(s: &mut State, field: &'static str) {
     if s.engine.is_none() {
         return;
     }
-    s.chooser = Some(Chooser { footprints: true, for_field: Some(field), ..Chooser::new(false) });
+    s.chooser = Some(Box::new(Chooser { footprints: true, for_field: Some(field), ..Chooser::new(false) }));
     check_libraries(s, LibraryKind::Footprint);
     search_again(s);
 }
@@ -209,7 +209,7 @@ pub fn open_blocks(s: &mut State, sheet: bool) {
         })
         .collect();
     tools::selection_tool(s);
-    s.chooser = Some(Chooser { blocks: Some(Blocks { sheet, pool }), ..Chooser::new(false) });
+    s.chooser = Some(Box::new(Chooser { blocks: Some(Blocks { sheet, pool }), ..Chooser::new(false) }));
     search_again(s);
 }
 
@@ -253,12 +253,12 @@ pub fn open_unfold(s: &mut State) {
         return;
     }
     tools::selection_tool(s);
-    s.chooser = Some(Chooser { unfold: Some(Unfold { bus, at, members }), ..Chooser::new(false) });
+    s.chooser = Some(Box::new(Chooser { unfold: Some(Unfold { bus, at, members }), ..Chooser::new(false) }));
     search_again(s);
 }
 
 pub fn search_again(s: &mut State) {
-    let searched = s.chooser.as_ref().filter(|chooser| chooser.blocks.is_none() && chooser.unfold.is_none() && !chooser.filter.text.trim().is_empty()).map(Chooser::kind);
+    let searched = s.chooser.as_deref().filter(|chooser| chooser.blocks.is_none() && chooser.unfold.is_none() && !chooser.filter.text.trim().is_empty()).map(Chooser::kind);
     if let Some(kind) = searched {
         ensure_loading(s, kind);
     }
@@ -487,7 +487,7 @@ fn browse(libraries: &LibraryManager, history: &[String], expanded: &[String]) -
 }
 
 pub fn expand_all(s: &mut State, expand: bool) -> bool {
-    if !s.chooser.as_ref().is_some_and(Chooser::browsing) {
+    if !s.chooser.as_deref().is_some_and(Chooser::browsing) {
         return false;
     }
     if expand {
@@ -695,13 +695,13 @@ pub fn close(s: &mut State) {
 }
 
 pub fn dismiss_dock(s: &mut State) {
-    if s.chooser.as_ref().is_some_and(Chooser::docked) {
+    if s.chooser.as_deref().is_some_and(Chooser::docked) {
         close(s);
     }
 }
 
 pub fn escape_dock(s: &mut State) -> bool {
-    if s.ui.palette_open || s.palette.menu.is_some() || !s.chooser.as_ref().is_some_and(Chooser::docked) {
+    if s.ui.palette_open || s.palette.menu.is_some() || !s.chooser.as_deref().is_some_and(Chooser::docked) {
         return false;
     }
     if !super::chooser_online::cancel(s) {

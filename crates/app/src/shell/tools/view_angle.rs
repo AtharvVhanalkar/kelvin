@@ -90,7 +90,7 @@ pub fn open(s: &mut State) {
     let before = s.bookmark(BOARD);
     let mut input = TextEdit::new(label(s.canvases[BOARD].rotation_deg).trim_end_matches('\u{b0}'));
     input.set_selection(0, input.text.len());
-    s.tools.view_angle = Some(ViewAngle { input, before, reset: s.tools.view_reset, pivot, invalid: false, focus: true });
+    s.tools.view_angle = Some(Box::new(ViewAngle { input, before, reset: s.tools.view_reset, pivot, invalid: false, focus: true }));
 }
 
 pub fn close(s: &mut State) {

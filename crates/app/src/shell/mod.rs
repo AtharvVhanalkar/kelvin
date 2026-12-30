@@ -476,7 +476,7 @@ pub struct State {
     Tab pub gerbview: Box<gerbview::Gerbview>,
     Tab pub footprint_editor: Box<footprint_editor::FootprintEditor>,
     Tab pub symbol_editor: Box<symbol_editor::SymbolEditor>,
-    Tab pub chooser: Option<chooser::Chooser>,
+    Tab pub chooser: Option<Box<chooser::Chooser>>,
     Tab pub design_blocks: Option<Box<design_blocks::Panel>>,
     Tab pub sheet_pin: Option<sheet_pin::Prompt>,
     Tab pub confirm: confirm::Confirm,
