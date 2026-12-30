@@ -146,6 +146,8 @@ def run_plugin(options, rest):
     print("KELVIN-PLUGIN-RETURNED", file=sys.stderr, flush=True)
     if application is not None:
         _keep_windows_open(application)
+        if path:
+            pcbnew.SaveBoard(path, board, True)
     return 0
 
 
