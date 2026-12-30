@@ -140,6 +140,13 @@ fn zone_fill_toggle_regression() {
         assert_eq!(zone_entries[0].actions.len(), 3);
         let expected_keys = if primary.is_empty() { (MD_SHIFT | 'Q' as i32, 0) } else { ('Q' as i32, MD_SHIFT | 'Q' as i32) };
         assert_eq!((zone_entries[0].edit_keycode, zone_entries[0].edit_keycode_alt), expected_keys);
+        editor.store = store.clone();
+        let row = store.get_sections().iter().enumerate().find_map(|(section, keys)| keys.hot_keys.iter().position(|key| key.actions == zone_entries[0].actions).map(|key| (section, key))).unwrap();
+        for undo in [|editor: &mut Editor, row| editor.undo_changes(row), |editor: &mut Editor, _| editor.reset_all(false)] {
+            undo(&mut editor, row);
+            let kept = &editor.store.get_sections()[row.0].hot_keys[row.1];
+            assert_eq!((kept.edit_keycode, kept.edit_keycode_alt), expected_keys, "undo keeps a key saved under an old name");
+        }
         let imported: Vec<_> = editor.store.get_sections().iter().flat_map(|section| &section.hot_keys).filter(|key| key.actions.iter().any(|&index| editor.store.actions[index].action.name == id)).collect();
         assert_eq!(imported.len(), 1);
         assert_eq!((imported[0].edit_keycode, imported[0].edit_keycode_alt), (zone_entries[0].edit_keycode, zone_entries[0].edit_keycode_alt));

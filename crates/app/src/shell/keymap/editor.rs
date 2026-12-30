@@ -334,9 +334,9 @@ impl Editor {
     }
 
     pub fn undo_changes(&mut self, at: (usize, usize)) {
-        let bound = self.store.actions[self.action_index(at)];
-        self.change_hotkey(at, bound.hot_key, false);
-        self.change_hotkey(at, bound.hot_key_alt, true);
+        let (key, alternate) = self.store.original_keys(&self.store.get_sections()[at.0].hot_keys[at.1]);
+        self.change_hotkey(at, key, false);
+        self.change_hotkey(at, alternate, true);
     }
 
     pub fn restore_defaults(&mut self, at: (usize, usize)) {
