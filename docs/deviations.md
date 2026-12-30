@@ -139,6 +139,18 @@ Each lane edits only its own section, so that merges stay clean.
 
 ## Lane shell
 
+### A malformed measurement must leave the drawing alone
+
+- **Lane** shell, editor workflow
+- **Reason class** loses or corrupts work
+- **KiCad source** `common/widgets/unit_binder.cpp`, lines 633 to 657 and 682 to 709, `common/eda_units.cpp`, lines 603 to 705, and `common/libeval/numeric_evaluator.cpp`, lines 449 to 533.
+- **KiCad behavior** When evaluation fails, the unit binder passes the original text to the converter. The converter reads a leading number and the beginning of a unit name. An unsupported unit can also have a conversion factor of zero.
+- **Kelvin behavior** `NumericEvaluator::checked_value` checks the tokens, unit factors and finite result only for interactive entry. `crates/app/src/measurement.rs` accepts an explicit literal only when the entire number and suffix are valid. The Inspector retains the draft and focus on error. Length and delay entry use the same check.
+- **Why** In a disposable pic_programmer project, typing `4x#` in Position X and then opening Checks moved C1 from 110.49 mm to 4 mm. Typing `35ps` set the coordinate to zero. Both moves reached the saved board.
+- **Test** The extended `a_coordinate_shows_and_takes_values_relative_to_the_display_origin_with_inverted_axes` failed on `4x#` before the change. The [input replay](progress/feel033.md#measurement-entry) checks saved designs.
+- **Outputs** No change to the file parsers, writers, units used by jobs, geometry or plot formats. A refused entry issues no command. Accepted edits go through the existing property conversion and engine transaction.
+- **Decided** 30 December 2026 by the orchestrator.
+
 ### Import of a PADS Logic schematic with the extension `.asc`
 
 - Lane: shell (the detection is in `crates/engine/src/import/schematic_format.rs`; the routing is in the app; lane interchange owns the importers)
