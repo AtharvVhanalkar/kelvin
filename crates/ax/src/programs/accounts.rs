@@ -30,7 +30,7 @@ pub fn profile_id(agent: &Agent) -> Option<&str> {
     if agent.configured {
         return None;
     }
-    let dir = Path::new(&agent.env.first().filter(|(key, _)| key != "PATH")?.1);
+    let dir = Path::new(&agent.profile_env().first()?.1);
     let root = if agent.like == Like::OpenCode { dir.parent()? } else { dir };
     root.file_name()?.to_str().filter(|id| valid_id(id))
 }
@@ -149,14 +149,14 @@ pub fn sign_in(agent: &Agent) -> Option<String> {
     };
     let program = quote(agent.program.to_str()?);
     let mut allowed = agents::PASSED_ENV.to_vec();
-    if agent.env.iter().all(|(key, _)| key == "PATH") {
+    if agent.profile_env().is_empty() {
         allowed.extend_from_slice(agent.like.own_variables());
     }
     let mut command = String::new();
     if cfg!(windows) {
         let keys = allowed.iter().map(|key| quote(key)).collect::<Vec<_>>().join(",");
         let mut body = format!("Get-ChildItem Env: | Where-Object {{ $_.Name -notin @({keys}) -and $_.Name -notlike 'LC_*' }} | Remove-Item; ");
-        for (key, value) in agent.env.iter().filter(|(key, _)| key != "PATH") {
+        for (key, value) in agent.profile_env() {
             body.push_str(&format!("$env:{key}={}; ", quote(value)));
         }
         command.push_str("pwsh -NoProfile -Command ");
@@ -166,7 +166,7 @@ pub fn sign_in(agent: &Agent) -> Option<String> {
         for key in allowed {
             command.push_str(&format!(r#"${{{key}+"{key}=${key}"}} "#));
         }
-        for (key, value) in agent.env.iter().filter(|(key, _)| key != "PATH") {
+        for (key, value) in agent.profile_env() {
             command.push_str(&format!("{key}={} ", quote(value)));
         }
         command.push_str(&program);
@@ -190,7 +190,7 @@ pub fn status(agent: &Agent) -> Status {
     cmd
         .stdout(if claude { Stdio::piped() } else { Stdio::null() })
         .stderr(if claude { Stdio::null() } else { Stdio::piped() });
-    if let Some(dir) = agent.env.first().filter(|(key, _)| key != "PATH").and_then(|(_, value)| Path::new(value).parent()) {
+    if let Some(dir) = agent.profile_env().first().and_then(|(_, value)| Path::new(value).parent()) {
         cmd.current_dir(dir);
     } else if let Some(dir) = std::env::home_dir() {
         cmd.current_dir(dir);
