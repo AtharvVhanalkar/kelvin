@@ -73,6 +73,7 @@ fn build(sheets: &Sheets, proposed: Proposed, colors: Vec<(i32, Color4d)>, eesch
 impl State {
     pub(in crate::shell) fn reveal_proposal(&mut self) {
         let Some(pending) = self.agents.pending.as_ref() else { return };
+        self.agent_bar.preview_off = None;
         let sheet = self.schematic().zip(self.sheets.as_ref()).and_then(|(design, sheets)| sheets.holding(design, &pending.changed));
         if let Some(index) = sheet {
             self.set_view(View::Schematic);

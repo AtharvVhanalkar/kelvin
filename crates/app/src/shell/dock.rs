@@ -336,6 +336,9 @@ pub fn resolved(s: &State, window: [f32; 2], rail: f32) -> Resolved {
         }
         return resolved;
     }
+    if resolved.inspector == 0.0 && resolved.sidebar == 0.0 && super::agentbar::review_in_dock(s) {
+        resolved.inspector = layout.checks_w.clamp(CHECKS_MIN, INSPECTOR_MAX).min(window[0]);
+    }
     chat::reserve(s, window[0], resolved)
 }
 
@@ -756,11 +759,29 @@ fn schematic_stack(s: &State, width: f32, room: f32) -> El {
     stack
 }
 
+fn review_on_left(s: &State, frame: &Frame) -> bool {
+    frame.sidebar > 0.0 && (frame.inspector == 0.0 || !properties::can_give_way(s)) && super::agentbar::review_in_dock(s)
+}
+
 pub fn left(s: &State, frame: &Frame) -> Option<El> {
     if frame.sidebar <= 0.0 {
         return None;
     }
     let c = &s.theme.c;
+    let body = if review_on_left(s, frame) { super::agentbar::review_panel(s)? } else { sidebar_contents(s, frame) };
+    Some(
+        el()
+            .key("sidebar")
+            .pin(Some(0.0), Some(0.0), None, Some(0.0))
+            .w(frame.sidebar)
+            .fill(c.panel)
+            .border_sides([0.0, 0.5, 0.0, 0.0], c.rule)
+            .clip_rounded(0.0)
+            .child(col().key("sidebar-body").pin(None, Some(0.0), Some(0.0), Some(0.0)).w(frame.sidebar).pt(BAR_H).min_w(0.0).child(body)),
+    )
+}
+
+fn sidebar_contents(s: &State, frame: &Frame) -> El {
     let content_h = frame.free()[3] + frame.dock;
     let width = frame.sidebar;
     let route = super::tools::route::inspector(s);
@@ -796,7 +817,7 @@ pub fn left(s: &State, frame: &Frame) -> Option<El> {
             View::Symbol => col().grow(1.0).min_h(96.0).min_w(0.0).child(symbol_editor::panel(s, content_h)),
         }
     };
-    let body = if matches!(s.ui.view, View::Board | View::Schematic) && (!s.vcs.open || files::chosen(s)) {
+    if matches!(s.ui.view, View::Board | View::Schematic) && (!s.vcs.open || files::chosen(s)) {
         let upper = if let Some((route, _)) = route {
             col().grow(1.0).min_h(0.0).child(body).child(route)
         } else {
@@ -805,17 +826,7 @@ pub fn left(s: &State, frame: &Frame) -> Option<El> {
         inspector::navigator(s, width, content_h, upper)
     } else {
         body
-    };
-    Some(
-        el()
-            .key("sidebar")
-            .pin(Some(0.0), Some(0.0), None, Some(0.0))
-            .w(frame.sidebar)
-            .fill(c.panel)
-            .border_sides([0.0, 0.5, 0.0, 0.0], c.rule)
-            .clip_rounded(0.0)
-            .child(col().key("sidebar-body").pin(None, Some(0.0), Some(0.0), Some(0.0)).w(width).pt(BAR_H).min_w(0.0).child(body)),
-    )
+    }
 }
 
 pub fn right(s: &State, frame: &Frame) -> Option<El> {
@@ -827,6 +838,7 @@ pub fn right(s: &State, frame: &Frame) -> Option<El> {
     if chat::shown(s) && !snap_grid::showing(s) { return Some(chat::panel(s, frame.inspector, content_h)); }
     let tabbed = properties::docked(s);
     let body = snap_grid::panel(s).unwrap_or_else(|| match s.ui.view {
+        _ if super::agentbar::review_in_dock(s) && !review_on_left(s, frame) => super::agentbar::review_panel(s).expect("a pending edit has a review"),
         _ if tabbed => properties::column(s, frame.inspector, content_h),
         _ if checks_open(s) && s.xray_open() => super::xray::panel(s, frame.inspector, content_h),
         View::Board | View::Schematic if checks_open(s) && s.versions_open() => super::versions::panel(s, frame.inspector, content_h),

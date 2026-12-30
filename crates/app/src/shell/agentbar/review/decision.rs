@@ -11,7 +11,7 @@ enum Decision {
 }
 
 pub(in crate::shell) fn reset_review(s: &mut State) {
-    s.agent_bar.issue_at = 0;
+    s.agent_bar.issue_at = None;
     s.agent_bar.preview_off = None;
     if agentbar::edits_open(s) {
         s.agent_bar.menu = None;
@@ -52,19 +52,42 @@ pub(in crate::shell) fn accept_or_review(s: &mut State) {
     }
 }
 
+pub(super) fn after_review(s: &State) -> Option<El> {
+    if !matches!(decision(s), Decision::Review(_)) || !agentbar::edits_open(s) {
+        return None;
+    }
+    let action = Action::AcceptProposal;
+    let accept = action_button_if(s, "agent-accept", "Accept", action, false, true, !s.view_only());
+    Some(if s.view_only() { accept.help(kelvin_engine::core::VIEW_ONLY) } else { accept.help("Accept this change").help_keys(s.keymap.caps(action)) })
+}
+
 pub(super) fn primary(s: &State, compact: bool) -> El {
     let state = decision(s);
     let button = |key: &'static str, label: &str| chrome::button(&s.theme.kit, key, label, chrome::Weight::Primary).on_press(|s: &mut State| s.run(Action::AcceptProposal));
     match state {
-        Decision::Review(n) if !agentbar::edits_open(s) => {
+        Decision::Review(n) => {
             let words = match n {
                 0 => "Review change".to_owned(),
                 1 => "Review 1 issue".to_owned(),
                 _ => format!("Review {n} issues"),
             };
-            button("agent-review-issues", &words)
+            if !agentbar::edits_open(s) {
+                return chrome::button(&s.theme.kit, "agent-review-issues", &words, chrome::Weight::Primary)
+                    .on_press(|s: &mut State| {
+                        if !agentbar::edits_open(s) { toggle_menu(s, Menu::Edits); }
+                    })
+                    .help("Review the change before accepting").help_keys(s.keymap.caps(Action::AcceptProposal));
+            }
+            if n == 0 {
+                return chrome::button(&s.theme.kit, "agent-hide-details", "Hide details", chrome::Weight::Secondary)
+                    .on_press(|s: &mut State| toggle_menu(s, Menu::Edits));
+            }
+            let next = s.agent_bar.issue_at.map_or(0, |index| (index + 1) % n);
+            let label = format!("Show issue {} of {n}", next + 1);
+            chrome::button(&s.theme.kit, "agent-show-issue", &label, chrome::Weight::Secondary)
+                .on_press_tx(move |s: &mut State, tx| reveal(s, tx, next, false))
         }
-        Decision::Ready | Decision::Review(_) | Decision::Refresh if s.view_only() => {
+        Decision::Ready | Decision::Refresh if s.view_only() => {
             action_button_if(s, "agent-accept", "Accept", Action::AcceptProposal, false, compact, false).help(kelvin_engine::core::VIEW_ONLY)
         }
         Decision::Refresh => button("agent-refresh", "Refresh preview"),
@@ -96,9 +119,6 @@ pub(in crate::shell) fn inspector(s: &State) -> Option<El> {
     let proposal = s.doc.agent.proposal.as_ref()?;
     if kind(s) != Kind::Edits || !matches!(s.ui.view, crate::shell::View::Board | crate::shell::View::Schematic) {
         return None;
-    }
-    if agentbar::edits_open(s) {
-        return details(s, 0.0, 0.0, true);
     }
     let c = &s.theme.c;
     let ghost = s.agents.ghost.as_ref();
@@ -152,7 +172,7 @@ pub(in crate::shell) fn inspector(s: &State) -> Option<El> {
                             .child(text(count.to_string()).font(ty::FIGURE).color(c.ink)),
                     );
                 }
-                let index = s.agent_bar.issue_at.min(new.len() - 1);
+                let index = s.agent_bar.issue_at.unwrap_or(0).min(new.len() - 1);
                 let issue = &new[index];
                 out = out
                     .child(el().h(1.0).fill(c.rule))
@@ -184,18 +204,56 @@ fn locate(s: &mut State, advance: bool) {
     if new.is_empty() {
         return;
     }
-    let index = (s.agent_bar.issue_at + usize::from(advance)) % new.len();
+    let index = (s.agent_bar.issue_at.unwrap_or(0) + usize::from(advance)) % new.len();
     show_issue(s, index);
 }
 
-pub(super) fn show_issue(s: &mut State, index: usize) {
+pub(in crate::shell) fn review_marker(s: &State) -> Option<kelvin_engine::geom::V2> {
+    let index = s.agent_bar.issue_at?;
+    if !matches!(decision(s), Decision::Review(_)) {
+        return None;
+    }
+    let Drc::Delta { new, .. } = &s.agents.ghost.as_ref()?.drc else { return None };
+    Some(new.get(index)?.at)
+}
+
+pub(super) fn keys(s: &mut State, ev: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
+    use rune::Key;
+    if ev.key == Key::Escape {
+        return agentbar::view::escape(s, tx);
+    }
+    if ev.mods != rune::Mods::default() || !tx.focused().is_some_and(|key| key == "proposal-lines" || key.starts_with("review-locate-")) {
+        return false;
+    }
+    let Decision::Review(n) = decision(s) else { return false };
+    if n == 0 { return false; }
+    let current = s.agent_bar.issue_at.unwrap_or(0).min(n - 1);
+    let index = match ev.key {
+        Key::Up => current.saturating_sub(1),
+        Key::Down => (current + 1).min(n - 1),
+        Key::Home => 0,
+        Key::End => n - 1,
+        _ => return false,
+    };
+    reveal(s, tx, index, true);
+    true
+}
+
+pub(super) fn reveal(s: &mut State, tx: &mut rune::Tx, index: usize, focus: bool) {
+    show_issue(s, index);
+    let key = format!("review-locate-{index}");
+    if focus { tx.focus(key.clone(), tx.by_keys()); }
+    tx.scroll_into_view(key);
+}
+
+fn show_issue(s: &mut State, index: usize) {
     if !matches!(decision(s), Decision::Review(_)) {
         return;
     }
     let Some(Drc::Delta { new, .. }) = s.agents.ghost.as_ref().map(|g| &g.drc) else { return };
     let Some(issue) = new.get(index) else { return };
     let at = issue.at;
-    s.agent_bar.issue_at = index;
+    s.agent_bar.issue_at = Some(index);
     s.agent_bar.preview_off = None;
     s.set_view(crate::shell::View::Board);
     let radius = kelvin_engine::geom::V2::new(2_000_000, 2_000_000);

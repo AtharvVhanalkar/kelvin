@@ -678,6 +678,9 @@ pub fn overlay(s: &State) -> Vec<El> {
             }
         }
     }
+    if let Some(at) = super::agentbar::review_marker(s) {
+        shape = super::attach::show::ring(shape, to_screen(s, at), c.error);
+    }
     let mut out = vec![canvas(shape).key("ghost-diff").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).transition(motion::at_once())];
     for (k, (was, now)) in ghost.moved.iter().enumerate() {
         let moved = (f64::from(now.anchor.x) - f64::from(was.anchor.x)).hypot(f64::from(now.anchor.y) - f64::from(was.anchor.y));

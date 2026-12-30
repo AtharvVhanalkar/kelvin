@@ -49,6 +49,9 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.first_run.is_some() {
         return crate::first_run::on_key(s, ev, tx);
     }
+    if tx.key_repeat() && s.doc.agent.proposal.is_some() && s.keymap.actions(ev, tx, s.area()).iter().any(|a| matches!(a, Action::AcceptProposal | Action::RejectProposal)) {
+        return true;
+    }
     if s.bots.shown && !s.ui.palette_open && !modal_open(s) && !s.confirm.is_open() { return bots::on_key(s, ev, tx); }
     if agentbar::tasks::shown(s) && !modal_open(s) && !s.confirm.is_open() { return agentbar::tasks::on_key(s, ev, tx); }
     if s.ui.feedback.history_open && ev.key == rune::Key::Escape {
@@ -70,6 +73,9 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let modal = modal_open(s);
     if ev.key == rune::Key::Escape && !modal && super::chooser::escape_dock(s) {
         return true;
+    }
+    if ev.key == rune::Key::Escape && agentbar::edits_open(s) && !modal && !s.ui.palette_open && s.palette.menu.is_none() && s.tools.active.is_none() {
+        return agentbar::view::escape(s, tx);
     }
     if ev.key == rune::Key::Escape && !modal && !s.ui.palette_open && s.native.running() {
         s.cancel_plugin_run();

@@ -5,7 +5,7 @@ The owner approved the 12 before-and-after workflows on 29 December. Integration
 ## In progress
 
 - Integrated selection, command search, clipboard placement, value traversal, input fixes, labels, View only, grouped Checks, safe grid alignment, Undo, draft recovery, [wiring and copper feedback](feel033-wiring.md), [routing and refill](feel033-routing.md), [placement](feel033-place.md) and [board rotation](feel033-rotation.md). Evidence and known limitations follow.
-- [Responsive panels and project view memory](feel033-workspace.md) work in single and split views. The title bar, coordinate parser and [first launch](feel033-start.md) have working passes. Finish proposal review, setup values and plugin tasks, then replay the integrated candidate.
+- [Responsive panels and project view memory](feel033-workspace.md) work in single and split views. The title bar, coordinate parser and [first launch](feel033-start.md) have working passes. The [proposal review](feel033-review.md) pass covers the keyboard, mouse and stale results. Finish startup writes, setup values and plugin tasks, then replay the integrated candidate.
 - Replay the saved inputs on b670284999 and the candidate using private demo copies. Record real screenshots, failed paths, accessibility output, checks and any platform limitations. A generated mockup does not prove behavior.
 
 ## Evidence
@@ -189,3 +189,7 @@ The Windows pc-entry-before replay exposed 13 incorrect files among 20 saves. Ty
 pc-entry-after produced 48/48 captures. verify_entry.py compared 35 saved boards. All 19 refusals showed feedback and retained the original board bytes. All 14 valid cases reached the expected position, angle or free text. Cancel and Undo each restored the original bytes. Inspected junk, bad-covered, bad-hide, bad-resume, bad-error, bad-fix, bad-undo and angle-input. Grade A for the field and error placement at 960 and 1440 points.
 
 The first schematic script tapped a row beyond the visible navigator and selected the drawing instead. Exclude bad-sheet from that run. In pc-strip1 the compact script opened Properties first. verify_strip.py checked 12 saves at 960 dark and 1440 light. Errors left J1 at 31.75 mm. A valid expression and correcting an error moved it to 100.25 mm. Escape and Undo returned 31.75 mm. Apart from the existing automatic 20260101 to 20260306 format upgrade and line endings, every character in the eight refusal, cancellation and Undo files matches the untouched input. Inspected sch-error-960 and sch-error-1440, grade A.
+
+## Reviewing agent edits
+
+[Review and acceptance](feel033-review.md) now keep the proposal pending on double-click, key repeat and Esc. The list sits beside the board and shows a marker at each chosen issue. Windows passed 94 plus 70 scenes and 12 comparisons of the drawing area. The 78 selected tests passed, with three ignored.

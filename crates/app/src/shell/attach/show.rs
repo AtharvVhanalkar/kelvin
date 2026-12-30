@@ -111,13 +111,14 @@ pub(super) fn stroke(shape: Shape, points: &[[f32; 2]], closed: bool, color: run
     shape.stroke_with(points.to_vec(), closed, LINE + 2.0 * HALO, LineCap::Round, halo).stroke_with(points.to_vec(), closed, LINE, LineCap::Round, color)
 }
 
-fn ring(at: [f32; 2]) -> Vec<[f32; 2]> {
-    (0..RING_STEPS)
+pub(in crate::shell) fn ring(shape: Shape, at: [f32; 2], color: rune::Color) -> Shape {
+    let points: Vec<_> = (0..RING_STEPS)
         .map(|k| {
             let t = std::f32::consts::TAU * k as f32 / RING_STEPS as f32;
             [at[0] + RING * t.cos(), at[1] + RING * t.sin()]
         })
-        .collect()
+        .collect();
+    stroke(shape, &points, true, color)
 }
 
 pub(super) struct Placed {
@@ -180,7 +181,7 @@ pub(in crate::shell) fn drawn(s: &State, held: &[MarkDraw], to: impl Fn(V2) -> [
         match &mark.kind {
             MarkKind::At(at) => {
                 let at = to(*at);
-                shape = stroke(shape, &ring(at), true, color);
+                shape = ring(shape, at, color);
                 tags.push(tag(s, room, &mut placed, key, at, [RING + 6.0, -(RING + 6.0)], &mark.label, color));
             }
             MarkKind::Line(a, b) => {

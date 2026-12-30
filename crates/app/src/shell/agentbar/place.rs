@@ -57,7 +57,6 @@ pub(super) fn popover(s: &State, line: Line, width: f32, room: f32) -> Option<El
         Menu::Provider => at_start(super::super::chrome::scrolled(menus::provider(s, width).max_h(room))),
         Menu::Mode => row().w_full().justify_end().child(menus::mode(s, width)),
         Menu::History => at_start(answer::history(s, width, room)),
-        Menu::Edits if review::beside_canvas(s) => return None,
         Menu::Edits => at_start(review::details(s, width, room, false)?),
     })
 }
@@ -80,7 +79,7 @@ fn stack(s: &State, frame: &Frame) -> Option<El> {
         .w(width)
         .gap(space::BUTTON_GAP)
         .children(problem)
-        .children(popover(s, line, width, room))
+        .children(if review::review_in_dock(s) { None } else { popover(s, line, width, room) })
         .child(pill)
         .on_key(|s: &mut State, ev: &rune::KeyEvent, tx: &mut rune::Tx| {
             if ev.key != Key::Escape || (line::of(s) == Line::Review && s.agent_bar.menu.is_none()) {

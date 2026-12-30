@@ -18,7 +18,7 @@ use super::{Menu, toggle_menu, waiting};
 use crate::theme::{Colors, radius, text as ty};
 
 mod decision;
-pub(in crate::shell) use decision::{accept_or_review, inspector, reset_review};
+pub(in crate::shell) use decision::{accept_or_review, inspector, reset_review, review_marker};
 
 pub(super) const DETAILS_W: f32 = 480.0;
 const CAPS_FROM: f32 = 400.0;
@@ -254,11 +254,19 @@ fn outside(s: &State) -> bool {
     s.agents.pending.as_ref().is_some_and(|pending| pending.reply.is_some() && s.outside_agent(pending.session))
 }
 
-pub(super) fn beside_canvas(s: &State) -> bool {
-    crate::shell::dock::properties::can_give_way(s)
-        && crate::shell::frame::Frame::of(s, s.ui.window_size).inspector > 0.0
+pub(in crate::shell) fn review_in_dock(s: &State) -> bool {
+    super::edits_open(s)
+        && s.doc.agent.proposal.is_some()
         && kind(s) == Kind::Edits
         && matches!(s.ui.view, crate::shell::View::Board | crate::shell::View::Schematic)
+        && crate::shell::dock::properties::docked(s)
+        && crate::shell::chooser::panel_width(s).is_none()
+        && !crate::shell::tools::snap_grid::showing(s)
+        && !super::tasks::shown(s)
+}
+
+pub(in crate::shell) fn review_panel(s: &State) -> Option<El> {
+    details(s, 0.0, 0.0, true)
 }
 
 pub(super) fn details(s: &State, width: f32, room: f32, docked: bool) -> Option<El> {
@@ -278,9 +286,10 @@ pub(super) fn details(s: &State, width: f32, room: f32, docked: bool) -> Option<
         Some(Change::Calls(_)) | None => proposal.files.min(count),
         _ => count,
     };
+    let move_title = ghost.and_then(moved_part);
     let body = if docked { col().min_h(0.0).grow(1.0) } else { col().max_h((room - DETAILS_CHROME).clamp(96.0, DETAILS_MAX_H)) };
     let mut body = body.key("proposal-lines").gap(crate::theme::step::HALF).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(18.0).focusable(true).role("region").label("Proposed changes and new violations");
-    for (index, line) in lines.iter().enumerate() {
+    for (index, line) in lines.iter().enumerate().filter(|_| move_title.is_none() || count > 1) {
         let chosen = count > 1 && index == at;
         let words = if index < files { text(line).font(ty::MONO).color(c.ink).wrap() } else { text(line).font(ty::LABEL).color(c.ink).wrap() };
         let entry = row().key(format!("agent-edit-{index}")).gap(8.0).items_start().px(8.0).py(4.0).radius(radius::ROW).fill(if chosen { c.selected_wash } else { c.panel.alpha(0.0) }).children((count > 1).then(|| text(format!("{}", index + 1)).font(ty::FIGURE).color(c.ink_muted).w(18.0).min_w(18.0))).child(words.grow(1.0).min_w(0.0));
@@ -292,7 +301,7 @@ pub(super) fn details(s: &State, width: f32, room: f32, docked: bool) -> Option<
             body = body.children(field_rows(c, ghost, at, count));
             if let Drc::Delta { new, .. } = &ghost.drc {
                 for (index, finding) in new.iter().enumerate() {
-                    let selected = index == s.agent_bar.issue_at;
+                    let selected = index == s.agent_bar.issue_at.unwrap_or(0);
                     let label = finding.label();
                     let mut entry = col().px(8.0).py(4.0).gap(4.0).radius(radius::ROW)
                         .child(text(label.clone()).key(format!("proposal-risk-{index}")).font(ty::LABEL).color(c.ink).wrap_anywhere());
@@ -301,7 +310,7 @@ pub(super) fn details(s: &State, width: f32, room: f32, docked: bool) -> Option<
                     }
                     body = body.child(entry.key(format!("review-locate-{index}")).role("button").label(format!("Show issue {} of {}. {label}", index + 1, new.len()))
                         .help(finding.detail.clone()).hover(c.hover).press(c.pressed).focusable(true).cursor(rune::Cursor::Pointer)
-                        .on_press(move |s: &mut State| decision::show_issue(s, index)));
+                        .on_press_tx(move |s: &mut State, tx| decision::reveal(s, tx, index, true)));
                 }
             }
         }
@@ -309,7 +318,7 @@ pub(super) fn details(s: &State, width: f32, room: f32, docked: bool) -> Option<
     let nothing = stale.is_none() && !previewable(s) && ghost.is_none_or(|ghost| ghost.fields.is_empty()) && kind(s) == Kind::Edits && s.agents.ghost_job.is_none() && s.agents.proposing.is_none();
     let author = if s.reviewing_sample() { "Local example · F.Cu".into() } else { decision::byline(s) };
     let head = row()
-        .gap(8.0)
+        .gap(4.0)
         .items_center()
         .px(8.0)
         .pt(4.0)
@@ -317,7 +326,16 @@ pub(super) fn details(s: &State, width: f32, room: f32, docked: bool) -> Option<
         .child(Cut::Tail.text(&author).font(ty::LABEL).color(c.ink_muted).max_lines(1).grow(1.0).min_w(0.0))
         .children((count > 1).then(|| step_button(c, "agent-edit-prev", "Previous edit", &icons::BACK, -1, count)))
         .children((count > 1).then(|| text(format!("{} of {count}", at + 1)).font(ty::FIGURE).color(c.ink_muted)))
-        .children((count > 1).then(|| step_button(c, "agent-edit-next", "Next edit", &icons::FORWARD, 1, count)));
+        .children((count > 1).then(|| step_button(c, "agent-edit-next", "Next edit", &icons::FORWARD, 1, count)))
+        .children(docked.then(|| crate::shell::chrome::icon_button(c, "review-close".into(), &glyphs::CLOSE, SEG_H, false)
+            .label("Close review").help("Close review").on_press(|s: &mut State| toggle_menu(s, Menu::Edits))));
+    let show = (previewable(s) && !s.reviewing_sample()).then(|| {
+        crate::shell::chrome::button(&s.theme.kit, "proposal-focus", "Show change", crate::shell::chrome::Weight::Secondary).on_press(State::reveal_proposal)
+    });
+    let accept = decision::after_review(s);
+    let actions = (show.is_some() || accept.is_some()).then(|| {
+        row().gap(4.0).px(4.0).pb(4.0).items_center().flex_wrap().children(show).child(spacer()).children(accept)
+    });
     let panel = if docked {
         col().key("proposal").w_full().grow(1.0).min_h(0.0).min_w(0.0).padding(8.0)
     } else {
@@ -325,17 +343,22 @@ pub(super) fn details(s: &State, width: f32, room: f32, docked: bool) -> Option<
     };
     Some(
         panel
+            .on_key(decision::keys)
             .pb(4.0)
             .role("region")
             .label(author)
             .child(head)
-            .child(text(&proposal.summary).font(ty::LABEL).color(c.ink_muted).wrap().px(8.0))
-            .children(status.map(|words| text(words).key("proposal-status").font(ty::LABEL_STRONG).color(if stale.is_some() { c.error } else { c.ink }).wrap().px(8.0).py(crate::theme::step::HALF)))
+            .child(if let Some(title) = move_title {
+                text(title).font(ty::CONTACT).color(c.ink).px(8.0).wrap()
+            } else {
+                text(&proposal.summary).font(ty::LABEL).color(c.ink_muted).wrap().px(8.0)
+            })
+            .children(status.map(|words| text(words).key("proposal-status").font(ty::LABEL_STRONG).color(if stale.is_some() { c.error } else { check(s).map_or(c.ink, |(_, tone)| tone_color(c, tone)) }).wrap().px(8.0).py(crate::theme::step::HALF)))
             .child(body)
             .children(nothing.then(|| text("No preview for this change. The list is what will be written.").font(ty::LABEL).color(c.ink_muted).wrap().px(8.0)))
             .child(text(note(s, count)).font(ty::LABEL).color(c.ink_muted).wrap().px(8.0).py(crate::theme::step::HALF))
             .children(outside(s).then(|| row().px(8.0).pb(4.0).child(action_button(s, "agent-outside-review", "Review settings for outside agents\u{2026}", Action::ConnectAgentOutside, false, false))))
-            .children((previewable(s) && !s.reviewing_sample()).then(|| row().px(8.0).pb(4.0).child(crate::shell::chrome::button(&s.theme.kit, "proposal-focus", "Show change", crate::shell::chrome::Weight::Secondary).on_press(State::reveal_proposal)))),
+            .children(actions),
     )
 }
 
