@@ -4,8 +4,8 @@ The owner approved the 12 before-and-after workflows on 29 December. Integration
 
 ## In progress
 
-- I am integrating overlap picking, contextual commands, keyboard movement, value traversal and proposal review. Keep commands on Kelvin’s existing dispatch path.
-- Independent branches cover board rotation, view-only mode, safe grid alignment, plugin setup, grouped Checks, local placement, Undo, wiring feedback, workspace state and labels. All branch changes need verification in the combined app.
+- Integrated selection, command search, clipboard placement, value traversal, input fixes, labels, View only and grouped Checks. Evidence and known limitations follow.
+- Next integrate safe grid alignment, rotation, responsive panels and project view memory, the local chooser, plugin setup, Undo and wiring. Then replay the integrated candidate.
 - Replay the saved inputs on b670284999 and the candidate using private demo copies. Record real screenshots, failed paths, accessibility output, checks and any platform limitations. A generated mockup does not prove behavior.
 
 ## Evidence
@@ -105,3 +105,13 @@ Snap To Grid 3.2.0 previously stopped at GetStringSelection. The host now suppli
 ## Search and queued input
 
 On Windows the combined selection ran 115 tests successfully with six ignored and two failures, both also present before the work. One assertion expected a transient Delete notice. The other inferred command availability from declared bindings. The actual command opened the probe form and focused Nets in pc-repair1/test-points and locked-points. The assertions now redo the queued deletion and check the exact missing footprint in both runs, and exercise search for directly registered dialogs. Both pass together with the 14 Checks tests in logs/gate-picker.log. Find test points only returns suggestions and stays available in View only.
+
+## Snap To Grid 3.2.0 compared with KiCad
+
+On 30 December, the unmodified plugin action moved P101 and P102 and skipped locked P103. Both files reopened with the same reference, UUID, nanometre position, lock and angle for all 63 footprints in Kelvin's saved result and the reference run. The 1 mm grid moved the two connectors to (77, 136) and (159, 136) mm. A 0.5 mm grid at (0.125, −0.125) mm moved them to (77.625, 135.875) and (−0.375, −0.625) mm.
+
+The reference used Debian's KiCad 10.0.8+dfsg-2 pcbnew, Python 3.14 and wxPython 4.2.5 in a network-isolated filesystem. The fixture supplied the open board, three selections and wx grid control and imported the action module directly because the standalone API has no editor to register its menu in. This covers the calculations and saved board, not discovery in an upstream desktop window. The Kelvin side used the installed plugin, its runner and the same initial boards. See `implementation/grid-{1,offset}/{stock.json,grid.json,execute.log,stock.log}` and `grid-stock.py` in the local evidence folder.
+
+## Checks and library repair
+
+[Repair evidence](feel033-checks.md) covers the panel, keyboard, editable and locked runs, project bytes, intervening writes and the remaining native picker check. Windows build cb885b90d0 passed 11 of 11 source checks and rendered 38 of 38 final cases. Earlier runs caught a Windows Restore problem, a clipped approval action at 800 × 540 and a board recheck that lost its groups. All three reproductions now pass.

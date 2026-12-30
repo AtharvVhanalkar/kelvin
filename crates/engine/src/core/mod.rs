@@ -45,6 +45,7 @@ pub(crate) mod rule_state;
 mod item_effects;
 mod item_properties;
 pub mod library;
+pub mod library_repair;
 pub mod listing;
 mod board_project;
 mod board_save_as;
