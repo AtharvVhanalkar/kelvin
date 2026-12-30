@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use kelvin_ax::assembly;
-use kelvin_engine::assembly::{Loaded, Severity, bom};
+use kelvin_engine::assembly::{Finding, Loaded, Severity, bom};
 use kelvin_render::model3d::assembly::{Shot, caches, picture};
 use serde_json::{Value, json};
 
@@ -10,9 +10,15 @@ pub const USAGE: &str = "usage: kelvin assembly check FILE [--json]
        kelvin assembly bom FILE [--units N] [--json]
        kelvin assembly guide FILE [-o DIR] [--units N] [--letter] [--save-steps]
        kelvin assembly package FILE [-o FILE.zip] [--units N] [--letter]
-       kelvin assembly picture FILE -o IMAGE.png [--hide ID] [--mark ID] [--json]";
+       kelvin assembly picture FILE -o IMAGE.png [--hide ID] [--mark ID] [--json]
+check exits with 0 when all is clear, 1 on an error, 3 when something could not be checked";
 
-fn execute(args: &[&str]) -> Result<(Value, bool), String> {
+fn exit_code(findings: &[Finding]) -> i32 {
+    if findings.iter().any(|f| f.severity == Severity::Error) { return 1; }
+    if findings.iter().any(|f| f.severity == Severity::Unchecked) { 3 } else { 0 }
+}
+
+fn execute(args: &[&str]) -> Result<(Value, i32), String> {
     let mut words = args.iter().copied().filter(|word| *word != "--json");
     let command = words.next().ok_or(USAGE)?;
     let file = Path::new(words.next().ok_or(USAGE)?);
@@ -32,26 +38,26 @@ fn execute(args: &[&str]) -> Result<(Value, bool), String> {
     }
     let product = Loaded::open(file).map_err(|error| format!("Check {}. {error}", file.display()))?;
     if command != "check" && !product.missing.is_empty() {
-        return Ok((json!(product.missing), true));
+        return Ok((json!(product.missing), 1));
     }
     match command {
         "check" => {
             let report = assembly::check(&product);
-            let failed = report.findings.iter().any(|f| f.severity == Severity::Error);
-            Ok((json!(report), failed))
+            let code = exit_code(&report.findings);
+            Ok((json!(report), code))
         }
         "trace" => {
             let name = query.ok_or(USAGE)?;
             let rows = assembly::trace(&product, name);
             if rows.is_empty() { return Err(format!("No trace for {name}. Check the net or use board:reference.pin.")); }
-            Ok((json!(rows), false))
+            Ok((json!(rows), 0))
         }
-        "bom" => Ok((json!(bom::rows(&product, units)), false)),
+        "bom" => Ok((json!(bom::rows(&product, units)), 0)),
         "picture" => {
             let path = output.filter(|path| path.extension().is_some_and(|ext| ext == "png")).ok_or(USAGE)?;
             let bytes = picture(&product, &mut caches(&product), &shot)?;
             kelvin_engine::atomic_file::write_output(path, &bytes).map_err(|error| error.to_string())?;
-            Ok((json!({"file":path}), false))
+            Ok((json!({"file":path}), 0))
         }
         _ => Err(USAGE.into()),
     }
@@ -80,9 +86,9 @@ fn print_rows(value: &Value) {
 pub fn run(args: &[&str]) -> i32 {
     let json = args.contains(&"--json");
     match execute(args) {
-        Ok((value, failed)) => {
+        Ok((value, code)) => {
             if json { println!("{value}"); } else { print_rows(&value); }
-            i32::from(failed)
+            code
         }
         Err(error) => {
             if json { println!("{}", json!({"error":error})); } else { eprintln!("{error}"); }
