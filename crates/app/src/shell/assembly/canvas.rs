@@ -1,0 +1,204 @@
+use super::*;
+use kelvin_engine::pcb::footprint_bbox::{BoardVisibility,compute_bounding_box};
+use rune::{Drag,El,Phase,Pixels,SurfaceFit,col,el,row,text};
+use crate::theme::{space,text as ty};
+use super::view::button;
+
+#[derive(Default)]
+pub(super) struct Canvas {
+    pixels:Option<Pixels>,
+    hidden:Vec<String>,
+    drag:Option<(Pose,Mode)>,
+    measure:String,
+    tilt:bool,
+    scene:Option<std::sync::Arc<render::Scene>>,
+    next:Option<mpsc::Receiver<Result<Vec<u8>,String>>>,
+}
+
+#[derive(Clone,Copy)]
+enum Mode { Plane,Height,Turn }
+
+const SIZE:(u32,u32)=(1200,800);
+
+impl Canvas {
+    fn shot(&self,marked:&[String])->render::Shot{
+        render::Shot{size:SIZE,tilt_degrees:if self.tilt{0.}else{35.},turn_degrees:0.,hidden:self.hidden.clone(),marked:marked.iter().map(|m|m.rsplit_once('.').map_or(m.clone(),|(part,_)|part.to_owned())).collect(),apart:0.}
+    }
+
+    fn put(&mut self,result:Result<Vec<u8>,String>)->Result<(),String>{
+        let mut data=result?;
+        for pixel in data.chunks_exact_mut(4){
+            if pixel==[247,248,250,255]{pixel.fill(0);}
+        }
+        let pixels=Pixels::new();
+        pixels.set(SIZE.0,SIZE.1,data);
+        self.pixels=Some(pixels);
+        Ok(())
+    }
+}
+
+pub(super) fn redraw(s:&mut State){
+    let Some(p)=s.product.as_mut() else{return};
+    let Some(scene)=p.canvas.scene.clone() else{return};
+    let a=p.loaded.assembly.clone();
+    let shot=p.canvas.shot(&p.marked);
+    let wake=s.waker.clone();
+    let (send,recv)=mpsc::channel();
+    p.canvas.next=Some(recv);
+    std::thread::spawn(move||{
+        if send.send(scene.rgba(&a,&shot)).is_ok() && let Some(wake)=wake{wake();}
+    });
+}
+
+pub(super) fn poll(p:&mut Product)->bool{
+    let Some(rx)=&p.canvas.next else{return false};
+    let result=match rx.try_recv(){
+        Ok(r)=>r,
+        Err(mpsc::TryRecvError::Empty)=>return false,
+        Err(_)=>Err("The picture stopped. Run checks again.".into()),
+    };
+    p.canvas.next=None;
+    if let Err(e)=p.canvas.put(result){p.error=e;}
+    true
+}
+
+pub(super) fn draw(p:&mut Product,scene:render::Scene){
+    p.canvas.scene=Some(std::sync::Arc::new(scene));
+    if let Some(scene)=&p.canvas.scene && !p.loaded.boards.is_empty(){
+        let result=scene.rgba(&p.loaded.assembly,&p.canvas.shot(&p.marked));
+        if let Err(e)=p.canvas.put(result){p.error=e;}
+    }
+}
+
+fn bounds(l:&Loaded,b:&BoardLink)->Option<[[f64;2];2]>{
+    let board=&l.boards.get(&b.id)?.board;
+    let rect=compute_bounding_box(board,&BoardVisibility::default(),true,true);
+    let (a,z)=(rect.origin(),rect.end());
+    let mut low=[f64::INFINITY;2];
+    let mut high=[f64::NEG_INFINITY;2];
+    for x in [a.x,z.x]{
+        for y in [a.y,z.y]{
+            let pt=b.world(kelvin_engine::geom::V2{x,y},0.);
+            for axis in 0..2{low[axis]=low[axis].min(pt[axis]);high[axis]=high[axis].max(pt[axis]);}
+        }
+    }
+    Some([low,high])
+}
+
+fn snap(p:&Product,pose:&mut Pose,threshold:f64)->String{
+    let l=&p.loaded;
+    let Some(mut moving)=l.assembly.boards.get(p.selected).cloned() else{return String::new()};
+    moving.pose=*pose;
+    let Some(area)=bounds(l,&moving) else{return String::new()};
+    let mut best=[threshold;2];
+    let mut delta=[0.;2];
+    let mut cue=String::new();
+    let targets:Vec<_>=l.assembly.boards.iter().filter(|b|b.id!=moving.id).filter_map(|b|Some((b,bounds(l,b)?))).collect();
+    for (b,other) in &targets {
+        if let (Some(one),Some(two))=(l.boards.get(&moving.id),l.boards.get(&b.id)){
+            for first in &one.board.footprints{
+                let Some(kind @ ('H'|'J'|'P'))=first.reference().chars().next() else{continue};
+                for second in two.board.footprints.iter().filter(|f|f.reference().starts_with(kind)){
+                    let a=moving.world(first.pos,0.);
+                    let z=b.world(second.pos,0.);
+                    if (a[0]-z[0]).hypot(a[1]-z[1])<threshold{
+                        for i in 0..2{pose.at[i]+=z[i]-a[i];}
+                        return format!("{} · {}   0 mm",first.reference(),second.reference());
+                    }
+                }
+            }
+        }
+        for i in 0..2{
+            for edge in area {
+                for target in other{
+                    let d=target[i]-edge[i];
+                    if d.abs()<best[i]{best[i]=d.abs();delta[i]=d;cue=format!("{} edge   0 mm",b.id);}
+                }
+            }
+            for (_,far) in &targets{
+                if far[0][i]<=other[1][i]{continue}
+                let gap=(far[0][i]-other[1][i]-(area[1][i]-area[0][i]))/2.;
+                let d=other[1][i]+gap-area[0][i];
+                if gap>=0. && d.abs()<best[i]{best[i]=d.abs();delta[i]=d;cue=format!("Equal gaps   {gap:.2} mm");}
+            }
+        }
+    }
+    for i in 0..2{pose.at[i]+=delta[i];}
+    cue
+}
+
+fn drag(s:&mut State,d:&mut Drag,mode:Mode,scale:f64,center:[f64;2]){
+    let Some(p)=s.product.as_mut() else{return};
+    let tilt=if p.canvas.tilt{1.}else{35_f64.to_radians().cos()};
+    if d.phase==Phase::Down{
+        if matches!(mode,Mode::Plane){
+            let x=(d.x-d.w/2.) as f64/scale+center[0];
+            let y=-(d.y-d.h/2.) as f64/scale/tilt+center[1];
+            let a=&p.loaded.assembly;
+            let hardware=a.things.iter().flat_map(|t|t.places.iter()).enumerate().find(|(_,q)|(q.at[0]-x).hypot(q.at[1]-y)<3.);
+            if let Some((i,_))=hardware {p.selected=a.boards.len()+i;}
+            else if let Some(i)=a.boards.iter().position(|b|bounds(&p.loaded,b).is_some_and(|[lo,hi]|(lo[0]..=hi[0]).contains(&x)&&(lo[1]..=hi[1]).contains(&y))){p.selected=i;}
+            else{return}
+        }
+        p.canvas.drag=p.pose().map(|q|(q,mode));
+        p.marked.clear();
+    }
+    let Some((start,mode))=p.canvas.drag else{return};
+    let mut pose=start;
+    let dx=f64::from(d.dx)/scale;
+    let dy=f64::from(d.dy)/scale;
+    p.canvas.measure=match mode{
+        Mode::Plane=>{
+            pose.at[0]+=dx;
+            pose.at[1]-=dy/tilt;
+            let cue=if dx!=0. || dy!=0.{snap(p,&mut pose,6./scale)}else{String::new()};
+            if cue.is_empty(){format!("X {:.2}   Y {:.2} mm",pose.at[0],pose.at[1])}else{cue}
+        }
+        Mode::Height=>{pose.at[2]-=dy;format!("Z {:.2} mm",pose.at[2])}
+        Mode::Turn=>{pose.turn[2]+=f64::from(d.dx);format!("{:.1}°",pose.turn[2])}
+    };
+    if d.phase==Phase::Up{
+        p.canvas.drag=None;
+        p.canvas.measure.clear();
+        if !d.cancelled() && pose!=start{change(s,|p|p.set_pose(pose));}
+    }
+}
+
+pub(super) fn view(s:&State,p:&Product,width:f32)->El{
+    let c=&s.theme.c;
+    let w=width.max(space::ROW_H);
+    let h=w*SIZE.1 as f32/SIZE.0 as f32;
+    let mut lo=[f64::INFINITY;2];
+    let mut hi=[f64::NEG_INFINITY;2];
+    for b in &p.loaded.assembly.boards{
+        if let Some([a,z])=bounds(&p.loaded,b){for i in 0..2{lo[i]=lo[i].min(a[i]);hi[i]=hi[i].max(z[i]);}}
+    }
+    let center=[(lo[0]+hi[0])/2.,(lo[1]+hi[1])/2.];
+    let scale=(0.9*(f64::from(w)/(hi[0]-lo[0])).min(f64::from(h)/(hi[1]-lo[1]))).max(0.01);
+    let mut image=el().key("asm-canvas").size(w,h).center().role("region").label("Assembly placement")
+        .on_drag(move|s:&mut State,d:&mut Drag,tx|{tx.instant();drag(s,d,Mode::Plane,scale,center);})
+        .on_double_press(|s:&mut State|if let Some(p)=&s.product && let Some(b)=p.loaded.assembly.boards.get(p.selected){
+            let file=p.loaded.dir.join(&b.project);
+            crate::project_manager::open(s,&file,false);
+        });
+    if let Some(pixels)=&p.canvas.pixels{image=image.pixels_fit(pixels,SurfaceFit::Fit);}
+    else{image=image.child(text(if p.checking.is_some(){"Loading models…"}else{"Choose a board project."}).font(ty::LABEL).color(c.ink_muted));}
+    let mut controls=row().items_center().child(button(s,if p.canvas.tilt{"Perspective"}else{"Top"},|s,_|{
+        if let Some(p)=s.product.as_mut(){p.canvas.tilt=!p.canvas.tilt;}
+        redraw(s);
+    }));
+    for (name,mode) in [("Height",Mode::Height),("Rotate",Mode::Turn)]{
+        controls=controls.child(row().h(space::ROW_H).px(space::ROW_PAD).items_center().hover(c.hover).label(name)
+            .on_drag(move |s:&mut State,d:&mut Drag,tx|{tx.instant();drag(s,d,mode,scale,center);})
+            .child(text(name).font(ty::LABEL_STRONG).color(c.ink)));
+    }
+    for thing in p.loaded.assembly.things.iter().filter(|t|t.role==Role::Case){
+        let id=thing.id.clone();
+        let hidden=p.canvas.hidden.contains(&id);
+        controls=controls.child(button(s,format!("{} {}",if hidden{"Show"}else{"Hide"},id),move|s,_|{
+            if let Some(p)=s.product.as_mut(){if hidden{p.canvas.hidden.retain(|key|key!=&id);}else{p.canvas.hidden.push(id.clone());}}
+            redraw(s);
+        }));
+    }
+    col().items_center().child(image).child(text(p.canvas.measure.clone()).font(ty::MONO).color(c.ink)).child(controls)
+}

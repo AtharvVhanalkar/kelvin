@@ -366,6 +366,7 @@ fn below_root_sheet(s: &State) -> bool {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pick {
+    AddBoard,
     Run(Target),
     Text(String),
     Layout(super::super::layouts::Choose),
@@ -838,6 +839,7 @@ pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
         Pick::SymbolBodyStyle(id, body_style) => s.run_command("symbol.set_body_style", serde_json::json!({ "id": id.to_string(), "body_style": body_style })),
         Pick::PlaceUnit(id, unit) => tools::start_unit_of(s, *id, *unit),
         Pick::PinAlt(id, number, alt) => s.run_command("symbol.pin_alt", serde_json::json!({ "id": id.to_string(), "number": number, "alt": alt })),
+        Pick::AddBoard => super::super::assembly::choose_board(s, tx),
         Pick::OpenRecent(file) => {
             s.manager.shown = false;
             crate::project_manager::open(s, file, false);
