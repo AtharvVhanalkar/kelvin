@@ -276,7 +276,7 @@ fn unfenced(s: &State) -> Option<String> {
 }
 
 pub(super) fn no_agent_words(s: &State) -> String {
-    unfenced(s).unwrap_or_else(|| "Choose an agent in Accounts.".to_owned())
+    unfenced(s).unwrap_or_else(|| "Choose an agent to install.".to_owned())
 }
 
 fn notice_row(s: &State, line: super::Line) -> El {
@@ -287,7 +287,7 @@ fn notice_row(s: &State, line: super::Line) -> El {
             close(s);
             s.run(Action::OpenProject);
         }))),
-        _ => (unfenced(s).unwrap_or_else(|| "No agent connected".to_owned()), Some(button_caps(&s.theme.kit, c, "agent-accounts", "Accounts", Vec::new(), Weight::Secondary).on_press(crate::shell::bots::open_accounts))),
+        _ => (unfenced(s).unwrap_or_else(|| "No agent connected".to_owned()), Some(button_caps(&s.theme.kit, c, "agent-install", "Install…", Vec::new(), Weight::Secondary).on_press(|s: &mut State| super::chat::set(s, true)))),
     };
     let connect = (line == super::Line::NoAgent).then(|| action_button(s, "agent-connect-outside", "Connect\u{2026}", Action::ConnectAgentOutside, false, true));
     row()

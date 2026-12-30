@@ -299,8 +299,9 @@ pub(super) fn no_agent(s: &State) -> El {
         .child(col().gap(step::HALF)
             .child(text("No agent found").font(ty::BODY_STRONG).color(c.ink))
             .child(text(view::no_agent_words(s)).key("agent-notice").font(ty::BODY).color(c.ink_muted).wrap().role("status")))
+        .child(crate::shell::bots::install_choices(s))
         .child(row().gap(space::BUTTON_GAP).flex_wrap()
-            .child(button_caps(&s.theme.kit, c, "agent-accounts", "Accounts", Vec::new(), Weight::Secondary).on_press(crate::shell::bots::open_accounts))
+            .child(button_caps(&s.theme.kit, c, "agent-look-again", "Look again", Vec::new(), Weight::Secondary).on_press(super::look_again))
             .child(view::action_button(s, "agent-connect-outside", "Connect\u{2026}", Action::ConnectAgentOutside, false, true)))
 }
 
