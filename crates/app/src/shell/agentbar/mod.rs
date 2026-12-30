@@ -65,7 +65,7 @@ pub struct Home {
 impl Home {
     pub fn of_this_computer() -> Home {
         let base = kelvin_plugins::config_dir().join("agent");
-        let dirs = agents::search_dirs(std::env::var_os("PATH").as_deref(), std::env::var_os("HOME").map(PathBuf::from).as_deref());
+        let dirs = agents::search_dirs(std::env::var_os("PATH").as_deref(), std::env::home_dir().as_deref());
         Home { store: base.join("conversations"), work: base.join("work"), config: base.join("agents.json"), kelvin: kelvin_cli(&dirs), dirs }
     }
 
@@ -230,6 +230,7 @@ impl Bar {
         self.level = agents::level(&home.config).unwrap_or(Level::Read);
         self.agents = agents::listed(found, own);
         self.agents.retain(|agent| agent.like != agents::Like::Acp);
+        for agent in &mut self.agents { agent.use_search_path(&home.dirs); }
         self.reload_bots();
         self.remember_agent();
     }

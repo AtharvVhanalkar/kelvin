@@ -267,7 +267,7 @@ fn interactive_codex_is_fenced_to_kelvins_tools_and_folder() {
     std::fs::write(codex_home.join("config.toml"), format!("[mcp_servers.usertool]\ncommand = \"{python}\"\nargs = [{}, \"usertool\", {}]\n", quoted(&spy), quoted(&log))).unwrap();
     let body = if cfg!(windows) { format!("@{python} \"{}\" kelvin \"{}\"\r\n", spy.display(), log.display()) } else { format!("#!/bin/sh\nexec {python} '{}' kelvin '{}'\n", spy.display(), log.display()) };
     let kelvin = program(&dir, "kelvin", &body);
-    let vars: Vec<(String, String)> = std::env::vars().filter(|(key, _)| key != "CODEX_HOME").chain([("CODEX_HOME".to_owned(), codex_home.to_string_lossy().into_owned())]).collect();
+    let vars: Vec<(String, String)> = std::env::vars().filter(|(key, _)| key != "CODEX_HOME" && key != "CODEX_API_KEY").chain([("CODEX_HOME".to_owned(), codex_home.to_string_lossy().into_owned()), ("CODEX_API_KEY".to_owned(), "none".to_owned())]).collect();
     let launch = codex.launch(&Ask { choice: &models::Choice::default(), prompt: "say hi", session: None, kelvin: &kelvin, target: agents::Target::Editor { port: 1, token: "t0ken" }, run: "fence-1", work: &work, search: false }, vars);
     let mut exec = std::process::Command::new(&launch.program);
     exec.args(&launch.args).current_dir(&work).env_clear().envs(launch.env.iter().cloned());
