@@ -95,12 +95,16 @@ jobs:
             ${{ matrix.kind }}-${{ matrix.target || matrix.os }}-${{ steps.rust.outputs.version }}-
       - if: *build_needed
         run: python3 .github/unchanged_files.py apply target/built-from.json
-      # A new Cargo.lock brings new workspace builds; the old ones would stay in the cache for good.
-      - if: steps.cache.outputs.cache-matched-key != '' && !contains(steps.cache.outputs.cache-matched-key, hashFiles('Cargo.lock'))
+      # Only main saves the cache. Keep old workspace builds out of the next upload.
+      - if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-matched-key != '' && !contains(steps.cache.outputs.cache-matched-key, hashFiles('Cargo.lock'))
         run: |
-          cargo +stable clean --workspace
+          packages=(--workspace)
+          if python3 .github/unchanged_files.py tools-only target/built-from.lock; then
+            packages=(-p xtask -p source-checks)
+          fi
+          cargo +stable clean "${packages[@]}"
           for built in target/*-*-*/; do
-            [ ! -d "$built" ] || cargo +stable clean --workspace --target "$(basename "$built")"
+            [ ! -d "$built" ] || cargo +stable clean "${packages[@]}" --target "$(basename "$built")"
           done
       - name: Source checks
         if: matrix.kind == 'check'
@@ -132,10 +136,11 @@ jobs:
         id: record
         if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
         run: |
-          if [ -f target/built-from.json ]; then
-            changed=$(find target -type f -path '*/.fingerprint/*' -newer target/built-from.json -print -quit)
+          if [ -f target/built-from.json ] && [ -n "$(find target -name invoked.timestamp -print -quit)" ]; then
+            changed=$(find target -name invoked.timestamp -newer target/built-from.json -print -quit)
             [ -n "$changed" ] || exit 0
           fi
+          cp Cargo.lock target/built-from.lock
           python3 .github/unchanged_files.py record target/built-from.json
           echo "save=true" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
