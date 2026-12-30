@@ -1448,10 +1448,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if agentbar::tasks::shown(s) && !modal_open(s) {
         return agentbar::tasks::root(s, cx, &frame);
     }
-    if let Some(p) = &s.product && !s.manager.shown {
-        let notices = col().pin(None, None, Some(space::EDGE), Some(90.0)).gap(8.0).items_end().children(crate::update_notice::card(s)).child(toasts::view(s));
-        return overlays::over(assembly::view(s, p, cx, &frame).child(notices), s, cx, [window_w, window_h], false);
-    }
+    if let Some(page) = assembly::page(s, cx, &frame, [window_w, window_h]) { return page; }
     let e = space::EDGE;
     let simulator_over = s.simulator.as_ref().is_some_and(|simulator| simulator.expanded);
     let mut root = el().key("shell").w_full().h_full().fill(s.theme.c.ground).accepts_files(os_open::accepts_drop).on_drop_files(|s: &mut State, files, _| s.dropped_files(files)).on_window_focus(stage::window_focus).children((!s.manager.shown).then(|| stage::view(s, &frame, cx.env().scale)));

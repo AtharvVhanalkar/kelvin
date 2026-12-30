@@ -329,7 +329,13 @@ fn panel(s: &State, width: f32, body: El) -> El {
         .child(chrome::scrolled(col().w_full().grow(1.).min_h(0.)).child(body))
 }
 
-pub(in crate::shell) fn view(s: &State, p: &Product, cx: &rune::Cx<State>, frame: &frame::Frame) -> El {
+pub(in crate::shell) fn page(s: &State, cx: &mut rune::Cx<State>, frame: &frame::Frame, size: [f32; 2]) -> Option<El> {
+    let p = s.product.as_ref().filter(|_| !s.manager.shown)?;
+    let notices = col().pin(None, None, Some(space::EDGE), Some(90.)).gap(8.).items_end().children(crate::update_notice::card(s)).child(super::super::toasts::view(s));
+    Some(super::super::overlays::over(view(s, p, cx, frame).child(notices), s, cx, size, false))
+}
+
+fn view(s: &State, p: &Product, cx: &rune::Cx<State>, frame: &frame::Frame) -> El {
     let c = &s.theme.c;
     let title = super::super::titlebar::view(s, cx, frame);
     let compact = frame.window[0] < super::super::titlebar::NARROW;

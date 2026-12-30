@@ -10,7 +10,7 @@ mod connections;
 mod hardware;
 mod make;
 mod view;
-pub(super) use view::{key, view};
+pub(super) use view::{key, page};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
