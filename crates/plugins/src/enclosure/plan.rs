@@ -144,6 +144,9 @@ pub struct Plan {
     pads: Vec<[f64; 4]>,
     permanent: bool,
     snap_process: Process,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) world_z: Option<f64>,
+    pub(super) mounts: Vec<Value>,
     pub openings: Vec<Opening>,
     pub shell: Shell,
     pieces: BTreeMap<String, Vec<Value>>,
@@ -375,6 +378,7 @@ impl Measurements {
             pieces.insert("lid".into(), lid);
         }
         Ok(Plan {
+            world_z: None, mounts: Vec::new(),
             pads: if snap { me.pads } else { vec![] }, permanent: ask.permanent.unwrap_or(false), snap_process,
             center: board.center, thickness: board.thickness, outline: outline.clone(), holes,
             parts: me.parts.iter().map(|part| json!([part.reference, part.low[0], part.low[1], part.low[2], part.high[0], part.high[1], part.high[2]])).collect(),

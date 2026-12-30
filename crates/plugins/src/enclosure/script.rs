@@ -40,23 +40,23 @@ struct Check {
     turn: f64,
 }
 
-struct Table {
-    board: Arc<Board>,
-    cache: ModelCache,
+pub(super) struct Table {
+    pub board: Arc<Board>,
+    pub cache: ModelCache,
 }
 
 impl Table {
-    fn of(engine: &Engine, op: &str) -> Result<Table, Failure> {
+    pub fn of(engine: &Engine, op: &str) -> Result<Table, Failure> {
         let (path, board) = engine.design().board.as_ref().ok_or_else(|| Failure::new("no board", op, "the open design has no board file", "a case is measured from the placed board"))?;
         let cache = ModelCache::new(engine.project.as_ref(), path.parent().unwrap_or(Path::new("")));
         Ok(Table { board: board.clone(), cache })
     }
 
-    fn measured(self) -> (Arc<Board>, ModelCache, Measurements) {
+    pub fn measured(self) -> (Self, Measurements) {
         let mut cache = self.cache.with_installed_libraries().substituting_missing_wrl();
         cache.preload_footprints(&self.board);
         let measured = measure(&self.board, &mut cache);
-        (self.board, cache, measured)
+        (Self { board:self.board, cache }, measured)
     }
 }
 
@@ -72,7 +72,7 @@ fn steps(saved: &Saved) -> impl Iterator<Item = String> {
     saved.files.iter().filter(|name| own(name) && name.ends_with(".step")).map(|name| format!("{FOLDER}/{name}"))
 }
 
-fn refused(op: &str, cause: impl Into<String>) -> Failure {
+pub(super) fn refused(op: &str, cause: impl Into<String>) -> Failure {
     Failure::new("the case cannot be made", op, cause, "change the request; kelvin.case.measure() gives sizes and positions")
 }
 
@@ -136,7 +136,7 @@ fn fetch_tools(op: &str, allowed: bool, stop: &AtomicBool) -> Result<(), Failure
     }
 }
 
-fn hits(op: &str, board: &Board, cache: &mut ModelCache, files: &[PathBuf], (shift, turn): ([f64; 3], f64), boxes: &[(String, [[f64; 3]; 2])]) -> Result<Vec<Value>, Failure> {
+pub(super) fn hits(op: &str, board: &Board, cache: &mut ModelCache, files: &[PathBuf], (shift, turn): ([f64; 3], f64), boxes: &[(String, [[f64; 3]; 2])]) -> Result<Vec<Value>, Failure> {
     let fits = case_hits(board, cache, files, shift, turn, boxes).map_err(|cause| refused(op, cause))?;
     Ok(fits.into_iter().map(|fit| {
         let bounds = fit.bounds.map(|corner| corner.map(super::measure::short));
@@ -149,13 +149,15 @@ fn measuring(engine: &Engine, permissions: &Permissions, args: Value) -> Result<
     permissions.require(Permission::BoardRead, OP)?;
     let args: Measure = parse("case_measure", args)?;
     let refs = args.refs.as_ref().map(crate::reads::wanted).transpose()?;
-    let table = Table::of(engine, OP)?;
+    let table = super::product::Input::of(engine, permissions, OP)?;
     let saved = saved(engine);
     Ok(Box::new(move |_| {
         super::start_early();
         kelvin_render::compile_studio_early();
-        let (_, _, measured) = table.measured();
+        let scene = table.measured(OP)?;
+        let measured = &scene.measured;
         let mut reply = measured.told(refs.as_deref());
+        scene.describe(&mut reply);
         if let Some(saved) = saved {
             reply["saved"] = json!({ "request": saved.request, "changed": measured.changed(&saved.board) });
         }
@@ -170,13 +172,13 @@ fn building(engine: &Engine, state: &HostState, args: Value) -> Result<Work, Fai
     if !state.reach.dry { may_write(permissions, OP)?; }
     let before = saved(engine);
     let request = asked("case_build", args, before.as_ref())?;
-    let table = Table::of(engine, OP)?;
+    let table = super::product::Input::of(engine, permissions, OP)?;
     let known = before.map(|saved| saved.files).unwrap_or_default();
     let folder = engine.design().dir.join(FOLDER);
     let allowed = permissions.level().is_some() || permissions.has(Permission::Network);
     Ok(Box::new(move |stop| {
-        let (board, mut cache, measured) = table.measured();
-        let plan = measured.plan(&request).map_err(|error| failed(OP, error))?;
+        let mut scene = table.measured(OP)?;
+        let plan = scene.plan(&request, OP)?;
         fetch_tools(OP, allowed, stop)?;
         let built = build(&plan, stop).map_err(|error| failed(OP, error))?;
         for (name, _) in &built.files {
@@ -193,12 +195,12 @@ fn building(engine: &Engine, state: &HostState, args: Value) -> Result<Work, Fai
         }
         std::fs::write(scratch.path().join(SAVED), "{}").map_err(|error| failed(OP, error.into()))?;
         let mut problems = built.report.problems.clone();
-        let boxes = measured.boxes(&request.heights).map_err(|error| failed(OP, error))?;
-        for fit in hits(OP, &board, &mut cache, &models, ([0.0; 3], 0.0), &boxes)? {
+        for fit in scene.hits(OP, &models, [0.0; 3], 0.0, &request.heights)? {
             for part in fit["hits"].as_array().into_iter().flatten().filter_map(Value::as_str) {
                 problems.push(format!("{part} hits {}", fit["file"].as_str().unwrap_or_default().trim_end_matches(".step")));
             }
         }
+        let measured = &scene.measured;
         let pieces: Map<String, Value> = built.report.pieces.iter().map(|(name, piece)| {
             let mut told = json!({ "box": piece.bounds, "grams": piece.grams });
             if let Some(copies) = piece.copies { told["copies"] = json!(copies); }
@@ -227,11 +229,12 @@ fn building(engine: &Engine, state: &HostState, args: Value) -> Result<Work, Fai
             if !words.is_empty() { reply[key] = json!(words); }
         }
         if !measured.missing_models.is_empty() { reply["no_model"] = measured.guessed(); }
+        let assembly = scene.attach(&built, &mut reply, OP)?;
         let saved = measured.saved(&request, &built);
         let gone = known.into_iter().filter(|name| own(name) && !saved.files.contains(name)).collect();
         let mut files = built.files;
         files.push((SAVED.to_owned(), json!(saved).to_string().into_bytes()));
-        Ok(Made { assembly: None, reply, files, gone })
+        Ok(Made { assembly, reply, files, gone })
     }))
 }
 
@@ -251,12 +254,13 @@ fn checking(engine: &Engine, permissions: &Permissions, args: Value) -> Result<W
         return Err(refused(OP, "files takes 1 to 16 .step or .stp files"));
     }
     let files = names.iter().map(|name| inside(engine, OP, name)).collect::<Result<Vec<_>, _>>()?;
-    let table = Table::of(engine, OP)?;
+    let table = super::product::Input::of(engine, permissions, OP)?;
     Ok(Box::new(move |_| {
-        let (board, mut cache, measured) = table.measured();
+        let mut scene = table.measured(OP)?;
         let heights = saved.as_ref().filter(|_| own_case).and_then(|saved| serde_json::from_value(saved.request["heights"].clone()).ok()).unwrap_or_default();
-        let boxes = measured.boxes(&heights).or_else(|_| measured.boxes(&BTreeMap::new())).map_err(|error| failed(OP, error))?;
-        let mut reply = json!({ "files": hits(OP, &board, &mut cache, &files, (args.shift, args.turn), &boxes)? });
+        let mut reply = json!({ "files": scene.hits(OP, &files, args.shift, args.turn, &heights)? });
+        let measured = &scene.measured;
+        scene.describe(&mut reply);
         if let Some(saved) = saved.filter(|_| own_case) { reply["changed"] = json!(measured.changed(&saved.board)); }
         if !measured.missing_models.is_empty() { reply["no_model"] = measured.guessed(); }
         Ok(Made::said(reply))

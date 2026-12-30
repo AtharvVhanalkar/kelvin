@@ -2,6 +2,7 @@ mod check;
 mod finish;
 mod measure;
 mod plan;
+mod product;
 mod tools;
 
 pub(crate) mod script;
@@ -69,6 +70,8 @@ pub struct Report {
     pub levels: Option<BTreeMap<String, f64>>,
     #[serde(default)]
     pub hooks: Vec<Value>,
+    #[serde(default)]
+    hardware: Vec<(usize, f64, f64, f64, f64, f64)>,
     #[serde(default)]
     pub screws: Vec<String>,
     pub notes: Vec<String>,

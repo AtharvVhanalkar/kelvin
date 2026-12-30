@@ -25,9 +25,11 @@ def snaps(base, inside):
     low, high = z - width / 2, z + width / 2
     root = block(-3, -air - thickness - 0.6, low, 0, -air, high)
     arm = block(-0.1, -air - thickness, low, length + 1.5, -air, high)
-    beam = plus(root, [arm])
-    inner = [e for e in beam.edges() if abs(e.center().X) < 1e-5 and abs(e.center().Y + air + thickness) < 1e-5 and abs(e.length - width) < 1e-5]
-    beam = plus(solid(bd.fillet(inner, 0.55)), [block(-3, -air - thickness - 0.6, high - 0.1, 0, -air, rim + crown + 0.1)])
+    radius = 0.6
+    y = -air - thickness - radius
+    fillet = less(block(0, y, low, radius, y + radius, high),
+                  [tube(radius, y, 2 * radius, low - 1, high + 1)])
+    beam = plus(root, [arm, fillet, block(-3, y, high - 0.1, 0, -air, rim + crown + 0.1)])
     lead, back = 30, 55
     rise = (bite + air) / math.tan(math.radians(back))
     fall = (bite + air) / math.tan(math.radians(lead))

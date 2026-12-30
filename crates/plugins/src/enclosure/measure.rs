@@ -126,7 +126,7 @@ fn plug(footprint: &str) -> Option<[f64; 2]> {
         .into_iter().find(|(word, _)| footprint.contains(word)).map(|(_, size)| size)
 }
 
-fn polygon(board: &Board) -> Option<Vec<[f64; 2]>> {
+pub(super) fn polygon(board: &Board) -> Option<Vec<[f64; 2]>> {
     let (ok, poly) = board_polygon_outlines(board, false);
     if !ok || poly.outline_count() != 1 {
         return None;
@@ -136,7 +136,7 @@ fn polygon(board: &Board) -> Option<Vec<[f64; 2]>> {
     (points.len() >= 3).then_some(points)
 }
 
-fn bounds(points: &[[f64; 2]]) -> [f64; 4] {
+pub(super) fn bounds(points: &[[f64; 2]]) -> [f64; 4] {
     points.iter().fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])])
 }
 

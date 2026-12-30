@@ -610,26 +610,37 @@ def made_shell():
         lid = less(lid, [outline.outer(gap - FIT - thin, rim - 1, rim + crown)])
     stands, bores, presses, taps = [], [], [], []
     screws = []
-    for x, y, d in holes:
+    for index, (x, y, d) in enumerate(holes):
+        lower, upper, existing = p["mounts"][index] if p["mounts"] else (seat, 0, None)
         size, head = next((s for s in SCREWS if s[0] <= d - 0.1), (None, None))
         wide = d + 3.0
-        stands.append(tube(x, y, wide, floor - 0.1, seat))
+        stands.append(tube(x, y, wide, floor - 0.1, lower))
+        if existing:
+            thread, length, diameter, cap = existing
+            if join == "screws":
+                problems.append(f"the screw at [{near(x)}, {near(y)}] already holds the board. Use a snap lid or remove that screw.")
+            if upper - length < base_z + 0.8 or upper + cap > rim:
+                problems.append(f"the screw at [{near(x)}, {near(y)}] needs more standoff or headroom")
+            bores.append(tube(x, y, thread * 0.84, max(base_z + 0.6, upper - length - 0.4), lower + 1))
+            continue
         if join == "screws" and size:
             sunk = base_z + max(0.0, min(size + 0.2, bottom + shell["standoff"] - 1.5))
-            stands.append(tube(x, y, max(wide, head + 2.4), floor - 0.1, min(sunk + 1.2, seat)))
-            bores += [tube(x, y, size + 0.4, base_z - 1, seat + 1), tube(x, y, head, base_z - 1, sunk)]
-            presses.append(tube(x, y, wide, 0.05, rim + crown + 0.1))
-            depth = min(top - 1.0, 0.05 + size * 4)
-            taps.append(tube(x, y, size * 0.84, -0.5, depth))
-            fits = [n for n in LENGTHS if n <= depth - sunk - 0.5 and n >= -sunk + 1.2 * size]
+            stands.append(tube(x, y, max(wide, head + 2.4), floor - 0.1, min(sunk + 1.2, lower)))
+            bores += [tube(x, y, size + 0.4, base_z - 1, lower + 1), tube(x, y, head, base_z - 1, sunk)]
+            presses.append(tube(x, y, wide, upper + 0.05, rim + crown + 0.1))
+            depth = min(top - 1.0, upper + 0.05 + size * 4)
+            taps.append(tube(x, y, size * 0.84, upper - 0.5, depth))
+            fits = [n for n in LENGTHS if n <= depth - sunk - 0.5 and n >= upper - sunk + 1.2 * size]
             if fits:
                 screws.append([size, fits[-1]])
+                if p["mounts"]:
+                    report.setdefault("hardware", []).append([index, size, fits[-1], head - 0.4, size, sunk])
             else:
                 problems.append(f"no stock M{size} screw holds the lid at [{near(x)}, {near(y)}]: change standoff or headroom")
         else:
-            stands.append(tube(x, y, d - 0.3, seat - 0.1, seat + t + 0.8))
-            presses.append(tube(x, y, wide, 0.1, rim + crown + 0.1))
-            taps.append(tube(x, y, d + 0.3, -0.5, min(1.6, rim)))
+            stands.append(tube(x, y, d - 0.3, lower - 0.1, upper + 0.8))
+            presses.append(tube(x, y, wide, upper + 0.1, rim + crown + 0.1))
+            taps.append(tube(x, y, d + 0.3, upper - 0.5, min(upper + 1.6, rim)))
     if not holes:
         stands.append(less(outline.outer(gap + 0.1, floor - 0.1, seat), [outline.slab(-1.2, floor - 1, seat + 1)]))
         presses.append(less(outline.outer(gap - FIT, 0.1, rim - lip + 0.1), [outline.slab(-1.0, 0, rim)]))
@@ -639,8 +650,10 @@ def made_shell():
                 for a,b,d,e in p["pads"] if a < x0 + 2 or b < y0 + 2 or d > x1 - 2 or e > y1 - 2
                 or any(a - r/2 - 2 < x < d + r/2 + 2 and b - r/2 - 2 < y < e + r/2 + 2 for x,y,r in holes)]
     stand = less(plus(None, stands), [under] + pads)
-    press = plus(None, presses)
-    inside = [less(ring, lips + [over])] + [less(press, lips + [over] + pads)]
+    press = plus(None, presses) if presses else None
+    inside = [less(ring, lips + [over])]
+    if press is not None:
+        inside.append(less(press, lips + [over] + pads))
     if join == "snap":
         base, inside = snaps(base, inside)
     base = less(plus(base, [stand]), bores + cuts + slots)
@@ -766,7 +779,7 @@ cx, cy = p["center"]
 colors = {name: bd.Color(*(int(tone[i:i + 2], 16) / 255 for i in (1, 3, 5))) for name, tone in p["colors"].items()}
 with tempfile.TemporaryDirectory() as folder:
     for name, made in pieces.items():
-        shown = [bd.Pos(cx, cy, t / 2) * one for other, one in placed if other == name]
+        shown = [bd.Pos(cx, cy, p.get("world_z", t / 2)) * one for other, one in placed if other == name]
         tone = colors.get(name, bd.Color(0.93, 0.45, 0.20))
         for one in shown:
             one.color = tone
