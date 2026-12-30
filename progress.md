@@ -862,3 +862,7 @@ The worktree survey of 2026-11-18 is in `docs/progress/worktree-survey-2026-11-1
 - Three corpus files fail the raw parser. The pcb-io stream must match what KiCad does with them.
 - Canvas on the Intel UHD 770: 16.6 ms per frame for 1,260,988 primitives at scale 1, so 120 fps is not reached there at that size. Next step: a compute pass that culls off-screen primitives, and a cached board image while the camera moves. Layers have no reorder function yet, and one layer holds at most 2,796,202 primitives.
 - The MacBook Pro is linked. A preparation thread is checking its toolchain; `docs/handoff.md` has the transfer procedure.
+
+## Plugin setup on a fresh desktop
+
+A Linux desktop without KiCad or Python exposed two issues the headless scenes missed. The release script supplied an X11 keyboard library absent from the package. The Python plugin bridge required kipy even after wxPython loaded. [The plugin notes](docs/progress/feel033-plugins.md) record the reproductions and the completed update rollback checks. Package, restart and first execution verification are in progress on `ux/editor-feel-033`.

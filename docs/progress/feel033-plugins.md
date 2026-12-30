@@ -20,3 +20,11 @@ The files below live in output/feel-033/implementation in the primary checkout. 
 ## Remaining checks
 
 A fresh install, permission choice and uninstall do not establish that each plugin can perform its main task. The coverage set in plugins.csv has no verified popularity order. The Windows scenes ran outside the interactive desktop. The Linux package still needs a solution for computers without Python or GUI libraries. The existing action tests and the planned private interpreter are separate checks. The machine did not provide a macOS build or GUI run.
+
+## Plugin changes survive a failed update
+
+The installation list now saves atomically while Kelvin still has the previous folders. Replacing a package that contains plugin code requires trust again. A failed update restores the old trust decision, registration and files and removes new folders. A damaged list or a change from another manager stops a write.
+
+Before the fix, Linux kept `resources/org_example_tool` after a broken upgrade. The first test launch was missing the PCM schema. With the stock schemas the same test failed on the surviving folder in `pcm-txn-red.log`. After the change, Windows `logs/pc-pcm-upgrade4.log` passed 6 out of 6, including the rollback, fresh trust, malformed list and uninstall cases. The local-server test was excluded. The app and the command core use the same write.
+
+The native Ubuntu trial also caught a Linux startup panic before the first frame in `desk-trial-1/first.err`. The missing dependency was libxkbcommon-x11. Loading it from a separate Ubuntu prefix let Kelvin start. The first private Python setup on that desktop succeeded in `desk-python-1/ready.png`. Reopening retained Python and trust in `desk-trust-1/verified.png`. The plugin was absent from `desk-trust-1/listed.png` after trust because its bridge needed kipy. Both fixes still need an end-to-end run with the packaged libraries.

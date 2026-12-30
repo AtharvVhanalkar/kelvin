@@ -145,11 +145,8 @@ fn load(manager: &mut ContentManager, repository: &str, discard: bool, mut repor
     (Ok(rows), reports)
 }
 
-fn finish_step(manager: &ContentManager, tx: &Sender<Message>, index: usize, outcome: Result<Vec<Report>, String>, errors: &mut Vec<Report>) -> bool {
-    let mut reports = outcome.unwrap_or_else(|error| vec![Report::Error(error)]);
-    if let Err(error) = manager.save_installed_packages() {
-        reports.push(Report::Error(format!("Could not save the list of installed packages. {error}")));
-    }
+fn finish_step(tx: &Sender<Message>, index: usize, outcome: Result<Vec<Report>, String>, errors: &mut Vec<Report>) -> bool {
+    let reports = outcome.unwrap_or_else(|error| vec![Report::Error(error)]);
     let failed = reports.iter().any(|r| matches!(r, Report::Error(_)));
     if failed { errors.extend(reports.iter().cloned()); }
     let step = if failed { Step::Failed } else { Step::Done };
@@ -204,7 +201,7 @@ fn apply(setup: &Setup, queue: &[Pending], cancel: &AtomicBool, tx: &Sender<Mess
                 }
             }
         };
-        if finish_step(&manager, tx, index, outcome, &mut errors) && queue.len() == 1 && action.kind != Kind::Uninstall && preflight::is_plugin(&action.package) {
+        if finish_step(tx, index, outcome, &mut errors) && queue.len() == 1 && action.kind != Kind::Uninstall && preflight::is_plugin(&action.package) {
             show = Some(action.package.identifier.clone());
         }
     }
@@ -228,7 +225,7 @@ fn install_file(setup: &Setup, path: &Path, cancel: &AtomicBool, tx: &Sender<Mes
         if preflight::is_plugin(&package) { show = Some(package.identifier); }
         reports
     });
-    if !finish_step(&manager, tx, 0, result, &mut errors) { show = None; }
+    if !finish_step(tx, 0, result, &mut errors) { show = None; }
     setup.update_library_tables();
     applied(setup, tx, false, show, &errors);
 }

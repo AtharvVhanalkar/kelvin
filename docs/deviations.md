@@ -2081,9 +2081,9 @@ KiCad 10.0.8 rebuilds net classes, stackup and board finish from the dialog cont
 - Reason class: loses or corrupts work
 - KiCad source: `kicad/pcm/pcm_task_manager.cpp` (`installDownloadedPackage`, `InstallFromFile`)
 - KiCad does: an update removes the installed version before it extracts the new one. When extraction fails, it removes the package folders, so the working version is gone. A newly installed Python plugin runs at the next plugin reload.
-- Kelvin does: `ContentManager::place` (`crates/engine/src/project/pcm.rs`) sets the installed folders aside and puts them back when the install fails. A newly installed package with a `plugins` folder is listed in `untrusted_plugins.json`, and neither plugin loader runs it until the user presses "Trust and enable". Plugins installed before this keep running.
+- Kelvin does: `ContentManager::place` (`crates/engine/src/project/pcm.rs`) keeps the previous folders until the new package list is safely on disk. If extraction or saving fails, Kelvin removes incomplete files and restores the previous version and trust decision. A new or replaced plugin stays in `untrusted_plugins.json` until the user enables that code. Existing unchanged plugins keep their previous trust. An unreadable or stale list blocks changes.
 - Why: a failed download or a broken archive must not take away a working plugin, and third-party code must not run before the user allows it.
-- Outputs: the installed files and `installed_packages.json` equal KiCad's after a successful install. `untrusted_plugins.json` is Kelvin's own file.
+- Outputs: the installed files and `installed_packages.json` equal KiCad's after a successful install. `untrusted_plugins.json` and the locks for trust and package writes belong to Kelvin.
 - Test: `install_from_file_reads_its_metadata_and_folders_without_records_count_as_installed`
 - Decided: 2026-12-29, the owner's approval of the 0.3.3 UX plan.
 
