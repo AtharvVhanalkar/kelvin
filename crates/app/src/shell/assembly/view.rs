@@ -316,6 +316,7 @@ pub(in crate::shell) fn view(s: &State, p: &Product, frame: &frame::Frame) -> El
             .child(button(s, "Keep saved assembly", |s, _| {
                 if let Some(p) = s.product.as_mut() {
                     p.recovery = false;
+                    p.clear_backup();
                 }
             }));
     }

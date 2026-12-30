@@ -57,6 +57,15 @@ impl Product {
         self.saved.as_ref() != Some(&self.loaded.assembly)
     }
 
+    fn clear_backup(&mut self) {
+        let copy = backup(&self.path);
+        if copy.is_file()
+            && let Err(e) = kelvin_engine::fs_retry::remove_file(&copy)
+        {
+            self.error = format!("Remove the old copy at {}. {e}", copy.display());
+        }
+    }
+
     fn start(&mut self, wake: Option<rune::Waker>) {
         if self.checking.is_some() && !rune::is_headless() {
             self.again = true;
@@ -128,7 +137,9 @@ fn changed(s: &mut State) {
     p.marked.clear();
     s.doc.dirty = p.dirty();
     if !p.path.as_os_str().is_empty() && !p.recovery {
-        if let Err(e) = model::write(&backup(&p.path), &p.loaded.assembly) {
+        if !s.doc.dirty {
+            p.clear_backup();
+        } else if let Err(e) = model::write(&backup(&p.path), &p.loaded.assembly) {
             p.error = format!("Cannot autosave {}. Save again. {e}", p.path.display());
         }
     }
@@ -192,12 +203,7 @@ pub(super) fn save(s: &mut State) -> bool {
             p.saved = Some(p.loaded.assembly.clone());
             s.doc.dirty = false;
             p.error.clear();
-            let copy = backup(&p.path);
-            if copy.exists()
-                && let Err(e) = kelvin_engine::fs_retry::remove_file(&copy)
-            {
-                p.error = format!("Saved. Remove the old copy at {}. {e}", copy.display());
-            }
+            p.clear_backup();
             true
         }
         Err(e) => {
