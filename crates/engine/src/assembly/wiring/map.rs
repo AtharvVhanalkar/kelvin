@@ -8,7 +8,9 @@ pub fn propose(loaded: &Loaded, left: &PartRef, right: &PartRef, by_name: bool) 
     for a in pins.keys().filter(|p| p.part == *left) {
         let key = signals::name(&pins[a].net);
         let matches = |b: &&PinRef| if by_name { !key.is_empty() && key == signals::name(&pins[*b].net) } else { a.pin == b.pin };
-        if let Some(i) = available.iter().position(|b| b.pin == a.pin && matches(b)).or_else(|| available.iter().position(matches)) {
+        if let Some(i) =
+            available.iter().position(|b| b.pin == a.pin && matches(b)).or_else(|| available.iter().position(matches))
+        {
             pairs.push([a.clone(), available.remove(i).clone()]);
         }
     }
@@ -23,7 +25,9 @@ pub fn compare(link: &Link, csv: &str) -> Result<Report, String> {
         let [a, b] = row.as_slice() else {
             return Err(format!("Give row {} two pins separated by a comma.", i + 1));
         };
-        if i == 0 && matches!((a.to_lowercase().as_str(), b.to_lowercase().as_str()), ("from", "to") | ("left", "right") | ("a", "b")) {
+        if i == 0
+            && matches!((a.to_lowercase().as_str(), b.to_lowercase().as_str()), ("from", "to") | ("left", "right") | ("a", "b"))
+        {
             continue;
         }
         let mut pair: [PinRef; 2] = [a.parse()?, b.parse()?];
