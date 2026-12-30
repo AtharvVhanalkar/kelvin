@@ -121,7 +121,7 @@ fn installer(like: Like) -> Command {
         _ => unreachable!(),
     };
     let mut command = background("powershell.exe");
-    command.args(["-NoProfile", "-NonInteractive", "-Command", &format!("$ErrorActionPreference='Stop'; $script = curl.exe --proto '=https' --proto-redir '=https' -fsSL --max-time 60 https://{}/{script}; if ($LASTEXITCODE) {{ exit 72 }}; & ([ScriptBlock]::Create(($script -join [Environment]::NewLine)))", site(like))]);
+    command.args(["-NoProfile", "-NonInteractive", "-Command", &format!("$ErrorActionPreference='Stop'; $env:Path = [Environment]::SystemDirectory + ';' + $env:Path; $script = curl.exe --proto '=https' --proto-redir '=https' -fsSL --max-time 60 https://{}/{script}; if ($LASTEXITCODE) {{ exit 72 }}; & ([ScriptBlock]::Create(($script -join [Environment]::NewLine)))", site(like))]);
     command
 }
 

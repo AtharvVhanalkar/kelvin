@@ -24,8 +24,6 @@ jobs:
           persist-credentials: false
       - run: rustup update stable --no-self-update
       - shell: bash
-        run: sed -i.bak 's/stderr(Stdio::null())/stderr(Stdio::inherit())/' crates/ax/src/programs/install.rs
-      - shell: bash
         run: cargo +stable build --locked -p kelvin-ax --example install_probe --config 'profile.dev.package."*".opt-level=0'
       - shell: bash
         run: target/debug/examples/install_probe
