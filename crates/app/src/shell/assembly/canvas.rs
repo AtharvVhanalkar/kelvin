@@ -12,6 +12,13 @@ struct Camera {
     zoom: f64,
 }
 impl Camera {
+    fn zoom_at(&mut self, delta: f64, at: [f32; 2]) {
+        let prev = self.zoom;
+        self.zoom = (prev + delta).clamp(-2., 3.);
+        for (pan, point) in self.pan.iter_mut().zip(at.map(f64::from)) {
+            *pan = point + (*pan - point) * (self.zoom - prev).exp();
+        }
+    }
     fn render(self, scene: &render::Scene, a: &Assembly, shot: &render::Shot, fixed: Option<Basis>) -> Picture {
         let mut basis = [[0.; 3], [1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
         let mut rgba = scene.viewport(a, shot, &mut basis, self.zoom.exp(), self.pan, fixed)?;
@@ -38,6 +45,7 @@ use rune::{Drag, El, Phase, Pixels, SurfaceFit, el, row, text};
 
 #[derive(Default)]
 pub(super) struct Canvas {
+    pub(super) contact: Option<[f64; 3]>,
     pixels: Option<Pixels>,
     camera: Camera,
     start: Camera,
@@ -77,7 +85,7 @@ impl Canvas {
             tilt_degrees: if self.tilt { 0. } else { 45. + self.camera.pitch },
             turn_degrees: if self.tilt { 0. } else { 24. + self.camera.yaw },
             hidden,
-            marked: marked.iter().map(|m| m.rsplit_once('.').map_or(m.clone(), |(part, _)| part.to_owned())).collect(),
+            marked: marked.iter().filter(|_| self.contact.is_none()).map(|m| m.rsplit_once('.').map_or(m.clone(), |(part, _)| part.to_owned())).collect(),
             apart: 0.,
         }
     }
@@ -304,6 +312,7 @@ fn drag(s: &mut State, d: &mut Drag, mode: Mode, w: f32, h: f32) {
         }
         p.canvas.drag = p.pose().map(|q| (q, mode));
         if !p.marked.is_empty() {
+            p.canvas.contact = None;
             p.marked.clear();
             redraw(s);
             return;
@@ -371,11 +380,20 @@ pub(super) fn view(s: &State, p: &Product, width: f32) -> El {
             tx.instant();
             if let Some(p) = s.product.as_mut() {
                 let camera = &mut p.canvas.camera;
-                let prev = camera.zoom;
-                camera.zoom = (prev + f64::from(e.dy) * 0.006).clamp(-2., 3.);
-                for (i, at) in [e.x / w - 0.5, e.y / h - 0.5].into_iter().enumerate() {
-                    camera.pan[i] = f64::from(at) + (camera.pan[i] - f64::from(at)) * (camera.zoom - prev).exp();
+                if e.precise && !e.mods.ctrl {
+                    camera.pan[0] += f64::from(e.dx / w);
+                    camera.pan[1] += f64::from(e.dy / h);
+                } else {
+                    camera.zoom_at(f64::from(e.dy) * 0.006, [e.x / w - 0.5, e.y / h - 0.5]);
                 }
+                redraw(s);
+            }
+            true
+        })
+        .on_magnify(move |s: &mut State, e: rune::MagnifyEvent, tx| {
+            tx.instant();
+            if let Some(p) = s.product.as_mut() {
+                p.canvas.camera.zoom_at(f64::from(e.delta.max(-0.99)).ln_1p(), [e.x / w - 0.5, e.y / h - 0.5]);
                 redraw(s);
             }
             true
@@ -408,6 +426,56 @@ pub(super) fn view(s: &State, p: &Product, width: f32) -> El {
                 .fill(c.raised)
                 .radius(radius::FIELD)
                 .child(text(p.canvas.measure.clone()).font(ty::MONO).color(c.ink)),
+        );
+    }
+    if p.mode == super::Mode::Hardware {
+        for b in &p.loaded.assembly.boards {
+            for hole in hardware::free(p, b) {
+                let Some((link, _, fp)) = p.loaded.part(&hole) else { continue };
+                let [x, y] = project(link.world(fp.pos, 0.));
+                let size = space::DIALOG_PAD;
+                image = image.child(
+                    el().key(format!("asm-hole-{hole}"))
+                        .absolute(x - size / 2., y - size / 2.)
+                        .size(size, size)
+                        .radius(radius::FULL)
+                        .border(1., c.accent)
+                        .hover(c.hover)
+                        .press(c.pressed)
+                        .label(format!("Fit screw in {hole}"))
+                        .role("button")
+                        .on_press(move |s: &mut State| hardware::fit(s, vec![hole.clone()])),
+                );
+            }
+        }
+    }
+    if let Some(at) = p.canvas.contact
+        && !p.marked.is_empty()
+    {
+        let size = space::ROW_H;
+        let mut area = p.loaded.assembly.boards.iter().filter(|b| p.marked.contains(&b.id)).filter_map(|b| bounds(&p.loaded, b));
+        let [x, y] = if let (Some([a, b]), Some([c0, d])) = (area.next(), area.next())
+            && p.canvas.tilt
+        {
+            let [x0, y0] = project([a[0].max(c0[0]), a[1].max(c0[1]), at[2]]);
+            let [x1, y1] = project([b[0].min(d[0]), b[1].min(d[1]), at[2]]);
+            image = image.child(el().absolute(x0.min(x1), y0.min(y1)).size((x1 - x0).abs(), (y1 - y0).abs()).border(2., c.error).inert());
+            [(x0 + x1) / 2., (y0 + y1) / 2.]
+        } else {
+            let [x, y] = project(at);
+            image = image.child(el().absolute(x - size / 2., y - size / 2.).size(size, size).radius(radius::FULL).border(2., c.error).inert());
+            [x, y]
+        };
+        image = image.child(
+            row()
+                .absolute(x - size, y + size / 2.)
+                .h(space::FIELD_H)
+                .px(space::ROW_PAD)
+                .items_center()
+                .radius(radius::FIELD)
+                .fill(c.raised)
+                .child(text("Overlap").font(ty::LABEL).color(c.error))
+                .inert(),
         );
     }
     for (index, mark) in p.marked.iter().enumerate() {

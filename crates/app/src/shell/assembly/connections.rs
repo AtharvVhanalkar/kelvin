@@ -255,6 +255,7 @@ pub(super) fn wires(s: &State, p: &Product, image: El, project: impl Fn([f64; 3]
             {
                 trace(s, pin);
             } else if let Some(p) = s.product.as_mut() {
+                p.canvas.contact = None;
                 p.marked.clear();
             }
         })

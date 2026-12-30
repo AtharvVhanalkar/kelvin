@@ -26,6 +26,7 @@ fn select(s: &mut State, index: usize) {
         p.selected = index;
         p.edit = None;
         if !p.marked.is_empty() {
+            p.canvas.contact = None;
             p.marked.clear();
             canvas::redraw(s);
         }
@@ -112,7 +113,15 @@ fn inspector(s: &State, p: &Product) -> El {
         if count > 1 {
             let expanded = p.expanded == Some(index);
             list = list.child(
-                button(s, format!("{}   × {count}", t.name), move |s, _| {
+                chrome::labeled_tool_button(
+                    c,
+                    format!("asm-group-{index}"),
+                    &icons::PART,
+                    &format!("{}   × {count}", t.name),
+                    super::super::layers_panel::WIDTH,
+                    expanded,
+                )
+                .on_press(move |s: &mut State| {
                     if let Some(p) = s.product.as_mut() {
                         p.expanded = (!expanded).then_some(index);
                     }
@@ -127,7 +136,9 @@ fn inspector(s: &State, p: &Product) -> El {
         for n in 0..count {
             let i = at + n;
             let label = if count == 1 { t.name.clone() } else { t.holes.get(n).map_or_else(|| format!("{} {}", t.id, n + 1), ToString::to_string) };
-            let item = button(s, label, move |s, _| select(s, i)).w_full();
+            let item = chrome::labeled_tool_button(c, format!("asm-part-{i}"), &icons::PART, &label, super::super::layers_panel::WIDTH, p.selected == i)
+                .on_press(move |s: &mut State| select(s, i))
+                .w_full();
             list = list.child(if i == p.selected { item.fill(c.active) } else { item });
         }
         at += count;
@@ -249,6 +260,7 @@ fn checks(s: &State, p: &Product) -> El {
                     Place::Pin(pin) => pin.to_string(),
                 })
                 .collect();
+            let overlap = (f.kind == Kind::Overlap).then_some(f.at).flatten();
             list = list.child(
                 row()
                     .key(format!("asm-{title}-{idx}"))
@@ -263,9 +275,10 @@ fn checks(s: &State, p: &Product) -> El {
                     .label(f.message.clone())
                     .on_press(move |s: &mut State| {
                         if let Some(p) = s.product.as_mut() {
-                            if marks.iter().any(|m| m.parse::<PinRef>().is_ok()) {
+                            if overlap.is_some() || marks.iter().any(|m| m.parse::<PinRef>().is_ok()) {
                                 p.canvas.tilt = true;
                             }
+                            p.canvas.contact = overlap;
                             p.marked.clone_from(&marks);
                             p.mode = Mode::Place;
                         }
@@ -309,7 +322,11 @@ fn checks(s: &State, p: &Product) -> El {
 }
 
 fn panel(s: &State, width: f32, body: El) -> El {
-    chrome::scrolled(chrome::panel(&s.theme.c).w(width).h_full().border_sides([0., 0.5, 0., 0.5], s.theme.c.rule)).child(body)
+    chrome::panel(&s.theme.c)
+        .w(width)
+        .h_full()
+        .border_sides([0., 0.5, 0., 0.5], s.theme.c.rule)
+        .child(chrome::scrolled(col().w_full().grow(1.).min_h(0.)).child(body))
 }
 
 pub(in crate::shell) fn view(s: &State, p: &Product, cx: &rune::Cx<State>, frame: &frame::Frame) -> El {
@@ -387,7 +404,9 @@ pub(in crate::shell) fn view(s: &State, p: &Product, cx: &rune::Cx<State>, frame
     if !p.error.is_empty() {
         middle = middle.child(text(p.error.clone()).font(ty::BODY).color(c.error));
     }
-    middle = middle.child(spacer());
+    if p.mode != Mode::Make {
+        middle = middle.child(spacer());
+    }
     if p.mode == Mode::Make {
         middle = middle.child(make::view(s, p));
     } else if p.mode == Mode::Connect {
@@ -455,17 +474,23 @@ pub(in crate::shell) fn key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     };
     if ev.mods.ctrl || ev.mods.cmd {
-        match &ev.key {
-            Key::Text(t) if t.eq_ignore_ascii_case("s") => {
+        let letter = match &ev.key {
+            Key::Command(c) => *c,
+            Key::Text(t) if t.len() == 1 => t.as_bytes()[0] as char,
+            Key::Tab => {
+                workspace::step(s, !ev.mods.shift);
+                return true;
+            }
+            _ => return false,
+        };
+        match letter.to_ascii_lowercase() {
+            's' => {
                 if commit(s) {
                     save(s);
                 }
             }
-            Key::Text(t) if t.eq_ignore_ascii_case("z") => history(s, ev.mods.shift),
-            Key::Text(t) if t.eq_ignore_ascii_case("y") => history(s, true),
-            Key::Tab => {
-                workspace::step(s, !ev.mods.shift);
-            }
+            'z' => history(s, ev.mods.shift),
+            'y' => history(s, true),
             _ => return false,
         }
     } else if p.edit.is_some() {
@@ -500,6 +525,7 @@ pub(in crate::shell) fn key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             Key::Escape => {
                 p.mode = Mode::Place;
                 p.first = None;
+                p.canvas.contact = None;
                 p.marked.clear();
                 canvas::redraw(s);
             }

@@ -85,9 +85,23 @@ pub(super) fn view(s: &State, p: &Product) -> El {
         }
         line
     };
+    let rows = bom::rows(&p.loaded, p.units);
+    let boards = p.loaded.assembly.boards.len();
+    let missing = rows.iter().skip(boards).filter(|r| r.number.is_empty()).count();
+    let quiet = missing * 2 > rows.len() - boards;
+    if quiet {
+        let message = if missing == 1 { "1 part has no maker number".into() } else { format!("{missing} parts have no maker number") };
+        list = list.child(text(message).font(ty::LABEL).color(c.ink_muted));
+    }
     list = list.child(cells(["Part", "Maker number", "Used on", "Qty"].map(str::to_owned), true));
-    for item in bom::rows(&p.loaded, p.units) {
-        let number = if item.number.is_empty() { "Missing".into() } else { format!("{} {}", item.maker, item.number) };
+    for (i, item) in rows.into_iter().enumerate() {
+        let number = if i < boards || quiet && item.number.is_empty() {
+            String::new()
+        } else if item.number.is_empty() {
+            "Missing".into()
+        } else {
+            format!("{} {}", item.maker, item.number)
+        };
         list = list.child(cells([item.name, number, item.used.join(", "), item.total.to_string()], false));
     }
     let blocked = if p.dirty() || p.recovery {
