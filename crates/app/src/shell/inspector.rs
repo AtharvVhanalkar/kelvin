@@ -195,12 +195,27 @@ fn field(s: &State, name: &str, c: &Colors, unit: Option<String>) -> El {
         .children(unit.map(|unit| text(unit).font(ty::LABEL).color(c.ink_muted)))
 }
 
-fn unsaved(kept: &held::Kept, c: &Colors) -> El {
-    let note = match &kept.error {
-        Some(error) => format!("Unsaved edit, refused: {error}. Enter to continue, Escape to discard."),
-        None => "Unsaved edit. Enter to continue, Escape to discard.".to_owned(),
+fn unsaved(s: &State, kept: &held::Kept) -> El {
+    let c = &s.theme.c;
+    let (resume, discard) = (kept.name.clone(), kept.name.clone());
+    let why = if kept.changed {
+        Some("The applied value changed. Choose Resume again to open your draft.".to_owned())
+    } else {
+        kept.error.clone()
     };
-    Cut::Tail.text(&kept.text).font(ty::FIGURE).color(if kept.error.is_some() { c.error } else { c.accent }).help(note)
+    let title = if kept.text.is_empty() { "Draft clears this field".to_owned() } else { format!("Draft {}", kept.text) };
+    let controls = row().w_full().gap(crate::theme::step::S2).items_center()
+        .child(super::chrome::button(&s.theme.kit, format!("draft-resume-{}", kept.name), "Resume", super::chrome::Weight::Secondary)
+            .label(format!("Resume {} draft", kept.name))
+            .on_press_tx(move |s: &mut State, tx| s.resume_held(&resume, tx)))
+        .child(super::chrome::button(&s.theme.kit, format!("draft-discard-{}", kept.name), "Discard", super::chrome::Weight::Secondary)
+            .label(format!("Discard {} draft", kept.name))
+            .on_press(move |s: &mut State| { s.discard_held(&discard); }));
+    col().key(format!("draft-{}", kept.name)).w_full().min_w(0.0)
+        .px(space::ROW_PAD).py(crate::theme::step::S2).gap(crate::theme::step::S1H)
+        .child(Cut::Tail.text(title).font(ty::FIGURE).color(if kept.error.is_some() { c.error } else { c.ink }).min_w(0.0).w_full())
+        .children(why.map(|why| text(why).font(ty::LABEL).color(c.ink_muted).wrap().w_full().min_w(0.0).role("status")))
+        .child(controls)
 }
 
 fn copy_value(s: &State, p: &Property) -> Option<String> {
@@ -273,10 +288,7 @@ fn prop_row(s: &State, p: &Property, c: &Colors) -> El {
             } else if toggle {
                 row().justify_end().child(value(s, p, c.ink, c))
             } else {
-                let shown = match s.ui.inspect_held.pending(&p.name).filter(|_| *edit == Edit::Field) {
-                    Some(kept) => unsaved(kept, c),
-                    None => value(s, p, c.ink, c),
-                };
+                let shown = value(s, p, c.ink, c);
                 super::chrome::field_state(row().grow(1.0).min_w(0.0).items_center().h(space::FIELD_H).px(space::ROW_PAD)
                     .radius(radius::ROW).child(shown), c, super::chrome::FieldState::Editable)
             };
@@ -297,7 +309,8 @@ fn prop_row(s: &State, p: &Property, c: &Colors) -> El {
     };
     let error = editing.then(|| d.error.clone()).flatten();
     let message = error.map(|m| row().w_full().px(space::ROW_PAD).pb(crate::theme::step::S1H).child(text(m).font(ty::LABEL).color(c.error).wrap().grow(1.0).min_w(0.0)));
-    col().w_full().child(line).children(message)
+    let draft = s.ui.inspect_held.pending(&p.name).filter(|_| !editing && !locked && p.edit == Edit::Field).map(|kept| unsaved(s, kept));
+    col().w_full().child(line).children(message).children(draft)
 }
 
 fn action_button(s: &State, action: ItemAction, reference: &str) -> El {

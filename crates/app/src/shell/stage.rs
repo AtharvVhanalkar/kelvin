@@ -296,9 +296,16 @@ impl State {
         }
     }
 
+    pub(super) fn inspected_selection(&self) -> Vec<Kiid> {
+        if self.board_awaits_rebuild() && let Some(engine) = &self.engine {
+            return self.selection_order.iter().copied().filter(|id| engine.board_item(id).is_some()).collect();
+        }
+        self.shown_selection()
+    }
+
     pub(super) fn describe_selection(&self) -> Option<Selection> {
         let engine = self.engine.as_ref()?;
-        let shown = self.shown_selection();
+        let shown = self.inspected_selection();
         let first = *shown.first()?;
         let (groups, actions) = match (self.ui.view, &self.sheets, &engine.design().schematic, &engine.design().board) {
             (View::Schematic, Some(sheets), Some(schematic), _) => {
@@ -943,6 +950,7 @@ pub(super) fn canvas_overlays(s: &State, canvas_shown: bool) -> Vec<El> {
     out.extend(super::versions::overlay(s));
     out.extend(super::crosstalk::overlay(s));
     out.extend(super::find_bar::match_ring(s));
+    out.extend(super::history::outline(s).filter(|_| canvas_shown));
     out.extend(super::autoplace::overlay(s));
     out.extend(super::plugins::overlay(s));
     out

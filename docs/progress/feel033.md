@@ -121,3 +121,7 @@ The reference used Debian's KiCad 10.0.8+dfsg-2 pcbnew, Python 3.14 and wxPython
 [Saved coordinates and images](feel033-snap.md) include 13 full board comparisons and eight rule-area and navigation trials. All ten delegated branches have returned. The shared Linux worker had an 8-core, 16 GB allocation after resizing the snapshot. It was cleaned and removed at 00:42 UTC. Its session list was empty. Continue on local machines.
 
 Before the Undo integration, `pc-undo-base/at-object.json` showed 100µF in C1's heading and 220uF in the inspector after Undo from R1. The baseline rendered 19 of 19 scenarios.
+
+## Undo and retained drafts
+
+[Results and screenshots](feel033-undo.md) cover the original inspector disagreement, an intervening edit that erased a real draft, and four rapid Resume clicks that missed the control. The same final Windows batch rendered 93 of 93, with zero differing pixels in all three Back and Undo canvas comparisons. Next, distinguish returning to saved content from a new version written while editing.

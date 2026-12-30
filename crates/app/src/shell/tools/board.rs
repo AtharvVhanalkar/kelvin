@@ -236,19 +236,19 @@ pub fn table_cell_ids(board: &Board, table: usize) -> Vec<Kiid> {
 }
 
 pub fn description(s: &State, id: Kiid) -> Option<(String, String)> {
+    if s.ui.view != View::Footprint {
+        let design = s.engine.as_ref()?.design();
+        let board = &design.board.as_ref()?.1;
+        if let Some((table, cell)) = cell_of(board, id) {
+            let item = ItemId::TableCell { table: table as u32, cell: cell as u32 };
+            return Some(("Table Cell".to_owned(), item_description(board, item, units(s))));
+        }
+        if let Some((_, item)) = design.board_items().find(|(_, item)| item.uuid() == id) {
+            return Some((item.kind().to_owned(), pcb_item::label(item, board)));
+        }
+    }
     let host = host(s)?;
     let board = host.board;
-    if !host.footprint_editor
-        && let Some((table, cell)) = cell_of(board, id)
-    {
-        let item = ItemId::TableCell { table: table as u32, cell: cell as u32 };
-        return Some(("Table Cell".to_owned(), item_description(board, item, units(s))));
-    }
-    if !host.footprint_editor
-        && let Some((_, item)) = s.engine.as_ref()?.design().board_items().find(|(_, item)| item.uuid() == id)
-    {
-        return Some((item.kind().to_owned(), pcb_item::label(item, s.engine.as_ref()?.design().pcb())));
-    }
     let child = host.pcb.painted(&id).iter().filter_map(|&p| engine_item(p)).find(|i| i.parent_footprint().is_some() && i.uuid(board) == id)?;
     let kind = KICAD_T.iter().find(|&&(t, _)| t == kicad_t(&child.view(board))).map_or("", |&(_, name)| name);
     Some((kind.to_owned(), item_description(board, child, units(s))))

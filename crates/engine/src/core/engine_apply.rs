@@ -194,6 +194,14 @@ impl Engine {
         self.preview_batch_staged(calls, look).map(|(diff, seen, _)| (diff, seen))
     }
 
+    pub fn history_items(&self, redo: bool) -> impl Iterator<Item = (DocId, Kiid, &'static str)> + '_ {
+        let step = if redo { self.redo.last() } else { self.undo.last() };
+        step.into_iter().flat_map(|entry| &entry.pickers).filter_map(move |picker| {
+            let (doc, id) = picker.target()?;
+            self.design.holds_document(doc).then_some((doc, id, picker.kind()?))
+        })
+    }
+
     pub fn undo(&mut self) -> Option<Applied> {
         #[cfg(any(test, debug_assertions))]
         if self.panic_in_undo {

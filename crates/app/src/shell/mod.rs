@@ -243,7 +243,6 @@ pub(crate) mod toasts;
 pub(crate) mod tools;
 #[path = "../viewer3d/mod.rs"]
 pub(crate) mod viewer3d;
-
 use std::{collections::HashSet, path::PathBuf, sync::{OnceLock, mpsc::{Receiver, TryRecvError}}, time::Instant};
 
 use kelvin_app::canvas::Canvas;
@@ -1513,6 +1512,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             has_notice = true;
         }
     }
+    free_notices = history::noticed(s, &frame, free_notices, &mut has_notice);
     if let Some(panel) = autoplace::panel(s) {
         free_notices = free_notices.child(row().key("autoplace").justify_center().child(panel));
         has_notice = true;

@@ -24,6 +24,10 @@ struct Entry {
     run: Option<u64>,
 }
 
+mod note;
+
+pub(super) use note::{Before, Note, noticed, outline};
+
 type Kept = Rc<(Vec<Entry>, usize)>;
 
 thread_local! {

@@ -141,7 +141,15 @@ impl State {
 
     pub(super) fn history(&mut self, redo: bool) {
         let nothing = self.engine.as_ref().is_some_and(|engine| if redo { !engine.can_redo() } else { !engine.can_undo() });
-        if (!redo && self.restore_marker()) || nothing || self.send_history_away(redo) {
+        if !redo && self.restore_marker() {
+            return;
+        }
+        if nothing {
+            self.note_history_message(if redo { "Nothing to redo" } else { "Nothing to undo" }.to_owned());
+            return;
+        }
+        self.ui.feedback.history_before = self.history_before(redo);
+        if self.send_history_away(redo) {
             return;
         }
         let applied = self.history_apply(redo);
