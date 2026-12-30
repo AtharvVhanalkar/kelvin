@@ -110,7 +110,7 @@ fn open(file: &Path, cases: &[PathBuf]) -> Result<Loaded, String> {
 
 fn illustrate(product: &Loaded, scene: &Scene, hidden: Vec<String>, marked: Vec<String>, label: bool, links: &[String]) -> Result<Picture, String> {
     let mut shot = Shot { size: (480, 270), tilt_degrees: 38., turn_degrees: -25., hidden, marked, apart: 0. };
-    if !shot.marked.is_empty() {
+    if links.is_empty() && !shot.marked.is_empty() {
         let mut best = (0, 0., 0.);
         for (tilt, turn) in [(38., -25.), (12., 0.), (55., 145.), (145., -25.)] {
             shot.tilt_degrees = tilt;
@@ -124,7 +124,7 @@ fn illustrate(product: &Loaded, scene: &Scene, hidden: Vec<String>, marked: Vec<
                 break;
             }
         }
-        if best.0 == 0 && shot.marked.iter().all(|id| !id.contains(':')) {
+        if best.0 == 0 {
             return Err(format!("Cannot see {}. Check the model and placement.", shot.marked.join(", ")));
         }
         shot.tilt_degrees = best.1;
@@ -158,7 +158,17 @@ fn illustrate(product: &Loaded, scene: &Scene, hidden: Vec<String>, marked: Vec<
                 count += 1.;
             }
             if count > 0. {
-                labels.push((sum / count / f64::from(mask.size.0), board.id.clone()));
+                let refs = product
+                    .assembly
+                    .links
+                    .iter()
+                    .filter(|l| links.contains(&l.id))
+                    .flat_map(|l| l.pins.iter().flatten())
+                    .filter(|p| p.part.board == board.id)
+                    .map(|p| p.part.reference.as_str())
+                    .collect::<BTreeSet<_>>();
+                let caption = std::iter::once(board.id.as_str()).chain(refs).collect::<Vec<_>>().join(" ");
+                labels.push((sum / count / f64::from(mask.size.0), caption));
             }
         }
         labels.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -241,9 +251,13 @@ pub(crate) fn generate(product: &Loaded, units: u32, letter: bool, package: bool
     let table = wires::table(product, units);
     let parts = plan::parts(&rows, false);
     let mut csv = plan::parts(&rows, false);
+    csv.header[1] = "Maker / number".into();
     for (row, cells) in rows.iter().zip(&mut csv.rows) {
         if row.number.trim().is_empty() {
-            cells[1] = format!("Number missing {}", cells[1]).trim().to_string();
+            cells[1] = format!("{} Number missing", row.maker).trim().to_owned();
+            if !row.note.is_empty() {
+                cells[1].push_str(&format!(" ({})", row.note));
+            }
         }
     }
     files.insert("parts.csv".into(), csv.csv());

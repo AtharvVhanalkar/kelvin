@@ -81,11 +81,11 @@ pub(super) fn test(product: &Loaded) -> String {
     } else {
         "With power off, check each listed pair. The meter should show continuity. Check the supply rails for shorts to ground.".to_string()
     };
-    text.push_str(" Confirm the supply input, voltage, polarity and current limit against the schematic before applying power.");
+    text.push_str("\nConfirm the input, voltage, polarity and current limit against the schematic before applying power.");
     if !rails.is_empty() {
-        text.push_str(&format!(" Check these nominal readings against local ground with a meter (from net names): {}.", rails.join(", ")));
+        text.push_str(&format!("\nMeasure against local ground. Nominal readings from net names:\n{}", rails.join("\n")));
     }
-    text.push_str(" Stop if the supply reaches its limit or a reading falls outside the approved range. Record the readings, switch off and disconnect the supply.");
+    text.push_str("\nStop if the supply reaches its limit or a reading falls outside the approved range. Record the readings, switch off and disconnect the supply.");
     text
 }
 

@@ -71,7 +71,7 @@ pub(super) fn parts(rows: &[Row], compact: bool) -> Table {
     for row in rows {
         let number = row.number.trim();
         let mut source = format!("{} {number}", row.maker).trim().to_string();
-        if !row.note.is_empty() && (!compact || row.role.is_some()) {
+        if !row.note.is_empty() && (number.is_empty() || !compact || row.role.is_some()) {
             if source.is_empty() {
                 source.clone_from(&row.note);
             } else {
@@ -79,6 +79,14 @@ pub(super) fn parts(rows: &[Row], compact: bool) -> Table {
             }
         }
         table.rows.push(vec![row.name.clone(), source, row.used.join(", "), row.per_unit.to_string(), row.total.to_string()]);
+    }
+    if compact && table.rows.iter().all(|r| r[1].is_empty()) {
+        table.header.remove(1);
+        for row in &mut table.rows {
+            row.remove(1);
+        }
+    } else {
+        table.header[1] = "Number / details".into();
     }
     table
 }

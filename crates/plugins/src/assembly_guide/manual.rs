@@ -230,7 +230,8 @@ impl Print<'_> {
 
     fn widths(table: &Table) -> &'static [f64] {
         match table.header.len() {
-            5 => &[42., 57., 49., 15., 15.],
+            4 => &[82., 66., 15., 15.],
+            5 => &[41., 63., 44., 15., 15.],
             8 => &[23., 28., 28., 25., 22., 24., 14., 14.],
             _ => unreachable!("parts or wiring"),
         }
@@ -358,11 +359,11 @@ pub(super) fn pdf(name: &str, sections: &[Section], dir: &std::path::Path, lette
                 && next.label.starts_with("Step ")
                 && s.image.is_some()
                 && next.image.is_some()
-                && s.tables.iter().chain(&next.tables).all(|t| t.header.len() == 5)
+                && s.tables.iter().chain(&next.tables).all(|t| t.header.len() <= 5)
             {
                 let space = 254. - 17. - 6. - p.extent(s) - p.extent(next);
                 let fit = 96. + space * 8. / 9.;
-                if fit >= 76. {
+                if fit >= 72. {
                     width = fit.min(140.);
                     paired = Some(width);
                 }
