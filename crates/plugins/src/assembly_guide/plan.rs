@@ -1,7 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use kelvin_engine::assembly::{LinkKind, Loaded, Pose, Role, Shape, Step, Thing, bom::{self, Row}};
-use kelvin_engine::fab::bundle::digest;
+use kelvin_engine::assembly::{
+    LinkKind, Loaded, Pose, Role, Shape, Step, Thing,
+    bom::{self, Row},
+};
+use kelvin_engine::fab::bundle::{digest, revision};
 
 use super::{Table, wires};
 
@@ -16,8 +19,7 @@ pub(super) struct Operation {
 fn orientation(p: Pose) -> String {
     let [x, y, z] = p.at;
     let [a, b, c] = p.turn;
-    if p.turn == [0.; 3] { format!("({x}, {y}, {z}) mm, top face up") }
-    else { format!("({x}, {y}, {z}) mm, turns ({a}, {b}, {c}) deg") }
+    if p.turn == [0.; 3] { format!("({x}, {y}, {z}) mm, top face up") } else { format!("({x}, {y}, {z}) mm, turns ({a}, {b}, {c}) deg") }
 }
 
 fn item(t: &Thing, lid: bool, lid_screw: bool) -> (u8, String, String) {
@@ -37,15 +39,24 @@ fn item(t: &Thing, lid: bool, lid_screw: bool) -> (u8, String, String) {
     };
     let holes = t.holes.iter().map(ToString::to_string).collect::<Vec<_>>();
     let mut text = format!("{verb} {}. {note}", t.name);
-    if let Some(Shape::Screw { thread, length, .. }) = t.shape && !t.name.contains(&format!("M{thread}")) {
+    if let Some(Shape::Screw { thread, length, .. }) = t.shape
+        && !t.name.contains(&format!("M{thread}"))
+    {
         text.push_str(&format!(" Use M{thread} x {length} mm screws."));
     }
-    if matches!(t.role, Role::Screw | Role::Insert | Role::Nut | Role::Washer) && !t.places.is_empty() && t.places.iter().all(|p| p.turn_only([0.,0.,1.])[2] < -0.99) {
+    if matches!(t.role, Role::Screw | Role::Insert | Role::Nut | Role::Washer)
+        && !t.places.is_empty()
+        && t.places.iter().all(|p| p.turn_only([0., 0., 1.])[2] < -0.99)
+    {
         text.push_str(" Fit from below.");
     }
-    if !holes.is_empty() { text.push_str(&format!(" Use {}.", holes.join(", "))); }
-    if !t.grips.is_empty() { text.push_str(&format!(" Engage {}.", t.grips.join(", "))); }
-    if t.holes.len() != t.places.len() || t.places.iter().any(|p| p.turn_only([0.,0.,1.])[2].abs() < 0.99) {
+    if !holes.is_empty() {
+        text.push_str(&format!(" Use {}.", holes.join(", ")));
+    }
+    if !t.grips.is_empty() {
+        text.push_str(&format!(" Engage {}.", t.grips.join(", ")));
+    }
+    if t.holes.len() != t.places.len() || t.places.iter().any(|p| p.turn_only([0., 0., 1.])[2].abs() < 0.99) {
         for (i, pose) in t.places.iter().enumerate() {
             text.push_str(&format!(" {}: {}.", i + 1, orientation(*pose)));
         }
@@ -54,8 +65,7 @@ fn item(t: &Thing, lid: bool, lid_screw: bool) -> (u8, String, String) {
 }
 
 fn key(row: &Row) -> (String, String, String) {
-    if row.number.is_empty() { (row.name.clone(), row.note.clone(), String::new()) }
-    else { (String::new(), String::new(), row.number.clone()) }
+    if row.number.is_empty() { (row.name.clone(), row.note.clone(), String::new()) } else { (String::new(), String::new(), row.number.clone()) }
 }
 
 pub(super) fn parts(rows: &[Row]) -> Table {
@@ -63,7 +73,9 @@ pub(super) fn parts(rows: &[Row]) -> Table {
     for row in rows {
         let number = if row.number.trim().is_empty() { "Number missing" } else { &row.number };
         let mut source = format!("{} {number}", row.maker).trim().to_string();
-        if !row.note.is_empty() { source.push_str(&format!(" ({})", row.note)); }
+        if !row.note.is_empty() {
+            source.push_str(&format!(" ({})", row.note));
+        }
         table.rows.push(vec![row.name.clone(), source, row.used.join(", "), row.per_unit.to_string(), row.total.to_string()]);
     }
     table
@@ -79,13 +91,20 @@ pub(super) fn build(product: &Loaded, units: u32, rows: &[Row]) -> Result<Vec<Op
     let mut planned = Vec::new();
     let mut remaining = BTreeMap::new();
     for row in rows {
-        if row.per_unit.checked_mul(units) != Some(row.total) { return Err(format!("Check the quantity for {}.", row.name)); }
+        if row.per_unit.checked_mul(units) != Some(row.total) {
+            return Err(format!("Check the quantity for {}.", row.name));
+        }
         *remaining.entry(key(row)).or_insert(0i64) += i64::from(row.per_unit);
     }
-    let lids: BTreeSet<_> = a.things.iter().filter(|t| {
-        let name = format!("{} {}", t.id, t.name).to_lowercase();
-        t.role == Role::Case && ["lid", "cover", "top"].iter().any(|word| name.split(|c: char| !c.is_alphanumeric()).any(|w| w == *word))
-    }).map(|t| &t.id).collect();
+    let lids: BTreeSet<_> = a
+        .things
+        .iter()
+        .filter(|t| {
+            let name = format!("{} {}", t.id, t.name).to_lowercase();
+            t.role == Role::Case && ["lid", "cover", "top"].iter().any(|word| name.split(|c: char| !c.is_alphanumeric()).any(|w| w == *word))
+        })
+        .map(|t| &t.id)
+        .collect();
     for board in &a.boards {
         let mut one = product.clone();
         one.boards.retain(|id, _| id == &board.id);
@@ -97,7 +116,8 @@ pub(super) fn build(product: &Loaded, units: u32, rows: &[Row]) -> Result<Vec<Op
             text.push_str(&format!(" Align {} with the {} opening.", o.part, format!("{:?}", o.face).to_lowercase()));
         }
         let parts = bom::rows(&one, units);
-        let id = signature(&format!("board:{}", board.id), &(board, &text, bom::rows(&one, 1)))?;
+        let version = revision(&one.boards[&board.id].file).map_err(|e| e.to_string())?;
+        let id = signature(&format!("board:{}", board.id), &(board, &text, version))?;
         planned.push((30, Step { id, title: format!("Place {}", board.id), text, shows: vec![board.id.clone()], edited: false }, parts, vec![]));
     }
     for t in &a.things {
@@ -112,14 +132,17 @@ pub(super) fn build(product: &Loaded, units: u32, rows: &[Row]) -> Result<Vec<Op
             Some(Shape::Step { file }) => Some(digest(&std::fs::read(product.dir.join(file)).map_err(|e| format!("Check {file}: {e}"))?)),
             _ => None,
         };
-        let id = signature(&format!("item:{}", t.id), &(t, &links, model))?;
+        let route: Vec<_> = links.iter().flat_map(|l| l.pins.iter().flatten()).map(|pin| wires::endpoint(product, pin)).collect();
+        let id = signature(&format!("item:{}", t.id), &(t, &links, model, route))?;
         let parts = bom::rows(&one, units);
         let count = t.quantity.map_or(t.places.len().max(1), |n| n as usize);
         let wires: usize = links.iter().filter(|l| l.kind == LinkKind::Wires).map(|l| l.pins.len()).sum();
         if wires > 0 {
             text = format!("With power off, connect each {} as shown. Check both ends against the table before applying power.", t.name);
         }
-        if wires > 0 && wires != count { return Err(format!("{} has {wires} wire pairs but {count} wires. Check the parts list.", t.id)); }
+        if wires > 0 && wires != count {
+            return Err(format!("{} has {wires} wire pairs but {count} wires. Check the parts list.", t.id));
+        }
         if count == 0 || count < t.places.len() || parts.iter().map(|p| p.per_unit as usize).sum::<usize>() != count {
             return Err(format!("Check the quantity and placements for {}.", t.id));
         }
@@ -127,17 +150,30 @@ pub(super) fn build(product: &Loaded, units: u32, rows: &[Row]) -> Result<Vec<Op
     }
     for link in &a.links {
         if let Some(id) = &link.thing {
-            if !a.things.iter().any(|t| t.id == *id) { return Err(format!("Add {id} to the parts list for {}.", link.id)); }
-            continue
+            if !a.things.iter().any(|t| t.id == *id) {
+                return Err(format!("Add {id} to the parts list for {}.", link.id));
+            }
+            continue;
         }
         let text = "Align pin 1 on both connectors. Press straight in.";
         let shows = link.pins.iter().flatten().map(|pin| pin.part.board.clone()).collect::<BTreeSet<_>>().into_iter().collect();
-        let step = Step { id: signature(&format!("link:{}", link.id), link)?, shows, title: format!("Connect {}", link.id), text: text.into(), edited: false };
+        let step = Step {
+            id: signature(&format!("link:{}", link.id), link)?,
+            shows,
+            title: format!("Connect {}", link.id),
+            text: text.into(),
+            edited: false,
+        };
         planned.push((60, step, vec![], vec![link.id.clone()]));
     }
     planned.sort_by_key(|op| op.0);
     let text = wires::test(product);
-    planned.push((100, Step { id: signature("test", &(&text, &a.links))?, title: "Test the product".into(), text, ..Step::default() }, vec![], vec![]));
+    planned.push((
+        100,
+        Step { id: signature("test", &(&text, &a.links))?, title: "Test the product".into(), text, ..Step::default() },
+        vec![],
+        vec![],
+    ));
     let mut old: Vec<_> = a.steps.iter().filter(|s| s.edited).cloned().collect();
     let mut ops = Vec::new();
     for (_, mut step, used, links) in planned {
@@ -146,9 +182,13 @@ pub(super) fn build(product: &Loaded, units: u32, rows: &[Row]) -> Result<Vec<Op
         }
         let mut review = None;
         let base = step.id.rsplit_once('#').expect("generated id").0;
-        if let Some(i) = old.iter().position(|s| s.id == base || base.split_once(':').is_some_and(|(_, id)| id == s.id) || s.id.rsplit_once('#').is_some_and(|(id, _)| id == base)) {
+        if let Some(i) = old.iter().position(|s| {
+            s.id == base || base.split_once(':').is_some_and(|(_, id)| id == s.id) || s.id.rsplit_once('#').is_some_and(|(id, _)| id == base)
+        }) {
             let edit = old.remove(i);
-            if edit.id != step.id { review = Some(format!("Review the edited step for {base}. Its parts or instructions changed.")); }
+            if edit.id != step.id {
+                review = Some(format!("Review the edited step for {base}. Its parts or instructions changed."));
+            }
             step.title = edit.title;
             step.text = edit.text;
             step.edited = true;
