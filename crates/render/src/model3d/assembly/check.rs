@@ -399,6 +399,37 @@ fn openings(loaded: &Loaded, placed: &[Placed], out: &mut Vec<Finding>) {
             .map(|p| p[axis] * sign)
             .fold(f64::NEG_INFINITY, f64::max)
             * sign;
+        let edge = placed
+            .iter()
+            .filter(|p| matches!(p.body.place, Place::Board(_)))
+            .map(|p| {
+                if sign > 0. {
+                    p.node.high[axis]
+                } else {
+                    -p.node.low[axis]
+                }
+            })
+            .fold(f64::NEG_INFINITY, f64::max);
+        let setback = edge - front * sign;
+        if setback > 6. {
+            let side = match opening.face {
+                Face::Left => "left",
+                Face::Right => "right",
+                Face::Back => "back",
+                Face::Front => "front",
+                Face::Top => "top",
+                Face::Bottom => "bottom",
+            };
+            let distance = (setback * 100.).round() / 100.;
+            out.push(Finding{
+                kind:Kind::OpeningBlocked,
+                severity:Severity::Error,
+                message:format!("{} is {distance} mm from the {side} side of the product. Turn {} or change the opening.",opening.part,opening.part.board),
+                places:vec![part.clone(),Place::Board(opening.part.board.clone())],
+                at:loaded.part(&opening.part).map(|(link,_,fp)|link.world(fp.pos,0.)),
+            });
+            continue;
+        }
         let mut low = [f64::INFINITY; 3];
         let mut high = [f64::NEG_INFINITY; 3];
         for p in points().filter(|p| (p[axis] - front).abs() < 0.1) {

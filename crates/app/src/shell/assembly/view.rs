@@ -330,7 +330,7 @@ pub(in crate::shell) fn view(s: &State, p: &Product, cx: &rune::Cx<State>, frame
             .border(0.5, c.edge),
         )
         .child(
-            chrome::icon_button(c, "asm-close".into(), &icons::CROSS_SMALL, space::ICON_BUTTON, false)
+            chrome::icon_button(c, "asm-close".into(), &rune_kit::glyphs::CLOSE, space::ICON_BUTTON, false)
                 .label("Close")
                 .help("Close assembly")
                 .on_press(|s: &mut State| workspace::close_active(s)),
@@ -420,7 +420,7 @@ pub(in crate::shell) fn view(s: &State, p: &Product, cx: &rune::Cx<State>, frame
             });
         palette = palette.child(if mode != Mode::Place && p.loaded.boards.is_empty() { chrome::disabled_with(item, None) } else { item });
     }
-    middle = middle.child(spacer()).child(chrome::surface(c).p(crate::theme::step::S1).child(palette)).pb(space::DIALOG_PAD);
+    middle = middle.child(spacer()).child(chrome::surface(c).px(crate::theme::step::S1).py(crate::theme::step::S1).child(palette)).pb(space::DIALOG_PAD);
     let body = row()
         .w_full()
         .grow(1.)

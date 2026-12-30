@@ -3,11 +3,7 @@ use std::sync::LazyLock;
 
 pub(super) fn name(raw: &str) -> String {
     let label = raw.rsplit('/').next().unwrap_or_default().trim().to_ascii_uppercase();
-    if label.starts_with("NET-(") || label.starts_with("UNCONNECTED-") || label.starts_with("NET-<") {
-        String::new()
-    } else {
-        label
-    }
+    if label.starts_with("NET-(") || label.starts_with("UNCONNECTED-") || label.starts_with("NET-<") { String::new() } else { label }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -17,8 +13,7 @@ pub(super) enum Rail {
 }
 
 pub(super) fn rail(label: &str) -> Option<Rail> {
-    static VOLTS: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"(?:^|_)([+-]?[0-9]+)(?:\.([0-9]+)V|V([0-9]*))(?:_|$)").expect("voltage pattern"));
+    static VOLTS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:^|_)([+-]?[0-9]+)(?:\.([0-9]+)V|V([0-9]*))(?:_|$)").expect("voltage pattern"));
     if let Some(caps) = VOLTS.captures(label) {
         let fraction = caps.get(2).or_else(|| caps.get(3))?.as_str();
         return format!("{}.{fraction}", &caps[1]).parse().ok().map(Rail::Known);
@@ -38,9 +33,7 @@ fn ends(a: &str, b: &str, x: &str, y: &str) -> bool {
 }
 
 pub(super) fn crossed(a: &str, b: &str) -> bool {
-    [("_P", "_N"), ("+", "-"), ("DP", "DM"), ("CANH", "CANL"), ("A", "B")]
-        .iter()
-        .any(|(x, y)| ends(a, b, x, y) || ends(b, a, x, y))
+    [("_P", "_N"), ("+", "-"), ("DP", "DM"), ("CANH", "CANL"), ("A", "B")].iter().any(|(x, y)| ends(a, b, x, y) || ends(b, a, x, y))
 }
 
 fn serial(label: &str) -> Option<bool> {

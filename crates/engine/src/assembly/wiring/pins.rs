@@ -20,11 +20,7 @@ impl Pin {
             return net;
         }
         let function = signals::name(&self.function);
-        if function.starts_with("PIN_") || function == "~" || function.chars().all(|c| c.is_ascii_digit()) {
-            String::new()
-        } else {
-            function
-        }
+        if function.starts_with("PIN_") || function == "~" || function.chars().all(|c| c.is_ascii_digit()) { String::new() } else { function }
     }
 }
 
@@ -40,11 +36,7 @@ pub(crate) fn collect(loaded: &Loaded) -> Pins {
                 missing |= pad.pin_function.is_empty() || pad.pin_type.is_empty();
                 pins.insert(
                     PinRef { part: part.clone(), pin: pad.number.clone() },
-                    Pin {
-                        net: file.board.net_name(pad.net).to_owned(),
-                        function: pad.pin_function.clone(),
-                        kind: pad.pin_type.clone(),
-                    },
+                    Pin { net: file.board.net_name(pad.net).to_owned(), function: pad.pin_function.clone(), kind: pad.pin_type.clone() },
                 );
             }
         }

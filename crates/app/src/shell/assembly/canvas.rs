@@ -502,5 +502,5 @@ pub(super) fn view(s: &State, p: &Product, width: f32) -> El {
             redraw(s);
         }));
     }
-    col().items_center().child(image).child(chrome::surface(c).p(crate::theme::step::S1).child(controls))
+    col().items_center().child(image).child(chrome::surface(c).px(crate::theme::step::S1).py(crate::theme::step::S1).child(controls))
 }

@@ -191,6 +191,19 @@ fn conflict(trace: &Trace, pins: &Pins, mapped: &BTreeMap<&PinRef, &PinRef>) -> 
             if !pins[*a].net.is_empty() && signals::name(&pins[*a].net).is_empty() || !pins[*b].net.is_empty() && signals::name(&pins[*b].net).is_empty() {
                 continue;
             }
+            for (source, signal, voltage, other) in [(*a, *b, x, y), (*b, *a, y, x)] {
+                if let Some(Rail::Known(volts)) = rail(voltage)
+                    && volts != 0.
+                    && rail(other).is_none()
+                {
+                    return Some(finding(
+                        Kind::SupplyConflict,
+                        Severity::Error,
+                        format!("{source} sends a {volts} V supply to signal pin {}. Check the pin map.", describe(signal, pins)),
+                        &[source, signal],
+                    ));
+                }
+            }
             if crossed(x, y) {
                 return Some(pair(a, b, Kind::SwappedPair, "the pair is crossed"));
             }
