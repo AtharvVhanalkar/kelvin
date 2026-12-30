@@ -167,7 +167,7 @@ pub(super) fn draw(p: &mut Product, scene: std::sync::Arc<render::Scene>) {
     }
 }
 
-fn bounds(l: &Loaded, b: &BoardLink) -> Option<[[f64; 2]; 2]> {
+pub(super) fn bounds(l: &Loaded, b: &BoardLink) -> Option<[[f64; 2]; 2]> {
     let board = &l.boards.get(&b.id)?.board;
     let rect = board_edges_bbox(board);
     let (a, z) = (rect.origin(), rect.end());
