@@ -1,0 +1,49 @@
+name: Windows sign-in 033
+on:
+  push:
+    branches: [033-codex-windows]
+permissions:
+  contents: read
+jobs:
+  signin:
+    strategy:
+      fail-fast: false
+      matrix: {os: [windows-2022, windows-latest]}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - shell: bash
+        run: |
+          cd crates/ax/src/programs
+          {
+            echo 'mod agents {'
+            sed -n '/^pub(super) const PASSED_ENV/p; /^pub enum Like {/,/^}/p' agents.rs
+            echo 'impl Like {'
+            sed -n '/pub(super) fn own_variables/,/^    }/p' agents.rs
+            echo '}} use agents::Like; pub struct Agent {configured:bool, like:Like, program:std::path::PathBuf, env:Vec<(String,String)>}'
+            sed -n '/^fn quote(/,/^}/p; /^pub fn sign_in(/,/^}/p' accounts.rs
+            cat <<'RS'
+          fn main(){
+            for like in [Like::Claude,Like::Codex,Like::OpenCode,Like::Droid] {
+              let agent=Agent{like,configured:false,program:std::env::current_dir().unwrap().join("café O'Brien.cmd"),env:vec![("TEST_PROFILE".into(),"café O'Brien".into())]};
+              println!("{}",sign_in(&agent).unwrap());
+            }
+          }
+          RS
+          } > probe.rs
+          rustc --edition 2024 probe.rs
+      - shell: powershell
+        working-directory: crates/ax/src/programs
+        run: |
+          [Console]::OutputEncoding = [Text.UTF8Encoding]::new()
+          Set-Content -LiteralPath "café O'Brien.cmd" -Encoding ASCII -Value '@echo off','@if defined UNRELATED exit /b 1','@if not defined TEST_PROFILE exit /b 2','@echo ok-%*'
+          $env:UNRELATED = 'keep'
+          $commands = .\probe.exe
+          $env:Path = "$env:SystemRoot\System32;$PSHOME"
+          $expected = 'ok-auth login','ok-login','ok-auth login','ok-'
+          for ($i=0; $i -lt 4; $i++) {
+            $result = Invoke-Expression $commands[$i]
+            if ($result -ne $expected[$i] -or $env:UNRELATED -ne 'keep' -or $env:TEST_PROFILE) { throw "command $i failed ($result)" }
+            Write-Host $result
+          }
